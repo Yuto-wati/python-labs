@@ -1,5 +1,5 @@
 const groups = [
-  {name: "Python の基礎", lessons: [
+  {name: "基礎の復習", lessons: [
     ["変数とデータ型", "Pythonをはじめよう", "変数と print() を使って、値を保存して表示してみましょう。", "変数に値を入れる",
      "変数は値に付ける名前です。<code>name = 'Python'</code> は、文字列 <code>'Python'</code> を変数 <code>name</code> に代入します。数値には整数 <code>int</code> や小数 <code>float</code> があります。",
      "<code>print()</code> で値を表示できます。文字列の先頭に <code>f</code> を付けると、波括弧 <code>{ }</code> の中に変数や式を埋め込めます。",

@@ -1,12 +1,22 @@
 const $ = id => document.getElementById(id);
-const lessons = groups.flatMap((group, chapter) =>
-  group.lessons.map(data => ({ chapter, group: group.name, data })));
+const legacyIds = new Map(groups.flatMap(group => group.lessons).map((data, index) => [data, index]));
+const fundamentalsIds = [
+  "execution", "names", "numbers", "strings", "sequences", "mapping",
+  "references", "conditions", "iteration", "functions", "comprehensions",
+  "sorting", "exceptions", "imports", "files", "contexts", "indexing", "project"
+];
+const newIds = new Map(fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]));
+const chapters = [{name: "基礎文法編", lessons: fundamentals}, ...groups];
+const lessons = chapters.flatMap((group, chapter) =>
+  group.lessons.map(data => ({
+    chapter, group: group.name, data, id: legacyIds.get(data) ?? newIds.get(data)
+  })));
 const key = "python-lab-v1";
 let state;
 try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {}; }
 state.done ??= [];
 state.drafts ??= {};
-let selected = lessons[state.selected] ? state.selected : 0;
+let selected = Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
 let worker;
 let active = null;
 let timer;
@@ -51,7 +61,7 @@ function save() {
 
 function renderNav() {
   let index = 0;
-  $("nav").replaceChildren(...groups.map((group, chapter) => {
+  $("nav").replaceChildren(...chapters.map((group, chapter) => {
     const section = document.createElement("section");
     section.className = "nav-group";
     const heading = document.createElement("h2");
@@ -65,7 +75,7 @@ function renderNav() {
       number.className = "nav-number";
       number.textContent = String(position + 1).padStart(2, "0");
       button.append(number, document.createTextNode(lesson[0]));
-      if (state.done.includes(position)) {
+      if (state.done.includes(lessons[position].id)) {
         const check = document.createElement("span");
         check.className = "nav-check";
         check.textContent = "✓";
@@ -82,8 +92,8 @@ function renderNav() {
   $("progress").max = lessons.length;
   $("progress").value = state.done.length;
   $("progress").setAttribute("aria-label", "学習の進捗");
-  $("complete").textContent = state.done.includes(selected) ? "✓ 完了済み" : "✓ 完了にする";
-  $("complete").setAttribute("aria-pressed", String(state.done.includes(selected)));
+  $("complete").textContent = state.done.includes(lessons[selected].id) ? "✓ 完了済み" : "✓ 完了にする";
+  $("complete").setAttribute("aria-pressed", String(state.done.includes(lessons[selected].id)));
 }
 
 function clearOutput(message = "実行すると、ここに結果が表示されます。") {
@@ -106,13 +116,13 @@ function updateLines() {
 
 function replaceCode(value) {
   setCode(value);
-  state.drafts[selected] = value;
+  state.drafts[lessons[selected].id] = value;
   save();
 }
 
 function select(index, scroll = true) {
   selected = index;
-  state.selected = index;
+  state.selected = lessons[index].id;
   save();
   const {chapter, group, data} = lessons[index];
   const [label, title, subtitle, objective, first, second, exercise, hint, sample] = data;
@@ -127,7 +137,7 @@ function select(index, scroll = true) {
   $("practice-reminder").hidden = true;
   $("hint").textContent = hint;
   $("hint-box").open = false;
-  setCode(state.drafts[index] ?? sample);
+  setCode(state.drafts[lessons[index].id] ?? sample);
   $("previous").disabled = index === 0;
   $("next").hidden = index === lessons.length - 1;
   document.querySelector(".sidebar").classList.remove("open");
@@ -213,7 +223,7 @@ run.onclick = () => {
   }
 };
 code.addEventListener("input", () => {
-  state.drafts[selected] = code.value;
+  state.drafts[lessons[selected].id] = code.value;
   updateLines();
   save();
 });
@@ -275,7 +285,7 @@ $("download").onclick = () => {
   const url = URL.createObjectURL(new Blob([code.value], {type: "text/x-python;charset=utf-8"}));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `python-lab-${selected + 1}.py`;
+  link.download = `python-lab-${lessons[selected].id}.py`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
@@ -296,7 +306,7 @@ $("previous").onclick = () => select(selected - 1);
 $("next").onclick = () => select(selected + 1);
 $("home").onclick = () => select(0);
 $("complete").onclick = () => {
-  state.done = state.done.includes(selected) ? state.done.filter(index => index !== selected) : [...state.done, selected];
+  state.done = state.done.includes(lessons[selected].id) ? state.done.filter(id => id !== lessons[selected].id) : [...state.done, lessons[selected].id];
   save();
   renderNav();
 };
