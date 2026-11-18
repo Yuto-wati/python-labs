@@ -382,3 +382,74 @@ count_empty, mean_empty = summarize_ssh(ssh, np.zeros_like(wet_surface))
 assert count_empty == 0 and np.isnan(mean_empty)
 print("検算OK", count, mean, count_empty, mean_empty)
 `);
+
+groups.push({name: "JSON と解析設定", lessons: []});
+
+addPractice(5, [
+  "JSONの基本", "JSONと辞書を変換する", "Python標準の json を使って、データを文字列にしたり読み戻したりしましょう。", "json.loads と json.dumps",
+  "JSONはデータをテキストで表す形式です。<code>json.loads()</code> でJSON文字列を読み込むと、オブジェクトは辞書、配列はリストになります。<code>true</code> と <code>null</code> はPythonの <code>True</code> と <code>None</code> になります。",
+  "JSONのキーと文字列は二重引用符で囲みます。<code>json.dumps()</code> でPythonの値をJSON文字列に変換できます。<code>ensure_ascii=False</code> で日本語をそのまま表示し、<code>indent=2</code> で読みやすく整形します。",
+  "観測地点を「湾奥」に変更し、時刻のリストに20を追加してから、整形したJSONを出力しましょう。",
+  "辞書の site キーに代入し、times のリストに append(20) を使います。"
+], `
+import json
+
+raw = '{"site": "河口", "times": [0, 10], "enabled": true, "note": null}'
+record = json.loads(raw)
+`, `
+print(record["site"], record["enabled"], record["note"])
+print(json.dumps(record, ensure_ascii=False, indent=2))
+`, `
+# site を変更し、times に 20 を追加する
+# 結果を整形した JSON として表示する
+`, `
+record["site"] = "湾奥"
+record["times"].append(20)
+print(json.dumps(record, ensure_ascii=False, indent=2))
+`);
+
+addPractice(5, [
+  "JSONファイルと解析設定", "設定ファイルで断面を切り替える", "解析する時刻や断面を、JSONファイルで指定しましょう。", "json.load と json.dump",
+  "<code>json.dump()</code> は開いたファイルにJSONを書き込み、<code>json.load()</code> は開いたファイルから読み込みます。<code>with</code> を使うと処理後にファイルが閉じます。日本語を含む例では <code>encoding='utf-8'</code> を指定します。",
+  "設定例では <code>time</code> が時刻、<code>y_index</code> が断面の行番号です。まず読み込んだ値が使えるかを確認し、それから配列を切り出します。模擬データの配列の軸順は <code>(z, y, x)</code> です。",
+  "設定を時刻10・yの添字1に変更して保存し、読み直して断面を表示しましょう。最初の行が [104, 105, 106, 107] になれば成功です。",
+  "save_config() に新しい辞書を渡してから run_analysis() を呼びます。範囲外の添字を指定した場合のエラーも確認できます。"
+], `
+import json
+from pathlib import Path
+import numpy as np
+
+path = Path("ocean_config.json")
+fields = {
+    0: np.arange(24).reshape(2, 3, 4),
+    10: 100 + np.arange(24).reshape(2, 3, 4),
+}
+
+def save_config(settings):
+    with path.open("w", encoding="utf-8") as file:
+        json.dump(settings, file, ensure_ascii=False, indent=2)
+
+def run_analysis():
+    with path.open(encoding="utf-8") as file:
+        settings = json.load(file)
+    time = settings["time"]
+    y_index = settings["y_index"]
+    if type(time) is not int or time not in fields:
+        raise ValueError("時刻は 0 または 10 を指定してください")
+    grid = fields[time]
+    if type(y_index) is not int or not 0 <= y_index < grid.shape[1]:
+        raise ValueError("y の添字は 0, 1, 2 のいずれかです")
+    section = grid[:, y_index, :]
+    print(path.read_text(encoding="utf-8"))
+    print(section)
+    return section
+`, `
+save_config({"time": 0, "y_index": 0})
+run_analysis()
+`, `
+# 時刻10、y の添字1を設定してから解析を実行する
+`, `
+save_config({"time": 10, "y_index": 1})
+section = run_analysis()
+assert section[0].tolist() == [104, 105, 106, 107]
+`);
