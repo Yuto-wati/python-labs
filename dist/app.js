@@ -13,6 +13,37 @@ let timer;
 const code = $("code");
 const output = $("output");
 const run = $("run");
+const mobileRun = $("mobile-run");
+const smallScreen = window.matchMedia("(max-width: 700px)");
+const paneButtons = [...document.querySelectorAll("[data-pane]")];
+
+function showPane(pane, scroll = true) {
+  document.body.dataset.pane = pane;
+  for (const button of paneButtons) {
+    button.setAttribute("aria-pressed", String(button.dataset.pane === pane));
+  }
+  if (scroll && smallScreen.matches) window.scrollTo(0, 0);
+}
+
+function setRunLabel(running) {
+  run.textContent = mobileRun.textContent = running ? "■ 停止" : "▶ 実行";
+}
+
+for (const button of paneButtons) {
+  button.onclick = () => showPane(button.dataset.pane);
+}
+mobileRun.onclick = () => run.click();
+
+if (window.visualViewport) {
+  const updateKeyboard = () => {
+    const editing = document.activeElement === code;
+    document.body.classList.toggle("keyboard-open",
+      editing && window.innerHeight - window.visualViewport.height > 120);
+  };
+  window.visualViewport.addEventListener("resize", updateKeyboard);
+  code.addEventListener("blur", () => document.body.classList.remove("keyboard-open"));
+}
+
 
 function save() {
   try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
@@ -92,6 +123,8 @@ function select(index, scroll = true) {
   $("objective").textContent = objective;
   $("explanation").innerHTML = `<p>${first}</p><p>${second}</p>`;
   $("exercise").textContent = exercise;
+  $("practice-reminder").textContent = exercise;
+  $("practice-reminder").hidden = true;
   $("hint").textContent = hint;
   $("hint-box").open = false;
   setCode(state.drafts[index] ?? sample);
@@ -101,7 +134,8 @@ function select(index, scroll = true) {
   $("menu").setAttribute("aria-expanded", "false");
   clearOutput(active?.lesson === selected ? "実行中…" : undefined);
   renderNav();
-  if (scroll) window.scrollTo(0, 0);
+  showPane("lesson", scroll);
+  if (scroll && !smallScreen.matches) window.scrollTo(0, 0);
 }
 
 function finish(message, failed = false) {
@@ -112,7 +146,7 @@ function finish(message, failed = false) {
     output.classList.toggle("error", failed);
   }
   active = null;
-  run.textContent = "▶ 実行";
+  setRunLabel(false);
 }
 
 function startWorker() {
@@ -161,7 +195,11 @@ run.onclick = () => {
   }
   active = {lesson: selected};
   clearOutput(worker ? "実行中…" : "Python を準備中です。初回は少し時間がかかります。");
-  run.textContent = "■ 停止";
+  setRunLabel(true);
+  if (smallScreen.matches) {
+    code.blur();
+    showPane("result");
+  }
   try {
     worker ??= startWorker();
     worker.postMessage({code: code.value});
@@ -186,6 +224,33 @@ code.addEventListener("keydown", event => {
     run.click();
   }
 });
+code.addEventListener("beforeinput", event => {
+  if (!event.cancelable || event.isComposing || event.inputType !== "insertLineBreak") return;
+  const before = code.value.slice(0, code.selectionStart);
+  const line = before.slice(before.lastIndexOf("\n") + 1);
+  const indent = line.match(/^ */)[0];
+  const extra = line.trimEnd().endsWith(":") ? "    " : "";
+  if (!indent && !extra) return;
+  event.preventDefault();
+  code.setRangeText("\n" + indent + extra, code.selectionStart, code.selectionEnd, "end");
+  code.dispatchEvent(new Event("input"));
+});
+
+for (const button of document.querySelectorAll("[data-insert]")) {
+  button.addEventListener("pointerdown", event => event.preventDefault());
+  button.onclick = () => {
+    const token = button.dataset.insert;
+    const start = code.selectionStart;
+    const end = code.selectionEnd;
+    const pair = token.length === 2;
+    const value = pair ? token[0] + code.value.slice(start, end) + token[1] : token;
+    code.focus();
+    code.setRangeText(value, start, end, "end");
+    if (pair) code.setSelectionRange(start + 1, end + 1);
+    code.dispatchEvent(new Event("input"));
+  };
+}
+
 function changeIndent(remove = false) {
   const start = code.selectionStart;
   const end = code.selectionEnd;
@@ -201,6 +266,9 @@ function changeIndent(remove = false) {
   code.setSelectionRange(Math.max(lineStart, start + delta), Math.max(lineStart, end + delta));
   code.dispatchEvent(new Event("input"));
 }
+for (const button of [$("indent"), $("outdent")]) {
+  button.addEventListener("pointerdown", event => event.preventDefault());
+}
 $("indent").onclick = () => changeIndent();
 $("outdent").onclick = () => changeIndent(true);
 $("download").onclick = () => {
@@ -211,9 +279,18 @@ $("download").onclick = () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-$("reset").onclick = () => replaceCode(lessons[selected].data[8]);
-$("starter").onclick = () => { replaceCode(lessons[selected].data[9]); code.focus(); };
-$("solution").onclick = () => { replaceCode(lessons[selected].data[10]); code.focus(); };
+$("reset").onclick = () => {
+  replaceCode(lessons[selected].data[8]);
+  $("practice-reminder").hidden = true;
+};
+function openExercise(sourceIndex) {
+  replaceCode(lessons[selected].data[sourceIndex]);
+  $("practice-reminder").hidden = false;
+  if (smallScreen.matches) showPane("code");
+  else code.focus();
+}
+$("starter").onclick = () => openExercise(9);
+$("solution").onclick = () => openExercise(10);
 $("clear").onclick = () => clearOutput(active?.lesson === selected ? "実行中…" : undefined);
 $("previous").onclick = () => select(selected - 1);
 $("next").onclick = () => select(selected + 1);
