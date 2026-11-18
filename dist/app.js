@@ -1,0 +1,236 @@
+const $ = id => document.getElementById(id);
+const lessons = groups.flatMap((group, chapter) =>
+  group.lessons.map(data => ({ chapter, group: group.name, data })));
+const key = "python-lab-v1";
+let state;
+try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {}; }
+state.done ??= [];
+state.drafts ??= {};
+let selected = lessons[state.selected] ? state.selected : 0;
+let worker;
+let active = null;
+let timer;
+const code = $("code");
+const output = $("output");
+const run = $("run");
+
+function save() {
+  try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
+}
+
+function renderNav() {
+  let index = 0;
+  $("nav").replaceChildren(...groups.map((group, chapter) => {
+    const section = document.createElement("section");
+    section.className = "nav-group";
+    const heading = document.createElement("h2");
+    heading.textContent = `0${chapter + 1} / ${group.name}`;
+    section.append(heading);
+    for (const lesson of group.lessons) {
+      const position = index++;
+      const button = document.createElement("button");
+      button.className = "nav-item";
+      const number = document.createElement("span");
+      number.className = "nav-number";
+      number.textContent = String(position + 1).padStart(2, "0");
+      button.append(number, document.createTextNode(lesson[0]));
+      if (state.done.includes(position)) {
+        const check = document.createElement("span");
+        check.className = "nav-check";
+        check.textContent = "✓";
+        check.setAttribute("aria-label", "完了");
+        button.append(check);
+      }
+      if (position === selected) button.setAttribute("aria-current", "step");
+      button.onclick = () => select(position);
+      section.append(button);
+    }
+    return section;
+  }));
+  $("count").textContent = `${state.done.length} / ${lessons.length} 完了`;
+  $("progress").max = lessons.length;
+  $("progress").value = state.done.length;
+  $("progress").setAttribute("aria-label", "学習の進捗");
+  $("complete").textContent = state.done.includes(selected) ? "✓ 完了済み" : "✓ 完了にする";
+  $("complete").setAttribute("aria-pressed", String(state.done.includes(selected)));
+}
+
+function clearOutput(message = "実行すると、ここに結果が表示されます。") {
+  output.textContent = message;
+  output.classList.remove("error");
+  $("plots").replaceChildren();
+}
+
+function setCode(value) {
+  code.value = value;
+  code.scrollTop = 0;
+  code.scrollLeft = 0;
+  updateLines();
+}
+
+function updateLines() {
+  $("lines").textContent = code.value.split("\n").map((_, i) => i + 1).join("\n");
+  $("lines").scrollTop = code.scrollTop;
+}
+
+function replaceCode(value) {
+  setCode(value);
+  state.drafts[selected] = value;
+  save();
+}
+
+function select(index, scroll = true) {
+  selected = index;
+  state.selected = index;
+  save();
+  const {chapter, group, data} = lessons[index];
+  const [label, title, subtitle, objective, first, second, exercise, hint, sample] = data;
+  $("breadcrumb").textContent = `レッスン  /  ${group}  /  ${label}`;
+  $("chapter").textContent = `ステップ ${chapter + 1}  /  ${group}`;
+  $("title").textContent = title;
+  $("subtitle").textContent = subtitle;
+  $("objective").textContent = objective;
+  $("explanation").innerHTML = `<p>${first}</p><p>${second}</p>`;
+  $("exercise").textContent = exercise;
+  $("hint").textContent = hint;
+  $("hint-box").open = false;
+  setCode(state.drafts[index] ?? sample);
+  $("previous").disabled = index === 0;
+  $("next").hidden = index === lessons.length - 1;
+  document.querySelector(".sidebar").classList.remove("open");
+  $("menu").setAttribute("aria-expanded", "false");
+  clearOutput(active?.lesson === selected ? "実行中…" : undefined);
+  renderNav();
+  if (scroll) window.scrollTo(0, 0);
+}
+
+function finish(message, failed = false) {
+  clearTimeout(timer);
+  if (active?.lesson === selected && message) {
+    if (output.textContent === "実行中…" || output.textContent.startsWith("Python を準備")) output.textContent = "";
+    output.textContent += (output.textContent ? "\n" : "") + message;
+    output.classList.toggle("error", failed);
+  }
+  active = null;
+  run.textContent = "▶ 実行";
+}
+
+function startWorker() {
+  const instance = new Worker("python-worker.js");
+  instance.onmessage = ({data}) => {
+    if (worker !== instance || !active) return;
+    if (data.type === "ready") {
+      if (active.lesson === selected) output.textContent = "実行中…";
+      return;
+    }
+    if (data.type === "done") {
+      finish(output.textContent === "実行中…" && !$("plots").children.length ? "実行が完了しました。表示には print() を使えます。" : "");
+      return;
+    }
+    if (data.type === "error") {
+      finish(data.text, true);
+      return;
+    }
+    if (active.lesson !== selected) return;
+    if (output.textContent === "実行中…") output.textContent = "";
+    if (data.type === "plot") {
+      const image = document.createElement("img");
+      image.alt = "Python が生成したグラフ";
+      image.src = "data:image/png;base64," + data.base64;
+      $("plots").append(image);
+    } else if (output.textContent.length < 30000) {
+      output.textContent += data.text.slice(0, 30000 - output.textContent.length) + "\n";
+      output.scrollTop = output.scrollHeight;
+    }
+  };
+  instance.onerror = () => {
+    if (worker !== instance) return;
+    instance.terminate();
+    worker = null;
+    finish("Python の実行環境を起動できませんでした。ページを再読み込みしてお試しください。", true);
+  };
+  return instance;
+}
+
+run.onclick = () => {
+  if (active) {
+    worker?.terminate();
+    worker = null;
+    finish("実行を停止しました。");
+    return;
+  }
+  active = {lesson: selected};
+  clearOutput(worker ? "実行中…" : "Python を準備中です。初回は少し時間がかかります。");
+  run.textContent = "■ 停止";
+  try {
+    worker ??= startWorker();
+    worker.postMessage({code: code.value});
+    timer = setTimeout(() => {
+      worker?.terminate();
+      worker = null;
+      finish("実行がタイムアウトしました。もう一度お試しください。", true);
+    }, 90000);
+  } catch {
+    finish("Python の実行環境を起動できませんでした。", true);
+  }
+};
+code.addEventListener("input", () => {
+  state.drafts[selected] = code.value;
+  updateLines();
+  save();
+});
+code.addEventListener("scroll", () => { $("lines").scrollTop = code.scrollTop; });
+code.addEventListener("keydown", event => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    run.click();
+  }
+});
+$("reset").onclick = () => replaceCode(lessons[selected].data[8]);
+$("starter").onclick = () => { replaceCode(lessons[selected].data[9]); code.focus(); };
+$("solution").onclick = () => { replaceCode(lessons[selected].data[10]); code.focus(); };
+$("clear").onclick = () => clearOutput(active?.lesson === selected ? "実行中…" : undefined);
+$("previous").onclick = () => select(selected - 1);
+$("next").onclick = () => select(selected + 1);
+$("home").onclick = () => select(0);
+$("complete").onclick = () => {
+  state.done = state.done.includes(selected) ? state.done.filter(index => index !== selected) : [...state.done, selected];
+  save();
+  renderNav();
+};
+$("menu").onclick = () => {
+  const open = document.querySelector(".sidebar").classList.toggle("open");
+  $("menu").setAttribute("aria-expanded", String(open));
+};
+
+const context = $("art").getContext("2d");
+context.strokeStyle = "#ffffff12";
+for (let x = 0; x < 560; x += 26) {
+  context.beginPath(); context.moveTo(x, 0); context.lineTo(x, 280); context.stroke();
+}
+for (let y = 0; y < 280; y += 26) {
+  context.beginPath(); context.moveTo(0, y); context.lineTo(560, y); context.stroke();
+}
+context.strokeStyle = "#a991ed66";
+context.beginPath(); context.moveTo(0, 228); context.lineTo(560, 228);
+context.moveTo(312, 0); context.lineTo(312, 280); context.stroke();
+const height = x => 225 - (x - 312) ** 2 / 160;
+const gradient = context.createLinearGradient(0, 50, 0, 228);
+gradient.addColorStop(0, "#a068fc66");
+gradient.addColorStop(1, "#a068fc0d");
+context.beginPath();
+context.moveTo(0, 228);
+for (let x = 0; x <= 560; x += 2) context.lineTo(x, height(x));
+context.lineTo(560, 228);
+context.closePath();
+context.fillStyle = gradient;
+context.fill();
+context.beginPath();
+context.moveTo(0, height(0));
+for (let x = 2; x <= 560; x += 2) context.lineTo(x, height(x));
+context.strokeStyle = "#bf9cff";
+context.lineWidth = 3;
+context.stroke();
+context.fillStyle = "#e1cfff";
+context.beginPath(); context.arc(458, height(458), 5, 0, Math.PI * 2); context.fill();
+select(selected, false);

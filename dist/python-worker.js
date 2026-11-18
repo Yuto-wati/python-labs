@@ -1,0 +1,62 @@
+const runtimeURL = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+let runtime;
+let loaded;
+
+async function initialize() {
+  importScripts(runtimeURL + "pyodide.js");
+  return loadPyodide({indexURL: runtimeURL});
+}
+
+self.onmessage = async ({data}) => {
+  let scope;
+  try {
+    loaded ??= initialize();
+    try {
+      runtime = await loaded;
+    } catch (error) {
+      loaded = null;
+      throw new Error("Python の読み込みに失敗しました。ネットワーク接続を確認して再実行してください。", {cause: error});
+    }
+    await runtime.loadPackagesFromImports(data.code);
+    runtime.setStdout({batched: text => postMessage({type: "stdout", text})});
+    runtime.setStderr({batched: text => postMessage({type: "stderr", text})});
+    scope = runtime.toPy({__name__: "__main__"});
+    runtime.runPython(`
+import sys as _sys
+if "matplotlib" in _sys.modules:
+    import matplotlib as _mpl
+    _mpl.use("Agg")
+`, {globals: scope});
+    postMessage({type: "ready"});
+    await runtime.runPythonAsync(data.code, {globals: scope});
+    const plots = runtime.runPython(`
+import sys
+def _collect():
+    images = []
+    if "matplotlib.pyplot" in sys.modules:
+        import matplotlib.pyplot as plt
+        from io import BytesIO
+        from base64 import b64encode
+        try:
+            for number in plt.get_fignums():
+                buffer = BytesIO()
+                plt.figure(number).savefig(buffer, format="png", dpi=110)
+                images.append(b64encode(buffer.getvalue()).decode())
+        finally:
+            plt.close("all")
+    return images
+_collect()
+`);
+    try {
+      for (const base64 of plots.toJs()) postMessage({type: "plot", base64});
+    } finally {
+      plots.destroy();
+    }
+    postMessage({type: "done"});
+  } catch (error) {
+    if (runtime) runtime.runPython('import sys\nif "matplotlib.pyplot" in sys.modules: sys.modules["matplotlib.pyplot"].close("all")');
+    postMessage({type: "error", text: error.message});
+  } finally {
+    scope?.destroy();
+  }
+};

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
+<title>Python Lab — Python の実習室</title>
+<link rel="stylesheet" href="style.css">
+<script src="lessons.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+<aside class="sidebar">
+  <button class="brand" id="home"><span class="brand-icon">&gt;_</span><span>Python Lab<small>Python の実習室</small></span></button>
+  <nav id="nav" aria-label="レッスン"></nav>
+  <div class="side-bottom"><span class="dot"></span> ブラウザで Python を実行</div>
+</aside>
+<main>
+  <header><button id="menu" aria-controls="nav" aria-expanded="false">☰ <span>レッスン</span></button><span id="breadcrumb"></span><div class="progress"><span id="count"></span><progress id="progress" value="0"></progress></div></header>
+  <div class="page">
+    <section class="hero">
+      <div><div class="eyebrow" id="chapter"></div><h1 id="title"></h1><p id="subtitle"></p></div>
+      <div class="art" aria-hidden="true"><canvas id="art" width="560" height="280"></canvas><span>f(x) = x²</span></div>
+    </section>
+    <div class="workspace">
+      <section class="lesson">
+        <div class="section-label"><span>▤</span> 解説</div>
+        <h2 id="objective"></h2><div id="explanation"></div>
+        <div class="exercise"><div class="section-label"><span>◇</span> 練習問題</div><p id="exercise"></p><details id="hint-box"><summary>ヒントを見る</summary><p id="hint"></p></details><button id="solution" class="secondary">解答例をエディタに入れる</button><button id="starter" class="secondary exercise-start">練習用コードを使う</button></div>
+      </section>
+      <section class="editor-card" aria-label="Python 実行環境">
+        <div class="editor-top"><div><span class="file-icon">▧</span> <span class="filename">main.py</span></div><div class="actions"><button id="reset" title="サンプルコードに戻す" aria-label="サンプルコードに戻す">↻</button><button id="run" class="primary">▶ 実行</button></div></div>
+        <div class="code-area"><pre id="lines" aria-hidden="true">1</pre><textarea id="code" aria-label="Python コード" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
+        <div class="output"><div class="output-head"><span>&gt;_ 出力</span><button id="clear">クリア</button></div><pre id="output" aria-live="polite"></pre><div id="plots"></div></div>
+      </section>
+    </div>
+    <footer><button id="previous" class="secondary">← 前のレッスン</button><div><button id="complete" class="secondary"></button><button id="next" class="primary">次のレッスン →</button></div></footer>
+  </div>
+</main>
+</body>
+</html>
