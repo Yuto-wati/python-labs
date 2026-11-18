@@ -68,3 +68,14 @@ button{-webkit-tap-highlight-color:transparent}
 .call-syntax ul{padding-left:20px}
 .call-syntax li{margin:6px 0;line-height:1.65}
 .coverage a code{text-decoration:underline;text-underline-offset:3px}
+.lesson-source a{color:#5238b5}
+.side-bottom a + a{border-top:1px solid var(--line)}
+#tutorial-files{background:#27223f;padding:10px 14px;color:#f3efff;font-size:13px}
+#tutorial-files summary{font-weight:700;cursor:pointer;line-height:1.8}
+#tutorial-files a{color:#e1d3ff;overflow-wrap:anywhere}
+#tutorial-files label{display:block;margin:8px 0 4px}
+#tutorial-files input{max-width:100%;font:inherit;color:inherit}
+#tutorial-files input::file-selector-button{padding:7px;font:inherit;border-radius:5px;border:0}
+#tutorial-files p{margin:7px 0;line-height:1.55}
+.tutorial-guide .unit-lessons{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 20px;padding-left:21px}
+.tutorial-guide a{color:#5238b5;text-underline-offset:3px}

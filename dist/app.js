@@ -7,9 +7,15 @@ const fundamentalsIds = [
 ];
 const newIds = new Map(fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]));
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
+const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const chapters = [
   {name: "基礎文法編", lessons: fundamentals},
   ...groups,
+  ...tutorialChapters.map(chapter => ({
+    name: "大気海洋演習 · " + chapter.name,
+    lessons: chapter.entries.map(entry => entry.data),
+    collapsible: true
+  })),
   ...callPracticeChapters.map(chapter => ({
     name: chapter.name,
     lessons: chapter.entries.map(entry => entry.data),
@@ -19,7 +25,8 @@ const chapters = [
 const lessons = chapters.flatMap((group, chapter) =>
   group.lessons.map(data => ({
     chapter, group: group.name, data,
-    id: legacyIds.get(data) ?? newIds.get(data) ?? callPractice.get(data).id,
+    id: legacyIds.get(data) ?? newIds.get(data) ?? tutorialEntries.get(data)?.id ?? callPractice.get(data).id,
+    files: tutorialEntries.get(data)?.files ?? [],
     fixture: callPractice.get(data)?.fixture ? callPracticeFixture : ""
   })));
 const key = "python-lab-v1";
@@ -37,6 +44,34 @@ let timer;
 const code = $("code");
 const output = $("output");
 const run = $("run");
+const fileInput = $("tutorial-upload");
+
+function renderTutorialFiles(paths) {
+  $("tutorial-files").hidden = !paths.length;
+  $("tutorial-files").open = false;
+  fileInput.value = "";
+  $("tutorial-file-status").textContent = "";
+  $("tutorial-downloads").replaceChildren(...paths.map(path => {
+    const entry = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = tutorialBase + path;
+    link.textContent = path.split("/").at(-1);
+    entry.append(link);
+    return entry;
+  }));
+}
+
+fileInput.onchange = () => {
+  const files = [...fileInput.files];
+  const expected = lessons[selected].files.map(path => path.split("/").at(-1));
+  const invalidName = files.some(file => !expected.includes(file.name));
+  const invalidSize = files.reduce((size, file) => size + file.size, 0) > 32 * 1024 * 1024;
+  if (invalidName || invalidSize) fileInput.value = "";
+  $("tutorial-file-status").textContent = invalidName
+    ? "一覧にあるファイル名と同じファイルを選んでください。"
+    : invalidSize ? "合計32 MB以下のファイルを選んでください。"
+    : files.length ? `${files.length}件を選択しました。` : "模擬データで実行します。";
+};
 const mobileRun = $("mobile-run");
 const smallScreen = window.matchMedia("(max-width: 700px)");
 const paneButtons = [...document.querySelectorAll("[data-pane]")];
@@ -153,6 +188,7 @@ function select(index, scroll = true) {
   $("hint").textContent = hint;
   $("hint-box").open = false;
   setCode(state.drafts[lessons[index].id] ?? sample);
+  renderTutorialFiles(lessons[index].files);
   $("previous").disabled = index === 0;
   $("next").hidden = index === lessons.length - 1;
   document.querySelector(".sidebar").classList.remove("open");
@@ -175,7 +211,7 @@ function finish(message, failed = false) {
 }
 
 function startWorker() {
-  const instance = new Worker("python-worker.js?v=2");
+  const instance = new Worker("python-worker.js?v=3");
   instance.onmessage = ({data}) => {
     if (worker !== instance || !active) return;
     if (data.type === "ready") {
@@ -211,14 +247,18 @@ function startWorker() {
   return instance;
 }
 
-run.onclick = () => {
+run.onclick = async () => {
   if (active) {
     worker?.terminate();
     worker = null;
     finish("実行を停止しました。");
     return;
   }
-  active = {lesson: selected};
+  const execution = {lesson: selected};
+  const source = code.value;
+  const fixture = lessons[selected].fixture;
+  const selectedFiles = [...fileInput.files];
+  active = execution;
   clearOutput(worker ? "実行中…" : "Python を準備中です。初回は少し時間がかかります。");
   setRunLabel(true);
   if (smallScreen.matches) {
@@ -226,15 +266,19 @@ run.onclick = () => {
     showPane("result");
   }
   try {
+    const files = selectedFiles.length
+      ? await Promise.all(selectedFiles.map(async file => ({name:file.name, bytes:await file.arrayBuffer()})))
+      : [];
+    if (active !== execution) return;
     worker ??= startWorker();
-    worker.postMessage({code: code.value, fixture: lessons[selected].fixture});
+    worker.postMessage({code:source, fixture, files}, files.map(file => file.bytes));
     timer = setTimeout(() => {
       worker?.terminate();
       worker = null;
       finish("実行がタイムアウトしました。もう一度お試しください。", true);
     }, 90000);
   } catch {
-    finish("Python の実行環境を起動できませんでした。", true);
+    if (active === execution) finish("Python の実行環境を起動できないか、選択ファイルを読み込めませんでした。", true);
   }
 };
 code.addEventListener("input", () => {

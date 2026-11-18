@@ -4,14 +4,14 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=4">
-<script src="lessons.js?v=3" defer></script><script src="fundamentals.js" defer></script><script src="call-practice.js" defer></script><script src="app.js?v=4" defer></script>
+<link rel="stylesheet" href="style.css?v=5">
+<script src="lessons.js?v=3" defer></script><script src="fundamentals.js" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=1" defer></script><script src="app.js?v=5" defer></script>
 </head>
 <body>
 <aside class="sidebar">
   <button class="brand" id="home"><span class="brand-icon">&gt;_</span><span>Python Lab<small>Python の実習室</small></span></button>
   <nav id="nav" aria-label="レッスン"></nav>
-  <div class="side-bottom"><a href="coverage.html">関数・メソッドの練習一覧 →</a></div>
+  <div class="side-bottom"><a href="tutorial-guide.html">大気海洋データ処理演習 →</a><a href="coverage.html">関数・メソッドの練習一覧 →</a></div>
 </aside>
 <main>
   <header><button id="menu" aria-controls="nav" aria-expanded="false">☰ <span>レッスン</span></button><span id="breadcrumb"></span><div class="progress"><span id="count"></span><progress id="progress" value="0"></progress></div></header>
@@ -29,6 +29,14 @@
       <section class="editor-card" aria-label="Python 実行環境">
         <div id="code-panel">
           <p id="practice-reminder"></p>
+          <details id="tutorial-files" hidden>
+            <summary>原典の観測データを使う</summary>
+            <p>下のファイルをダウンロードして選択できます。選択しなければ模擬データで実行します。</p>
+            <ul id="tutorial-downloads"></ul>
+            <label for="tutorial-upload">観測ファイルを選択</label>
+            <input type="file" id="tutorial-upload" multiple accept=".csv,.nc,.npz" aria-describedby="tutorial-file-status">
+            <p id="tutorial-file-status" role="status"></p>
+          </details>
         <div class="editor-top"><div><span class="file-icon">▧</span> <span class="filename">main.py</span></div><div class="actions"><button id="download" aria-label="Python ファイルを保存" title="Python ファイルを保存">↓ .py</button><button id="reset" title="サンプルコードに戻す" aria-label="サンプルコードに戻す">↻</button><button id="run" class="primary">▶ 実行</button></div></div>
         <div id="editor-tools"><button id="indent">＋ インデント</button><button id="outdent">− インデント</button></div>
           <div id="symbols" aria-label="Python の記号入力">

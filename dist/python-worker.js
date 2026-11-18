@@ -1,6 +1,25 @@
 const runtimeURL = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
 let runtime;
 let loaded;
+let inputPaths = [];
+
+function copyInputFiles(files) {
+  const fs = runtime.FS;
+  for (const path of inputPaths) {
+    if (fs.analyzePath(path).exists) fs.unlink(path);
+  }
+  inputPaths = [];
+  if (!files?.length) return;
+  const folder = fs.cwd().replace(/\/$/, "") + "/tutorial_input";
+  fs.mkdirTree(folder);
+  for (const {name, bytes} of files) {
+    if (!/^[A-Za-z0-9_]+\.(csv|nc|npz)$/.test(name)) throw new Error("ファイル名を確認してください。");
+    const path = folder + "/" + name;
+    fs.writeFile(path, new Uint8Array(bytes));
+    inputPaths.push(path);
+  }
+}
+
 
 async function initialize() {
   importScripts(runtimeURL + "pyodide.js");
@@ -17,6 +36,7 @@ self.onmessage = async ({data}) => {
       loaded = null;
       throw new Error("Python の読み込みに失敗しました。ネットワーク接続を確認して再実行してください。", {cause: error});
     }
+    copyInputFiles(data.files);
     runtime.setStdout({batched: text => postMessage({type: "stdout", text})});
     runtime.setStderr({batched: text => postMessage({type: "stderr", text})});
     const imports = [data.fixture, data.code].filter(Boolean).join("\n\n");
