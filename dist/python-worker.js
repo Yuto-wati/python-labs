@@ -19,7 +19,8 @@ self.onmessage = async ({data}) => {
     }
     runtime.setStdout({batched: text => postMessage({type: "stdout", text})});
     runtime.setStderr({batched: text => postMessage({type: "stderr", text})});
-    await runtime.loadPackagesFromImports(data.code, {messageCallback() {}});
+    const imports = [data.fixture, data.code].filter(Boolean).join("\n\n");
+    await runtime.loadPackagesFromImports(imports, {messageCallback() {}});
     scope = runtime.toPy({__name__: "__main__"});
     if (runtime.loadedPackages.matplotlib) scope.set("_python_lab_matplotlib", true);
     runtime.runPython(`
@@ -29,6 +30,7 @@ if "_python_lab_matplotlib" in globals() or "matplotlib" in _sys.modules:
     _mpl.use("Agg")
 `, {globals: scope});
     postMessage({type: "ready"});
+    if (data.fixture) runtime.runPython(data.fixture, {globals: scope});
     await runtime.runPythonAsync(data.code, {globals: scope});
     const plots = runtime.runPython(`
 import sys

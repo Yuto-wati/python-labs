@@ -6,17 +6,31 @@ const fundamentalsIds = [
   "sorting", "exceptions", "imports", "files", "contexts", "indexing", "project"
 ];
 const newIds = new Map(fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]));
-const chapters = [{name: "基礎文法編", lessons: fundamentals}, ...groups];
+const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
+const chapters = [
+  {name: "基礎文法編", lessons: fundamentals},
+  ...groups,
+  ...callPracticeChapters.map(chapter => ({
+    name: chapter.name,
+    lessons: chapter.entries.map(entry => entry.data),
+    collapsible: true
+  }))
+];
 const lessons = chapters.flatMap((group, chapter) =>
   group.lessons.map(data => ({
-    chapter, group: group.name, data, id: legacyIds.get(data) ?? newIds.get(data)
+    chapter, group: group.name, data,
+    id: legacyIds.get(data) ?? newIds.get(data) ?? callPractice.get(data).id,
+    fixture: callPractice.get(data)?.fixture ? callPracticeFixture : ""
   })));
 const key = "python-lab-v1";
 let state;
 try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {}; }
 state.done ??= [];
 state.drafts ??= {};
-let selected = Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
+const requestedLesson = new URLSearchParams(location.search).get("lesson");
+const requestedIndex = lessons.findIndex(lesson => lesson.id === requestedLesson);
+let selected = requestedIndex >= 0 ? requestedIndex : Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
+if (requestedIndex >= 0) history.replaceState(null, "", location.pathname);
 let worker;
 let active = null;
 let timer;
@@ -62,10 +76,11 @@ function save() {
 function renderNav() {
   let index = 0;
   $("nav").replaceChildren(...chapters.map((group, chapter) => {
-    const section = document.createElement("section");
+    const section = document.createElement(group.collapsible ? "details" : "section");
     section.className = "nav-group";
-    const heading = document.createElement("h2");
-    heading.textContent = `0${chapter + 1} / ${group.name}`;
+    if (group.collapsible) section.open = lessons[selected].chapter === chapter;
+    const heading = document.createElement(group.collapsible ? "summary" : "h2");
+    heading.textContent = `${String(chapter + 1).padStart(2, "0")} / ${group.name}`;
     section.append(heading);
     for (const lesson of group.lessons) {
       const position = index++;
@@ -160,7 +175,7 @@ function finish(message, failed = false) {
 }
 
 function startWorker() {
-  const instance = new Worker("python-worker.js");
+  const instance = new Worker("python-worker.js?v=2");
   instance.onmessage = ({data}) => {
     if (worker !== instance || !active) return;
     if (data.type === "ready") {
@@ -212,7 +227,7 @@ run.onclick = () => {
   }
   try {
     worker ??= startWorker();
-    worker.postMessage({code: code.value});
+    worker.postMessage({code: code.value, fixture: lessons[selected].fixture});
     timer = setTimeout(() => {
       worker?.terminate();
       worker = null;
@@ -282,7 +297,8 @@ for (const button of [$("indent"), $("outdent")]) {
 $("indent").onclick = () => changeIndent();
 $("outdent").onclick = () => changeIndent(true);
 $("download").onclick = () => {
-  const url = URL.createObjectURL(new Blob([code.value], {type: "text/x-python;charset=utf-8"}));
+  const source = [lessons[selected].fixture, code.value].filter(Boolean).join("\n\n");
+  const url = URL.createObjectURL(new Blob([source], {type: "text/x-python;charset=utf-8"}));
   const link = document.createElement("a");
   link.href = url;
   link.download = `python-lab-${lessons[selected].id}.py`;

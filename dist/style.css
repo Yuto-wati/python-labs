@@ -60,3 +60,11 @@ button{-webkit-tap-highlight-color:transparent}
 .coverage summary{cursor:pointer;font-weight:700;color:#5238b5}
 .coverage .calls{display:flex;flex-wrap:wrap;gap:7px;padding:0;list-style:none}
 .coverage code{overflow-wrap:anywhere;background:#f1edfc;color:#4d368a;padding:2px 5px;border-radius:4px}
+.nav-group summary{cursor:pointer;margin:0 9px 8px;color:var(--muted);font-size:11px;font-weight:700}
+.nav-item,.hero h1,.call-syntax code{overflow-wrap:anywhere}
+.nav-number{flex:none}
+.call-syntax{font-size:13px;color:#4e35b1}
+.call-syntax summary{cursor:pointer;font-weight:700}
+.call-syntax ul{padding-left:20px}
+.call-syntax li{margin:6px 0;line-height:1.65}
+.coverage a code{text-decoration:underline;text-underline-offset:3px}
