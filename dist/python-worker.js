@@ -4,7 +4,7 @@ let loaded;
 
 async function initialize() {
   importScripts(runtimeURL + "pyodide.js");
-  return loadPyodide({indexURL: runtimeURL});
+  return loadPyodide({indexURL: runtimeURL, env: {MPLBACKEND: "Agg"}});
 }
 
 self.onmessage = async ({data}) => {
@@ -17,13 +17,14 @@ self.onmessage = async ({data}) => {
       loaded = null;
       throw new Error("Python の読み込みに失敗しました。ネットワーク接続を確認して再実行してください。", {cause: error});
     }
-    await runtime.loadPackagesFromImports(data.code);
     runtime.setStdout({batched: text => postMessage({type: "stdout", text})});
     runtime.setStderr({batched: text => postMessage({type: "stderr", text})});
+    await runtime.loadPackagesFromImports(data.code, {messageCallback() {}});
     scope = runtime.toPy({__name__: "__main__"});
+    if (runtime.loadedPackages.matplotlib) scope.set("_python_lab_matplotlib", true);
     runtime.runPython(`
 import sys as _sys
-if "matplotlib" in _sys.modules:
+if "_python_lab_matplotlib" in globals() or "matplotlib" in _sys.modules:
     import matplotlib as _mpl
     _mpl.use("Agg")
 `, {globals: scope});
@@ -54,7 +55,9 @@ _collect()
     }
     postMessage({type: "done"});
   } catch (error) {
-    if (runtime) runtime.runPython('import sys\nif "matplotlib.pyplot" in sys.modules: sys.modules["matplotlib.pyplot"].close("all")');
+    try {
+      runtime?.runPython('import sys\nif "matplotlib.pyplot" in sys.modules: sys.modules["matplotlib.pyplot"].close("all")');
+    } catch {}
     postMessage({type: "error", text: error.message});
   } finally {
     scope?.destroy();
