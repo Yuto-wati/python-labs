@@ -186,6 +186,31 @@ code.addEventListener("keydown", event => {
     run.click();
   }
 });
+function changeIndent(remove = false) {
+  const start = code.selectionStart;
+  const end = code.selectionEnd;
+  const lineStart = code.value.slice(0, start).lastIndexOf("\n") + 1;
+  let delta = 4;
+  if (remove) {
+    delta = -code.value.slice(lineStart).match(/^ {0,4}/)[0].length;
+    code.setRangeText("", lineStart, lineStart - delta);
+  } else {
+    code.setRangeText("    ", lineStart, lineStart);
+  }
+  code.focus();
+  code.setSelectionRange(Math.max(lineStart, start + delta), Math.max(lineStart, end + delta));
+  code.dispatchEvent(new Event("input"));
+}
+$("indent").onclick = () => changeIndent();
+$("outdent").onclick = () => changeIndent(true);
+$("download").onclick = () => {
+  const url = URL.createObjectURL(new Blob([code.value], {type: "text/x-python;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `python-lab-${selected + 1}.py`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
 $("reset").onclick = () => replaceCode(lessons[selected].data[8]);
 $("starter").onclick = () => { replaceCode(lessons[selected].data[9]); code.focus(); };
 $("solution").onclick = () => { replaceCode(lessons[selected].data[10]); code.focus(); };

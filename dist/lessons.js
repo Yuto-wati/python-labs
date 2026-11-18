@@ -70,3 +70,315 @@ const groups = [
      "from math import pi\nfrom scipy.integrate import quad\nvalue, error = quad(lambda x: 1 / (1 + x**2), 0, 1)\nprint(value)\nprint('π / 4 との差:', abs(value - pi / 4))"]
   ]}
 ];
+
+groups.push({name: "海洋データ解析", lessons: []}, {name: "自力で組み立てる", lessons: []});
+
+function addPractice(group, data, setup, demonstration, task, solution) {
+  const join = body => [setup.trim(), body.trim()].filter(Boolean).join("\n\n");
+  groups[group].lessons.push([...data, join(demonstration), join(task), join(solution)]);
+}
+
+addPractice(3, [
+  "ファイルと時刻", "データを時刻順に読む", "出力ファイルの一覧から解析対象を取り出しましょう。", "Path・辞書・sorted",
+  "<code>Path.glob()</code> で候補を探し、<code>path.suffix</code> から時刻を取り出します。辞書に時刻とファイル名を保存すると、同じ時刻に出力された別の変数を照合できます。",
+  "<code>sorted()</code> で時刻順に並べます。数値の時刻には <code>int()</code> を使い、文字列としての順序と混同しないようにします。",
+  "S と V の両方が存在する時刻だけを表示しましょう。", "それぞれの辞書のキーを set() に変換し、& で共通部分を取ります。"
+], `
+from pathlib import Path
+
+root = Path("demo_files")
+root.mkdir(exist_ok=True)
+for name in ["S.1", "S.10", "V.10", "V.2"]:
+    (root / name).touch()
+
+def index_files(variable):
+    return {int(p.suffix[1:]): p for p in root.glob(f"{variable}.*")}
+`, `
+salinity = index_files("S")
+for time in sorted(salinity):
+    print(time, salinity[time])
+`, `
+salinity = index_files("S")
+velocity = index_files("V")
+# 共通の時刻を表示する
+`, `
+salinity = index_files("S")
+velocity = index_files("V")
+print(sorted(set(salinity) & set(velocity)))
+`);
+
+addPractice(3, [
+  "3次元配列と断面", "3次元格子から断面を取る", "配列の軸と物理座標の対応を確認しましょう。", "shape・reshape・memmap",
+  "この教材では <code>(z, y, x)</code> の順で配列を持ちます。<code>field[0, :, :]</code> は表層の平面、<code>field[:, 1, :]</code> は y の添字を1に固定した鉛直断面です。",
+  "<code>np.memmap()</code> はバイナリを配列のように扱います。実データを読むには、型・バイト順・軸順・形状を出力仕様と照合します。",
+  "y の添字が1の断面を取り、形状と値を確認しましょう。", "第2軸だけを整数にすると、残る軸は z と x の順になります。"
+], `
+import numpy as np
+
+shape = (2, 3, 4)
+np.arange(24, dtype="<f4").tofile("grid.bin")
+field = np.memmap("grid.bin", dtype="<f4", mode="r", shape=shape)
+`, `
+plane = field[0, :, :]
+print(plane.shape)
+print(plane)
+`, `
+# y = 1 の断面を取り出す
+`, `
+section = field[:, 1, :]
+print(section.shape)
+print(section)
+`);
+
+addPractice(3, [
+  "欠損と水域マスク", "有効な点だけ集計する", "陸域や欠損値を除いて、集計結果を確かめましょう。", "np.isfinite とブール配列",
+  "<code>np.isfinite()</code> は有限値の場所を True にします。水域マスクと <code>&amp;</code> で組み合わせると、両方を満たす値を取り出せます。",
+  "有効点がゼロのときは集計できません。件数を先に確認し、ゼロなら欠損として出力します。",
+  "有効な点の最小値・最大値を表示しましょう。", "values.size を確認してから min() と max() を呼びます。"
+], `
+import numpy as np
+
+ssh = np.array([[0.04, np.nan], [-0.03, 99.]])
+wet = np.array([[True, True], [True, False]])
+valid = wet & np.isfinite(ssh)
+values = ssh[valid]
+`, `
+print("有効点:", values.size)
+print("平均:", values.mean() if values.size else np.nan)
+`, `
+# 有効点があれば最小値と最大値を出す
+`, `
+if values.size:
+    print(values.min(), values.max())
+else:
+    print(np.nan, np.nan)
+`);
+
+addPractice(3, [
+  "平面図・等値線", "塩分の分布を描く", "2次元の値を色で表示し、等値線を重ねましょう。", "pcolormesh と contour",
+  "<code>pcolormesh()</code> は格子上の値を色で表示します。<code>contour()</code> は同じ値を結ぶ線を描きます。",
+  "比較する図は <code>vmin</code> と <code>vmax</code> を揃えます。座標の単位、色が示す量、海岸などのマスクも確認しましょう。",
+  "図に塩分32と33の等値線を重ねましょう。", "ax.contour(x, y, salinity, levels=[32, 33]) を使います。"
+], `
+import numpy as np
+import matplotlib.pyplot as plt
+
+x, y = np.arange(6), np.arange(5)
+salinity = 29 + 0.6*x[None, :] + 0.5*y[:, None]
+fig, ax = plt.subplots()
+mesh = ax.pcolormesh(x, y, salinity, vmin=29, vmax=35, shading="auto")
+fig.colorbar(mesh, ax=ax, label="Salinity (psu)")
+ax.set(xlabel="x (m)", ylabel="y (m)")
+`, `
+plt.show()
+`, `
+# 等値線を追加してから図を表示する
+`, `
+lines = ax.contour(x, y, salinity, levels=[32, 33], colors="white")
+ax.clabel(lines)
+plt.show()
+`);
+
+addPractice(3, [
+  "塩分の鉛直差分", "測定点から勾配を求める", "間隔の異なる深さで、塩分の鉛直勾配を計算しましょう。", "np.diff とブロードキャスト",
+  "隣接点の差を座標差で割ると、その区間の勾配が得られます。結果の座標には隣接点の中点を使います。z を上向き正とするので、深くなるほど塩分が増える場合の勾配は負になります。",
+  "2次元断面の軸順が <code>(z, x)</code> なら <code>np.diff(section, axis=0)</code> が鉛直差分です。<code>dz[:, None]</code> は各区間の dz を x 方向に適用します。",
+  "2列の塩分断面を鉛直方向に差分し、勾配と中点を表示しましょう。", "section の形は (3, 2)、勾配の形は (2, 2) になります。"
+], `
+import numpy as np
+
+z = np.array([0., -2., -5.])
+section = np.array([[30., 31.], [32., 32.], [35., 34.]])
+`, `
+print(np.diff(section[:, 0]) / np.diff(z))
+`, `
+# 断面全体の勾配と、勾配を配置する z の中点を計算する
+`, `
+dz = np.diff(z)
+gradient = np.diff(section, axis=0) / dz[:, None]
+midpoints = (z[:-1] + z[1:]) / 2
+print(gradient)
+print(midpoints)
+`);
+
+addPractice(3, [
+  "河口流量と面積加重", "流速を断面で積分する", "格子セルの流速と面積から、流量を求めましょう。", "Q = Σ(V × ΔA)",
+  "各セルの断面積 ΔA に断面に垂直な流速 V を掛け、和を取ります。V が m/s、面積が m² なら流量 Q は m³/s です。符号は選んだ流向に従います。",
+  "有効なセルの面積の和で流量を割ると、面積加重平均の流速になります。実データでは格子位置や水域マスクも照合します。",
+  "有効な断面での面積加重平均流速を表示しましょう。", "flow を area[valid].sum() で割ります。"
+], `
+import numpy as np
+
+velocity = np.array([[0.5, -0.1], [0.3, np.nan]])
+area = np.array([[2., 4.], [3., 6.]])
+valid = np.isfinite(velocity) & (area > 0)
+flow = np.sum(velocity[valid] * area[valid])
+`, `
+print("流量 (m³/s):", flow)
+`, `
+# 面積が正の場合は面積加重平均を表示する
+`, `
+wet_area = area[valid].sum()
+print("平均流速 (m/s):", flow / wet_area if wet_area else np.nan)
+`);
+
+addPractice(3, [
+  "リチャードソン数", "安全に比を計算する", "浮力振動数の二乗とシアの二乗から Ri を求めましょう。", "np.divide の where と out",
+  "勾配リチャードソン数は <code>Ri = N² / S²</code> です。添付の解析では BFREQ2 と SFREQ2 の時刻と格子位置を対応させます。",
+  "分母がゼロや閾値以下の場所は欠損とします。<code>np.divide(..., out=ri, where=valid)</code> は有効な場所だけ計算し、ほかは <code>ri</code> の初期値を保持します。",
+  "Ri が有限かつ 0.25 未満の点数を表示しましょう。", "比較結果はブール配列です。np.count_nonzero() で True の数を数えられます。"
+], `
+import numpy as np
+
+n2 = np.array([0.002, 0.004, -0.001, np.nan])
+s2 = np.array([0.01, 0, 0.02, 0.01])
+valid = np.isfinite(n2) & np.isfinite(s2) & (s2 > 1e-12)
+ri = np.full(n2.shape, np.nan)
+np.divide(n2, s2, out=ri, where=valid)
+`, `
+print(ri)
+`, `
+# 有限で 0.25 未満の点数を表示する
+`, `
+print(np.count_nonzero(np.isfinite(ri) & (ri < 0.25)))
+`);
+
+addPractice(3, [
+  "時系列と保存", "時刻ごとに処理して保存する", "乱流データや海面変位の集計をファイルに残しましょう。", "ファイルを1つずつ処理する",
+  "長い時系列は、各時刻を順に読んで集計し、大きな配列を蓄積せずに処理できます。<code>csv.DictWriter</code> は列名と値の辞書からCSVを書き出します。",
+  "配列は <code>np.save()</code>、図は <code>fig.savefig()</code> で保存できます。連続描画では保存後に <code>plt.close(fig)</code> を呼ぶと図を解放できます。",
+  "各時刻の最大値を max 列へ追加しましょう。", "列名のリストと writerow() の辞書の両方に max を追加します。"
+], `
+from pathlib import Path
+import csv
+import numpy as np
+
+root = Path("tke_demo")
+root.mkdir(exist_ok=True)
+for time in range(3):
+    np.save(root / f"{time:03}.npy", np.array([0.001, 0.002 + time / 1000]))
+
+def summarize(fields, calculate):
+    with open(root / "summary.csv", "w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=["time"] + fields)
+        writer.writeheader()
+        for path in sorted(root.glob("*.npy")):
+            field = np.load(path)
+            writer.writerow({"time": int(path.stem), **calculate(field)})
+`, `
+summarize(["mean"], lambda field: {"mean": field.mean()})
+print((root / "summary.csv").read_text())
+`, `
+# 平均と最大値を集計したCSVを作る
+`, `
+summarize(["mean", "max"], lambda field: {"mean": field.mean(), "max": field.max()})
+print((root / "summary.csv").read_text())
+`);
+
+const projectSetup = `
+from pathlib import Path
+import csv
+import numpy as np
+import matplotlib.pyplot as plt
+
+# 模擬出力を生成する。shape は (z, y, x)。
+root = Path("ocean_demo")
+root.mkdir(exist_ok=True)
+z = np.array([0., -2., -5.])
+shape = (3, 2, 4)
+wet = np.ones(shape, dtype=bool)
+wet[-1, :, 0] = False
+for time in (0, 10, 20):
+    s = 30 - z[:, None, None] * 0.5 + np.zeros(shape) + time * 0.01
+    v = np.full(shape, 0.2 + time * 0.01)
+    v[0, 0, 1] = np.nan
+    s.astype("<f4").tofile(root / f"S.{time:03}.bin")
+    v.astype("<f4").tofile(root / f"V.{time:03}.bin")
+`;
+addPractice(4, [
+  "総合課題 · 模擬解析", "解析をゼロから組み立てる", "流速と塩分の模擬出力から、時系列の解析結果を作りましょう。", "仕様を分解し、検算する",
+  "ファイル名 <code>S.000.bin</code> と <code>V.000.bin</code> の中央部分が時刻です。両変数の共通時刻を見つけ、同じ時刻のデータを読みます。y = 0 の断面を取り、陸域・非有限値を除外します。",
+  "横幅2 m、層厚 [1, 2, 3] m で各セルの面積を計算します。流量・塩分勾配の有効点数を時刻ごとに集計し、CSVと断面図を保存します。時刻0の流量は 8.0 m³/s、勾配の有効点は7点です。",
+  "模擬データ生成部分だけを残し、読み込み・計算・描画・保存を自分で関数に分けて実装しましょう。流量と勾配件数を検算し、NaNを増やした場合も確認しましょう。",
+  "① 時刻→パスの辞書を作る。② memmap で読み込む。③ mask と diff で計算する。④ CSV、PNGを書き、全時刻の共通色範囲を設定する。"
+], projectSetup, `
+print("模擬ファイル:")
+for path in sorted(root.glob("*.bin")):
+    print(path.name)
+`, `
+# ここから自分で設計する
+# 1. 共通の時刻を探す
+# 2. y = 0 の断面を読み込む
+# 3. 流量と塩分勾配を計算する
+# 4. 集計 CSV と断面 PNG を保存する
+`, `
+def index_files(name):
+    return {int(p.name.split(".")[1]): p for p in root.glob(f"{name}.*.bin")}
+
+def read_section(path):
+    grid = np.memmap(path, dtype="<f4", mode="r", shape=shape)
+    return np.where(wet[:, 0, :], grid[:, 0, :], np.nan)
+
+def analyze(salinity, velocity):
+    area = np.broadcast_to(2 * np.array([1., 2., 3.])[:, None], velocity.shape)
+    usable = np.isfinite(velocity)
+    flow = np.sum(velocity[usable] * area[usable]) if usable.any() else np.nan
+    gradient = np.diff(salinity, axis=0) / np.diff(z)[:, None]
+    return flow, gradient
+
+def draw_section(time, gradient):
+    midpoints = (z[:-1] + z[1:]) / 2
+    fig, ax = plt.subplots()
+    mesh = ax.pcolormesh(2 * np.arange(shape[2]), midpoints, gradient,
+                         vmin=-1, vmax=0, shading="auto")
+    fig.colorbar(mesh, ax=ax, label="dS/dz (psu/m)")
+    ax.set(title=f"Salinity gradient at t={time}", xlabel="x (m)", ylabel="z (m)")
+    fig.savefig(root / f"section_{time:03}.png")
+    if time != 0:
+        plt.close(fig)
+
+s_files, v_files = index_files("S"), index_files("V")
+with open(root / "summary.csv", "w", newline="") as file:
+    writer = csv.writer(file)
+    writer.writerow(["time", "flow_m3_s", "valid_gradient"])
+    for time in sorted(s_files.keys() & v_files.keys()):
+        flow, gradient = analyze(read_section(s_files[time]), read_section(v_files[time]))
+        count = int(np.isfinite(gradient).sum())
+        writer.writerow([time, round(flow, 6), count])
+        draw_section(time, gradient)
+        if time == 0:
+            assert np.isclose(flow, 8.0)
+            assert count == 7
+print((root / "summary.csv").read_text())
+`);
+
+addPractice(4, [
+  "応用課題 · SSH・乱流・Ri", "別の変数へ解析を広げる", "処理を再利用し、変数が変わるときの仕様を整理しましょう。", "入力・計算・出力を分ける",
+  "SSH は <code>(y, x)</code> の2次元で、表層の水域マスクを使います。TKE・GLS・VISCT・DIFFT は変数ごとに出力時刻が違うことがあるので、分布と時系列は各変数の時刻で処理します。",
+  "Ri は BFREQ2 と SFREQ2 を同じ時刻・格子で照合します。変数の単位と出力形状を確認し、集計値を手計算できる小配列でテストしてから処理を広げましょう。",
+  "総合課題の構成を使い、SSHの時系列集計、乱流変数の最大値、Riの有効点数を出す処理をそれぞれ自作しましょう。ここでは少なくとも、SSHの集計関数を欠損あり・全点無効の両方で検算します。",
+  "SSH の最初のケースは、有効点2、平均0.01 m。全点無効なら有効点0、平均NaN。解答例はSSHの単体処理です。"
+], `
+import numpy as np
+
+ssh = np.array([[0.04, np.nan], [-0.02, 99.]])
+wet_surface = np.array([[True, True], [True, False]])
+`, `
+print("SSH と水域マスクの形:", ssh.shape, wet_surface.shape)
+`, `
+def summarize_ssh(field, wet):
+    # 有効点数と格子点平均を返す
+    raise NotImplementedError
+
+# 2種類のケースを検算する
+`, `
+def summarize_ssh(field, wet):
+    values = field[wet & np.isfinite(field)]
+    return values.size, values.mean() if values.size else np.nan
+
+count, mean = summarize_ssh(ssh, wet_surface)
+assert count == 2 and np.isclose(mean, 0.01)
+count_empty, mean_empty = summarize_ssh(ssh, np.zeros_like(wet_surface))
+assert count_empty == 0 and np.isnan(mean_empty)
+print("検算OK", count, mean, count_empty, mean_empty)
+`);
