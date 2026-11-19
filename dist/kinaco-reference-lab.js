@@ -133,6 +133,53 @@ else:
     print((inspect.getdoc(obj) or "実行環境に説明文がありません。")[:16000])`;
 }
 
+function validApiLessonName(name) {
+  return typeof name === "string" && name.length <= 180 &&
+    /^(?:pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
+}
+
+function createApiLesson(name, kind) {
+  const kindLabels = {method: "メソッド", function: "関数", class: "クラス", callable: "呼び出せるオブジェクト"};
+  kind = Object.hasOwn(kindLabels, kind) ? kind : "";
+  const type = kindLabels[kind] ?? "API";
+  const kinaco = name === "kinaco" || name.startsWith("kinaco.");
+  const lookup = name
+    .replace(/^numpy\./, "np.")
+    .replace(/^matplotlib\.pyplot\./, "plt.")
+    .replace(/^imageio\.v2\./, "imageio.")
+    .replace(/^(pathlib|contextlib|matplotlib\.colors|matplotlib\.ticker)\./, "");
+  const direct = kinaco ? undefined : callPracticeChapters.flatMap(chapter => chapter.entries)
+    .find(entry => entry.data[0] === lookup);
+  const instructions = {
+    method: "対象クラスのインスタンスを最小の入力で作り、このメソッドを呼び出してください。引数を変えて、戻り値と元のオブジェクトの変化を比べてください。",
+    function: "引数と戻り値を調べ、最小の入力と値を一つ変えた入力でこの関数を試してください。実行前に結果を予想します。",
+    class: "作成時の必須引数を調べ、最小のインスタンスを作ってください。使いたいメソッドを一つ選び、呼び出したときの結果を確認します。",
+    callable: "受け取る入力と出力を確認し、最小の呼び出しを書いてください。NumPyのufuncならスカラーと配列で結果の型や形を比較できます。"
+  };
+  const exercise = kinaco
+    ? "使っているKINACOと同じ環境で例題を実行し、引数と戻り値を調べてください。小さなコピーの実験データで呼び出しを試し、元データと結果を照合します。"
+    : direct?.data[6] ?? instructions[kind] ?? "対象の説明を読み、関数・クラス・属性のどれかを確認します。呼び出せるAPIなら最小の入力で実行し、属性なら値の型と意味を調べてください。";
+  const inspect = apiInspectionSource(name);
+  return {
+    id: "api:" + name,
+    apiLesson: {name, type: kind, hasSolution: Boolean(direct)},
+    fixture: direct?.fixture ? callPracticeFixture : "",
+    data: [
+      name, name, type + "のLesson", "使い方を調べ、自分で再現する",
+      kinaco ? "選択したKINACOソースで見つかった名前のLessonです。使用中の版で動作を確認してください。"
+        : direct ? "このAPIを使ったコードを実行し、練習用コードで同じ操作を再現します。"
+          : "エディタで実行し、APIの引数・戻り値・説明を確認します。",
+      kinaco ? "この演習のPython環境に実際のKINACOは含まれていません。コードを .py として保存し、インストール済みの環境で使えます。"
+        : "実行に使うライブラリの版と公式文書の版を照合してください。ファイルの変更やPythonの終了を行うAPIは、説明を読み、用途と影響を確認します。",
+      exercise,
+      direct?.data[7] ?? "必須の引数を一つずつ確認します。メソッドにはインスタンスが必要な場合があります。実行環境で利用できないときは、公式資料で導入バージョンを確認してください。",
+      direct?.data[8] ?? inspect,
+      direct?.data[9] ?? inspect + "\n\n# ここに最小の例を追記し、結果を print で確認する。",
+      direct?.data[10] ?? ""
+    ]
+  };
+}
+
 const inspectionData = [
   "APIを実行環境で調べる", "APIを実行環境で調べる", "Python APIリファレンス",
   "手元で使えるシグネチャや説明を確認する",

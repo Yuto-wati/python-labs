@@ -33,6 +33,8 @@ let page = 0;
 let result;
 let failure;
 let documents = new Map();
+let completedApis = new Set();
+try { completedApis = new Set(JSON.parse(localStorage.getItem("python-lab-v1"))?.done ?? []); } catch {}
 
 fetch("kinaco-api.json").then(response => response.json()).then(({items, origins}) => {
   documents = new Map(items.map(([name, , origin, path]) => [name, origins[origin] + path.replaceAll("~", name)]));
@@ -81,14 +83,12 @@ function renderInventory() {
     const code = document.createElement("code");
     code.textContent = name;
     item.append(code, " ", labels[type]);
-    if (library.value !== "kinaco") {
-      const inspect = document.createElement("a");
-      inspect.textContent = "Pythonで調べる";
-      inspect.setAttribute("aria-label", name + " をPythonで調べる");
-      inspect.className = "api-inspect";
-      inspect.href = "index.html?" + new URLSearchParams({lesson: "reference-inspect", api: name});
-      item.append(inspect);
-    }
+    const lesson = document.createElement("a");
+    lesson.textContent = completedApis.has("api:" + name) ? "Lessonを復習" : "Lessonを開く";
+    lesson.setAttribute("aria-label", name + " の" + lesson.textContent);
+    lesson.className = "api-inspect";
+    lesson.href = "index.html?" + new URLSearchParams({lesson: "api-lesson", api: name, kind: type});
+    item.append(lesson);
     if (documents.has(name)) {
       const link = document.createElement("a");
       link.textContent = "公式文書";

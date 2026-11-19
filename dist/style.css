@@ -150,6 +150,8 @@ button{-webkit-tap-highlight-color:transparent}
 #inventory-results{padding-left:1.2rem;overflow-wrap:anywhere}
 #inventory-results .api-inspect{min-height:44px}
 #inventory-skipped{overflow-wrap:anywhere}
+#api-lesson-links:not([hidden]){display:flex;flex-wrap:wrap;gap:0 14px}
+#api-lesson-links a:not([hidden]){display:inline-flex;align-items:center;min-height:44px;color:#4e35b1;font-size:.875rem;font-weight:700}
 @media(max-width:580px){.reference-table>div{grid-template-columns:1fr;gap:.2rem}}
 #tutorial-files{background:#27223f;padding:10px 14px;color:#f3efff;font-size:13px}
 #tutorial-files summary{font-weight:700;cursor:pointer;line-height:1.8}

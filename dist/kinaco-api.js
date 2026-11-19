@@ -7,6 +7,9 @@ async function loadApiIndex() {
   const next = document.getElementById("api-next");
   const pageSize = 40;
   let page = 0;
+  query.value = new URLSearchParams(location.search).get("q") ?? "";
+  let completedApis = new Set();
+  try { completedApis = new Set(JSON.parse(localStorage.getItem("python-lab-v1"))?.done ?? []); } catch {}
   try {
     const response = await fetch("kinaco-api.json");
     if (!response.ok) throw new Error("API index unavailable");
@@ -33,10 +36,10 @@ async function loadApiIndex() {
         const code = document.createElement("code");
         link.href = origins[origin] + path.replaceAll("~", name);
         link.setAttribute("aria-label", name + " の公式文書");
-        inspect.href = "index.html?" + new URLSearchParams({lesson: "reference-inspect", api: name});
+        inspect.href = "index.html?" + new URLSearchParams({lesson: "api-lesson", api: name});
         inspect.className = "api-inspect";
-        inspect.textContent = "Pythonで調べる";
-        inspect.setAttribute("aria-label", name + " をPythonで調べる");
+        inspect.textContent = completedApis.has("api:" + name) ? "Lessonを復習" : "Lessonを開く";
+        inspect.setAttribute("aria-label", name + " の" + inspect.textContent);
         code.textContent = name;
         link.append(code);
         item.append(link, inspect);

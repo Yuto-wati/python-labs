@@ -50,10 +50,19 @@ const requestedLesson = params.get("lesson");
 const api = params.get("api");
 if (requestedLesson === "reference-inspect" && api && api.length <= 160 &&
     /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(api)) state.referenceApi = api;
-const requestedIndex = lessons.findIndex(lesson => lesson.id === requestedLesson);
+const savedApi = typeof state.selected === "string" && state.selected.startsWith("api:") ? state.selected.slice(4) : "";
+const activeApi = requestedLesson === "api-lesson" ? api : requestedLesson === null ? savedApi : "";
+if (validApiLessonName(activeApi)) {
+  const group = "API別Lesson";
+  const lesson = createApiLesson(activeApi, requestedLesson === "api-lesson" ? params.get("kind") : state.apiLessonKind);
+  lessons.push({...lesson, chapter: chapters.length, group, files: []});
+  chapters.push({name: group, lessons: [lesson.data], collapsible: true});
+}
+const requestedId = requestedLesson === "api-lesson" && validApiLessonName(activeApi) ? "api:" + activeApi : requestedLesson;
+const requestedIndex = lessons.findIndex(lesson => lesson.id === requestedId);
 let selected = requestedIndex >= 0 ? requestedIndex : Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
 const kinacoLessons = lessons.filter(lesson => lesson.training);
-if (requestedIndex >= 0) history.replaceState(null, "", location.pathname);
+if (requestedIndex >= 0 && requestedLesson !== "api-lesson") history.replaceState(null, "", location.pathname);
 let worker;
 let active = null;
 let timer;
@@ -195,6 +204,7 @@ function switchTraining(mode) {
 
 function renderNav() {
   let index = 0;
+  const done = new Set(state.done);
   $("nav").replaceChildren(...chapters.map((group, chapter) => {
     const section = document.createElement(group.collapsible ? "details" : "section");
     section.className = "nav-group";
@@ -212,7 +222,7 @@ function renderNav() {
       button.append(number, document.createTextNode(lesson[0]));
       const lessonEntry = lessons[position];
       const passed = state.kinaco[lessonEntry.id]?.passed;
-      if (passed || state.done.includes(lessonEntry.id)) {
+      if (passed || done.has(lessonEntry.id)) {
         const check = document.createElement("span");
         check.className = "nav-check";
         check.textContent = "✓";
@@ -225,12 +235,19 @@ function renderNav() {
     }
     return section;
   }));
-  const training = Boolean(lessons[selected].training);
+  const current = lessons[selected];
+  const training = Boolean(current.training);
+  const standardLessons = lessons.filter(lesson => !lesson.training && !lesson.apiLesson);
+  const standardDone = standardLessons.filter(lesson => done.has(lesson.id)).length;
+  const apiDone = [...done].filter(id => typeof id === "string" && id.startsWith("api:")).length;
   const passed = kinacoLessons.filter(lesson => state.kinaco[lesson.id]?.passed).length;
   const projects = kinacoLessons.filter(lesson => lesson.training.project && state.kinaco[lesson.id]?.passed === "blank").length;
-  $("count").textContent = training ? `判定 ${passed}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5` : `${state.done.length} / ${lessons.length - kinacoLessons.length} 完了`;
-  $("progress").max = training ? kinacoLessons.length : lessons.length - kinacoLessons.length;
-  $("progress").value = training ? passed : state.done.length;
+  $("count").textContent = current.apiLesson ? `API別Lesson ${apiDone}件完了`
+    : training ? `判定 ${passed}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5`
+    : `${standardDone} / ${standardLessons.length} 完了`;
+  $("progress").hidden = Boolean(current.apiLesson);
+  $("progress").max = training ? kinacoLessons.length : standardLessons.length;
+  $("progress").value = training ? passed : standardDone;
   $("progress").setAttribute("aria-label", training ? "KINACO演習の判定進捗" : "学習の進捗");
   $("complete").hidden = training;
   $("complete").textContent = state.done.includes(lessons[selected].id) ? "✓ 完了済み" : "✓ 完了にする";
@@ -275,12 +292,22 @@ function replaceCode(value) {
 
 function select(index, scroll = true) {
   selected = index;
-  state.selected = lessons[index].id;
+  const lesson = lessons[index];
+  state.selected = lesson.id;
+  if (lesson.apiLesson) {
+    const {name, type} = lesson.apiLesson;
+    state.apiLessonKind = type;
+    const route = new URLSearchParams({lesson: "api-lesson", api: name});
+    if (type) route.set("kind", type);
+    history.replaceState(null, "", location.pathname + "?" + route);
+  } else if (new URLSearchParams(location.search).get("lesson") === "api-lesson") {
+    history.replaceState(null, "", location.pathname);
+  }
   save();
   const {chapter, group, data} = lessons[index];
   const [label, title, subtitle, objective, first, second, exercise, hint] = data;
   $("breadcrumb").textContent = `レッスン  /  ${group}  /  ${label}`;
-  $("chapter").textContent = `ステップ ${chapter + 1}  /  ${group}`;
+  $("chapter").textContent = lesson.apiLesson ? group : `ステップ ${chapter + 1}  /  ${group}`;
   $("title").textContent = title;
   $("mobile-title").textContent = title;
   $("subtitle").textContent = subtitle;
@@ -292,8 +319,17 @@ function select(index, scroll = true) {
   $("practice-reminder").hidden = true;
   $("hint").textContent = hint;
   $("hint-box").open = false;
-  const lesson = lessons[index];
   $("legacy-practice").hidden = Boolean(lesson.training || lesson.reference);
+  $("solution").hidden = Boolean(lesson.apiLesson && !lesson.apiLesson.hasSolution);
+  $("starter").textContent = lesson.apiLesson ? "このAPIの練習を開く" : "練習用コードを使う";
+  $("api-lesson-links").hidden = !lesson.apiLesson;
+  if (lesson.apiLesson) {
+    const name = lesson.apiLesson.name;
+    $("api-lesson-docs").hidden = name === "kinaco" || name.startsWith("kinaco.");
+    $("api-lesson-docs").href = "kinaco-api.html?" + new URLSearchParams({q: name});
+    $("api-lesson-inspect").hidden = !lesson.apiLesson.hasSolution;
+    $("api-lesson-inspect").href = "index.html?" + new URLSearchParams({lesson: "reference-inspect", api: name});
+  }
   $("reference-chapter").hidden = !lesson.reference;
   if (lesson.reference) $("reference-chapter").href = "kinaco-reference.html#" + lesson.reference;
   $("training-actions").hidden = !lesson.training;
@@ -308,8 +344,9 @@ function select(index, scroll = true) {
     setCode(state.drafts[draftKey(lesson)] ?? lessonSample(lesson));
   }
   renderTutorialFiles(lessons[index].files);
+  $("previous").hidden = Boolean(lesson.apiLesson);
   $("previous").disabled = index === 0;
-  $("next").hidden = index === lessons.length - 1;
+  $("next").hidden = Boolean(lesson.apiLesson) || index === lessons.length - 1 || Boolean(lessons[index + 1]?.apiLesson);
   setMenu(false);
   clearOutput(active?.lesson === selected ? "実行中…" : undefined);
   renderNav();
@@ -411,7 +448,7 @@ async function execute(check = false) {
     if (active !== execution) return;
     worker ??= startWorker();
     worker.postMessage({
-      code: source, fixture, files, isolated: Boolean(lesson.training || lesson.reference),
+      code: source, fixture, files, isolated: Boolean(lesson.training || lesson.reference || lesson.apiLesson),
       checks: check ? lesson.training.checks : "",
       artifacts: check && Boolean(lesson.training.project)
     }, files.map(file => file.bytes));
@@ -518,7 +555,7 @@ $("download").onclick = () => {
   const url = URL.createObjectURL(new Blob([source], {type: "text/x-python;charset=utf-8"}));
   const link = document.createElement("a");
   link.href = url;
-  link.download = `python-lab-${lessons[selected].id}.py`;
+  link.download = `python-lab-${String(lessons[selected].id).replace(":", "-")}.py`;
   document.body.append(link);
   link.click();
   link.remove();
