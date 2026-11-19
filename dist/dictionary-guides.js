@@ -69,11 +69,17 @@ explainApi("builtins.zip",
   "print(list(zip(['x', 'z'], [20, 3], strict=True)))", "[('x', 20), ('z', 3)]。");
 
 explainApi("builtins.getattr",
-  "オブジェクトから名前で属性を取り出します。属性名を文字列として変数に入れられます。",
-  [["object", "属性を持つ対象。モジュール、インスタンス、クラスなど。"], ["name", "属性名を示す文字列。"], ["default", "属性が見つからないときの代わりの値。省略可能です。"]],
-  "指定した属性の値。メソッドが属性なら、呼び出せる値が返ります。",
-  ["getattr(obj, 'x') は通常 obj.x と同じです。", "代替値がなく属性がなければ AttributeError です。辞書のキー取得には mapping[key] や mapping.get(key) を使います。"],
-  "text = 'sea'\nmethod = getattr(text, 'upper')\nprint(method())\nprint(getattr(text, 'missing', None))", "SEA、None。");
+  "値を持っている対象と、その値に付いた名前を渡すと、Pythonがその対象の属性を調べて値を返します。調べる名前がデータによって変わるときに使います。",
+  [["object", "属性を調べる対象そのものです。例では、格子幅を記録した run を渡します。'run' という文字列を渡すと、その文字列自体が調査対象になります。"],
+   ["name", "探す属性の名前を文字列で渡します。'delta_y' は直接名前を指定し、name は変数 name に入っている文字列を使います。"],
+   ["default", "属性が見つからないときにそのまま返す値です。省略して見つからない場合は AttributeError が発生します。"]],
+  "見つかった属性の値を返します。値が数値なら数値、文字列なら文字列、メソッドなら対象に結び付いた呼び出し可能な値です。結果を表示するには print() を使います。",
+  ["run.delta_y は delta_y という固定の名前を探します。getattr(run, name) は name の値が 'delta_x' なら delta_x を、'delta_y' なら delta_y を探します。",
+   "3番目の値は属性が見つからない場合に返ります。属性が存在して値が None の場合は None が返ります。0 や False にも置き換えは起きません。",
+   "name は文字列が必要です。例えば getattr(run, 1) は TypeError です。辞書のキーには row['delta_y'] または row.get('delta_y') を使います。",
+   "第3引数に関数呼び出しを書くと、その関数は getattr を呼ぶ前に評価されます。属性が存在して第3引数を戻り値として使わない場合も同じです。",
+   "メソッドを取得しただけでは、そのメソッドは実行されません。method = getattr('sea', 'upper') の後に method() と書くと実行できます。属性がプロパティなら、取り出す段階でその取得処理が動くことがあります。"],
+  "from types import SimpleNamespace\nrun = SimpleNamespace(delta_x=500, delta_y=750, note=None)\naxis = 'y'\nname = f'delta_{axis}'\nvalue = getattr(run, name)\nprint(value)", "750。run の delta_y を読み取り、その整数を value に代入して表示します。");
 
 explainApi("builtins.all builtins.any",
   "入力された値を順に真偽判定します。all は全部が真か、any は少なくとも1つが真かを調べます。",
@@ -368,3 +374,84 @@ for (const name of ["complex192", "float96"]) {
   const entry = "numpy." + name;
   addDictionaryNote(entry, "", supplementalLessonNotes[entry][1] + " ビット数は格納領域で、すべてが仮数の精度という意味ではありません。移植するコードでは np.longdouble など対応する公開型を選び、np.finfo で実際の精度を確認します。");
 }
+
+const dictionaryExecution = {
+  "builtins.getattr": {
+    setup: "例では run に delta_x=500、delta_y=750、note=None の3つの属性があります。属性とは、対象に名前を付けて持たせた値です。",
+    trace: [
+      ["run = SimpleNamespace(delta_x=500, delta_y=750, note=None)", "値を持つ入れ物を1つ作って run と名付けます。この時点で run.delta_x は500、run.delta_y は750です。"],
+      ["axis = 'y'", "文字列 'y' を変数 axis に入れます。この行で run の値は変わりません。"],
+      ["name = f'delta_{axis}'", "波括弧の axis を評価し、文字列 'delta_y' を作って変数 name に入れます。"],
+      ["value = getattr(run, name)", "Pythonは run が指す対象と name の値 'delta_y' を受け取ります。run の属性を調べて750を返し、その750を value に入れます。"],
+      ["print(value)", "value の中身である750が出力欄に表示されます。"]
+    ],
+    cases: [
+      ["getattr(run, 'delta_x')", "750ではなく500を返します。文字列で delta_x を指定したためです。"],
+      ["getattr(run, 'delta_z')", "その属性はありません。第3引数を省略しているので AttributeError が発生します。"],
+      ["getattr(run, 'delta_z', '未設定')", "'未設定' を返します。run に delta_z を追加する処理は行いません。"],
+      ["getattr(run, 'note', '未設定')", "None を返します。note は存在するので、第3引数は戻り値に使われません。"],
+      ["getattr(run, name, 0)", "この例の name は 'delta_y' なので、750を返します。第3引数の0は属性が見つからなかった場合の代用です。"],
+      ["getattr(run, 1)", "TypeError が発生します。属性名として整数は渡せません。"],
+      ["method = getattr('sea', 'upper')", "'sea' の大文字化メソッドを取り出して method に入れます。この段階では 'SEA' はまだ返ってきません。"],
+      ["method()", "取得したメソッドを実行し、文字列 'SEA' を返します。"],
+      ["getattr({'delta_y': 750}, 'delta_y', None)", "None を返します。辞書の 'delta_y' はキーであって属性ではありません。キーなら {'delta_y': 750}['delta_y'] は750です。"]
+    ],
+    effect: "通常の属性を読むだけなら、run に属性を追加したり値を書き換えたりしません。属性の取得処理をクラスが独自に定義している場合、その処理は実行されます。"
+  },
+  "builtins.range": {
+    trace: [
+      ["values = range(2, 7, 2)", "2を最初の候補にします。7未満である間、候補に2を足して次へ進む指定を作ります。"],
+      ["list(values)", "指定から2、4、6を順に取り出してリストにします。次の候補8は7未満ではないので終了します。"]
+    ],
+    cases: [
+      ["list(range(4))", "[0, 1, 2, 3]。開始は0、間隔は1。境界4は入りません。"],
+      ["list(range(2, 5))", "[2, 3, 4]。2から5の手前まで。"],
+      ["list(range(6, 0, -2))", "[6, 4, 2]。0より大きい間だけ2ずつ減ります。"],
+      ["list(range(2, 5, -1))", "[]。減る方向なのに最初の候補2が既に境界5以下です。"],
+      ["range(1, 4, 0)", "ValueError。0を足し続けても次の位置へ進めません。"]
+    ],
+    effect: "range(...) だけでは値を表示せず、リストも作りません。for は指定から一つずつ値を受け取ります。"
+  },
+  "pathlib.Path.open": {
+    setup: "path = Path('dictionary_demo.txt') は、作業フォルダにあるファイルの場所を表します。この代入だけではファイルは作られません。",
+    trace: [
+      ["with path.open('w', encoding='utf-8') as file:", "書き込み用で開きます。未作成なら作り、既にある場合は開いた時点で中身が空になります。開いたファイルを file で参照できます。"],
+      ["    file.write('水温')", "2文字をUTF-8でファイルに書きます。この行が終わっただけでは自動的には改行されません。"],
+      ["with path.open('rb') as file:", "前の with を出たので書き込み側は閉じています。同じファイルをバイナリ読み取り用で開き、file.read() は生のバイトを返します。"]
+    ],
+    cases: [
+      ["path.open('r', encoding='utf-8')", "あるファイルを文字として読みます。存在しなければ FileNotFoundError。"],
+      ["path.open('w', encoding='utf-8')", "書き込み用。存在すれば開くだけで中身が消えます。"],
+      ["path.open('x', encoding='utf-8')", "新規ファイルだけを作って開きます。既存なら FileExistsError。"],
+      ["path.open('a', encoding='utf-8')", "ファイルの末尾へ追記します。存在しない場合は作ります。"],
+      ["path.open('rb')", "読んだ結果は bytes。b を指定すると encoding は渡せません。"],
+      ["path.open('r+', encoding='utf-8')", "読み書きできます。内容を最初から消さず、現在位置から書くとそこを上書きします。"]
+    ]
+  },
+  "numpy.divide": {
+    trace: [
+      ["x = np.array([8., 6., 9.])\ny = np.array([2., 0., 3.])", "x が分子の配列、y が分母の配列です。同じ位置の値同士が組になります。"],
+      ["quotient = np.full(x.shape, np.nan)", "x と同じ形の出力を先に用意し、3か所すべてを NaN にします。"],
+      ["np.divide(x, y, out=quotient, where=y != 0)", "まず y != 0 を評価し、[True, False, True] を作ります。次に True の位置だけを割り算し、quotient の先頭に4、末尾に3を書きます。中央は計算を飛ばすので元の NaN が残ります。"],
+      ["print(quotient)", "出力欄に [4. nan 3.] が表示されます。"]
+    ],
+    cases: [
+      ["np.divide(8, 2)", "4.0 を返します。"],
+      ["np.divide([8, 9], 2)", "分母2を両方の要素に適用して [4. 4.5] を返します。"],
+      ["np.divide(x, y, out=quotient, where=y != 0)", "結果は [4. nan 3.]。False の位置は出力先の値を残します。"],
+      ["np.divide(x, y, where=y != 0)", "True の位置は計算します。出力先を指定していないため False の位置の値は保証されません。"]
+    ],
+    effect: "out=quotient を渡すと quotient の内容を書き換えます。出力先が x・y と独立していれば、分子・分母の配列は変わりません。"
+  },
+  "numpy.mean": {
+    setup: "a = np.array([[1, 3, 5], [2, 4, 6]]) は2行3列で、shape は (2, 3) です。",
+    cases: [
+      ["np.mean(a)", "6要素全部の平均3.5を返します。"],
+      ["np.mean(a, axis=0)", "各列で上と下を平均して [1.5 3.5 5.5]。行の方向を集約したので長さ3が残ります。"],
+      ["np.mean(a, axis=1)", "各行で横の3個を平均して [3. 4.]。列の方向を集約したので長さ2が残ります。"],
+      ["np.mean(a, axis=1, keepdims=True)", "[[3.], [4.]]。軸を長さ1で残すので shape は (2, 1) です。"],
+      ["np.mean(a, axis=(0, 1))", "行・列の両方向を集約して3.5を返します。"]
+    ],
+    effect: "既定では元の a を書き換えません。out= を指定すると、その出力先へ結果を書き込みます。"
+  }
+};
