@@ -8,9 +8,15 @@ const fundamentalsIds = [
 const newIds = new Map(fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]));
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
+const kinacoEntries = new Map(kinacoChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const chapters = [
-  {name: "基礎文法編", lessons: fundamentals},
-  ...groups,
+  {name: "基礎文法編", lessons: fundamentals, collapsible: true},
+  ...kinacoChapters.map(chapter => ({
+    name: chapter.name,
+    lessons: chapter.entries.map(entry => entry.data),
+    collapsible: true
+  })),
+  ...groups.map(group => ({...group, collapsible: true})),
   ...tutorialChapters.map(chapter => ({
     name: "大気海洋演習 · " + chapter.name,
     lessons: chapter.entries.map(entry => entry.data),
@@ -25,22 +31,26 @@ const chapters = [
 const lessons = chapters.flatMap((group, chapter) =>
   group.lessons.map(data => ({
     chapter, group: group.name, data,
-    id: legacyIds.get(data) ?? newIds.get(data) ?? tutorialEntries.get(data)?.id ?? callPractice.get(data).id,
+    id: legacyIds.get(data) ?? newIds.get(data) ?? kinacoEntries.get(data)?.id ?? tutorialEntries.get(data)?.id ?? callPractice.get(data).id,
     files: tutorialEntries.get(data)?.files ?? [],
-    fixture: callPractice.get(data)?.fixture ? callPracticeFixture : ""
+    fixture: kinacoEntries.get(data)?.fixture ?? (callPractice.get(data)?.fixture ? callPracticeFixture : ""),
+    training: kinacoEntries.get(data)
   })));
 const key = "python-lab-v1";
 let state;
 try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {}; }
 state.done ??= [];
 state.drafts ??= {};
+state.kinaco ??= {};
 const requestedLesson = new URLSearchParams(location.search).get("lesson");
 const requestedIndex = lessons.findIndex(lesson => lesson.id === requestedLesson);
 let selected = requestedIndex >= 0 ? requestedIndex : Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
+const kinacoLessons = lessons.filter(lesson => lesson.training);
 if (requestedIndex >= 0) history.replaceState(null, "", location.pathname);
 let worker;
 let active = null;
 let timer;
+let artifactUrl;
 const code = $("code");
 const output = $("output");
 const run = $("run");
@@ -86,6 +96,7 @@ function showPane(pane, scroll = true) {
 
 function setRunLabel(running) {
   run.textContent = mobileRun.textContent = running ? "■ 停止" : "▶ 実行";
+  $("check").disabled = running;
 }
 
 for (const button of paneButtons) {
@@ -108,6 +119,39 @@ function save() {
   try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
 }
 
+function practiceState(lesson = lessons[selected]) {
+  return state.kinaco[lesson.id] ??= {mode: "example", drafts: {}};
+}
+
+function trainingSource(lesson, mode) {
+  return {example: lesson.data[8], starter: lesson.data[9], blank: "", solution: lesson.data[10]}[mode];
+}
+
+function renderTraining() {
+  const lesson = lessons[selected];
+  const {mode, passed} = practiceState(lesson);
+  const labels = {example: "例題", starter: "補助つき", blank: "白紙", solution: "解答例"};
+  $("training-mode").textContent = labels[mode];
+  $("training-status").textContent = passed === "blank" ? "白紙モードで判定通過"
+    : passed === "starter" ? "補助つきで判定通過" : "未判定";
+  $("check").disabled = Boolean(active);
+  for (const button of document.querySelectorAll("[data-training-mode]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.trainingMode === mode));
+  }
+}
+
+function switchTraining(mode) {
+  const lesson = lessons[selected];
+  const practice = practiceState(lesson);
+  practice.mode = mode;
+  setCode(practice.drafts[mode] ?? trainingSource(lesson, mode));
+  $("practice-reminder").hidden = !["starter", "blank"].includes(mode);
+  save();
+  renderTraining();
+  if (smallScreen.matches) showPane("code");
+  else code.focus();
+}
+
 function renderNav() {
   let index = 0;
   $("nav").replaceChildren(...chapters.map((group, chapter) => {
@@ -125,11 +169,13 @@ function renderNav() {
       number.className = "nav-number";
       number.textContent = String(position + 1).padStart(2, "0");
       button.append(number, document.createTextNode(lesson[0]));
-      if (state.done.includes(lessons[position].id)) {
+      const lessonEntry = lessons[position];
+      const passed = state.kinaco[lessonEntry.id]?.passed;
+      if (passed || state.done.includes(lessonEntry.id)) {
         const check = document.createElement("span");
         check.className = "nav-check";
         check.textContent = "✓";
-        check.setAttribute("aria-label", "完了");
+        check.setAttribute("aria-label", passed === "blank" ? "白紙で判定通過" : passed ? "補助つきで判定通過" : "完了");
         button.append(check);
       }
       if (position === selected) button.setAttribute("aria-current", "step");
@@ -138,10 +184,14 @@ function renderNav() {
     }
     return section;
   }));
-  $("count").textContent = `${state.done.length} / ${lessons.length} 完了`;
-  $("progress").max = lessons.length;
-  $("progress").value = state.done.length;
-  $("progress").setAttribute("aria-label", "学習の進捗");
+  const training = Boolean(lessons[selected].training);
+  const passed = kinacoLessons.filter(lesson => state.kinaco[lesson.id]?.passed).length;
+  const projects = kinacoLessons.filter(lesson => lesson.training.project && state.kinaco[lesson.id]?.passed === "blank").length;
+  $("count").textContent = training ? `判定 ${passed}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5` : `${state.done.length} / ${lessons.length - kinacoLessons.length} 完了`;
+  $("progress").max = training ? kinacoLessons.length : lessons.length - kinacoLessons.length;
+  $("progress").value = training ? passed : state.done.length;
+  $("progress").setAttribute("aria-label", training ? "KINACO演習の判定進捗" : "学習の進捗");
+  $("complete").hidden = training;
   $("complete").textContent = state.done.includes(lessons[selected].id) ? "✓ 完了済み" : "✓ 完了にする";
   $("complete").setAttribute("aria-pressed", String(state.done.includes(lessons[selected].id)));
 }
@@ -150,6 +200,10 @@ function clearOutput(message = "実行すると、ここに結果が表示され
   output.textContent = message;
   output.classList.remove("error");
   $("plots").replaceChildren();
+  if (artifactUrl) URL.revokeObjectURL(artifactUrl);
+  artifactUrl = undefined;
+  $("download-results").hidden = true;
+  $("download-results").removeAttribute("href");
 }
 
 function setCode(value) {
@@ -187,7 +241,19 @@ function select(index, scroll = true) {
   $("practice-reminder").hidden = true;
   $("hint").textContent = hint;
   $("hint-box").open = false;
-  setCode(state.drafts[lessons[index].id] ?? sample);
+  const lesson = lessons[index];
+  $("legacy-practice").hidden = Boolean(lesson.training);
+  $("training-actions").hidden = !lesson.training;
+  $("training-toolbar").hidden = !lesson.training;
+  $("project-spec").hidden = !lesson.training?.project;
+  if (lesson.training) {
+    const practice = practiceState(lesson);
+    setCode(practice.drafts[practice.mode] ?? trainingSource(lesson, practice.mode));
+    $("practice-reminder").hidden = !["starter", "blank"].includes(practice.mode);
+    renderTraining();
+  } else {
+    setCode(state.drafts[lesson.id] ?? sample);
+  }
   renderTutorialFiles(lessons[index].files);
   $("previous").disabled = index === 0;
   $("next").hidden = index === lessons.length - 1;
@@ -211,7 +277,7 @@ function finish(message, failed = false) {
 }
 
 function startWorker() {
-  const instance = new Worker("python-worker.js?v=3");
+  const instance = new Worker("python-worker.js?v=5");
   instance.onmessage = ({data}) => {
     if (worker !== instance || !active) return;
     if (data.type === "ready") {
@@ -219,7 +285,22 @@ function startWorker() {
       return;
     }
     if (data.type === "done") {
-      finish(output.textContent === "実行中…" && !$("plots").children.length ? "実行が完了しました。表示には print() を使えます。" : "");
+      const displayed = active.lesson === selected;
+      let message = displayed && output.textContent === "実行中…" && !$("plots").children.length
+        ? "実行が完了しました。表示には print() を使えます。" : "";
+      if (active.check) {
+        if (active.mode === "starter" || active.mode === "blank") {
+          const practice = practiceState(lessons[active.lesson]);
+          if (practice.passed !== "blank") practice.passed = active.mode;
+          save();
+          if (displayed) renderTraining();
+          renderNav();
+          message = "判定通過。用意したケースをすべて通りました。";
+        } else {
+          message = "判定通過。学習進捗は補助つき・白紙モードの判定で記録されます。";
+        }
+      }
+      finish(message);
       return;
     }
     if (data.type === "error") {
@@ -233,6 +314,12 @@ function startWorker() {
       image.alt = "Python が生成したグラフ";
       image.src = "data:image/png;base64," + data.base64;
       $("plots").append(image);
+    } else if (data.type === "artifacts") {
+      artifactUrl = URL.createObjectURL(new Blob([data.archive], {type: "application/zip"}));
+      const link = $("download-results");
+      link.href = artifactUrl;
+      link.download = `${lessons[selected].id}-results.zip`;
+      link.hidden = false;
     } else if (output.textContent.length < 30000) {
       output.textContent += data.text.slice(0, 30000 - output.textContent.length) + "\n";
       output.scrollTop = output.scrollHeight;
@@ -247,16 +334,17 @@ function startWorker() {
   return instance;
 }
 
-run.onclick = async () => {
+async function execute(check = false) {
   if (active) {
     worker?.terminate();
     worker = null;
     finish("実行を停止しました。");
     return;
   }
-  const execution = {lesson: selected};
+  const lesson = lessons[selected];
+  const execution = {lesson: selected, check, mode: lesson.training ? practiceState(lesson).mode : null};
   const source = code.value;
-  const fixture = lessons[selected].fixture;
+  const fixture = lesson.fixture;
   const selectedFiles = [...fileInput.files];
   active = execution;
   clearOutput(worker ? "実行中…" : "Python を準備中です。初回は少し時間がかかります。");
@@ -271,7 +359,11 @@ run.onclick = async () => {
       : [];
     if (active !== execution) return;
     worker ??= startWorker();
-    worker.postMessage({code:source, fixture, files}, files.map(file => file.bytes));
+    worker.postMessage({
+      code: source, fixture, files, isolated: Boolean(lesson.training),
+      checks: check ? lesson.training.checks : "",
+      artifacts: check && Boolean(lesson.training.project)
+    }, files.map(file => file.bytes));
     timer = setTimeout(() => {
       worker?.terminate();
       worker = null;
@@ -280,9 +372,20 @@ run.onclick = async () => {
   } catch {
     if (active === execution) finish("Python の実行環境を起動できないか、選択ファイルを読み込めませんでした。", true);
   }
-};
+}
+run.onclick = () => execute();
+$("check").onclick = () => execute(true);
+for (const button of document.querySelectorAll("[data-training-mode]")) {
+  button.onclick = () => switchTraining(button.dataset.trainingMode);
+}
 code.addEventListener("input", () => {
-  state.drafts[lessons[selected].id] = code.value;
+  const lesson = lessons[selected];
+  if (lesson.training) {
+    const practice = practiceState(lesson);
+    practice.drafts[practice.mode] = code.value;
+  } else {
+    state.drafts[lesson.id] = code.value;
+  }
   updateLines();
   save();
 });
@@ -350,6 +453,12 @@ $("download").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 $("reset").onclick = () => {
+  if (lessons[selected].training) {
+    const practice = practiceState();
+    delete practice.drafts[practice.mode];
+    switchTraining(practice.mode);
+    return;
+  }
   replaceCode(lessons[selected].data[8]);
   $("practice-reminder").hidden = true;
 };

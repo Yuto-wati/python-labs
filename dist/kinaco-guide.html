@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KINACO解析の学習ガイド — Python Lab</title>
+<link rel="stylesheet" href="style.css?v=7">
+</head>
+<body>
+<main class="kinaco-guide">
+  <a href="index.html">Python Labへ戻る</a>
+  <h1>KINACO解析を白紙から書く</h1>
+  <p>Pythonを初めて触るところから、SSH・塩分・乱流・流速・Richardsonの5本を、入力仕様と数式を読んで自分で組み立てるまでのコースです。</p>
+  <section>
+    <h2>学習の順番</h2>
+    <ol>
+      <li><a href="index.html?lesson=fundamentals-execution">基礎文法</a>で実行・変数・型・条件・ループを学び、関数・例外・ファイル操作まで進む。プログラムを1行ずつ追い、表示と戻り値の違いを自分で説明する。</li>
+      <li><a href="index.html?lesson=kinaco-trace">基礎の到達確認</a>で入力を変えても動く関数を書き、エラーメッセージから修正する。詰まったら基礎文法の対応レッスンへ戻る。</li>
+      <li><a href="index.html?lesson=kinaco-stamps">入力・配列・格子</a>でファイル名から時刻を選び、バイト数・shape・dtypeを検査し、格子中心と水域を求める。</li>
+      <li><a href="index.html?lesson=kinaco-gradient">計算・描画・保存</a>で値を手計算し、Pythonの結果を照合する。数値保存と色の変換を使い分ける。</li>
+      <li><a href="index.html?lesson=kinaco-ssh">5つの総合課題</a>はSSHから始め、手元の実験を想定した条件変更まで行う。</li>
+    </ol>
+    <p>各演習は「例題」で出力を予想して実行し、「補助つき」で穴を埋め、「白紙で書く」で組み直します。「判定する」は別の入力で答えを比較します。解答例を閲覧しても各モードの下書きは保存されます。後日、例題を閉じた状態で式・軸・例外処理を説明しながら再実装してください。</p>
+  </section>
+  <section>
+    <h2>5本と学習項目の対応</h2>
+    <div class="kinaco-table">
+    <table>
+    <thead><tr><th scope="col">総合課題</th><th scope="col">添付ノートブックの技能</th><th scope="col">判定で確かめる例</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><a href="index.html?lesson=kinaco-ssh">SSH</a></th><td>二次元バイナリ、表層マスク、物理座標、符号付き線形色</td><td>異なるnxと時刻、陸、選択されたフレーム</td></tr>
+      <tr><th scope="row"><a href="index.html?lesson=kinaco-salinity">塩分</a></th><td>平面・断面、32 psu等値線、非等間隔差分、勾配の座標</td><td>既知の一定勾配、層数の減少、上下での水域確認</td></tr>
+      <tr><th scope="row"><a href="index.html?lesson=kinaco-turbulence">乱流</a></th><td>TKE・GLS・VISCT・DIFFT、独立時刻、LogNorm、単位</td><td>変数の選択、GLSの欠番、0・負値の保存</td></tr>
+      <tr><th scope="row"><a href="index.html?lesson=kinaco-velocity">流速</a></th><td>U・V・W、C格子、面の湿潤条件、基準断面積、重み付き平均、QとFr</td><td>不均一な面積、面の符号、欠測時の有効面積率</td></tr>
+      <tr><th scope="row"><a href="index.html?lesson=kinaco-ri">Richardson</a></th><td>BFREQ2とSFREQ2の同期、マスク付き除算、Riの符号と割合、0.25の参考線</td><td>時刻不一致、ゼロ・負のシア、有限なRiの点数を分母にする割合</td></tr>
+    </tbody>
+    </table>
+    </div>
+    <p>共通処理は、時刻ラベル、<code>np.memmap</code>、RUNINFOとMETRIC、中心／面／index、TOPOMASK、有限値の要約、FigureとAxes、色と目盛り、CSV・JSON・NPY・NPZ・PNG・GIF、時系列、writerの後片付けです。</p>
+  </section>
+  <section id="spec">
+    <h2>総合課題の共通仕様</h2>
+    <ol>
+      <li><code>analyze(case, out, shape, x_index, surface_index, run_factory, selection=slice(None), make_gif=True, fps=5, includes_metric=False)</code> を定義する。課題固有のオプションは各レッスンの「補助つき」で確認できます。<code>case</code>と<code>out</code>はPath。<code>shape</code>は(nz, ny, nx)です。</li>
+      <li>入力は <code>case/変数名/変数名.時刻</code>、<code>RUNINFO</code>、<code>TOPOMASK</code>、任意の<code>METRIC_X/Y/Z</code>。フィールドは<code>&gt;f4</code>、マスクは<code>i1</code>、metricは<code>&gt;f8</code>です。<code>run_factory(str(case / "RUNINFO"))</code>から格子設定を読みます。<code>includes_metric</code>が真ならmetricを掛けません。</li>
+      <li>時刻ラベルはソート後に<code>selection</code>で絞り、1時刻ずつ処理します。座標は下層から上層で、海面の固定境界をz=0とします。各図の横座標・縦座標と配列軸の対応を確認します。</li>
+      <li><code>out/変数名/surface</code> または <code>out/変数名/cross</code> に <code>時刻.npy</code>、<code>時刻.png</code>、<code>sample_mean_timeseries.png</code>、<code>summary.csv</code>、<code>metadata.json</code>、<code>processed_times.npy</code>、<code>coordinates.npz</code>を保存します。GIFが有効なら<code>frames.gif</code>を作ります。</li>
+      <li>CSVの共通列は <code>step, stamp, valid_count, sample_mean, min, max</code>。<code>step</code>は0から始まる選択後の順番です。NPZの座標キーは<code>horizontal, vertical</code>。JSONには<code>scale</code>（linear/log/symlog）、<code>layout</code>（center/indexまたは確認済みの面）、<code>raw_dtype</code>、<code>shape_3d</code>と実行条件を残します。</li>
+      <li>河口のCSVは<code>V_mouth/mouth_velocity.csv</code>。<code>step, stamp, wet_area_m2, finite_area_fraction, Q_m3_s_reference, mean_V_m_s</code>と、設定時のみ<code>Fr</code>を含めます。同じフォルダにメタデータと集計列名の時系列PNGを作ります。SFREQ2のCSVには<code>negative_count, excluded_small_shear_count</code>、Riには<code>fraction_Ri_negative, fraction_0_le_Ri_lt_reference</code>を追加します。</li>
+    </ol>
+    <p>課題で示した出力名はブラウザ判定用の共通仕様です。判定通過後に、図と成果物のZIPを確認できます。既存ノートブックで使っているフォルダ形式に合わせるときは、保存先の関数を変更し、同じ数値が読み戻せるか検算します。</p>
+  </section>
+  <section>
+    <h2>実データでの到達確認</h2>
+    <ol>
+      <li>模擬データの条件を一つずつ変更する。三軸をすべて異なる長さにする、別の断面を選ぶ、全点欠測を作る、時刻を一つ抜く、面積を変える、PNGだけを保存する。</li>
+      <li>ブラウザの「.py」でコードを保存し、手元のPythonやJupyterで実行する。学習用関数<code>make_case</code>が含まれるので、まず小さな入力を作って解析する。</li>
+      <li>実機では<code>sys.executable</code>、<code>Path.cwd()</code>、<code>kinaco.__file__</code>を確認。添付ノートブックにあるように必要な場合だけモジュールの場所を<code>sys.path</code>へ加え、<code>run_factory=kinaco.Run</code>と実際の格子設定を渡す。</li>
+      <li>最初の2〜3時刻で試し、元ログと有効件数・min/maxを照合する。格子中心とC格子の面位置、metricの二重適用、固定zと実水位の差を説明する。実測比較用の出力先は別に作る。</li>
+    </ol>
+    <pre><code># 保存した .py の末尾、または同じスコープのJupyterセルに追加（SSHの例）
+from tempfile import TemporaryDirectory
+
+with TemporaryDirectory() as directory:
+    case = make_case(Path(directory) / "case")
+    analyze(case, Path("ssh-practice-output"), (4, 3, 4), 1, 3, practice_run,
+            selection=slice(0, 2))</code></pre>
+    <p>合格ラインは、5本それぞれの白紙モードで判定を通し、別の実験設定でやり直し、入力・式・単位・欠測・色・出力の根拠を説明できることです。図の見た目や実験固有の物理的解釈は目で確認してください。</p>
+  </section>
+  <section>
+    <h2>APIを自分で調べる</h2>
+    <p><a href="coverage.html">ノートブックで使う関数・メソッドの個別練習</a>と、<a href="kinaco-api.html">添付リファレンスの検索索引</a>を使えます。公式資料ではシグネチャ、入力形状、戻り値、例外、導入バージョンを確認します。例えば<code>np.divide</code>の<code>where</code>を調べ、出力配列を初期化しない場合との違いを小さな例で説明します。版は手元でも<code>sys.version</code>と<code>importlib.metadata.version</code>で確かめます。</p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,2 +1,15 @@
-# python-labs
-pythonの練習用、勉強用ブラウザアプリ
+# Python Lab
+
+Python未経験者が、KINACOの5種類の解析を白紙から書けるようになるためのブラウザ教材です。
+
+## 起動
+
+リポジトリのルートで `python -m http.server 8000 --directory dist` を実行し、ブラウザで `http://localhost:8000` を開きます。初回実行時はPython環境とライブラリの読み込みにネット接続が必要です。
+
+サイドバーの「KINACO解析の学習ガイド」に学ぶ順番、5本との対応、総合課題の共通仕様があります。例題・補助つき・白紙・解答例のエディタは別々に保存します。「判定する」は模擬データで数値や保存形式を確認します。課題を手元のPythonまたはJupyterで試す場合は NumPy、Matplotlib、ImageIO、Pillow を用意します。
+
+## 教材の確認
+
+`node tests/kinaco-lessons.mjs` で各演習の例題と、模範実装に対する判定ケースをローカルPythonで再実行できます。第1引数でテスト用Pythonの実行ファイルを指定できます。
+
+`dist/kinaco-api.json` は、添付リファレンスの付録から公式API名とリンクを抽出した索引です。更新時は `node tools/build-api-index.mjs <リファレンス.md>` で再生成します。
