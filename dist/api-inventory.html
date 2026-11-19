@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>関数・メソッド一覧 — Python Lab</title>
-<link rel="stylesheet" href="style.css?v=11">
-<script defer src="api-inventory.js?v=2"></script>
+<link rel="stylesheet" href="style.css?v=12">
+<script defer src="api-inventory.js?v=3"></script>
 </head>
 <body>
 <main class="kinaco-guide inventory">
   <a href="index.html">Python Labへ戻る</a>
-  <h1>関数・メソッドのLesson</h1>
-  <p>ライブラリを選び、関数・クラス・継承メソッドを名前で探します。各項目から、そのAPIのLessonを開けます。<a href="kinaco-api.html">資料の公式API索引からLessonを探す</a>こともできます。</p>
+  <h1>実行環境の関数・メソッド</h1>
+  <p>このブラウザのPythonで使える項目を確認できます。すべての教材を横断して探すには、<a href="index.html?search=1">レッスン検索</a>を開いてください。</p>
   <section>
     <div class="kinaco-api-filters">
       <div><label for="inventory-library">ライブラリ</label><select id="inventory-library">
@@ -37,6 +37,7 @@
       <label for="inventory-files">手元の kinaco.py またはパッケージの .py ファイル</label>
       <input type="file" id="inventory-files" accept=".py,text/x-python" multiple>
       <p>合計5 MBまで。ファイルは端末内で構文解析します。渡されたソースの関数・メソッドと、定義をたどれる継承メソッドを一覧にします。外部依存や実行時に追加されるAPIは実環境で確認してください。</p>
+      <p id="inventory-kinaco-search" hidden>見つかった名前をこのブラウザのレッスン検索に追加しました。<a href="index.html?search=1&amp;q=kinaco.">追加したレッスンを探す</a></p>
     </div>
     <p id="inventory-status" role="status">準備中…</p>
     <details id="inventory-skipped" hidden><summary>取得できなかった項目</summary><ul></ul></details>

@@ -114,6 +114,12 @@ function startInventory(payload, key) {
     result = data.result;
     failure = data.error;
     if (key && result) cache.set(key, result);
+    if (!key && result) {
+      try {
+        localStorage.setItem("python-lab-kinaco-index", JSON.stringify(result.rows));
+        byId("kinaco-search").hidden = false;
+      } catch {}
+    }
     renderInventory();
   }
   instance.onmessage = event => finish(event.data);
@@ -130,6 +136,7 @@ function selectLibrary() {
   page = 0;
   result = cache.get(key);
   byId("kinaco").hidden = key !== "kinaco";
+  byId("kinaco-search").hidden = true;
   failure = key === "kinaco" ? "KINACOのソースファイルを選択してください。" : undefined;
   if (key === "kinaco") byId("files").value = "";
   if (result || failure) renderInventory();
@@ -142,6 +149,7 @@ byId("files").addEventListener("change", async () => {
   stopWorker();
   page = 0;
   result = undefined;
+  byId("kinaco-search").hidden = true;
   if (!files.length || files.some(file => !/^[A-Za-z_][A-Za-z0-9_]*\.py$/.test(file.name)) ||
       files.reduce((size, file) => size + file.size, 0) > 5 * 1024 * 1024) {
     failure = "合計5 MB以内の .py ファイルを選択してください。ファイル名には半角英数字とアンダースコアが使えます。";
@@ -161,4 +169,5 @@ byId("files").addEventListener("change", async () => {
 for (const id of ["query", "private", "kind"]) byId(id).addEventListener("input", () => { page = 0; renderInventory(); });
 byId("prev").onclick = () => { page--; renderInventory(); status.scrollIntoView({block: "nearest"}); };
 byId("next").onclick = () => { page++; renderInventory(); status.scrollIntoView({block: "nearest"}); };
+if (new URLSearchParams(location.search).get("library") === "kinaco") library.value = "kinaco";
 selectLibrary();

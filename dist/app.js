@@ -39,6 +39,17 @@ const lessons = chapters.flatMap((group, chapter) =>
     reference: referenceLessons.get(data)?.referenceAnchor,
     training: kinacoEntries.get(data)
   })));
+const baseLessonCount = lessons.length;
+const lessonPositions = new Map(lessons.map((lesson, index) => [lesson.id, index]));
+
+function openApiPosition(name, kind) {
+  const id = "api:" + name;
+  if (!lessonPositions.has(id)) {
+    lessonPositions.set(id, lessons.length);
+    lessons.push({...createApiLesson(name, kind), chapter: -1, group: lessonApiLibrary(name), files: []});
+  }
+  return lessonPositions.get(id);
+}
 const key = "python-lab-v1";
 let state;
 try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {}; }
@@ -53,10 +64,7 @@ if (requestedLesson === "reference-inspect" && api && api.length <= 160 &&
 const savedApi = typeof state.selected === "string" && state.selected.startsWith("api:") ? state.selected.slice(4) : "";
 const activeApi = requestedLesson === "api-lesson" ? api : requestedLesson === null ? savedApi : "";
 if (validApiLessonName(activeApi)) {
-  const group = "API別Lesson";
-  const lesson = createApiLesson(activeApi, requestedLesson === "api-lesson" ? params.get("kind") : state.apiLessonKind);
-  lessons.push({...lesson, chapter: chapters.length, group, files: []});
-  chapters.push({name: group, lessons: [lesson.data], collapsible: true});
+  openApiPosition(activeApi, requestedLesson === "api-lesson" ? params.get("kind") : state.apiLessonKind);
 }
 const requestedId = requestedLesson === "api-lesson" && validApiLessonName(activeApi) ? "api:" + activeApi : requestedLesson;
 const requestedIndex = lessons.findIndex(lesson => lesson.id === requestedId);
@@ -71,6 +79,99 @@ const code = $("code");
 const output = $("output");
 const run = $("run");
 const fileInput = $("tutorial-upload");
+const lessonQuery = $("lesson-search");
+const chapterSearchEntries = lessons.slice(0, baseLessonCount).map(({id, group, data}) => {
+  const words = data.slice(1, 8).join(" ").replace(/<[^>]+>/g, " ");
+  return searchEntry(data[0], group, words, {id});
+});
+let loadedSearch;
+let searchIndex;
+let resultLimit = 36;
+
+function prepareLessonSearch() {
+  loadedSearch ??= loadLessonIndex().then(result => {
+    searchIndex = result;
+    if (lessonQuery.value.trim()) renderNav();
+  });
+}
+
+function renderLessonMatches() {
+  const phrase = lessonSearchText(lessonQuery.value.trim());
+  const terms = phrase.split(/\s+/).filter(Boolean);
+  const results = [];
+  const apiTitles = new Set();
+  for (const entry of searchIndex?.entries ?? []) {
+    const rank = lessonSearchRank(entry, phrase, terms);
+    if (rank >= 0) {
+      results.push({entry, rank});
+      apiTitles.add(entry.titleKey);
+    }
+  }
+  for (const entry of chapterSearchEntries) {
+    const rank = lessonSearchRank(entry, phrase, terms);
+    if (rank >= 0 && !apiTitles.has(entry.titleKey)) results.push({entry, rank});
+  }
+  results.sort((a, b) => a.rank - b.rank || a.entry.title.localeCompare(b.entry.title, "ja"));
+  const done = new Set(state.done);
+  const status = document.createElement("p");
+  status.className = "lesson-search-status";
+  status.setAttribute("role", "status");
+  status.textContent = !searchIndex ? `${results.length}件 · 索引を読み込み中…`
+    : searchIndex.partial ? `${results.length}件 · 一部の索引を取得できませんでした`
+    : `${results.length.toLocaleString("ja")}件`;
+  const buttons = results.slice(0, resultLimit).map(({entry}) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "nav-item lesson-search-result";
+    const title = document.createElement("span");
+    title.textContent = entry.title;
+    const context = document.createElement("small");
+    const passed = state.kinaco[entry.id]?.passed;
+    context.textContent = entry.group + (done.has(entry.id) || passed ? " · 完了" : "");
+    button.setAttribute("aria-label", entry.title + " " + context.textContent);
+    if (lessons[selected].id === entry.id) button.setAttribute("aria-current", "step");
+    button.append(title, context);
+    button.onclick = () => select(entry.name ? openApiPosition(entry.name, entry.kind) : lessonPositions.get(entry.id));
+    return button;
+  });
+  if (!results.length && searchIndex && !searchIndex.partial) {
+    const empty = document.createElement("p");
+    empty.className = "lesson-search-status";
+    empty.textContent = "一致するレッスンがありません。短い名前や関連語で検索できます。";
+    buttons.push(empty);
+  }
+  if (results.length > resultLimit) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "secondary lesson-more";
+    more.textContent = "さらに表示";
+    more.onclick = () => {
+      const firstNew = resultLimit;
+      resultLimit += 36;
+      renderLessonMatches();
+      $("nav").querySelectorAll(".lesson-search-result")[firstNew]?.focus();
+    };
+    buttons.push(more);
+  }
+  $("nav").replaceChildren(status, ...buttons);
+}
+
+lessonQuery.addEventListener("focus", prepareLessonSearch, {once: true});
+lessonQuery.addEventListener("input", () => {
+  resultLimit = 36;
+  prepareLessonSearch();
+  $("nav").scrollTop = 0;
+  renderNav();
+});
+$("lesson-search-clear").onclick = () => {
+  lessonQuery.value = "";
+  lessonQuery.dispatchEvent(new Event("input"));
+  lessonQuery.focus();
+};
+$("lesson-search-form").onsubmit = event => {
+  event.preventDefault();
+  $("nav").querySelector(".lesson-search-result")?.focus();
+};
 
 function renderTutorialFiles(paths) {
   $("tutorial-files").hidden = !paths.length;
@@ -205,7 +306,10 @@ function switchTraining(mode) {
 function renderNav() {
   let index = 0;
   const done = new Set(state.done);
-  $("nav").replaceChildren(...chapters.map((group, chapter) => {
+  $("lesson-search-clear").hidden = !lessonQuery.value;
+  sidebar.classList.toggle("searching", Boolean(lessonQuery.value.trim()));
+  if (lessonQuery.value.trim()) renderLessonMatches();
+  else $("nav").replaceChildren(...chapters.map((group, chapter) => {
     const section = document.createElement(group.collapsible ? "details" : "section");
     section.className = "nav-group";
     if (group.collapsible) section.open = lessons[selected].chapter === chapter;
@@ -237,17 +341,13 @@ function renderNav() {
   }));
   const current = lessons[selected];
   const training = Boolean(current.training);
-  const standardLessons = lessons.filter(lesson => !lesson.training && !lesson.apiLesson);
-  const standardDone = standardLessons.filter(lesson => done.has(lesson.id)).length;
-  const apiDone = [...done].filter(id => typeof id === "string" && id.startsWith("api:")).length;
   const passed = kinacoLessons.filter(lesson => state.kinaco[lesson.id]?.passed).length;
   const projects = kinacoLessons.filter(lesson => lesson.training.project && state.kinaco[lesson.id]?.passed === "blank").length;
-  $("count").textContent = current.apiLesson ? `API別Lesson ${apiDone}件完了`
-    : training ? `判定 ${passed}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5`
-    : `${standardDone} / ${standardLessons.length} 完了`;
-  $("progress").hidden = Boolean(current.apiLesson);
-  $("progress").max = training ? kinacoLessons.length : standardLessons.length;
-  $("progress").value = training ? passed : standardDone;
+  $("count").textContent = training ? `判定 ${passed}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5`
+    : `${done.size + passed}件完了`;
+  $("progress").hidden = !training;
+  $("progress").max = kinacoLessons.length;
+  $("progress").value = passed;
   $("progress").setAttribute("aria-label", training ? "KINACO演習の判定進捗" : "学習の進捗");
   $("complete").hidden = training;
   $("complete").textContent = state.done.includes(lessons[selected].id) ? "✓ 完了済み" : "✓ 完了にする";
@@ -321,7 +421,7 @@ function select(index, scroll = true) {
   $("hint-box").open = false;
   $("legacy-practice").hidden = Boolean(lesson.training || lesson.reference);
   $("solution").hidden = Boolean(lesson.apiLesson && !lesson.apiLesson.hasSolution);
-  $("starter").textContent = lesson.apiLesson ? "このAPIの練習を開く" : "練習用コードを使う";
+  $("starter").textContent = "練習用コードを使う";
   $("api-lesson-links").hidden = !lesson.apiLesson;
   if (lesson.apiLesson) {
     const name = lesson.apiLesson.name;
@@ -346,7 +446,7 @@ function select(index, scroll = true) {
   renderTutorialFiles(lessons[index].files);
   $("previous").hidden = Boolean(lesson.apiLesson);
   $("previous").disabled = index === 0;
-  $("next").hidden = Boolean(lesson.apiLesson) || index === lessons.length - 1 || Boolean(lessons[index + 1]?.apiLesson);
+  $("next").hidden = Boolean(lesson.apiLesson) || index >= baseLessonCount - 1;
   setMenu(false);
   clearOutput(active?.lesson === selected ? "実行中…" : undefined);
   renderNav();
@@ -600,6 +700,10 @@ $("menu").onclick = () => {
   }
 };
 $("menu-backdrop").onclick = () => setMenu(false, true);
+$("open-lesson-search").onclick = () => {
+  if (compactLayout.matches) setMenu(true);
+  lessonQuery.focus();
+};
 
 const context = $("art").getContext("2d");
 context.strokeStyle = "#ffffff12";
@@ -632,3 +736,8 @@ context.stroke();
 context.fillStyle = "#e1cfff";
 context.beginPath(); context.arc(458, height(458), 5, 0, Math.PI * 2); context.fill();
 select(selected, false);
+if (params.get("search") === "1") {
+  if (compactLayout.matches) setMenu(true);
+  lessonQuery.value = params.get("q") ?? "";
+  lessonQuery.dispatchEvent(new Event("input"));
+}
