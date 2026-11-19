@@ -1,5 +1,5 @@
 const lessonApiKinds = {f: "function", m: "method", c: "class", o: "callable"};
-const lessonApiLabels = {numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", kinaco: "KINACO"};
+const lessonApiLabels = {builtins: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", kinaco: "KINACO"};
 
 function lessonApiLibrary(name) {
   const root = name.split(".")[0];
@@ -29,23 +29,39 @@ function apiSearchEntry(name, kind, note) {
   const descriptors = {function: "関数", method: "メソッド", class: "クラス", callable: "関数 呼び出し"};
   const aliases = name.startsWith("imageio.v2.") ? name.replace("imageio.v2.", "imageio.") : "";
   const library = lessonApiLibrary(name);
-  const raw = japaneseLessonNotes[name]?.purpose ?? note?.[1] ?? "";
-  return searchEntry(name, library, (descriptors[kind] ?? "") + " " + aliases + " " + raw,
+  const guide = dictionaryGuides[name];
+  const raw = guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ?? note?.[1] ?? "";
+  const words = guide ? [...guide.inputs.flat(), guide.result, ...guide.variants].join(" ") : "";
+  const title = name.replace(/^builtins\./, "");
+  return searchEntry(title, library, [descriptors[kind], aliases, raw, words].join(" "),
     {name, kind, library, documented: true, id: "api:" + name});
 }
 
 async function loadLessonIndex() {
-  const [official, help] = await Promise.allSettled([
+  const [official, help, builtins] = await Promise.allSettled([
     fetch("kinaco-api.json").then(response => {
       if (!response.ok) throw new Error("kinaco-api.json");
       return response.json();
     }),
-    loadLessonNotes()
+    loadLessonNotes(),
+    loadDictionaryJson("dictionary-docs/builtins.json?v=1")
   ]);
   const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();
-  for (const [name] of official.value?.items ?? []) {
-    if (validApiLessonName(name)) entries.set(name, apiSearchEntry(name, notes[name]?.[0] ?? "attribute", notes[name]));
+  const sources = new Map();
+  for (const [name, , origin, path] of official.value?.items ?? []) {
+    if (validApiLessonName(name)) {
+      entries.set(name, apiSearchEntry(name, notes[name]?.[0] ?? "attribute", notes[name]));
+      sources.set(name, official.value.origins[origin] + path.replaceAll("~", name));
+    }
+  }
+  for (const [name, kind] of builtins.value?.items ?? []) {
+    if (!entries.has(name)) entries.set(name, apiSearchEntry(name, kind));
+    if (name.startsWith("builtins.")) {
+      sources.set(name, "https://docs.python.org/ja/3/library/functions.html");
+    } else if (name.startsWith("matplotlib.axes.")) {
+      sources.set(name, "https://matplotlib.org/stable/api/_as_gen/" + name + ".html");
+    }
   }
   let kinaco = [];
   try { kinaco = JSON.parse(localStorage.getItem("python-lab-kinaco-index") ?? "[]"); } catch {}
@@ -59,5 +75,5 @@ async function loadLessonIndex() {
       entries.set(name, apiSearchEntry(name, kind, note));
     }
   }
-  return {entries: [...entries.values()], notes, partial: official.status === "rejected" || help.status === "rejected" || help.value?.partial};
+  return {entries: [...entries.values()], notes, sources, partial: builtins.status === "rejected" || official.status === "rejected" || help.status === "rejected" || help.value?.partial};
 }

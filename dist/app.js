@@ -409,24 +409,7 @@ function replaceCode(value) {
 }
 
 function renderLessonNotes(lesson) {
-  $("inline-api").hidden = !lesson.apiLesson;
-  if (!lesson.apiLesson) return;
-  const name = lesson.apiLesson.name;
-  const local = japaneseLessonNotes[name];
-  const info = searchIndex?.notes[name] ?? supplementalLessonNotes[name];
-  const common = info && !info[1] ? commonMemberNotes[name.split(".").at(-1)] : "";
-  const kind = info?.[0] ?? lesson.apiLesson.type;
-  $("inline-api-kind").textContent = [lesson.group, lessonKinds[kind]].filter(Boolean).join(" · ");
-  $("inline-api-purpose").textContent = local?.purpose || info?.[1] || common ||
-    (!searchIndex ? "このレッスンの説明を読み込み中…" :
-      name.startsWith("kinaco.") ? "選択したソースで見つかった項目です。手元の定義で引数・戻り値・副作用を確かめます。" :
-        `${name.split(".").at(-1)} は ${name.split(".").slice(0, -1).join(".")} の項目です。下の練習で使う最小の入力を確かめます。`);
-  $("inline-api-purpose").lang = !local?.purpose && info?.[1] && !supplementalLessonNotes[name] && !name.startsWith("kinaco.") ? "en" : "ja";
-  const signature = local?.signature || info?.[2];
-  $("inline-api-signature").hidden = !signature;
-  $("inline-api-signature").textContent = signature ? name.split(".").at(-1) + signature : "";
-  $("inline-api-arguments").hidden = !local?.arguments;
-  $("inline-api-arguments").textContent = local?.arguments ?? "";
+  renderDictionary($("inline-api"), lesson, searchIndex);
 }
 
 function select(index, scroll = true) {
@@ -452,7 +435,7 @@ function select(index, scroll = true) {
   $("mobile-title").textContent = title;
   $("subtitle").textContent = subtitle;
   $("objective").textContent = objective;
-  $("explanation").innerHTML = `<p>${first}</p><p>${second}</p>`;
+  $("explanation").innerHTML = [first, second].filter(Boolean).map(text => `<div class="lesson-intro">${text}</div>`).join("");
   $("exercise").textContent = exercise;
   $("practice-text").textContent = exercise;
   $("practice-reminder").open = false;

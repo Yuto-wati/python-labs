@@ -4,20 +4,20 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <script src="lessons.js?v=3" defer></script><script src="fundamentals.js" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=1" defer></script>
 <script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script>
-<script src="kinaco-reference-examples.js" defer></script><script src="kinaco-reference-lab.js?v=3" defer></script>
-<script src="lesson-notes.js" defer></script><script src="lesson-search.js?v=2" defer></script><script src="app.js?v=12" defer></script>
+<script src="kinaco-reference-examples.js" defer></script><script src="kinaco-reference-lab.js?v=4" defer></script>
+<script src="lesson-notes.js" defer></script><script src="dictionary-guides.js" defer></script><script src="dictionary.js" defer></script><script src="lesson-search.js?v=3" defer></script><script src="app.js?v=13" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
   <button class="brand" id="home"><span class="brand-icon">&gt;_</span><span>Python Lab<small>Python の実習室</small></span></button>
   <form id="lesson-search-form" role="search">
     <div class="catalog-tabs" role="group" aria-label="教材の種類"><button type="button" data-catalog="study" aria-pressed="true">レッスン</button><button type="button" data-catalog="processing" aria-pressed="false">処理演習</button></div>
-    <label for="lesson-search">レッスンを検索</label>
+    <label for="lesson-search">使い方辞書・レッスンを検索</label>
     <div class="lesson-search-controls">
-      <input type="search" id="lesson-search" placeholder="河口流速、np.divide、Path.open" enterkeyhint="search" autocomplete="off" spellcheck="false">
+      <input type="search" id="lesson-search" placeholder="軸、range、Path.open" enterkeyhint="search" autocomplete="off" spellcheck="false">
       <button id="lesson-search-clear" type="button" aria-label="検索語を消す" hidden>×</button>
     </div>
     <div id="lesson-filters">
@@ -40,13 +40,7 @@
       <section class="lesson" id="lesson-panel" aria-label="解説と練習問題">
         <div class="section-label"><span>▤</span> 解説</div>
         <h2 id="objective"></h2><div id="explanation"></div>
-        <div id="inline-api" hidden>
-          <h3>使い方</h3>
-          <p id="inline-api-kind"></p>
-          <p id="inline-api-purpose"></p>
-          <pre id="inline-api-signature" hidden></pre>
-          <p id="inline-api-arguments" hidden></p>
-        </div>
+        <section id="inline-api" aria-label="使い方辞書とコード解説"></section>
         <div class="exercise">
           <div class="section-label"><span>◇</span> 練習問題</div>
           <p id="exercise"></p>

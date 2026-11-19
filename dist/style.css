@@ -187,3 +187,27 @@ button{-webkit-tap-highlight-color:transparent}
 #tutorial-files p{margin:7px 0;line-height:1.55}
 .tutorial-guide .unit-lessons{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 20px;padding-left:21px}
 .tutorial-guide a{color:#5238b5;text-underline-offset:3px}
+#inline-api{margin-block:18px;padding:15px}
+#inline-api h4{font-size:.95rem;margin:16px 0 5px}
+.dictionary-fold{border-top:1px solid #e4dcee;margin-top:10px;padding-top:4px}
+.dictionary-fold summary{cursor:pointer;color:#5136ad;font-weight:700;font-size:.895rem;align-content:center;min-height:44px}
+.dictionary-terms,.dictionary-list{font-size:.875rem;line-height:1.7}
+.dictionary-terms dt{margin-top:10px}
+.dictionary-terms dd{margin:3px 0 9px;white-space:pre-line}
+.dictionary-list{padding-inline-start:1.25rem}
+.dictionary-list li+li{margin-top:6px}
+.dictionary-code{padding:9px;border-radius:6px;background:#eeebf9;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere;font: .82rem/1.55 var(--mono);max-width:100%}
+.dictionary-code code{font:inherit;background:none;padding:0;color:inherit;border-radius:0}
+.dictionary-code[lang=en]{color:#332b51}
+.dictionary-steps{list-style:none;padding:0;margin:0}
+.dictionary-steps li{border-bottom:1px solid #e4dcee;padding:8px 0}
+.dictionary-steps li p{margin:3px 0}
+.dictionary-line{color:#59459f;font-size:.8rem;font-weight:700}
+.dictionary-source{display:inline-block;margin:10px 0 2px;color:#5238b5;font-size:.875rem}
+@media(max-width:700px){
+  #inline-api{padding:12px}
+  .dictionary-fold summary,.dictionary-terms,.dictionary-list{font-size:.95rem}
+  .dictionary-code{font-size:.875rem}
+}
+
+.lesson-intro{color:#55526b;line-height:1.9;font-size:.875rem;margin-block:9px}

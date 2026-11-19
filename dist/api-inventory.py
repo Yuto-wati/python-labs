@@ -89,11 +89,15 @@ def inspect_sources(files):
                 name = f"{prefix}.{node.name}"
                 rows[name] = "method" if in_class else "function"
                 doc = ast.get_docstring(node) or ""
-                notes[name] = [rows[name], doc.split("\n", 1)[0][:320], "(" + ast.unparse(node.args) + ")"]
+                notes[name] = [rows[name], doc.split("\n", 1)[0], "(" + ast.unparse(node.args) + ")", doc]
             elif isinstance(node, ast.ClassDef):
                 name = f"{prefix}.{node.name}"
                 rows[name] = "class"
-                notes[name] = ["class", (ast.get_docstring(node) or "").split("\n", 1)[0][:320], ""]
+                doc = ast.get_docstring(node) or ""
+                initializer = next((child for child in node.body if isinstance(child, ast.FunctionDef)
+                                    and child.name == "__init__"), None)
+                signature = "(" + ast.unparse(initializer.args) + ")" if initializer else ""
+                notes[name] = ["class", doc.split("\n", 1)[0], signature, doc]
                 classes[name] = tuple(ast.unparse(base) for base in node.bases if isinstance(base, (ast.Name, ast.Attribute)))
                 scan(node.body, name, True)
             elif isinstance(node, (ast.If, ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While, ast.Match)):

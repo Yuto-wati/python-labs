@@ -135,7 +135,7 @@ else:
 
 function validApiLessonName(name) {
   return typeof name === "string" && name.length <= 180 &&
-    /^(?:pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
+    /^(?:builtins|pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
 }
 
 function createApiLesson(name, kind) {
@@ -144,7 +144,9 @@ function createApiLesson(name, kind) {
   const type = kindLabels[kind] ?? "API";
   const kinaco = name === "kinaco" || name.startsWith("kinaco.");
   const note = japaneseLessonNotes[name];
+  const guide = dictionaryGuides[name];
   const lookup = name
+    .replace(/^builtins\./, "")
     .replace(/^numpy\./, "np.")
     .replace(/^matplotlib\.pyplot\./, "plt.")
     .replace(/^imageio\.v2\./, "imageio.")
@@ -159,7 +161,7 @@ function createApiLesson(name, kind) {
   };
   const exercise = note?.exercise ?? (kinaco
     ? "使っているKINACOと同じ環境で例題を実行し、引数と戻り値を調べてください。小さなコピーの実験データで呼び出しを試し、元データと結果を照合します。"
-    : direct?.data[6] ?? instructions[kind] ?? "説明を読み、対象を使う最小のコードを書いてください。属性なら値を表示し、型と意味を確認します。");
+    : direct?.data[6] ?? (guide?.example ? "見本を実行して結果を確認します。入力を1つ変え、どの出力が変わるか予想して再実行してください。" : instructions[kind]) ?? "説明を読み、対象を使う最小のコードを書いてください。属性なら値を表示し、型と意味を確認します。");
   const inspect = apiInspectionSource(name);
   return {
     id: "api:" + name,
@@ -167,15 +169,12 @@ function createApiLesson(name, kind) {
     fixture: direct?.fixture ? callPracticeFixture : "",
     data: [
       name, name, type + "のLesson", "使い方を調べ、自分で再現する",
-      kinaco ? "選択したKINACOソースで見つかった名前のLessonです。使用中の版で動作を確認してください。"
-        : direct ? "このAPIを使ったコードを実行し、練習用コードで同じ操作を再現します。"
-          : "下の説明を読んでから、エディタで入力と結果を検証します。",
-      kinaco ? "この演習のPython環境に実際のKINACOは含まれていません。コードを .py として保存し、インストール済みの環境で使えます。"
-        : "ファイルの変更やPythonの終了を行うAPIは、用途と影響を確認してから試してください。",
+      kinaco ? "選択したKINACOソースで見つかった項目です。" : "",
+      kinaco ? "この演習のPython環境では、KINACOをインストールした環境の代わりに使い方の確認ができます。実データでの呼び出しはKINACOが入った環境で行います。" : "",
       exercise,
       direct?.data[7] ?? "必須の引数を一つずつ確認します。メソッドにはインスタンスが必要な場合があります。",
-      note?.example ?? direct?.data[8] ?? inspect,
-      direct?.data[9] ?? (note?.example ?? inspect) + "\n\n# 入力を変え、結果を print で確認する。",
+      guide?.example ?? note?.example ?? direct?.data[8] ?? inspect,
+      direct?.data[9] ?? (guide?.example ?? note?.example ?? inspect) + "\n\n# 入力を変え、結果を print で確認する。",
       direct?.data[10] ?? ""
     ]
   };
