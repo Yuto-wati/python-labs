@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>関数・メソッド一覧 — Python Lab</title>
+<link rel="stylesheet" href="style.css?v=10">
+<script defer src="api-inventory.js"></script>
+</head>
+<body>
+<main class="kinaco-guide inventory">
+  <a href="index.html">Python Labへ戻る</a>
+  <h1>関数・メソッド一覧</h1>
+  <p>ライブラリを選ぶと、このブラウザのPythonで利用できる関数・クラス・継承メソッドを調べます。公式索引にだけある名前は、<a href="kinaco-api.html">資料の公式API索引</a>で検索できます。</p>
+  <section>
+    <div class="kinaco-api-filters">
+      <div><label for="inventory-library">ライブラリ</label><select id="inventory-library">
+        <option value="pathlib">pathlib · Path</option>
+        <option value="sys">sys</option>
+        <option value="json">json</option>
+        <option value="csv">csv</option>
+        <option value="contextlib">contextlib · nullcontext / ExitStack</option>
+        <option value="numpy">NumPy</option>
+        <option value="pyplot">matplotlib.pyplot</option>
+        <option value="colors">matplotlib.colors</option>
+        <option value="ticker">matplotlib.ticker</option>
+        <option value="imageio">imageio.v2 · Reader / Writer</option>
+        <option value="kinaco">KINACO</option>
+      </select></div>
+      <div><label for="inventory-query">API名</label><input type="search" id="inventory-query" placeholder="reshape、Path.open、format_ticks"></div>
+    </div>
+    <div class="inventory-filters">
+      <label><input type="checkbox" id="inventory-private"> アンダースコアで始まる名前を表示</label>
+      <label for="inventory-kind">種類<select id="inventory-kind"><option value="">すべて</option><option value="function">関数</option><option value="method">メソッド</option><option value="class">クラス</option><option value="callable">呼び出せるオブジェクト</option></select></label>
+    </div>
+    <div id="inventory-kinaco" hidden>
+      <label for="inventory-files">手元の kinaco.py またはパッケージの .py ファイル</label>
+      <input type="file" id="inventory-files" accept=".py,text/x-python" multiple>
+      <p>合計5 MBまで。ファイルは端末内で構文解析します。渡されたソースの関数・メソッドと、定義をたどれる継承メソッドを一覧にします。外部依存や実行時に追加されるAPIは実環境で確認してください。</p>
+    </div>
+    <p id="inventory-status" role="status">準備中…</p>
+    <details id="inventory-skipped" hidden><summary>取得できなかった項目</summary><ul></ul></details>
+    <ul id="inventory-results"></ul>
+    <div class="kinaco-api-paging">
+      <button id="inventory-prev" class="secondary" disabled>前の結果</button>
+      <button id="inventory-next" class="secondary" disabled>次の結果</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -143,6 +143,13 @@ button{-webkit-tap-highlight-color:transparent}
 #reference-chapter{color:#4e35b1;font-weight:700}
 #reference-chapter[hidden]{display:none}
 .api-inspect{font-size:.875rem;margin-left:1rem}
+.inventory-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:12px 0}
+.inventory-filters label{margin:0;display:flex;align-items:center;gap:8px;min-height:44px}
+.inventory-filters input[type="checkbox"]{width:20px;height:20px;flex:none}
+.inventory-filters select{width:auto;min-height:44px}
+#inventory-results{padding-left:1.2rem;overflow-wrap:anywhere}
+#inventory-results .api-inspect{min-height:44px}
+#inventory-skipped{overflow-wrap:anywhere}
 @media(max-width:580px){.reference-table>div{grid-template-columns:1fr;gap:.2rem}}
 #tutorial-files{background:#27223f;padding:10px 14px;color:#f3efff;font-size:13px}
 #tutorial-files summary{font-weight:700;cursor:pointer;line-height:1.8}

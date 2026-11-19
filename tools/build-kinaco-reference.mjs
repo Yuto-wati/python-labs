@@ -97,7 +97,7 @@ const page = `<!doctype html>
   <section id="appendix">
     <h2>付録${escape(synopsis.split("\n")[0])}</h2>
     <p>${inline(synopsis.split("\n").slice(1).join(" ").trim())}</p>
-    <p><a href="kinaco-api.html">公式API索引を検索する</a></p>
+    <p><a href="kinaco-api.html">公式API索引を検索する</a> · <a href="api-inventory.html">実行環境の関数・メソッドを一覧にする</a></p>
     <h3>索引を補う公式資料</h3>
     <ul>${notes.split("\n").filter(line => line.startsWith("- ")).map(line => `<li>${inline(line.slice(2))}</li>`).join("")}</ul>
   </section>
