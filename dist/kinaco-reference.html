@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KINACO解析で使う Python API リファレンス — Python Lab</title>
+<link rel="stylesheet" href="style.css?v=9">
+</head>
+<body>
+<main class="kinaco-guide reference-page">
+  <a href="index.html">Python Labへ戻る</a>
+  <h1>KINACO解析で使う Python API リファレンス</h1>
+  <nav aria-label="リファレンス目次"><h2>目次</h2><ul><li><a href="#reference-0">実行環境とAPIの全体像</a></li><li><a href="#reference-1">1. pathlib.Path</a></li><li><a href="#reference-2">2. sys</a></li><li><a href="#reference-3">3. json</a></li><li><a href="#reference-4">4. csv</a></li><li><a href="#reference-5">5. contextlib.nullcontext と ExitStack</a></li><li><a href="#reference-6">6. NumPy</a></li><li><a href="#reference-7">7. matplotlib.pyplot</a></li><li><a href="#reference-8">8. 色の正規化</a></li><li><a href="#reference-9">9. 目盛り位置とラベル</a></li><li><a href="#reference-10">10. imageio.v2</a></li><li><a href="#reference-11">11. KINACOのPythonモジュール</a></li><li><a href="#appendix">付録の公式API索引</a></li></ul></nav>
+  <section id="reference-0">
+<p>2026年11月19日確認。本文は日本語の解説、巻末は公式文書の個別APIへの索引です。公式文書の本文、変更履歴、プラグイン固有条件はリンク先で確認できます。公式資料の版とサーバー上の実行環境の版は別に確認してください。</p>
+<pre><code>import sys
+from importlib.metadata import version
+
+print(sys.version)
+for package in (&quot;numpy&quot;, &quot;matplotlib&quot;, &quot;imageio&quot;, &quot;Pillow&quot;):
+    print(package, version(package))</code></pre>
+<dl class="reference-table" aria-label="操作・使うAPI">
+<div><dt>実験フォルダとファイルを扱う</dt><dd><code>Path</code>, <code>sys.path</code></dd></div>
+<div><dt>設定と集計を保存する</dt><dd><code>json.dump</code>, <code>csv.DictWriter</code></dd></div>
+<div><dt>必要な場合だけファイルやGIFを開く</dt><dd><code>nullcontext</code>, <code>ExitStack</code></dd></div>
+<div><dt>3次元データを読み、断面・表層を取り出す</dt><dd><code>np.fromfile</code>, <code>reshape</code>, スライス、ブールマスク</dd></div>
+<div><dt>図とカラーバーを描く</dt><dd><code>plt.subplots</code>, <code>Axes.contourf</code>, <code>Figure.colorbar</code></dd></div>
+<div><dt>色の割り当てと目盛りを指定する</dt><dd><code>Normalize</code>, <code>LogNorm</code>, <code>SymLogNorm</code>, <code>FixedLocator</code>, <code>LogFormatterMathtext</code>, <code>FuncFormatter</code></dd></div>
+<div><dt>PNGをGIFのフレームとして追加する</dt><dd><code>imageio.imread</code>, <code>imageio.get_writer</code>, <code>append_data</code></dd></div>
+<div><dt>RUNINFOから格子設定を取得する</dt><dd><code>kinaco.Run</code>, <code>delta_x</code>, <code>delta_y</code>, <code>delta_z</code></dd></div>
+</dl>
+<a class="reference-try" href="index.html?lesson=reference-0">エディタで試す</a>
+</section>
+<section id="reference-1">
+<h2>1. pathlib.Path</h2>
+<p><code>Path(*pathsegments)</code> は実行OSに応じてPOSIXまたはWindowsの具体パスを作ります。<code>PurePath</code> 系はパスの字句操作を担い、具体パスはファイルシステム操作も持ちます。<code>Path(&quot;a&quot;) / &quot;b&quot; / &quot;c&quot;</code> で結合し、途中に絶対パスを渡すとOSの結合規則に従ってそれ以前の成分が置き換わる場合があります。</p>
+<dl class="reference-table" aria-label="分類・APIと使い分け">
+<div><dt>起点</dt><dd><code>cwd()</code> はカーネルの作業ディレクトリ、<code>home()</code> はホーム。Jupyterで前者はノートの保存場所と異なることがある</dd></div>
+<div><dt>分解</dt><dd><code>name</code> は末尾、<code>stem</code> は最後の接尾辞を除いた名前、<code>suffix</code> は最後の接尾辞、<code>suffixes</code> は複数の接尾辞。<code>parts</code>, <code>drive</code>, <code>root</code>, <code>anchor</code> は構成要素</dd></div>
+<div><dt>変更</dt><dd><code>with_name</code>, <code>with_stem</code>, <code>with_suffix</code> は別のパスを返す。実ファイルの名前変更は <code>rename</code> または <code>replace</code></dd></div>
+<div><dt>親・相対</dt><dd><code>parent</code>, <code>parents</code> は字句的な親。<code>relative_to</code> は指定基準からの相対表現、<code>is_relative_to</code> は字句上の判定</dd></div>
+<div><dt>正規化</dt><dd><code>absolute()</code> は絶対表現にする。<code>resolve(strict=...)</code> はシンボリックリンクや <code>..</code> も解決。<code>expanduser()</code> は先頭の <code>~</code> を展開</dd></div>
+<div><dt>探索</dt><dd><code>iterdir()</code> は直下、<code>glob(pattern)</code> はパターン、<code>rglob(pattern)</code> は再帰検索、<code>walk()</code> はディレクトリ木。順序が必要なら <code>sorted(...)</code>。可変桁の時刻は文字列順と数値順の差に注意</dd></div>
+<div><dt>状態</dt><dd><code>exists</code>, <code>is_file</code>, <code>is_dir</code>, <code>is_symlink</code> などは判定用。<code>stat</code>, <code>lstat</code> はメタデータ取得。種別判定でエラーを返す条件はPython版で変化する</dd></div>
+<div><dt>読み書き</dt><dd><code>open</code> はストリーム、<code>read_text</code> / <code>write_text</code> は文字列、<code>read_bytes</code> / <code>write_bytes</code> はバイト列。テキストには <code>encoding=&quot;utf-8&quot;</code> を指定できる</dd></div>
+<div><dt>ファイル操作</dt><dd><code>mkdir(parents=True, exist_ok=True)</code> で階層作成。<code>touch</code>, <code>unlink</code>, <code>rmdir</code>, <code>rename</code>, <code>replace</code>, <code>symlink_to</code>, <code>hardlink_to</code>, <code>chmod</code> など。新しい版の <code>copy</code> / <code>move</code> 系は導入版を要確認</dd></div>
+<div><dt>表現</dt><dd><code>str(path)</code> はOS形式、<code>as_posix()</code> はスラッシュ区切り、<code>as_uri()</code> は絶対パスのファイルURI</dd></div>
+</dl>
+<pre><code>from pathlib import Path
+
+case = Path.cwd()
+output = case / &quot;analysis&quot; / &quot;S&quot; / &quot;cross_x_73&quot;
+output.mkdir(parents=True, exist_ok=True)
+runinfo = case / &quot;RUNINFO&quot;
+if not runinfo.is_file():
+    raise FileNotFoundError(runinfo)</code></pre>
+<p><a href="https://docs.python.org/3/library/pathlib.html">公式 pathlib リファレンス</a></p>
+<a class="reference-try" href="index.html?lesson=reference-1">エディタで試す</a>
+</section>
+<section id="reference-2">
+<h2>2. sys</h2>
+<dl class="reference-table" aria-label="領域・主な公開APIと読むポイント">
+<div><dt>起動条件</dt><dd><code>argv</code> はスクリプト引数、<code>orig_argv</code> はインタープリタ自身の起動引数も保持。<code>flags</code>, <code>executable</code>, <code>version_info</code>, <code>implementation</code> から実行条件を確認</dd></div>
+<div><dt>import</dt><dd><code>path</code> はモジュール探索パス、<code>modules</code> はロード済みモジュールの辞書。<code>meta_path</code>, <code>path_hooks</code>, <code>path_importer_cache</code> は探索の拡張点とキャッシュ</dd></div>
+<div><dt>パスと環境</dt><dd><code>prefix</code>, <code>exec_prefix</code>, <code>base_prefix</code>, <code>base_exec_prefix</code> はPython環境の基準。<code>platform</code>, <code>byteorder</code>, <code>maxsize</code>, <code>float_info</code>, <code>int_info</code> で環境を把握</dd></div>
+<div><dt>入出力</dt><dd><code>stdin</code>, <code>stdout</code>, <code>stderr</code> はテキストストリーム。<code>__stdout__</code> などは起動時の参照。ノート環境では置換されることがある</dd></div>
+<div><dt>終了・例外</dt><dd><code>exit(arg)</code> は <code>SystemExit</code> を発生させる。<code>exception()</code> は処理中の例外、<code>exc_info()</code> は型・値・トレースバック。<code>excepthook</code>, <code>unraisablehook</code>, <code>displayhook</code> は表示や報告のフック</dd></div>
+<div><dt>実行状態</dt><dd><code>getrecursionlimit</code> / <code>setrecursionlimit</code>, <code>getswitchinterval</code> / <code>setswitchinterval</code>, <code>getsizeof</code>。後者は基本的にオブジェクト自身のサイズで参照先の総和は含まない</dd></div>
+<div><dt>実行観測</dt><dd><code>settrace</code>, <code>setprofile</code>, <code>monitoring</code>, <code>audit</code>, <code>addaudithook</code>。実装依存・版依存の記載を確認</dd></div>
+<div><dt>エンコーディング</dt><dd><code>getdefaultencoding</code>, <code>getfilesystemencoding</code>, <code>getfilesystemencodeerrors</code>。CSVやJSONの出力はファイルを開く際に文字コードを指定すると再現しやすい</dd></div>
+</dl>
+<p><code>sys.path.append(str(directory))</code> は探索候補を末尾に加えます。先のパスに同名モジュールがあったり、<code>sys.modules</code> にロード済みのものがあったりすると、追加した場所のファイルが選ばれないことがあります。<code>kinaco.__file__</code> で実際にロードされたファイルを確認できます。</p>
+<p><a href="https://docs.python.org/3/library/sys.html">公式 sys リファレンス</a></p>
+<a class="reference-try" href="index.html?lesson=reference-2">エディタで試す</a>
+</section>
+<section id="reference-3">
+<h2>3. json</h2>
+<dl class="reference-table" aria-label="API・入力・出力">
+<div><dt><code>dump(obj, fp, **kwargs)</code></dt><dd>PythonオブジェクトをJSONテキストとして書き込み可能なファイル風オブジェクトに出力</dd></div>
+<div><dt><code>dumps(obj, **kwargs)</code></dt><dd>JSON文字列を返す</dd></div>
+<div><dt><code>load(fp, **kwargs)</code></dt><dd>ファイル風オブジェクトからJSON文書を解析</dd></div>
+<div><dt><code>loads(s, **kwargs)</code></dt><dd><code>str</code>、<code>bytes</code>、<code>bytearray</code> のJSON文書を解析</dd></div>
+<div><dt><code>JSONEncoder</code></dt><dd><code>encode</code> で文字列、<code>iterencode</code> で部分文字列、<code>default</code> を拡張して独自型を変換</dd></div>
+<div><dt><code>JSONDecoder</code></dt><dd><code>decode</code> で文書を解析、<code>raw_decode</code> で先頭から解析した値と終了位置を返す</dd></div>
+<div><dt><code>JSONDecodeError</code></dt><dd><code>ValueError</code> のサブクラス。 <code>msg</code>, <code>doc</code>, <code>pos</code>, <code>lineno</code>, <code>colno</code> を持つ</dd></div>
+</dl>
+<ul>
+<li>標準の変換は <code>dict → object</code>、<code>list/tuple → array</code>、文字列、数値、真偽値、<code>None → null</code>。JSONオブジェクトのキーは文字列になるため、整数キーを含む辞書は往復で変化します。</li>
+<li>出力設定は <code>skipkeys</code>, <code>ensure_ascii</code>, <code>check_circular</code>, <code>allow_nan</code>, <code>cls</code>, <code>indent</code>, <code>separators</code>, <code>default</code>, <code>sort_keys</code>。厳密なJSONを保存するには <code>allow_nan=False</code> とし、欠測をどう表すか事前に定義します。</li>
+<li>読み込み設定は <code>cls</code>, <code>object_hook</code>, <code>object_pairs_hook</code>, <code>parse_float</code>, <code>parse_int</code>, <code>parse_constant</code>。両objectフック指定時は <code>object_pairs_hook</code> が優先され、重複キーを検出する実装にも利用できます。<code>JSONDecoder(strict=False)</code> は文字列内の制御文字の扱いを変えます。</li>
+<li>NumPyの配列は必要に応じて <code>tolist()</code>、スカラーは <code>.item()</code> などで変換します。大きな数値配列は <code>.npy</code> / <code>.npz</code> に保存するとshapeとdtypeを保持できます。</li>
+<li>同じファイルへの <code>dump</code> の連続呼び出しでは一般に一つのJSON文書になりません。複数レコードは配列にまとめるか、行単位の形式として設計します。</li>
+</ul>
+<p><a href="https://docs.python.org/3/library/json.html">公式 json リファレンス</a></p>
+<a class="reference-try" href="index.html?lesson=reference-3">エディタで試す</a>
+</section>
+<section id="reference-4">
+<h2>4. csv</h2>
+<ul>
+<li><code>reader(csvfile, dialect=&quot;excel&quot;, **fmtparams)</code> は行をリストで返します。既定ではセルは文字列です。<code>writer(...)</code> は <code>writerow</code> と <code>writerows</code> を持ちます。</li>
+<li><code>DictReader(..., fieldnames=None, restkey=None, restval=None, dialect=&quot;excel&quot;, ...)</code> は列名で参照できる辞書を返します。列名を省くと最初の行を列名に使い、余剰列と不足列にはそれぞれ <code>restkey</code>、<code>restval</code> が関係します。</li>
+<li><code>DictWriter(f, fieldnames, restval=&quot;&quot;, extrasaction=&quot;raise&quot;, dialect=&quot;excel&quot;, ...)</code> は明示された列順で出力します。未知のキーは既定でエラーにし、<code>extrasaction=&quot;ignore&quot;</code> で無視できます。<code>writeheader()</code> は列名行の出力です。</li>
+<li><code>Dialect</code> は <code>delimiter</code>, <code>quotechar</code>, <code>escapechar</code>, <code>doublequote</code>, <code>lineterminator</code>, <code>quoting</code>, <code>skipinitialspace</code>, <code>strict</code> を管理します。行末の設定、フィールド内改行、引用符のエスケープは区別します。</li>
+<li>引用制御の定数には <code>QUOTE_MINIMAL</code>, <code>QUOTE_ALL</code>, <code>QUOTE_NONNUMERIC</code>, <code>QUOTE_NONE</code>, <code>QUOTE_NOTNULL</code>, <code>QUOTE_STRINGS</code> があります。後二つはPython 3.12で追加され、読み込みの対応は実行版の記載を確認します。</li>
+<li><code>register_dialect</code>, <code>unregister_dialect</code>, <code>get_dialect</code>, <code>list_dialects</code> は方言管理。<code>Sniffer.sniff</code> および <code>has_header</code> はサンプルから推定するため、入力形式が既知なら明示指定できます。</li>
+<li><code>field_size_limit</code> はパーサーの上限取得・変更。<code>Error</code> はCSV処理の例外。<code>reader.line_num</code> は消費した入力行数で、フィールド内改行があるとレコード数と異なります。</li>
+</ul>
+<pre><code>import csv
+
+with (output / &quot;summary.csv&quot;).open(&quot;w&quot;, encoding=&quot;utf-8&quot;, newline=&quot;&quot;) as file:
+    writer = csv.DictWriter(file, fieldnames=[&quot;stamp&quot;, &quot;valid_count&quot;, &quot;sample_mean&quot;])
+    writer.writeheader()
+    writer.writerow({&quot;stamp&quot;: &quot;0000000_001000&quot;, &quot;valid_count&quot;: 4, &quot;sample_mean&quot;: 32.0})</code></pre>
+<p><a href="https://docs.python.org/3/library/csv.html">公式 csv リファレンス</a></p>
+<a class="reference-try" href="index.html?lesson=reference-4">エディタで試す</a>
+</section>
+<section id="reference-5">
+<h2>5. contextlib.nullcontext と ExitStack</h2>
+<p><code>nullcontext(enter_result=None)</code> は <code>with ... as value</code> に <code>enter_result</code> を渡し、退出時に追加処理を行いません。外部から借りたファイルをそのまま利用する分岐や、GIFを無効にする分岐に使えます。Python 3.7で追加され、非同期対応は3.10からです。</p>
+<dl class="reference-table" aria-label="ExitStack の操作・効果">
+<div><dt><code>enter_context(cm)</code></dt><dd><code>cm.__enter__()</code> の結果を返し、成功したコンテキストの退出処理を登録</dd></div>
+<div><dt><code>push(exit)</code></dt><dd><code>__enter__</code> を呼ばず、コンテキストの <code>__exit__</code> または同じ形の関数を登録。例外の抑制も可能</dd></div>
+<div><dt><code>callback(fn, *args, **kwargs)</code></dt><dd>任意の後片付け関数を登録し、元の関数を返す。例外情報を受け取らず、例外を抑制しない</dd></div>
+<div><dt><code>pop_all()</code></dt><dd>登録を別のスタックに移す。その時点では実行しない</dd></div>
+<div><dt><code>close()</code></dt><dd>登録を後入れ先出しで処理する。明示的な <code>close()</code> 自体には処理中の例外情報を渡さない</dd></div>
+</dl>
+<p><code>with ExitStack()</code> から退出する際は、入れ子の <code>with</code> と同じ順序で後片付けします。途中でファイルを開けなかった場合も、それまでに登録されたものは閉じられます。ガベージコレクションによる退出処理には依存できません。</p>
+<pre><code>from contextlib import ExitStack, nullcontext
+
+with ExitStack() as stack:
+    writer_context = make_gif_writer() if save_gif else nullcontext()
+    gif = stack.enter_context(writer_context)
+    if gif is not None:
+        gif.append_data(frame)</code></pre>
+<p><a href="https://docs.python.org/3/library/contextlib.html">公式 contextlib リファレンス</a></p>
+<a class="reference-try" href="index.html?lesson=reference-5">エディタで試す</a>
+</section>
+<section id="reference-6">
+<h2>6. NumPy</h2>
+<dl class="reference-table" aria-label="分類・主要APIと仕様を読む観点">
+<div><dt>配列と型</dt><dd><code>ndarray.shape</code>, <code>ndim</code>, <code>size</code>, <code>dtype</code>, <code>itemsize</code>, <code>nbytes</code>, <code>strides</code>, <code>flags</code>。型の範囲は <code>iinfo</code>, <code>finfo</code>、昇格は <code>result_type</code> 等</dd></div>
+<div><dt>生成</dt><dd><code>array</code>, <code>asarray</code>, <code>empty</code>, <code>zeros</code>, <code>ones</code>, <code>full</code>, <code>*_like</code>, <code>arange</code>, <code>linspace</code>, <code>logspace</code>, <code>geomspace</code>, <code>meshgrid</code>, <code>indices</code></dd></div>
+<div><dt>軸・形状</dt><dd><code>reshape</code>, <code>transpose</code>, <code>swapaxes</code>, <code>moveaxis</code>, <code>expand_dims</code>, <code>squeeze</code>, <code>ravel</code>, <code>flatten</code>。 <code>flatten</code> はコピーを返し、<code>ravel</code> は必要に応じてコピー</dd></div>
+<div><dt>結合・分割</dt><dd><code>concatenate</code> は既存軸、<code>stack</code> は新設軸。<code>vstack</code>, <code>hstack</code>, <code>split</code>, <code>array_split</code>, <code>repeat</code>, <code>tile</code>, <code>pad</code>, <code>broadcast_to</code></dd></div>
+<div><dt>選択・更新</dt><dd>スライス、整数配列、ブール配列、<code>where</code>, <code>nonzero</code>, <code>take</code>, <code>take_along_axis</code>, <code>putmask</code>, <code>copyto</code>。基本スライスはビューを返し、高度なインデックスによる取得はコピー</dd></div>
+<div><dt>数値演算</dt><dd><code>add</code>, <code>multiply</code>, <code>divide</code>, <code>power</code>, <code>log10</code>, <code>exp</code>, 三角関数、<code>hypot</code>, <code>clip</code>, <code>diff</code>, <code>gradient</code>, <code>cumsum</code>, <code>trapezoid</code></dd></div>
+<div><dt>欠測・論理</dt><dd><code>isfinite</code>, <code>isnan</code>, <code>isinf</code>, <code>all</code>, <code>any</code>, <code>isclose</code>, <code>allclose</code>, <code>np.ma</code>。<code>isclose</code> は参照側の項を含むため一般に非対称</dd></div>
+<div><dt>集計</dt><dd><code>sum</code>, <code>mean</code>, <code>average</code>, <code>std</code>, <code>var</code>, <code>min</code>, <code>max</code>, <code>median</code>, <code>quantile</code>, <code>percentile</code>、対応する <code>nan*</code> 系。 <code>axis</code>, <code>dtype</code>, <code>keepdims</code>, <code>ddof</code> は関数ごとの対応を確認</dd></div>
+<div><dt>ソート・探索</dt><dd><code>sort</code>, <code>argsort</code>, <code>partition</code>, <code>argpartition</code>, <code>argmax</code>, <code>searchsorted</code>, <code>unique</code>, <code>isin</code></dd></div>
+<div><dt>ファイル</dt><dd><code>fromfile</code>, <code>tofile</code>, <code>memmap</code> は生データと相性が良い。<code>save</code>, <code>savez</code>, <code>savez_compressed</code>, <code>load</code> はNumPy形式。<code>loadtxt</code>, <code>genfromtxt</code>, <code>savetxt</code> はテキスト形式</dd></div>
+<div><dt>ベクトル・行列</dt><dd><code>matmul</code> / <code>@</code>, <code>dot</code>, <code>einsum</code>, <code>tensordot</code>, <code>linalg.solve</code>, <code>linalg.eigh</code>, <code>linalg.svd</code>, <code>linalg.norm</code>。末尾軸とバッチ軸の扱いに注意</dd></div>
+<div><dt>専用モジュール</dt><dd><code>fft</code> は離散フーリエ変換、<code>random</code> は乱数、<code>polynomial</code> は各種基底の多項式、<code>strings</code> / <code>char</code> は文字列処理、<code>datetime64</code> / <code>timedelta64</code> は日時と時間差</dd></div>
+<div><dt>浮動小数点例外</dt><dd><code>errstate</code>, <code>seterr</code>, <code>geterr</code>。除算・桁あふれ・アンダーフロー・無効演算を対象とし、無効データの判定とは別に用いる</dd></div>
+</dl>
+<h3>ブロードキャストと軸</h3>
+<p>末尾から軸長をそろえ、等しいか片方が1の軸で演算できます。たとえば <code>(nz, ny, nx)</code> と <code>(nz, 1, 1)</code> の積は鉛直層ごとの重みを全水平点に適用します。<code>axis=0</code> に沿って集計すると、元の配列の先頭軸を縮約します。<code>keepdims=True</code> に対応する関数では長さ1の軸を残せます。</p>
+<h3>KINACOの生バイナリから断面へ</h3>
+<pre><code>import numpy as np
+
+shape = (40, 150, 500)
+raw = np.fromfile(case / &quot;S.0000000_001000&quot;, dtype=&quot;&gt;f4&quot;)
+if raw.size != np.prod(shape):
+    raise ValueError(f&quot;塩分ファイルの要素数が想定と異なります: {raw.size}&quot;)
+salinity = raw.reshape(shape)
+x_index = 73
+cross = salinity[:, :, x_index].copy()
+cross[mask_3d[:, :, x_index] == 0] = np.nan</code></pre>
+<ul>
+<li><code>&gt;f4</code> はビッグエンディアンの4バイト浮動小数点。<code>fromfile</code> はshapeやバイト順を自動推定しません。上のshape、格子の並び、バイナリヘッダーの有無は対象出力の仕様に合わせます。</li>
+<li><code>np.nanmean(cross)</code> などはNaNを除く単純平均です。無限大は別に除外し、全欠測かどうかは有効数で管理します。体積平均には格子体積による重みが必要です。</li>
+<li><code>edges = np.r_[0., np.cumsum(width)]</code> は境界座標、<code>centers = (edges[:-1] + edges[1:]) / 2</code> はセル中心。鉛直を下層から上層に並べ、海面を0とする固定座標なら <code>edges -= edges[-1]</code> としてから中心を求めます。</li>
+<li><code>np.load</code> で <code>.npz</code> を開いた場合は <code>with np.load(path, allow_pickle=False) as data:</code> でリソースを閉じられます。</li>
+</ul>
+<p><a href="https://numpy.org/doc/stable/reference/">公式 NumPy リファレンス</a> · <a href="https://numpy.org/doc/stable/reference/routines.html">分野別ルーチン一覧</a> · <a href="https://numpy.org/doc/">NumPy公式文書の版別ダウンロード</a></p>
+<a class="reference-try" href="index.html?lesson=reference-6">エディタで試す</a>
+</section>
+<section id="reference-7">
+<h2>7. matplotlib.pyplot</h2>
+<p><code>pyplot</code> は現在のFigureとAxesを管理するインターフェースです。複数パネル・複数時刻の描画では、<code>fig, ax = plt.subplots()</code> の参照を使うと保存先やカラーバーの対応を明示できます。</p>
+<dl class="reference-table" aria-label="領域・代表API">
+<div><dt>Figure・Axes</dt><dd><code>figure</code>, <code>subplots</code>, <code>subplot</code>, <code>subplot_mosaic</code>, <code>axes</code>, <code>gca</code>, <code>gcf</code>, <code>sca</code>, <code>twinx</code>, <code>twiny</code></dd></div>
+<div><dt>1次元・比較</dt><dd><code>plot</code>, <code>step</code>, <code>scatter</code>, <code>bar</code>, <code>barh</code>, <code>errorbar</code>, <code>fill_between</code>, <code>hist</code>, <code>boxplot</code>, <code>violinplot</code></dd></div>
+<div><dt>格子・ベクトル</dt><dd><code>imshow</code>, <code>pcolor</code>, <code>pcolormesh</code>, <code>contour</code>, <code>contourf</code>, <code>tricontour</code>, <code>quiver</code>, <code>streamplot</code></dd></div>
+<div><dt>装飾・座標</dt><dd><code>title</code>, <code>xlabel</code>, <code>ylabel</code>, <code>xlim</code>, <code>ylim</code>, <code>xscale</code>, <code>yscale</code>, <code>xticks</code>, <code>yticks</code>, <code>tick_params</code>, <code>grid</code>, <code>legend</code>, <code>annotate</code>, <code>text</code></dd></div>
+<div><dt>表示と保存</dt><dd><code>show</code>, <code>savefig</code>, <code>close</code>, <code>ion</code>, <code>ioff</code>, <code>isinteractive</code>, <code>pause</code></dd></div>
+<div><dt>スタイル</dt><dd><code>rc</code>, <code>rc_context</code>, <code>rcdefaults</code>, <code>style</code>, <code>get_cmap</code>。一連のフレームで同じ設定を使うと比較しやすい</dd></div>
+</dl>
+<p><code>contourf(x, y, Z, ...)</code> の1次元座標では <code>Z.shape == (len(y), len(x))</code>。 <code>pcolormesh(..., shading=&quot;flat&quot;)</code> にセル境界を渡す場合、各座標はデータより1つ多く必要です。<code>imshow</code> は等間隔の画像を指定領域へ割り当てるため、非一様な格子幅は個別のセル境界を使える描き方で表現します。 <code>contour</code> の <code>levels=[0.25]</code> は等値線の指定です。カラーバーの目盛りは別に変更できます。</p>
+<p><a href="https://matplotlib.org/stable/api/pyplot_summary.html">公式 pyplot API</a> · <a href="https://matplotlib.org/stable/api/axes_api.html">公式 Axes API</a> · <a href="https://matplotlib.org/stable/api/colorbar_api.html">公式 colorbar API</a></p>
+<a class="reference-try" href="index.html?lesson=reference-7">エディタで試す</a>
+</section>
+<section id="reference-8">
+<h2>8. 色の正規化</h2>
+<p>正規化オブジェクトはデータ値をカラーマップへ渡す値に変換します。水平軸・鉛直軸の座標変換は <code>set_xscale</code> / <code>set_yscale</code> が担当します。</p>
+<dl class="reference-table" aria-label="クラス・入力と変換">
+<div><dt><code>Normalize(vmin=None, vmax=None, clip=False)</code></dt><dd>線形変換。上下限の間を <code>(x - vmin) / (vmax - vmin)</code> で写像</dd></div>
+<div><dt><code>LogNorm(vmin=None, vmax=None, clip=False)</code></dt><dd>正値を対数空間で正規化。0、負値、欠測はデータとして保持しつつ、描画前にマスクできる</dd></div>
+<div><dt><code>SymLogNorm(linthresh, linscale=1.0, vmin=None, vmax=None, clip=False, *, base=10)</code></dt><dd><code>[-linthresh, linthresh]</code> を線形領域とし、その外側を符号付き対数で変換。<code>linscale</code> は線形領域の表示上の幅を調整</dd></div>
+</dl>
+<ul>
+<li><code>norm(value, clip=None)</code> が順方向、<code>inverse(value)</code> が逆方向。<code>autoscale(A)</code> は上下限を設定し直し、<code>autoscale_None(A)</code> は未設定の限界だけを補います。<code>scaled()</code> は上下限が決まっているかを表します。継承したメソッドも巻末の <code>Normalize</code> ページから確認できます。</li>
+<li><code>clip=False</code> では範囲外の値をアンダー・オーバーの色として分けられます。<code>clip=True</code> では端の色に丸めます。 <code>contourf</code> でレベル範囲外も塗りつぶす場合は <code>extend</code> を設定します。</li>
+<li><code>SymLogNorm</code> で0をカラーマップの中央に置くなら、上下限を0に対して対称にします。異なる時刻の色を比較する場合は上下限を固定します。</li>
+</ul>
+<p><a href="https://matplotlib.org/stable/api/colors_api.html">公式 colors API</a></p>
+<a class="reference-try" href="index.html?lesson=reference-8">エディタで試す</a>
+</section>
+<section id="reference-9">
+<h2>9. 目盛り位置とラベル</h2>
+<dl class="reference-table" aria-label="クラス・引数と挙動">
+<div><dt><code>FixedLocator(locs, nbins=None)</code></dt><dd>指定候補に目盛りを置く。<code>nbins</code> を指定すると、最小絶対値の候補を残す形で間引く場合がある。 <code>tick_values(vmin, vmax)</code> はこのクラスでは区間指定を使わない</dd></div>
+<div><dt><code>LogFormatterMathtext(base=10.0, labelOnlyBase=False, minor_thresholds=None, linthresh=None)</code></dt><dd>MathTextの対数表記。<code>labelOnlyBase</code> は底の整数べきに限定する設定。<code>minor_thresholds</code> は副目盛りのラベル数の調整。<code>linthresh</code> は対称対数軸で使う線形領域の閾値</dd></div>
+<div><dt><code>FuncFormatter(func)</code></dt><dd><code>func(x, pos)</code> の返す文字列を表示。 <code>x</code> は値、<code>pos</code> は位置インデックスであり、使わない場合は <code>_pos</code> と書ける</dd></div>
+</dl>
+<pre><code>import matplotlib.pyplot as plt
+from matplotlib.colors import LogNorm
+from matplotlib.ticker import FixedLocator, LogFormatterMathtext
+
+vmin, vmax = 1e-8, 1e-3
+levels = np.geomspace(vmin, vmax, 31)
+ticks = 10.0 ** np.arange(-8, -2)
+plot_values = np.ma.masked_where(~np.isfinite(diffusivity) | (diffusivity &lt;= 0), diffusivity)
+
+fig, ax = plt.subplots(layout=&quot;constrained&quot;)
+artist = ax.contourf(
+    y_centers, z_centers, plot_values,
+    levels=levels, norm=LogNorm(vmin=vmin, vmax=vmax), extend=&quot;both&quot;,
+)
+fig.colorbar(
+    artist, ax=ax, label=&quot;DIFFT [m²/s]&quot;,
+    ticks=FixedLocator(ticks),
+    format=LogFormatterMathtext(base=10, labelOnlyBase=True),
+)
+ax.set(xlabel=&quot;Offshore distance [m]&quot;, ylabel=&quot;z [m]&quot;)
+fig.savefig(output / &quot;DIFFT.png&quot;, dpi=180)
+plt.close(fig)</code></pre>
+<p><code>levels</code> は色帯の境界、<code>norm</code> は値から色への写像、<code>ticks</code> は目盛り位置、<code>format</code> はラベルの表記です。任意の中間値にも必ず文字を表示したい場合は <code>format=FuncFormatter(lambda x, _pos: f&quot;{x:.0e}&quot;)</code> のように値を直接書式化できます。既存のカラーバーを後から調整する場合は <code>colorbar.locator</code> と <code>colorbar.formatter</code> を設定し、<code>colorbar.update_ticks()</code> を呼べます。</p>
+<p><a href="https://matplotlib.org/stable/api/ticker_api.html">公式 ticker API</a> · <a href="https://matplotlib.org/stable/api/colorbar_api.html">公式 colorbar API</a></p>
+<a class="reference-try" href="index.html?lesson=reference-9">エディタで試す</a>
+</section>
+<section id="reference-10">
+<h2>10. imageio.v2</h2>
+<dl class="reference-table" aria-label="API・入出力">
+<div><dt><code>imread(uri, format=None, **kwargs)</code></dt><dd>1画像を読み込む</dd></div>
+<div><dt><code>mimread(uri, format=None, memtest=..., **kwargs)</code></dt><dd>複数フレームをリストに読み込む。メモリ検査の設定がある</dd></div>
+<div><dt><code>volread</code> / <code>mvolread</code></dt><dd>1個または複数のボリュームを読む</dd></div>
+<div><dt><code>imwrite(uri, im, format=None, **kwargs)</code></dt><dd>1画像を書き込む</dd></div>
+<div><dt><code>mimwrite(uri, ims, format=None, **kwargs)</code></dt><dd>複数画像を書き込む。 <code>mimsave</code> は対応する別名</dd></div>
+<div><dt><code>volwrite</code> / <code>mvolwrite</code></dt><dd>1個または複数のボリュームを書き込む</dd></div>
+<div><dt><code>get_reader(uri, format=None, mode=&quot;?&quot;, **kwargs)</code></dt><dd>逐次読み込み用オブジェクト。反復、<code>get_data(index)</code>, <code>get_meta_data()</code>, <code>get_length()</code>, <code>close()</code> など</dd></div>
+<div><dt><code>get_writer(uri, format=None, mode=&quot;?&quot;, **kwargs)</code></dt><dd>逐次書き込み用オブジェクト。<code>append_data(im)</code>, <code>set_meta_data()</code>, <code>close()</code> など</dd></div>
+<div><dt><code>help(name=None)</code></dt><dd>認識される形式や、指定した形式の説明を出力</dd></div>
+</dl>
+<p>別名には <code>imsave</code>, <code>mimsave</code>, <code>volsave</code>, <code>mvolsave</code>、および版の公式索引にある <code>read</code> / <code>save</code> などがあります。 <code>uri</code> に受け入れられるリソースとキーワードは、操作とプラグインによって変わります。v2を明示する既存コードでは <code>import imageio.v2 as imageio</code> とします。</p>
+<pre><code>import imageio.v2 as imageio
+
+fps = 5
+frames = sorted((output / &quot;frames&quot;).glob(&quot;*.png&quot;))
+if not frames:
+    raise ValueError(&quot;GIFに変換するPNGがありません&quot;)
+
+with imageio.get_writer(
+    str(output / &quot;S.gif&quot;), format=&quot;GIF-PIL&quot;, mode=&quot;I&quot;,
+    duration=1.0 / fps, loop=0,
+) as writer:
+    for frame_path in frames:
+        writer.append_data(imageio.imread(frame_path))</code></pre>
+<ul>
+<li><code>GIF-PIL</code> の旧プラグインでは <code>duration</code> の単位は秒です。PillowのGIF保存オプション <code>duration</code> はミリ秒なので、Pillowを直接使う例とはミリ秒へ換算します。<code>loop=0</code> は無限反復です。</li>
+<li><code>mode=&quot;I&quot;</code> は複数画像を扱う指定です。繰り返し描画ではFigureのサイズとDPIをそろえ、フレームの形状を一定にします。 <code>bbox_inches=&quot;tight&quot;</code> はラベル等の変化に伴い画像のピクセル寸法を変えることがあります。</li>
+<li>逐次APIはコード側で全画像のリストを保持せずに済みます。符号化時のバッファとメタデータはプラグインに依存します。</li>
+</ul>
+<p><a href="https://imageio.readthedocs.io/en/stable/reference/userapi.html">公式 ImageIO v2 API</a> · <a href="https://imageio.readthedocs.io/en/v2.9.0/format_gif-pil.html">旧 GIF-PIL プラグイン</a> · <a href="https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html#gif">Pillow GIF仕様</a></p>
+<a class="reference-try" href="index.html?lesson=reference-10">エディタで試す</a>
+</section>
+<section id="reference-11">
+<h2>11. KINACOのPythonモジュール</h2>
+<p><code>turbulence_analysis.ipynb</code> で確認できた呼び出しは <code>kinaco.Run(str(CASE_DIR / &quot;RUNINFO&quot;))</code> と、インスタンスの <code>delta_x</code>, <code>delta_y</code>, <code>delta_z</code> へのアクセスです。使用ノートでは各軸の値を1次元配列に整え、スカラーなら格子数まで展開し、格子ごとの値なら長さを検査します。<code>RUN_DELTA_INCLUDES_METRIC</code> によって、ノート側で <code>METRIC_X/Y/Z</code> をさらに掛けるか分岐します。実行中の版がメトリックをすでに適用しているかをソースか既知の小さな地形設定で確認すると、二重適用を避けられます。</p>
+<pre><code>import inspect
+import sys
+
+module_dir = &quot;/path/to/kinaco/python&quot;
+if module_dir not in sys.path:
+    sys.path.append(module_dir)
+
+import kinaco
+
+print(kinaco.__file__)
+print(inspect.signature(kinaco.Run))
+help(kinaco.Run)</code></pre>
+<p>公開論文から数値モデル本体の配布情報は確認できました。上記の環境にあるPython補助モジュールの全クラス、メソッド、入出力仕様を公開資料と同一と判定するには、使用中の <code>kinaco.py</code> または同一リビジョンのソースが必要です。たとえば <code>write_data</code> の引数・出力dtype・上書き条件は、手元の実装を取得でき次第、正確に記述できます。</p>
+<p>参照した解析ノート（添付ファイル） · <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8568930/">KINACOを用いたモデル研究と配布情報</a> · <a href="https://doi.org/10.5281/zenodo.21595772">公開研究の関連コード</a></p>
+<a class="reference-try" href="index.html?lesson=reference-11">エディタで試す</a>
+</section>
+  <section id="appendix">
+    <h2>付録　公式文書に登録されているAPIの索引</h2>
+    <p>各プロジェクトのSphinx公式索引に登録されたPython APIの名前とリンクを、上記の対象範囲で収録しています。リンク先でシグネチャ、引数、戻り値、注意、版による差を確認できます。公式ページ内でのみ説明されている補足や、索引に個別登録されていない別名と継承メンバーは本文から公式ページを参照してください。NumPyではPython側の公開索引を対象とし、C APIの入口も末尾に掲載しています。</p>
+    <p><a href="kinaco-api.html">公式API索引を検索する</a></p>
+    <h3>索引を補う公式資料</h3>
+    <ul><li><a href="https://numpy.org/doc/stable/reference/c-api/">NumPy C API</a> と <a href="https://numpy.org/doc/stable/user/">NumPy ビルド・拡張の解説</a>.</li><li><a href="https://imageio.readthedocs.io/en/stable/reference/userapi.html">ImageIO v2 の本文・入出力の別名・バックエンドの説明</a>.</li><li><a href="https://docs.python.org/3/download.html">Python公式文書のダウンロード</a>.</li></ul>
+  </section>
+</main>
+</body>
+</html>

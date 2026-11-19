@@ -9,6 +9,7 @@ const newIds = new Map(fundamentals.map((data, index) => [data, "fundamentals-" 
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const kinacoEntries = new Map(kinacoChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
+const referenceLessons = new Map(referenceEntries.map(entry => [entry.data, entry]));
 const chapters = [
   {name: "基礎文法編", lessons: fundamentals, collapsible: true},
   ...kinacoChapters.map(chapter => ({
@@ -16,6 +17,7 @@ const chapters = [
     lessons: chapter.entries.map(entry => entry.data),
     collapsible: true
   })),
+  {name: "Python APIリファレンス", lessons: referenceEntries.map(entry => entry.data), collapsible: true},
   ...groups.map(group => ({...group, collapsible: true})),
   ...tutorialChapters.map(chapter => ({
     name: "大気海洋演習 · " + chapter.name,
@@ -31,9 +33,10 @@ const chapters = [
 const lessons = chapters.flatMap((group, chapter) =>
   group.lessons.map(data => ({
     chapter, group: group.name, data,
-    id: legacyIds.get(data) ?? newIds.get(data) ?? kinacoEntries.get(data)?.id ?? tutorialEntries.get(data)?.id ?? callPractice.get(data).id,
+    id: legacyIds.get(data) ?? newIds.get(data) ?? kinacoEntries.get(data)?.id ?? referenceLessons.get(data)?.id ?? tutorialEntries.get(data)?.id ?? callPractice.get(data).id,
     files: tutorialEntries.get(data)?.files ?? [],
-    fixture: kinacoEntries.get(data)?.fixture ?? (callPractice.get(data)?.fixture ? callPracticeFixture : ""),
+    fixture: kinacoEntries.get(data)?.fixture ?? referenceLessons.get(data)?.fixture ?? (callPractice.get(data)?.fixture ? callPracticeFixture : ""),
+    reference: referenceLessons.get(data)?.referenceAnchor,
     training: kinacoEntries.get(data)
   })));
 const key = "python-lab-v1";
@@ -42,7 +45,11 @@ try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {};
 state.done ??= [];
 state.drafts ??= {};
 state.kinaco ??= {};
-const requestedLesson = new URLSearchParams(location.search).get("lesson");
+const params = new URLSearchParams(location.search);
+const requestedLesson = params.get("lesson");
+const api = params.get("api");
+if (requestedLesson === "reference-inspect" && api && api.length <= 160 &&
+    /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(api)) state.referenceApi = api;
 const requestedIndex = lessons.findIndex(lesson => lesson.id === requestedLesson);
 let selected = requestedIndex >= 0 ? requestedIndex : Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
 const kinacoLessons = lessons.filter(lesson => lesson.training);
@@ -247,6 +254,14 @@ function setCode(value) {
   updateLines();
 }
 
+function lessonSample(lesson) {
+  return lesson.id === "reference-inspect" && state.referenceApi ? apiInspectionSource(state.referenceApi) : lesson.data[8];
+}
+
+function draftKey(lesson) {
+  return lesson.id === "reference-inspect" && state.referenceApi ? lesson.id + "-" + state.referenceApi : lesson.id;
+}
+
 function updateLines() {
   $("lines").textContent = code.value.split("\n").map((_, i) => i + 1).join("\n");
   $("lines").scrollTop = code.scrollTop;
@@ -254,7 +269,7 @@ function updateLines() {
 
 function replaceCode(value) {
   setCode(value);
-  state.drafts[lessons[selected].id] = value;
+  state.drafts[draftKey(lessons[selected])] = value;
   save();
 }
 
@@ -263,7 +278,7 @@ function select(index, scroll = true) {
   state.selected = lessons[index].id;
   save();
   const {chapter, group, data} = lessons[index];
-  const [label, title, subtitle, objective, first, second, exercise, hint, sample] = data;
+  const [label, title, subtitle, objective, first, second, exercise, hint] = data;
   $("breadcrumb").textContent = `レッスン  /  ${group}  /  ${label}`;
   $("chapter").textContent = `ステップ ${chapter + 1}  /  ${group}`;
   $("title").textContent = title;
@@ -278,7 +293,9 @@ function select(index, scroll = true) {
   $("hint").textContent = hint;
   $("hint-box").open = false;
   const lesson = lessons[index];
-  $("legacy-practice").hidden = Boolean(lesson.training);
+  $("legacy-practice").hidden = Boolean(lesson.training || lesson.reference);
+  $("reference-chapter").hidden = !lesson.reference;
+  if (lesson.reference) $("reference-chapter").href = "kinaco-reference.html#" + lesson.reference;
   $("training-actions").hidden = !lesson.training;
   $("training-toolbar").hidden = !lesson.training;
   $("project-spec").hidden = !lesson.training?.project;
@@ -288,7 +305,7 @@ function select(index, scroll = true) {
     $("practice-reminder").hidden = !["starter", "blank"].includes(practice.mode);
     renderTraining();
   } else {
-    setCode(state.drafts[lesson.id] ?? sample);
+    setCode(state.drafts[draftKey(lesson)] ?? lessonSample(lesson));
   }
   renderTutorialFiles(lessons[index].files);
   $("previous").disabled = index === 0;
@@ -394,7 +411,7 @@ async function execute(check = false) {
     if (active !== execution) return;
     worker ??= startWorker();
     worker.postMessage({
-      code: source, fixture, files, isolated: Boolean(lesson.training),
+      code: source, fixture, files, isolated: Boolean(lesson.training || lesson.reference),
       checks: check ? lesson.training.checks : "",
       artifacts: check && Boolean(lesson.training.project)
     }, files.map(file => file.bytes));
@@ -418,7 +435,7 @@ code.addEventListener("input", () => {
     const practice = practiceState(lesson);
     practice.drafts[practice.mode] = code.value;
   } else {
-    state.drafts[lesson.id] = code.value;
+    state.drafts[draftKey(lesson)] = code.value;
   }
   updateLines();
   save();
@@ -509,7 +526,7 @@ $("download").onclick = () => {
 };
 $("reset").onclick = () => {
   const lesson = lessons[selected];
-  const initial = lesson.training ? trainingSource(lesson, practiceState().mode) : lesson.data[8];
+  const initial = lesson.training ? trainingSource(lesson, practiceState().mode) : lessonSample(lesson);
   if (code.value !== initial && !window.confirm("このコードを初期状態に戻しますか？")) return;
   if (lessons[selected].training) {
     const practice = practiceState();
@@ -517,7 +534,7 @@ $("reset").onclick = () => {
     switchTraining(practice.mode);
     return;
   }
-  replaceCode(lessons[selected].data[8]);
+  replaceCode(initial);
   $("practice-reminder").hidden = true;
 };
 function openExercise(sourceIndex) {

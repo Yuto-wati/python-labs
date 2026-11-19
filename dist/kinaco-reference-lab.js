@@ -1,0 +1,163 @@
+const referenceExtras = {
+  2: `import sys
+print(sys.version_info, sys.platform, sys.byteorder)
+print("実行環境:", sys.executable)
+print("探索パスの最初の3件:", sys.path[:3])
+try:
+    int("KINACO")
+except ValueError:
+    print("処理中の例外:", sys.exception())
+print("ファイル名の文字コード:", sys.getfilesystemencoding())`,
+  3: `import json
+from pathlib import Path
+
+path = Path("metadata.json")
+settings = {"変数": "塩分", "shape": [2, 3, 4], "missing": None}
+with path.open("w", encoding="utf-8") as file:
+    json.dump(settings, file, ensure_ascii=False, indent=2, allow_nan=False)
+with path.open(encoding="utf-8") as file:
+    print(json.load(file))
+print(json.loads(json.dumps({1: "時刻"})))`,
+  7: `import numpy as np
+import matplotlib.pyplot as plt
+
+x_edges, y_edges = [0, 1, 3, 7], [-4, -1, 0]
+z = np.array([[2., 3., 4.], [1., 4., 5.]])
+fig, ax = plt.subplots(layout="constrained")
+artist = ax.pcolormesh(x_edges, y_edges, z, shading="flat")
+fig.colorbar(artist, ax=ax, label="Value")
+ax.set(xlabel="Distance [m]", ylabel="z [m]")`,
+  8: `import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.colors import Normalize, LogNorm, SymLogNorm
+
+data = np.array([[-1., 0., .01, 1.]])
+norms = (Normalize(-1, 1), LogNorm(.01, 1), SymLogNorm(.01, vmin=-1, vmax=1))
+fig, axes = plt.subplots(3, 1, layout="constrained")
+for ax, norm in zip(axes, norms):
+    visible = np.ma.masked_less_equal(data, 0) if isinstance(norm, LogNorm) else data
+    artist = ax.imshow(visible, cmap="RdBu_r", norm=norm, aspect="auto")
+    ax.set_title(type(norm).__name__)
+    fig.colorbar(artist, ax=ax)`
+};
+
+const referenceFixtures = {
+  0: "import numpy, matplotlib, imageio, PIL",
+  1: 'from pathlib import Path\nPath("RUNINFO").touch()',
+  4: 'from pathlib import Path\noutput = Path(".")',
+  5: `from contextlib import contextmanager
+
+@contextmanager
+def make_gif_writer():
+    class DemoWriter:
+        def append_data(self, data):
+            print("フレームを追加:", data)
+    try:
+        yield DemoWriter()
+    finally:
+        print("writerを閉じました")
+
+save_gif = True
+frame = "frame 0"`,
+  6: `from pathlib import Path
+import numpy as np
+case = Path(".")
+shape = (2, 3, 4)
+np.arange(24, dtype=">f4").tofile(case / "S.0000000_001000")
+mask_3d = np.ones(shape, dtype=np.int8)
+mask_3d[0, 0, 1] = 0`,
+  9: `from pathlib import Path
+import numpy as np
+output = Path(".")
+y_centers, z_centers = [0., 1., 3.], [-3., -1., 0.]
+diffusivity = np.geomspace(1e-8, 1e-3, 9).reshape(3, 3)
+diffusivity[0, 0] = 0`,
+  10: `from pathlib import Path
+import numpy as np
+import imageio.v2 as imageio
+output = Path(".")
+(output / "frames").mkdir()
+for i in range(3):
+    frame = np.zeros((12, 12, 3), dtype=np.uint8)
+    frame[:, i:i+5, 1] = 255
+    imageio.imwrite(output / "frames" / f"{i:02}.png", frame)`,
+  11: `from pathlib import Path
+from importlib import invalidate_caches
+
+module_dir = Path("demo_modules").absolute()
+module_dir.mkdir()
+(module_dir / "kinaco.py").write_text(
+    "class Run:\\n    def __init__(self, path):\\n        self.delta_x, self.delta_y, self.delta_z = 2, 3, 1\\n",
+    encoding="utf-8",
+)
+invalidate_caches()`
+};
+
+function referenceSource(id) {
+  const original = referenceExamples[id] ?? referenceExtras[id];
+  if (id === 1) return original + "\nprint(output, runinfo.is_file())";
+  if (id === 4) return original + '\nprint((output / "summary.csv").read_text(encoding="utf-8"))';
+  if (id === 6) return original.replace("shape = (40, 150, 500)", "shape = (2, 3, 4)").replace("x_index = 73", "x_index = 1") + "\nprint(cross)";
+  if (id === 9) return original.replace("plt.close(fig)", "# ブラウザは実行後にFigureを表示します。");
+  if (id === 10) return original.replace('format="GIF-PIL", ', "").replace("duration=1.0 / fps", "duration=1000 / fps") +
+    '\nfrom PIL import Image\nwith Image.open(output / "S.gif") as gif:\n    print(gif.n_frames, gif.info["duration"], "ms")';
+  if (id === 11) return original.replace('module_dir = "/path/to/kinaco/python"', "module_dir = str(module_dir)") +
+    '\nsys.modules.pop("kinaco", None)\nsys.path.remove(module_dir)';
+  return original;
+}
+
+function apiInspectionSource(name) {
+  const root = name.split(".")[0];
+  const packageImport = {numpy: "import numpy\n", matplotlib: "import matplotlib\n", imageio: "import imageio\n"}[root] ?? "";
+  return packageImport + `import importlib
+import inspect
+
+name = ${JSON.stringify(name)}
+parts = name.split(".")
+try:
+    obj = importlib.import_module(parts[0])
+    for i, part in enumerate(parts[1:], 1):
+        try:
+            obj = getattr(obj, part)
+        except AttributeError:
+            obj = importlib.import_module(".".join(parts[:i+1]))
+except (ImportError, AttributeError) as error:
+    print("この実行環境では参照できません。公式資料で対応バージョンを確認してください。")
+    print(error)
+else:
+    print(name)
+    try:
+        print("シグネチャ:", inspect.signature(obj))
+    except (TypeError, ValueError):
+        pass
+    print((inspect.getdoc(obj) or "実行環境に説明文がありません。")[:16000])`;
+}
+
+const inspectionData = [
+  "APIを実行環境で調べる", "APIを実行環境で調べる", "Python APIリファレンス",
+  "手元で使えるシグネチャや説明を確認する",
+  "公式API索引から選んだ項目を、ブラウザのPythonで調べます。",
+  "ライブラリの版によって、利用できるAPIや引数が異なります。公式資料と実行結果を照合してください。",
+  "実行して使い方を読み、コード内の name を同じライブラリの別のAPIへ変更してください。",
+  "別のライブラリを調べるときは、そのライブラリの import も追加してください。",
+  apiInspectionSource("pathlib.Path"), apiInspectionSource("pathlib.Path"), apiInspectionSource("pathlib.Path")
+];
+
+const referenceEntries = referenceChapters.map((heading, id) => {
+  const title = id ? heading.replace(/^\d+\. /, "") : "Pythonとパッケージのバージョン";
+  const source = referenceSource(id);
+  return {
+    id: "reference-" + id, fixture: referenceFixtures[id] ?? "", referenceAnchor: "reference-" + id,
+    data: [
+      title, title, "Python APIリファレンス", "資料の内容をコードで試す",
+      "資料の該当章でAPIの仕様を確認し、エディタで実行してください。",
+      id === 11 ? "この演習の kinaco.py は説明用の模擬モジュールです。実環境では使用中のモジュールで確認してください。"
+        : id === 10 ? "実行例はブラウザで利用できるGIFプラグインを使用し、durationはミリ秒で渡します。資料本文では旧GIF-PILの秒指定も確認できます。"
+        : "資料のコードに必要なファイルや配列は、演習用に準備しています。",
+      "入力値や設定を1つ変え、実行結果がどう変わるか確認してください。",
+      "変える前の出力を予想し、Pythonの結果と比べてください。",
+      source, source, source
+    ]
+  };
+});
+referenceEntries.push({id: "reference-inspect", fixture: "", referenceAnchor: "appendix", data: inspectionData});

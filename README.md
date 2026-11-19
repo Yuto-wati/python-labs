@@ -13,3 +13,5 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 `node tests/kinaco-lessons.mjs` で各演習の例題と、模範実装に対する判定ケースをローカルPythonで再実行できます。第1引数でテスト用Pythonの実行ファイルを指定できます。
 
 `dist/kinaco-api.json` は、添付リファレンスの付録から公式API名とリンクを抽出した索引です。更新時は `node tools/build-api-index.mjs <リファレンス.md>` で再生成します。
+
+日本語解説は `dist/kinaco-reference.html` にあります。資料の本文とコード例を更新するときは `node tools/build-kinaco-reference.mjs <リファレンス.md>` を実行します。

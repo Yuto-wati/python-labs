@@ -29,11 +29,17 @@ async function loadApiIndex() {
       results.replaceChildren(...matched.slice(start, end).map(([name, , origin, path]) => {
         const item = document.createElement("li");
         const link = document.createElement("a");
+        const inspect = document.createElement("a");
         const code = document.createElement("code");
         link.href = origins[origin] + path.replaceAll("~", name);
+        link.setAttribute("aria-label", name + " の公式文書");
+        inspect.href = "index.html?" + new URLSearchParams({lesson: "reference-inspect", api: name});
+        inspect.className = "api-inspect";
+        inspect.textContent = "Pythonで調べる";
+        inspect.setAttribute("aria-label", name + " をPythonで調べる");
         code.textContent = name;
         link.append(code);
-        item.append(link);
+        item.append(link, inspect);
         return item;
       }));
     }

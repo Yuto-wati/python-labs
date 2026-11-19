@@ -129,6 +129,21 @@ button{-webkit-tap-highlight-color:transparent}
 .kinaco-api-paging{display:flex;gap:10px;align-items:center}
 .kinaco-api-paging button{min-height:44px;font-size:.875rem}
 @media(max-width:580px){.kinaco-api-filters,.kinaco-projects{grid-template-columns:1fr}}
+.reference-page>nav{margin-top:16px;padding:12px 16px;background:#f0ebff;border-radius:10px}
+.reference-page>nav h2{margin:0}
+.reference-page>nav ul{display:flex;flex-wrap:wrap;column-gap:16px;margin:0;padding:0;list-style:none}
+.reference-page>nav li{margin:0}
+.reference-page>nav a,.reference-try,.api-inspect,#reference-chapter{display:inline-flex;align-items:center;min-height:44px}
+.reference-page section{scroll-margin-top:1rem}
+.reference-page pre{overflow-wrap:anywhere}
+.reference-table{margin:1rem 0}
+.reference-table>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:1rem;padding:.7rem 0;border-top:1px solid var(--line)}
+.reference-table dt{font-weight:700}
+.reference-table dd{margin:0}
+#reference-chapter{color:#4e35b1;font-weight:700}
+#reference-chapter[hidden]{display:none}
+.api-inspect{font-size:.875rem;margin-left:1rem}
+@media(max-width:580px){.reference-table>div{grid-template-columns:1fr;gap:.2rem}}
 #tutorial-files{background:#27223f;padding:10px 14px;color:#f3efff;font-size:13px}
 #tutorial-files summary{font-weight:700;cursor:pointer;line-height:1.8}
 #tutorial-files a{color:#e1d3ff;overflow-wrap:anywhere}

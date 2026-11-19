@@ -4,16 +4,17 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script src="lessons.js?v=3" defer></script><script src="fundamentals.js" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=1" defer></script>
-<script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script><script src="app.js?v=8" defer></script>
+<script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script>
+<script src="kinaco-reference-examples.js" defer></script><script src="kinaco-reference-lab.js" defer></script><script src="app.js?v=9" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
   <button class="brand" id="home"><span class="brand-icon">&gt;_</span><span>Python Lab<small>Python の実習室</small></span></button>
   <a class="course-link" href="kinaco-guide.html">KINACO解析の学習ガイド</a>
   <nav id="nav" aria-label="レッスン"></nav>
-  <div class="side-bottom"><a href="tutorial-guide.html">大気海洋データ処理演習 →</a><a href="coverage.html">関数・メソッドの練習一覧 →</a></div>
+  <div class="side-bottom"><a href="kinaco-reference.html">Python APIリファレンス</a><a href="tutorial-guide.html">大気海洋データ処理演習 →</a><a href="coverage.html">関数・メソッドの練習一覧 →</a></div>
 </aside>
 <div id="menu-backdrop" hidden></div>
 <main>
@@ -31,6 +32,7 @@
           <div class="section-label"><span>◇</span> 練習問題</div>
           <p id="exercise"></p>
           <a id="project-spec" href="kinaco-guide.html#spec" target="_blank" rel="noopener" hidden>課題仕様を開く（別タブ）</a>
+          <a id="reference-chapter" href="kinaco-reference.html" hidden>リファレンスの該当章を読む</a>
           <details id="hint-box"><summary>ヒントを見る</summary><p id="hint"></p></details>
           <div id="legacy-practice"><button id="solution" class="secondary">解答例をエディタに入れる</button><button id="starter" class="secondary exercise-start">練習用コードを使う</button></div>
           <div id="training-actions" hidden>
