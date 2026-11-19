@@ -25,38 +25,39 @@ function searchEntry(title, group, words, data) {
   return {...data, title, group, titleKey: lessonSearchText(title), searchKey: lessonSearchText(title + " " + group + " " + words)};
 }
 
-function apiSearchEntry(name, kind, documented = false) {
+function apiSearchEntry(name, kind, note) {
   const descriptors = {function: "関数", method: "メソッド", class: "クラス", callable: "関数 呼び出し"};
   const aliases = name.startsWith("imageio.v2.") ? name.replace("imageio.v2.", "imageio.") : "";
-  return searchEntry(name, lessonApiLibrary(name), (descriptors[kind] ?? "") + " " + aliases, {name, kind, documented, id: "api:" + name});
+  const library = lessonApiLibrary(name);
+  const raw = japaneseLessonNotes[name]?.purpose ?? note?.[1] ?? "";
+  return searchEntry(name, library, (descriptors[kind] ?? "") + " " + aliases + " " + raw,
+    {name, kind, library, documented: true, id: "api:" + name});
 }
 
 async function loadLessonIndex() {
-  const assets = ["kinaco-api.json", "lesson-runtime-index.json"];
-  const [official, runtime] = await Promise.allSettled(assets.map(async path => {
-    const response = await fetch(path);
-    if (!response.ok) throw new Error(path);
-    return response.json();
-  }));
+  const [official, help] = await Promise.allSettled([
+    fetch("kinaco-api.json").then(response => {
+      if (!response.ok) throw new Error("kinaco-api.json");
+      return response.json();
+    }),
+    loadLessonNotes()
+  ]);
+  const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();
   for (const [name] of official.value?.items ?? []) {
-    if (validApiLessonName(name)) entries.set(name, apiSearchEntry(name, "", true));
-  }
-  const sets = runtime.value?.sets ?? [];
-  for (const [namespace, kinds] of runtime.value?.namespaces ?? []) {
-    for (const [key, index] of Object.entries(kinds)) {
-      for (const label of (sets[index] ?? "").split(" ").filter(Boolean)) {
-        const name = namespace + "." + label;
-        if (validApiLessonName(name)) entries.set(name, apiSearchEntry(name, lessonApiKinds[key], entries.has(name)));
-      }
-    }
+    if (validApiLessonName(name)) entries.set(name, apiSearchEntry(name, notes[name]?.[0] ?? "attribute", notes[name]));
   }
   let kinaco = [];
   try { kinaco = JSON.parse(localStorage.getItem("python-lab-kinaco-index") ?? "[]"); } catch {}
-  for (const row of Array.isArray(kinaco) ? kinaco : []) {
+  const sourceRows = Array.isArray(kinaco) ? kinaco : kinaco?.rows ?? [];
+  for (const row of sourceRows) {
     if (!Array.isArray(row)) continue;
     const [name, kind] = row;
-    if (validApiLessonName(name) && name.startsWith("kinaco.")) entries.set(name, apiSearchEntry(name, kind));
+    if (validApiLessonName(name) && name.startsWith("kinaco.")) {
+      const note = kinaco?.notes?.[name];
+      if (Array.isArray(note)) notes[name] = note;
+      entries.set(name, apiSearchEntry(name, kind, note));
+    }
   }
-  return {entries: [...entries.values()], partial: [official, runtime].some(source => source.status === "rejected")};
+  return {entries: [...entries.values()], notes, partial: official.status === "rejected" || help.status === "rejected" || help.value?.partial};
 }

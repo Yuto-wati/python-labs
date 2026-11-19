@@ -37,7 +37,8 @@ const lessons = chapters.flatMap((group, chapter) =>
     files: tutorialEntries.get(data)?.files ?? [],
     fixture: kinacoEntries.get(data)?.fixture ?? referenceLessons.get(data)?.fixture ?? (callPractice.get(data)?.fixture ? callPracticeFixture : ""),
     reference: referenceLessons.get(data)?.referenceAnchor,
-    training: kinacoEntries.get(data)
+    training: kinacoEntries.get(data),
+    processing: Boolean(tutorialEntries.has(data) || kinacoEntries.get(data)?.project)
   })));
 const baseLessonCount = lessons.length;
 const lessonPositions = new Map(lessons.map((lesson, index) => [lesson.id, index]));
@@ -80,18 +81,27 @@ const output = $("output");
 const run = $("run");
 const fileInput = $("tutorial-upload");
 const lessonQuery = $("lesson-search");
-const chapterSearchEntries = lessons.slice(0, baseLessonCount).map(({id, group, data}) => {
+const chapterSearchEntries = lessons.slice(0, baseLessonCount).map(({id, group, data, processing}) => {
   const words = data.slice(1, 8).join(" ").replace(/<[^>]+>/g, " ");
-  return searchEntry(data[0], group, words, {id});
+  const library = /^fundamentals-/.test(id) ? "Python基礎"
+    : /NumPy|配列/.test(group + " " + data[0]) ? "NumPy"
+    : /Matplotlib|描画・可視化/.test(group + " " + data[0]) ? "Matplotlib"
+    : /KINACO|入力・配列・格子|計算・描画・保存/.test(group + " " + data[0]) ? "KINACO"
+    : "Python";
+  const kind = processing ? "practice" : /^fundamentals-/.test(id) || group === "基礎の到達確認" ? "basic" : "exercise";
+  return searchEntry(data[0], group, words + " " + library + " " + lessonKinds[kind], {id, library, kind, processing});
 });
 let loadedSearch;
 let searchIndex;
 let resultLimit = 36;
+let catalogMode = "study";
+let visibleCourse = [];
 
 function prepareLessonSearch() {
   loadedSearch ??= loadLessonIndex().then(result => {
     searchIndex = result;
-    if (lessonQuery.value.trim()) renderNav();
+    renderNav();
+    renderLessonNotes(lessons[selected]);
   });
 }
 
@@ -100,24 +110,41 @@ function renderLessonMatches() {
   const terms = phrase.split(/\s+/).filter(Boolean);
   const results = [];
   const apiTitles = new Set();
-  for (const entry of searchIndex?.entries ?? []) {
+  const library = $("lesson-library").value;
+  const kind = $("lesson-kind").value;
+  const matchesFilters = entry => catalogMode === "processing" || ((!library || entry.library === library) && (!kind || entry.kind === kind));
+  for (const entry of catalogMode === "study" ? searchIndex?.entries ?? [] : []) {
     const rank = lessonSearchRank(entry, phrase, terms);
-    if (rank >= 0) {
+    if (rank >= 0 && matchesFilters(entry)) {
       results.push({entry, rank});
       apiTitles.add(entry.titleKey);
     }
   }
   for (const entry of chapterSearchEntries) {
     const rank = lessonSearchRank(entry, phrase, terms);
-    if (rank >= 0 && !apiTitles.has(entry.titleKey)) results.push({entry, rank});
+    if (rank >= 0 && entry.processing === (catalogMode === "processing") && matchesFilters(entry) && !apiTitles.has(entry.titleKey)) results.push({entry, rank});
   }
-  results.sort((a, b) => a.rank - b.rank || a.entry.title.localeCompare(b.entry.title, "ja"));
+  if (phrase) results.sort((a, b) => a.rank - b.rank || a.entry.title.localeCompare(b.entry.title, "ja"));
+  else results.sort((a, b) => Number(Boolean(a.entry.name)) - Number(Boolean(b.entry.name)));
+  const catalog = chapterSearchEntries.filter(entry => !entry.processing);
+  const apiEntries = searchIndex?.entries ?? [];
+  const allApiTitles = new Set(apiEntries.map(entry => entry.titleKey));
+  const ordered = [...catalog.filter(entry => !allApiTitles.has(entry.titleKey)), ...apiEntries];
+  const numbering = new Map(ordered.map((entry, i) => [entry.id, i + 1]));
+  visibleCourse = results.map(({entry}) => entry);
+  const current = visibleCourse.findIndex(entry => entry.id === lessons[selected].id);
+  $("previous").hidden = false;
+  $("previous").disabled = current < 1;
+  $("next").hidden = current < 0 || current + 1 >= visibleCourse.length;
+  const lesson = lessons[selected];
+  $("chapter").textContent = lesson.processing ? "処理演習 · " + lesson.group
+    : numbering.has(lesson.id) ? `レッスン ${numbering.get(lesson.id)} / ${ordered.length}` : "レッスン";
   const done = new Set(state.done);
   const status = document.createElement("p");
   status.className = "lesson-search-status";
   status.setAttribute("role", "status");
-  status.textContent = !searchIndex ? `${results.length}件 · 索引を読み込み中…`
-    : searchIndex.partial ? `${results.length}件 · 一部の索引を取得できませんでした`
+  status.textContent = !searchIndex && catalogMode === "study" ? `${results.length}件 · 読み込み中…`
+    : searchIndex?.partial && catalogMode === "study" ? `${results.length}件 · 一部の情報を取得できませんでした`
     : `${results.length.toLocaleString("ja")}件`;
   const buttons = results.slice(0, resultLimit).map(({entry}) => {
     const button = document.createElement("button");
@@ -127,14 +154,14 @@ function renderLessonMatches() {
     title.textContent = entry.title;
     const context = document.createElement("small");
     const passed = state.kinaco[entry.id]?.passed;
-    context.textContent = entry.group + (done.has(entry.id) || passed ? " · 完了" : "");
+    context.textContent = [entry.library, lessonKinds[entry.kind], done.has(entry.id) || passed ? "完了" : ""].filter(Boolean).join(" · ");
     button.setAttribute("aria-label", entry.title + " " + context.textContent);
     if (lessons[selected].id === entry.id) button.setAttribute("aria-current", "step");
     button.append(title, context);
-    button.onclick = () => select(entry.name ? openApiPosition(entry.name, entry.kind) : lessonPositions.get(entry.id));
+    button.onclick = () => openCatalogEntry(entry);
     return button;
   });
-  if (!results.length && searchIndex && !searchIndex.partial) {
+  if (!results.length && (searchIndex || catalogMode === "processing")) {
     const empty = document.createElement("p");
     empty.className = "lesson-search-status";
     empty.textContent = "一致するレッスンがありません。短い名前や関連語で検索できます。";
@@ -155,6 +182,25 @@ function renderLessonMatches() {
   }
   $("nav").replaceChildren(status, ...buttons);
 }
+
+function openCatalogEntry(entry) {
+  select(entry.name ? openApiPosition(entry.name, entry.kind) : lessonPositions.get(entry.id));
+}
+
+function adjacentCatalogEntry(offset) {
+  const index = visibleCourse.findIndex(entry => entry.id === lessons[selected].id);
+  if (index >= 0 && visibleCourse[index + offset]) openCatalogEntry(visibleCourse[index + offset]);
+}
+
+function switchCatalog(mode) {
+  catalogMode = mode;
+  resultLimit = 36;
+  $("nav").scrollTop = 0;
+  renderNav();
+}
+
+for (const button of document.querySelectorAll("[data-catalog]")) button.onclick = () => switchCatalog(button.dataset.catalog);
+for (const control of [$("lesson-library"), $("lesson-kind")]) control.onchange = () => switchCatalog(catalogMode);
 
 lessonQuery.addEventListener("focus", prepareLessonSearch, {once: true});
 lessonQuery.addEventListener("input", () => {
@@ -304,41 +350,13 @@ function switchTraining(mode) {
 }
 
 function renderNav() {
-  let index = 0;
   const done = new Set(state.done);
   $("lesson-search-clear").hidden = !lessonQuery.value;
-  sidebar.classList.toggle("searching", Boolean(lessonQuery.value.trim()));
-  if (lessonQuery.value.trim()) renderLessonMatches();
-  else $("nav").replaceChildren(...chapters.map((group, chapter) => {
-    const section = document.createElement(group.collapsible ? "details" : "section");
-    section.className = "nav-group";
-    if (group.collapsible) section.open = lessons[selected].chapter === chapter;
-    const heading = document.createElement(group.collapsible ? "summary" : "h2");
-    heading.textContent = `${String(chapter + 1).padStart(2, "0")} / ${group.name}`;
-    section.append(heading);
-    for (const lesson of group.lessons) {
-      const position = index++;
-      const button = document.createElement("button");
-      button.className = "nav-item";
-      const number = document.createElement("span");
-      number.className = "nav-number";
-      number.textContent = String(position + 1).padStart(2, "0");
-      button.append(number, document.createTextNode(lesson[0]));
-      const lessonEntry = lessons[position];
-      const passed = state.kinaco[lessonEntry.id]?.passed;
-      if (passed || done.has(lessonEntry.id)) {
-        const check = document.createElement("span");
-        check.className = "nav-check";
-        check.textContent = "✓";
-        check.setAttribute("aria-label", passed === "blank" ? "白紙で判定通過" : passed ? "補助つきで判定通過" : "完了");
-        button.append(check);
-      }
-      if (position === selected) button.setAttribute("aria-current", "step");
-      button.onclick = () => select(position);
-      section.append(button);
-    }
-    return section;
-  }));
+  $("lesson-filters").hidden = catalogMode === "processing";
+  for (const button of document.querySelectorAll("[data-catalog]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.catalog === catalogMode));
+  }
+  renderLessonMatches();
   const current = lessons[selected];
   const training = Boolean(current.training);
   const passed = kinacoLessons.filter(lesson => state.kinaco[lesson.id]?.passed).length;
@@ -390,9 +408,31 @@ function replaceCode(value) {
   save();
 }
 
+function renderLessonNotes(lesson) {
+  $("inline-api").hidden = !lesson.apiLesson;
+  if (!lesson.apiLesson) return;
+  const name = lesson.apiLesson.name;
+  const local = japaneseLessonNotes[name];
+  const info = searchIndex?.notes[name] ?? supplementalLessonNotes[name];
+  const common = info && !info[1] ? commonMemberNotes[name.split(".").at(-1)] : "";
+  const kind = info?.[0] ?? lesson.apiLesson.type;
+  $("inline-api-kind").textContent = [lesson.group, lessonKinds[kind]].filter(Boolean).join(" · ");
+  $("inline-api-purpose").textContent = local?.purpose || info?.[1] || common ||
+    (!searchIndex ? "このレッスンの説明を読み込み中…" :
+      name.startsWith("kinaco.") ? "選択したソースで見つかった項目です。手元の定義で引数・戻り値・副作用を確かめます。" :
+        `${name.split(".").at(-1)} は ${name.split(".").slice(0, -1).join(".")} の項目です。下の練習で使う最小の入力を確かめます。`);
+  $("inline-api-purpose").lang = !local?.purpose && info?.[1] && !supplementalLessonNotes[name] && !name.startsWith("kinaco.") ? "en" : "ja";
+  const signature = local?.signature || info?.[2];
+  $("inline-api-signature").hidden = !signature;
+  $("inline-api-signature").textContent = signature ? name.split(".").at(-1) + signature : "";
+  $("inline-api-arguments").hidden = !local?.arguments;
+  $("inline-api-arguments").textContent = local?.arguments ?? "";
+}
+
 function select(index, scroll = true) {
   selected = index;
   const lesson = lessons[index];
+  catalogMode = lesson.processing ? "processing" : "study";
   state.selected = lesson.id;
   if (lesson.apiLesson) {
     const {name, type} = lesson.apiLesson;
@@ -425,11 +465,10 @@ function select(index, scroll = true) {
   $("api-lesson-links").hidden = !lesson.apiLesson;
   if (lesson.apiLesson) {
     const name = lesson.apiLesson.name;
-    $("api-lesson-docs").hidden = name === "kinaco" || name.startsWith("kinaco.");
-    $("api-lesson-docs").href = "kinaco-api.html?" + new URLSearchParams({q: name});
     $("api-lesson-inspect").hidden = !lesson.apiLesson.hasSolution;
     $("api-lesson-inspect").href = "index.html?" + new URLSearchParams({lesson: "reference-inspect", api: name});
   }
+  renderLessonNotes(lesson);
   $("reference-chapter").hidden = !lesson.reference;
   if (lesson.reference) $("reference-chapter").href = "kinaco-reference.html#" + lesson.reference;
   $("training-actions").hidden = !lesson.training;
@@ -683,8 +722,8 @@ function openExercise(sourceIndex) {
 $("starter").onclick = () => openExercise(9);
 $("solution").onclick = () => openExercise(10);
 $("clear").onclick = () => clearOutput(active?.lesson === selected ? "実行中…" : undefined);
-$("previous").onclick = () => select(selected - 1);
-$("next").onclick = () => select(selected + 1);
+$("previous").onclick = () => adjacentCatalogEntry(-1);
+$("next").onclick = () => adjacentCatalogEntry(1);
 $("home").onclick = () => select(0);
 $("complete").onclick = () => {
   state.done = state.done.includes(lessons[selected].id) ? state.done.filter(id => id !== lessons[selected].id) : [...state.done, lessons[selected].id];
@@ -736,6 +775,7 @@ context.stroke();
 context.fillStyle = "#e1cfff";
 context.beginPath(); context.arc(458, height(458), 5, 0, Math.PI * 2); context.fill();
 select(selected, false);
+prepareLessonSearch();
 if (params.get("search") === "1") {
   if (compactLayout.matches) setMenu(true);
   lessonQuery.value = params.get("q") ?? "";

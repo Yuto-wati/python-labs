@@ -139,10 +139,11 @@ function validApiLessonName(name) {
 }
 
 function createApiLesson(name, kind) {
-  const kindLabels = {method: "メソッド", function: "関数", class: "クラス", callable: "呼び出せるオブジェクト"};
+  const kindLabels = {method: "メソッド", function: "関数", class: "クラス", callable: "呼び出せるオブジェクト", module: "モジュール", attribute: "属性"};
   kind = Object.hasOwn(kindLabels, kind) ? kind : "";
   const type = kindLabels[kind] ?? "API";
   const kinaco = name === "kinaco" || name.startsWith("kinaco.");
+  const note = japaneseLessonNotes[name];
   const lookup = name
     .replace(/^numpy\./, "np.")
     .replace(/^matplotlib\.pyplot\./, "plt.")
@@ -156,9 +157,9 @@ function createApiLesson(name, kind) {
     class: "作成時の必須引数を調べ、最小のインスタンスを作ってください。使いたいメソッドを一つ選び、呼び出したときの結果を確認します。",
     callable: "受け取る入力と出力を確認し、最小の呼び出しを書いてください。NumPyのufuncならスカラーと配列で結果の型や形を比較できます。"
   };
-  const exercise = kinaco
+  const exercise = note?.exercise ?? (kinaco
     ? "使っているKINACOと同じ環境で例題を実行し、引数と戻り値を調べてください。小さなコピーの実験データで呼び出しを試し、元データと結果を照合します。"
-    : direct?.data[6] ?? instructions[kind] ?? "対象の説明を読み、関数・クラス・属性のどれかを確認します。呼び出せるAPIなら最小の入力で実行し、属性なら値の型と意味を調べてください。";
+    : direct?.data[6] ?? instructions[kind] ?? "説明を読み、対象を使う最小のコードを書いてください。属性なら値を表示し、型と意味を確認します。");
   const inspect = apiInspectionSource(name);
   return {
     id: "api:" + name,
@@ -168,13 +169,13 @@ function createApiLesson(name, kind) {
       name, name, type + "のLesson", "使い方を調べ、自分で再現する",
       kinaco ? "選択したKINACOソースで見つかった名前のLessonです。使用中の版で動作を確認してください。"
         : direct ? "このAPIを使ったコードを実行し、練習用コードで同じ操作を再現します。"
-          : "エディタで実行し、APIの引数・戻り値・説明を確認します。",
+          : "下の説明を読んでから、エディタで入力と結果を検証します。",
       kinaco ? "この演習のPython環境に実際のKINACOは含まれていません。コードを .py として保存し、インストール済みの環境で使えます。"
-        : "実行に使うライブラリの版と公式文書の版を照合してください。ファイルの変更やPythonの終了を行うAPIは、説明を読み、用途と影響を確認します。",
+        : "ファイルの変更やPythonの終了を行うAPIは、用途と影響を確認してから試してください。",
       exercise,
-      direct?.data[7] ?? "必須の引数を一つずつ確認します。メソッドにはインスタンスが必要な場合があります。実行環境で利用できないときは、公式資料で導入バージョンを確認してください。",
-      direct?.data[8] ?? inspect,
-      direct?.data[9] ?? inspect + "\n\n# ここに最小の例を追記し、結果を print で確認する。",
+      direct?.data[7] ?? "必須の引数を一つずつ確認します。メソッドにはインスタンスが必要な場合があります。",
+      note?.example ?? direct?.data[8] ?? inspect,
+      direct?.data[9] ?? (note?.example ?? inspect) + "\n\n# 入力を変え、結果を print で確認する。",
       direct?.data[10] ?? ""
     ]
   };

@@ -116,7 +116,7 @@ function startInventory(payload, key) {
     if (key && result) cache.set(key, result);
     if (!key && result) {
       try {
-        localStorage.setItem("python-lab-kinaco-index", JSON.stringify(result.rows));
+        localStorage.setItem("python-lab-kinaco-index", JSON.stringify({rows: result.rows, notes: result.notes ?? {}}));
         byId("kinaco-search").hidden = false;
       } catch {}
     }

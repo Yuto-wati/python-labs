@@ -80,6 +80,7 @@ def inspect_modules(names):
 def inspect_sources(files):
     rows = {}
     classes = {}
+    notes = {}
     errors = []
 
     def scan(body, prefix, in_class=False):
@@ -87,9 +88,12 @@ def inspect_sources(files):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 name = f"{prefix}.{node.name}"
                 rows[name] = "method" if in_class else "function"
+                doc = ast.get_docstring(node) or ""
+                notes[name] = [rows[name], doc.split("\n", 1)[0][:320], "(" + ast.unparse(node.args) + ")"]
             elif isinstance(node, ast.ClassDef):
                 name = f"{prefix}.{node.name}"
                 rows[name] = "class"
+                notes[name] = ["class", (ast.get_docstring(node) or "").split("\n", 1)[0][:320], ""]
                 classes[name] = tuple(ast.unparse(base) for base in node.bases if isinstance(base, (ast.Name, ast.Attribute)))
                 scan(node.body, name, True)
             elif isinstance(node, (ast.If, ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While, ast.Match)):
@@ -115,17 +119,20 @@ def inspect_sources(files):
 
     def inherited(name, chain):
         if name in chain:
-            return set()
-        labels = methods[name].copy()
+            return {}
+        labels = {label: f"{name}.{label}" for label in methods[name]}
         scope = name.rsplit(".", 1)[0]
         for base in classes[name]:
             parent = next((candidate for candidate in (f"{scope}.{base}", f"kinaco.{base}", base)
                            if candidate in classes), None)
             if parent:
-                labels.update(inherited(parent, chain | {name}))
+                for label, source in inherited(parent, chain | {name}).items():
+                    labels.setdefault(label, source)
         return labels
 
     for name in classes:
-        for label in inherited(name, set()):
+        for label, source in inherited(name, set()).items():
             rows.setdefault(f"{name}.{label}", "method")
-    return {"rows": sorted(rows.items()), "skipped": errors}
+            if source in notes:
+                notes.setdefault(f"{name}.{label}", notes[source])
+    return {"rows": sorted(rows.items()), "skipped": errors, "notes": notes}

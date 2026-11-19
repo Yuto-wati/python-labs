@@ -164,6 +164,19 @@ button{-webkit-tap-highlight-color:transparent}
 .lesson-search-result small{font-size:.75rem;font-weight:500;color:var(--muted)}
 .lesson-more{width:100%;min-height:44px;margin-top:6px}
 .sidebar.searching .course-link,.sidebar.searching .side-bottom{display:none}
+.catalog-tabs{display:flex;gap:5px;margin-bottom:10px}
+.catalog-tabs button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:7px;background:#fff;font-size:.85rem;font-weight:700}
+.catalog-tabs button[aria-pressed="true"]{color:#4e35b1;background:#ede8ff;border-color:#c7b8f8}
+#lesson-filters:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:3px 7px;margin-top:7px}
+#lesson-filters label[for="lesson-kind"]{grid-column:2;grid-row:1}
+#lesson-filters select{min-width:0;width:100%;min-height:44px;border:1px solid #b8abc9;border-radius:7px;background:#fff;color:var(--ink);font-size:1rem}
+#lesson-filters label{margin:0;font-size:.8rem}
+#inline-api{border:1px solid var(--line);border-radius:8px;background:#f8f6fd;padding:12px;margin:12px 0;overflow-wrap:anywhere}
+#inline-api h3{margin:0;font-size:1rem;color:#4e35b1}
+#inline-api-signature{white-space:pre-wrap;font-size:.875rem;background:#eee8ff;border-radius:5px;padding:8px;margin:8px 0}
+.catalog-resources summary{align-content:center;min-height:44px;padding:0 13px;cursor:pointer;font-size:.85rem;font-weight:700}
+.sidebar nav{flex:1}
+@media(max-height:500px) and (any-pointer:coarse){.sidebar .brand{display:none}.sidebar #lesson-search-form{padding-top:8px}}
 @media(max-width:580px){.reference-table>div{grid-template-columns:1fr;gap:.2rem}}
 #tutorial-files{background:#27223f;padding:10px 14px;color:#f3efff;font-size:13px}
 #tutorial-files summary{font-weight:700;cursor:pointer;line-height:1.8}

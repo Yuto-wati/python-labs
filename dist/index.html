@@ -4,25 +4,29 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script src="lessons.js?v=3" defer></script><script src="fundamentals.js" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=1" defer></script>
 <script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script>
-<script src="kinaco-reference-examples.js" defer></script><script src="kinaco-reference-lab.js?v=2" defer></script>
-<script src="lesson-search.js" defer></script><script src="app.js?v=11" defer></script>
+<script src="kinaco-reference-examples.js" defer></script><script src="kinaco-reference-lab.js?v=3" defer></script>
+<script src="lesson-notes.js" defer></script><script src="lesson-search.js?v=2" defer></script><script src="app.js?v=12" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
   <button class="brand" id="home"><span class="brand-icon">&gt;_</span><span>Python Lab<small>Python の実習室</small></span></button>
   <form id="lesson-search-form" role="search">
+    <div class="catalog-tabs" role="group" aria-label="教材の種類"><button type="button" data-catalog="study" aria-pressed="true">レッスン</button><button type="button" data-catalog="processing" aria-pressed="false">処理演習</button></div>
     <label for="lesson-search">レッスンを検索</label>
     <div class="lesson-search-controls">
       <input type="search" id="lesson-search" placeholder="河口流速、np.divide、Path.open" enterkeyhint="search" autocomplete="off" spellcheck="false">
       <button id="lesson-search-clear" type="button" aria-label="検索語を消す" hidden>×</button>
     </div>
+    <div id="lesson-filters">
+      <label for="lesson-library">ライブラリ</label><select id="lesson-library"><option value="">すべて</option><option>Python基礎</option><option>Python</option><option>pathlib</option><option>sys</option><option>json</option><option>csv</option><option>contextlib</option><option>NumPy</option><option>Matplotlib</option><option>ImageIO</option><option>KINACO</option></select>
+      <label for="lesson-kind">種類</label><select id="lesson-kind"><option value="">すべて</option><option value="basic">基礎文法</option><option value="function">関数</option><option value="method">メソッド</option><option value="class">クラス</option><option value="attribute">属性</option><option value="module">モジュール</option></select>
+    </div>
   </form>
-  <a class="course-link" href="kinaco-guide.html">KINACO解析の学習ガイド</a>
   <nav id="nav" aria-label="レッスン"></nav>
-  <div class="side-bottom"><a href="kinaco-reference.html">Python APIリファレンス</a><a href="api-inventory.html?library=kinaco">KINACOのソースからレッスンを追加</a><a href="tutorial-guide.html">大気海洋データ処理演習</a></div>
+  <details class="side-bottom catalog-resources"><summary>学習ガイド・設定</summary><a href="kinaco-guide.html">KINACO解析の学習ガイド</a><a href="api-inventory.html?library=kinaco">KINACOのソースからレッスンを追加</a><a href="third-party-licenses.txt">出典とライセンス</a></details>
 </aside>
 <div id="menu-backdrop" hidden></div>
 <main>
@@ -36,6 +40,13 @@
       <section class="lesson" id="lesson-panel" aria-label="解説と練習問題">
         <div class="section-label"><span>▤</span> 解説</div>
         <h2 id="objective"></h2><div id="explanation"></div>
+        <div id="inline-api" hidden>
+          <h3>使い方</h3>
+          <p id="inline-api-kind"></p>
+          <p id="inline-api-purpose"></p>
+          <pre id="inline-api-signature" hidden></pre>
+          <p id="inline-api-arguments" hidden></p>
+        </div>
         <div class="exercise">
           <div class="section-label"><span>◇</span> 練習問題</div>
           <p id="exercise"></p>
@@ -43,7 +54,6 @@
           <a id="reference-chapter" href="kinaco-reference.html" hidden>リファレンスの該当章を読む</a>
           <div id="api-lesson-links" hidden>
             <a id="api-lesson-inspect" href="index.html?lesson=reference-inspect">引数と説明を調べる</a>
-            <a id="api-lesson-docs" href="kinaco-api.html">このAPIの公式索引</a>
             <button type="button" class="secondary" id="open-lesson-search">他のレッスンを探す</button>
           </div>
           <details id="hint-box"><summary>ヒントを見る</summary><p id="hint"></p></details>
