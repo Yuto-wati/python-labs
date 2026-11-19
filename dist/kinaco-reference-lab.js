@@ -130,7 +130,13 @@ else:
         print("シグネチャ:", inspect.signature(obj))
     except (TypeError, ValueError):
         pass
-    print((inspect.getdoc(obj) or "実行環境に説明文がありません。")[:16000])`;
+    if inspect.isclass(obj):
+        print("種類: クラス（値を作るための型）")
+    elif callable(obj):
+        print("種類: 括弧を付けて呼べる値")
+    else:
+        print("種類: その名前から読み取れる値")
+    print("使う場面や引数の意味は、レッスンの日本語の説明で確認できます。")`;
 }
 
 function validApiLessonName(name) {

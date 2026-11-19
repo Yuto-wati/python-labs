@@ -25,12 +25,12 @@ function searchEntry(title, group, words, data) {
   return {...data, title, group, titleKey: lessonSearchText(title), searchKey: lessonSearchText(title + " " + group + " " + words)};
 }
 
-function apiSearchEntry(name, kind, note) {
+function apiSearchEntry(name, kind, note, japanese = "") {
   const descriptors = {function: "関数", method: "メソッド", class: "クラス", callable: "関数 呼び出し"};
   const aliases = name.startsWith("imageio.v2.") ? name.replace("imageio.v2.", "imageio.") : "";
   const library = lessonApiLibrary(name);
   const guide = dictionaryGuides[name];
-  const raw = guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ?? note?.[1] ?? "";
+  const raw = guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ?? (japanese || note?.[1] || "");
   const words = guide ? [...guide.inputs.flat(), guide.result, ...guide.variants].join(" ") : "";
   const title = name.replace(/^builtins\./, "");
   return searchEntry(title, library, [descriptors[kind], aliases, raw, words].join(" "),
@@ -38,25 +38,26 @@ function apiSearchEntry(name, kind, note) {
 }
 
 async function loadLessonIndex() {
-  const [official, help, builtins] = await Promise.allSettled([
+  const [official, help, builtins, localized] = await Promise.allSettled([
     fetch("kinaco-api.json").then(response => {
       if (!response.ok) throw new Error("kinaco-api.json");
       return response.json();
     }),
     loadLessonNotes(),
-    loadDictionaryJson("dictionary-docs/builtins.json?v=1")
+    loadDictionaryJson("dictionary-docs/builtins.json?v=1"),
+    loadDictionaryJson("dictionary-ja-search.json?v=1")
   ]);
   const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();
   const sources = new Map();
   for (const [name, , origin, path] of official.value?.items ?? []) {
     if (validApiLessonName(name)) {
-      entries.set(name, apiSearchEntry(name, notes[name]?.[0] ?? "attribute", notes[name]));
-      sources.set(name, official.value.origins[origin] + path.replaceAll("~", name));
+      entries.set(name, apiSearchEntry(name, notes[name]?.[0] ?? "attribute", notes[name], localized.value?.[name]));
+      sources.set(name, official.value.origins[origin].replace("docs.python.org/3/", "docs.python.org/ja/3/") + path.replaceAll("~", name));
     }
   }
   for (const [name, kind] of builtins.value?.items ?? []) {
-    if (!entries.has(name)) entries.set(name, apiSearchEntry(name, kind));
+    if (!entries.has(name)) entries.set(name, apiSearchEntry(name, kind, undefined, localized.value?.[name]));
     if (name.startsWith("builtins.")) {
       sources.set(name, "https://docs.python.org/ja/3/library/functions.html");
     } else if (name.startsWith("matplotlib.axes.")) {
