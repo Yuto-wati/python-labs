@@ -4,19 +4,20 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script src="lessons.js?v=3" defer></script><script src="fundamentals.js" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=1" defer></script>
-<script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script><script src="app.js?v=7" defer></script>
+<script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script><script src="app.js?v=8" defer></script>
 </head>
 <body>
-<aside class="sidebar">
+<aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
   <button class="brand" id="home"><span class="brand-icon">&gt;_</span><span>Python Lab<small>Python の実習室</small></span></button>
   <a class="course-link" href="kinaco-guide.html">KINACO解析の学習ガイド</a>
   <nav id="nav" aria-label="レッスン"></nav>
   <div class="side-bottom"><a href="tutorial-guide.html">大気海洋データ処理演習 →</a><a href="coverage.html">関数・メソッドの練習一覧 →</a></div>
 </aside>
+<div id="menu-backdrop" hidden></div>
 <main>
-  <header><button id="menu" aria-controls="nav" aria-expanded="false">☰ <span>レッスン</span></button><span id="breadcrumb"></span><div class="progress"><span id="count"></span><progress id="progress" value="0"></progress></div></header>
+  <header><button id="menu" aria-controls="lesson-menu" aria-expanded="false">☰ <span>レッスン</span></button><span id="breadcrumb"></span><span id="mobile-title"></span><div class="progress"><span id="count"></span><progress id="progress" value="0"></progress></div></header>
   <div class="page">
     <section class="hero">
       <div><div class="eyebrow" id="chapter"></div><h1 id="title"></h1><p id="subtitle"></p></div>
@@ -44,7 +45,7 @@
       </section>
       <section class="editor-card" aria-label="Python 実行環境">
         <div id="code-panel">
-          <p id="practice-reminder"></p>
+          <details id="practice-reminder" hidden><summary>課題を確認する</summary><p id="practice-text"></p></details>
           <div id="training-toolbar" hidden>
             <span id="training-mode"></span><span id="training-status" role="status"></span>
             <button id="check" class="primary">判定する</button>
@@ -57,11 +58,13 @@
             <input type="file" id="tutorial-upload" multiple accept=".csv,.nc,.npz" aria-describedby="tutorial-file-status">
             <p id="tutorial-file-status" role="status"></p>
           </details>
-        <div class="editor-top"><div><span class="file-icon">▧</span> <span class="filename">main.py</span></div><div class="actions"><button id="download" aria-label="Python ファイルを保存" title="Python ファイルを保存">↓ .py</button><button id="reset" title="サンプルコードに戻す" aria-label="サンプルコードに戻す">↻</button><button id="run" class="primary">▶ 実行</button></div></div>
-        <div id="editor-tools"><button id="indent">＋ インデント</button><button id="outdent">− インデント</button></div>
+        <div class="editor-top"><div><span class="file-icon">▧</span> <span class="filename">main.py</span></div><div class="actions"><button id="download" aria-label="Python ファイルを保存" title="Python ファイルを保存">保存 .py</button><button id="reset" title="コードを初期状態に戻す" aria-label="コードを初期状態に戻す">↻</button><button id="run" class="primary">実行</button></div></div>
+        <div class="editor-input-tools">
+          <div id="editor-tools"><button id="indent">＋ 字下げ</button><button id="outdent">− 字下げ</button><button id="wrap-code" type="button" aria-pressed="false">折り返す</button></div>
           <div id="symbols" aria-label="Python の記号入力">
-            <button type="button" data-insert=":">:</button><button type="button" data-insert="()">()</button><button type="button" data-insert="[]">[]</button><button type="button" data-insert="{}">{}</button><button type="button" data-insert="&quot;&quot;">""</button><button type="button" data-insert="_">_</button><button type="button" data-insert="=">=</button>
+            <button type="button" data-insert=":">:</button><button type="button" data-insert="()">()</button><button type="button" data-insert="[]">[]</button><button type="button" data-insert="{}">{}</button><button type="button" data-insert="&quot;&quot;">""</button><button type="button" data-insert="_">_</button><button type="button" data-insert="=">=</button><button type="button" data-insert=",">,</button><button type="button" data-insert=".">.</button><button type="button" data-insert="+">+</button><button type="button" data-insert="-">-</button><button type="button" data-insert="*">*</button><button type="button" data-insert="/">/</button><button type="button" data-insert="&lt;">&lt;</button><button type="button" data-insert="&gt;">&gt;</button><button type="button" data-insert="#">#</button>
           </div>
+        </div>
           <div class="code-area"><pre id="lines" aria-hidden="true">1</pre><textarea id="code" autocorrect="off" aria-label="Python コード" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
         </div>
         <div class="output" id="result-panel" role="region" aria-label="実行結果"><div class="output-head"><span>&gt;_ 出力</span><button id="clear">クリア</button></div><pre id="output" aria-live="polite"></pre><a id="download-results" hidden>検算用の成果物を保存（ZIP）</a><div id="plots"></div></div>
@@ -73,7 +76,7 @@
     <button type="button" data-pane="lesson" aria-controls="lesson-panel" aria-pressed="true">解説</button>
     <button type="button" data-pane="code" aria-controls="code-panel" aria-pressed="false">コード</button>
     <button type="button" data-pane="result" aria-controls="result-panel" aria-pressed="false">結果</button>
-    <button type="button" class="primary" id="mobile-run">▶ 実行</button>
+    <button type="button" class="primary" id="mobile-run">コードを開く</button>
   </div>
 </main>
 </body>

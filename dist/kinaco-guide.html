@@ -2,9 +2,9 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KINACO解析の学習ガイド — Python Lab</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <main class="kinaco-guide">
@@ -24,17 +24,12 @@
   </section>
   <section>
     <h2>5本と学習項目の対応</h2>
-    <div class="kinaco-table">
-    <table>
-    <thead><tr><th scope="col">総合課題</th><th scope="col">添付ノートブックの技能</th><th scope="col">判定で確かめる例</th></tr></thead>
-    <tbody>
-      <tr><th scope="row"><a href="index.html?lesson=kinaco-ssh">SSH</a></th><td>二次元バイナリ、表層マスク、物理座標、符号付き線形色</td><td>異なるnxと時刻、陸、選択されたフレーム</td></tr>
-      <tr><th scope="row"><a href="index.html?lesson=kinaco-salinity">塩分</a></th><td>平面・断面、32 psu等値線、非等間隔差分、勾配の座標</td><td>既知の一定勾配、層数の減少、上下での水域確認</td></tr>
-      <tr><th scope="row"><a href="index.html?lesson=kinaco-turbulence">乱流</a></th><td>TKE・GLS・VISCT・DIFFT、独立時刻、LogNorm、単位</td><td>変数の選択、GLSの欠番、0・負値の保存</td></tr>
-      <tr><th scope="row"><a href="index.html?lesson=kinaco-velocity">流速</a></th><td>U・V・W、C格子、面の湿潤条件、基準断面積、重み付き平均、QとFr</td><td>不均一な面積、面の符号、欠測時の有効面積率</td></tr>
-      <tr><th scope="row"><a href="index.html?lesson=kinaco-ri">Richardson</a></th><td>BFREQ2とSFREQ2の同期、マスク付き除算、Riの符号と割合、0.25の参考線</td><td>時刻不一致、ゼロ・負のシア、有限なRiの点数を分母にする割合</td></tr>
-    </tbody>
-    </table>
+    <div class="kinaco-projects">
+      <article><h3><a href="index.html?lesson=kinaco-ssh">SSH</a></h3><p>二次元バイナリ、表層マスク、物理座標、符号付き線形色</p><p><strong>判定で確認</strong> 異なるnxと時刻、陸、選択されたフレーム</p></article>
+      <article><h3><a href="index.html?lesson=kinaco-salinity">塩分</a></h3><p>平面・断面、32 psu等値線、非等間隔差分、勾配の座標</p><p><strong>判定で確認</strong> 既知の一定勾配、層数の減少、上下での水域確認</p></article>
+      <article><h3><a href="index.html?lesson=kinaco-turbulence">乱流</a></h3><p>TKE・GLS・VISCT・DIFFT、独立時刻、LogNorm、単位</p><p><strong>判定で確認</strong> 変数の選択、GLSの欠番、0・負値の保存</p></article>
+      <article><h3><a href="index.html?lesson=kinaco-velocity">流速</a></h3><p>U・V・W、C格子、面の湿潤条件、基準断面積、重み付き平均、QとFr</p><p><strong>判定で確認</strong> 不均一な面積、面の符号、欠測時の有効面積率</p></article>
+      <article><h3><a href="index.html?lesson=kinaco-ri">Richardson</a></h3><p>BFREQ2とSFREQ2の同期、マスク付き除算、Riの符号と割合、0.25の参考線</p><p><strong>判定で確認</strong> 時刻不一致、ゼロ・負のシア、有限なRiの点数を分母にする割合</p></article>
     </div>
     <p>共通処理は、時刻ラベル、<code>np.memmap</code>、RUNINFOとMETRIC、中心／面／index、TOPOMASK、有限値の要約、FigureとAxes、色と目盛り、CSV・JSON・NPY・NPZ・PNG・GIF、時系列、writerの後片付けです。</p>
   </section>

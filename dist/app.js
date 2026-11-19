@@ -83,37 +83,71 @@ fileInput.onchange = () => {
     : files.length ? `${files.length}件を選択しました。` : "模擬データで実行します。";
 };
 const mobileRun = $("mobile-run");
-const smallScreen = window.matchMedia("(max-width: 700px)");
+const compactLayout = window.matchMedia("(max-width: 900px), (max-width: 1400px) and (any-pointer: coarse)");
 const paneButtons = [...document.querySelectorAll("[data-pane]")];
+const paneScroll = new Map();
+const sidebar = $("lesson-menu");
 
-function showPane(pane, scroll = true) {
+function showPane(pane, {reset = false, reveal = false} = {}) {
+  const current = document.body.dataset.pane;
+  const changed = current !== pane;
+  if (reset) paneScroll.clear();
+  else if (changed && compactLayout.matches) paneScroll.set(current, window.scrollY);
+  if (pane !== "code" && document.activeElement === code) code.blur();
   document.body.dataset.pane = pane;
   for (const button of paneButtons) {
     button.setAttribute("aria-pressed", String(button.dataset.pane === pane));
   }
-  if (scroll && smallScreen.matches) window.scrollTo(0, 0);
+  if (reset || reveal || (changed && compactLayout.matches)) {
+    window.scrollTo(0, reset || reveal ? 0 : (paneScroll.get(pane) ?? 0));
+  }
+  setRunLabel(Boolean(active));
 }
 
 function setRunLabel(running) {
-  run.textContent = mobileRun.textContent = running ? "■ 停止" : "▶ 実行";
+  run.textContent = running ? "停止" : "実行";
+  mobileRun.textContent = running ? "停止"
+    : document.body.dataset.pane === "lesson" ? "コードを開く"
+    : lessons[selected].training ? "判定する" : "実行";
   $("check").disabled = running;
 }
 
 for (const button of paneButtons) {
   button.onclick = () => showPane(button.dataset.pane);
 }
-mobileRun.onclick = () => run.click();
+mobileRun.onclick = () => {
+  if (active) execute();
+  else if (document.body.dataset.pane === "lesson") showPane("code");
+  else execute(Boolean(lessons[selected].training));
+};
 
-if (window.visualViewport) {
-  const updateKeyboard = () => {
-    const editing = document.activeElement === code;
-    document.body.classList.toggle("keyboard-open",
-      editing && window.innerHeight - window.visualViewport.height > 120);
-  };
-  window.visualViewport.addEventListener("resize", updateKeyboard);
-  code.addEventListener("blur", () => document.body.classList.remove("keyboard-open"));
+function setMenu(open, restoreFocus = false) {
+  sidebar.classList.toggle("open", open);
+  $("menu-backdrop").hidden = !open;
+  $("menu").setAttribute("aria-expanded", String(open));
+  if (restoreFocus) $("menu").focus({preventScroll: true});
 }
 
+if (window.visualViewport) {
+  const viewport = window.visualViewport;
+  const updateKeyboard = () => {
+    const layoutHeight = Math.max(window.innerHeight, document.documentElement.clientHeight);
+    const keyboardOpen = compactLayout.matches && document.activeElement === code &&
+      viewport.scale <= 1.05 && layoutHeight - viewport.height > 105;
+    document.body.classList.toggle("keyboard-open", keyboardOpen);
+    if (keyboardOpen) document.body.style.setProperty("--keyboard-viewport", `${viewport.height}px`);
+    else document.body.style.removeProperty("--keyboard-viewport");
+  };
+  viewport.addEventListener("resize", updateKeyboard);
+  compactLayout.addEventListener("change", updateKeyboard);
+  code.addEventListener("focus", updateKeyboard);
+  code.addEventListener("blur", updateKeyboard);
+}
+
+compactLayout.addEventListener("change", () => setMenu(false));
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && sidebar.classList.contains("open")) setMenu(false, true);
+});
 
 function save() {
   try { localStorage.setItem(key, JSON.stringify(state)); } catch {}
@@ -148,7 +182,7 @@ function switchTraining(mode) {
   $("practice-reminder").hidden = !["starter", "blank"].includes(mode);
   save();
   renderTraining();
-  if (smallScreen.matches) showPane("code");
+  if (compactLayout.matches) showPane("code", {reveal: true});
   else code.focus();
 }
 
@@ -233,11 +267,13 @@ function select(index, scroll = true) {
   $("breadcrumb").textContent = `レッスン  /  ${group}  /  ${label}`;
   $("chapter").textContent = `ステップ ${chapter + 1}  /  ${group}`;
   $("title").textContent = title;
+  $("mobile-title").textContent = title;
   $("subtitle").textContent = subtitle;
   $("objective").textContent = objective;
   $("explanation").innerHTML = `<p>${first}</p><p>${second}</p>`;
   $("exercise").textContent = exercise;
-  $("practice-reminder").textContent = exercise;
+  $("practice-text").textContent = exercise;
+  $("practice-reminder").open = false;
   $("practice-reminder").hidden = true;
   $("hint").textContent = hint;
   $("hint-box").open = false;
@@ -257,12 +293,10 @@ function select(index, scroll = true) {
   renderTutorialFiles(lessons[index].files);
   $("previous").disabled = index === 0;
   $("next").hidden = index === lessons.length - 1;
-  document.querySelector(".sidebar").classList.remove("open");
-  $("menu").setAttribute("aria-expanded", "false");
+  setMenu(false);
   clearOutput(active?.lesson === selected ? "実行中…" : undefined);
   renderNav();
-  showPane("lesson", scroll);
-  if (scroll && !smallScreen.matches) window.scrollTo(0, 0);
+  showPane("lesson", {reset: scroll});
 }
 
 function finish(message, failed = false) {
@@ -349,9 +383,9 @@ async function execute(check = false) {
   active = execution;
   clearOutput(worker ? "実行中…" : "Python を準備中です。初回は少し時間がかかります。");
   setRunLabel(true);
-  if (smallScreen.matches) {
+  if (compactLayout.matches) {
     code.blur();
-    showPane("result");
+    showPane("result", {reveal: true});
   }
   try {
     const files = selectedFiles.length
@@ -397,7 +431,7 @@ code.addEventListener("keydown", event => {
   }
 });
 code.addEventListener("beforeinput", event => {
-  if (!event.cancelable || event.isComposing || event.inputType !== "insertLineBreak") return;
+  if (!event.cancelable || event.isComposing || !["insertLineBreak", "insertParagraph"].includes(event.inputType)) return;
   const before = code.value.slice(0, code.selectionStart);
   const line = before.slice(before.lastIndexOf("\n") + 1);
   const indent = line.match(/^ */)[0];
@@ -427,15 +461,20 @@ function changeIndent(remove = false) {
   const start = code.selectionStart;
   const end = code.selectionEnd;
   const lineStart = code.value.slice(0, start).lastIndexOf("\n") + 1;
-  let delta = 4;
-  if (remove) {
-    delta = -code.value.slice(lineStart).match(/^ {0,4}/)[0].length;
-    code.setRangeText("", lineStart, lineStart - delta);
-  } else {
-    code.setRangeText("    ", lineStart, lineStart);
-  }
-  code.focus();
-  code.setSelectionRange(Math.max(lineStart, start + delta), Math.max(lineStart, end + delta));
+  const lastSelected = end > start && code.value[end - 1] === "\n" ? end - 1 : end;
+  const lineEnd = code.value.indexOf("\n", lastSelected);
+  const stop = lineEnd === -1 ? code.value.length : lineEnd;
+  const lines = code.value.slice(lineStart, stop).split("\n");
+  const changed = lines.map(line => remove ? line.replace(/^ {0,4}/, "") : "    " + line);
+  const replacement = changed.join("\n");
+  const firstDelta = changed[0].length - lines[0].length;
+  const totalDelta = replacement.length - (stop - lineStart);
+  code.setRangeText(replacement, lineStart, stop);
+  code.focus({preventScroll: true});
+  code.setSelectionRange(
+    Math.max(lineStart, start + firstDelta),
+    Math.max(lineStart, end + totalDelta)
+  );
   code.dispatchEvent(new Event("input"));
 }
 for (const button of [$("indent"), $("outdent")]) {
@@ -443,16 +482,35 @@ for (const button of [$("indent"), $("outdent")]) {
 }
 $("indent").onclick = () => changeIndent();
 $("outdent").onclick = () => changeIndent(true);
+
+function renderWrap() {
+  const enabled = state.wrap === true;
+  code.wrap = enabled ? "soft" : "off";
+  $("code-panel").classList.toggle("wrap-code", enabled);
+  $("wrap-code").setAttribute("aria-pressed", String(enabled));
+}
+
+$("wrap-code").onclick = () => {
+  state.wrap = state.wrap !== true;
+  save();
+  renderWrap();
+};
+renderWrap();
 $("download").onclick = () => {
   const source = [lessons[selected].fixture, code.value].filter(Boolean).join("\n\n");
   const url = URL.createObjectURL(new Blob([source], {type: "text/x-python;charset=utf-8"}));
   const link = document.createElement("a");
   link.href = url;
   link.download = `python-lab-${lessons[selected].id}.py`;
+  document.body.append(link);
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 };
 $("reset").onclick = () => {
+  const lesson = lessons[selected];
+  const initial = lesson.training ? trainingSource(lesson, practiceState().mode) : lesson.data[8];
+  if (code.value !== initial && !window.confirm("このコードを初期状態に戻しますか？")) return;
   if (lessons[selected].training) {
     const practice = practiceState();
     delete practice.drafts[practice.mode];
@@ -465,7 +523,7 @@ $("reset").onclick = () => {
 function openExercise(sourceIndex) {
   replaceCode(lessons[selected].data[sourceIndex]);
   $("practice-reminder").hidden = false;
-  if (smallScreen.matches) showPane("code");
+  if (compactLayout.matches) showPane("code", {reveal: true});
   else code.focus();
 }
 $("starter").onclick = () => openExercise(9);
@@ -480,9 +538,14 @@ $("complete").onclick = () => {
   renderNav();
 };
 $("menu").onclick = () => {
-  const open = document.querySelector(".sidebar").classList.toggle("open");
-  $("menu").setAttribute("aria-expanded", String(open));
+  if (sidebar.classList.contains("open")) {
+    setMenu(false, true);
+  } else {
+    setMenu(true);
+    sidebar.querySelector('[aria-current="step"]')?.focus({preventScroll: true});
+  }
 };
+$("menu-backdrop").onclick = () => setMenu(false, true);
 
 const context = $("art").getContext("2d");
 context.strokeStyle = "#ffffff12";
