@@ -1,6 +1,5 @@
 const dictionaryDocCache = new Map();
 let walkthroughRequest;
-let outputRequest;
 
 function codeKey(source) {
   let value = 0;
@@ -215,32 +214,15 @@ const dictionaryForms = {
   "builtins.max": ["max(iterable, *, key=None, default=...)", "max(a, b, *more, key=None)"]
 };
 
-function appendExecutionPreview(panel, guide, preview) {
+function appendApiExampleWalkthrough(panel, guide, preview) {
   if (!guide?.example) return;
-  const expected = dictionaryElement("div");
-  expected.append(dictionaryElement("p", guide.expected || guide.result || "実行し、出力欄に表示された値や図を確認します。"));
-  panel.append(dictionaryElement("h4", "小さな入力で動かす"));
-  if (guide.setup) panel.append(dictionaryElement("p", guide.setup));
-  panel.append(dictionaryCode(guide.example),
-    dictionaryTable(["確かめること", "この例の場合"], [
-      ["実行結果", expected],
-      ...(preview?.effect ? [["実行後に変わるもの", preview.effect]] : []),
-      ...(guide.exercise ? [["自分で書いて確かめる", guide.exercise]] : [])
-    ], "dictionary-example"));
-
-  outputRequest ??= loadDictionaryJson("dictionary-outputs.json?v=1").catch(() => {
-    outputRequest = undefined;
-    return {};
-  });
-  outputRequest.then(outputs => {
-    const output = outputs[codeKey(guide.example)];
-    if (output) expected.prepend(dictionaryCode(output));
-  });
-
   if (preview?.trace?.length) {
-    if (preview.setup) panel.append(dictionaryElement("p", preview.setup));
-    panel.append(dictionaryElement("h4", "実行順に追う"),
+    const walk = dictionaryDetails("見本を1行ずつ読む");
+    if (preview.setup) walk.append(dictionaryElement("p", preview.setup));
+    if (preview.effect) walk.append(dictionaryElement("p", preview.effect));
+    walk.append(
       dictionaryTable(["この行を書く", "その行を実行すると"], codeRows(preview.trace), "dictionary-walk"));
+    panel.append(walk);
   } else {
     appendWalkthrough(panel, "見本を1行ずつ読む", guide.example);
   }
@@ -358,8 +340,6 @@ function appendApiDocs(panel, note, guide, record) {
     if (body.length) panel.append(dictionaryList(body));
   }
   appendDictionaryVocabulary(panel, [note.name, guide?.purpose, guide?.result, actual, ...overview, ...argumentRows.flat(), ...resultRows.flat()].filter(Boolean).join(" "));
-  if (!guide?.example) panel.append(dictionaryElement("h4", "自分で書いて確かめる"),
-    dictionaryElement("p", guide?.exercise || beginnerPractice(note.category, actual)));
 }
 
 function apiPreparation(name, category, notes) {
@@ -379,22 +359,23 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   const runtime = searchIndex?.notes[name] ?? supplementalLessonNotes[name];
   const authored = japaneseLessonNotes[name];
   const authoredGuide = getBeginnerGuide(name);
-  const sample = authoredGuide?.example || authored?.example;
-  const guide = sample && !authoredGuide?.example ? {...authoredGuide, example: sample} : authoredGuide;
-  const title = dictionaryElement("h3", "辞書で使い方を読む");
+  const practice = lesson.apiPractice;
+  const guide = practice ? {
+    ...authoredGuide,
+    purpose: practice.purpose || authoredGuide?.purpose,
+    inputs: practice.inputs ?? authoredGuide?.inputs,
+    result: practice.result || authoredGuide?.result,
+    example: practice.example
+  } : authoredGuide && {...authoredGuide, example: undefined};
+  const title = dictionaryElement("h3", "使い方");
   const category = type || runtime?.[0];
-  const kind = category === "method" ? "メソッドは、対象を作ってから「対象.名前(...)」として呼び出す機能です。"
-    : category === "attribute" ? "属性は、対象に付随する値です。「対象.名前」で参照します。"
-    : category === "module" ? "モジュールは、関数や値をまとめたものです。import して、中にある名前を参照します。"
-    : category === "class" ? "クラスは、データと操作の型を定義します。名前(...) と書くと、その型のオブジェクトを作れます。"
-    : "関数は、括弧の中に入力を渡して実行する処理です。返された値は変数に代入できます。";
   const authoredPurpose = [guide?.purpose, authored?.purpose, dictionarySupplement[name]?.[1]?.split("\n\n", 1)[0]]
     .map(value => beginnerJapanese(value, name)).find(Boolean);
   const runtimePurpose = beginnerJapanese(runtime?.[1], name) ?? "";
   const domain = beginnerDomain(name);
   const fallback = dictionaryElement("p", authoredPurpose ?? "日本語の説明を読み込み中です。");
   panel.append(title, dictionaryTable(["項目", "説明"], [
-    ["何をするか", fallback], ["書く前の準備", apiPreparation(name, category, searchIndex?.notes)], ["書き方の基本", kind]
+    ["何をするか", fallback], ["書く前の準備", apiPreparation(name, category, searchIndex?.notes)]
   ]));
   if (domain) {
     const background = dictionaryDetails("はじめて使うときに知っておくこと");
@@ -402,7 +383,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
     panel.append(background);
   }
 
-  appendExecutionPreview(panel, guide, guide?.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined);
+  if (practice) appendApiExampleWalkthrough(panel, guide, guide.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined);
   const details = dictionaryElement("div");
   panel.append(details);
   const note = {name, runtime, authored, category, notes: searchIndex?.notes};

@@ -5,13 +5,17 @@ const fundamentalsIds = [
   "references", "conditions", "iteration", "functions", "comprehensions",
   "sorting", "exceptions", "imports", "files", "contexts", "indexing", "project"
 ];
-const newIds = new Map(fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]));
+const foundationData = [...fundamentals, ...objectFoundations.map(lesson => lesson.data)];
+const newIds = new Map([
+  ...fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]),
+  ...objectFoundations.map(({data, id}) => [data, id])
+]);
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const kinacoEntries = new Map(kinacoChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const referenceLessons = new Map(referenceEntries.map(entry => [entry.data, entry]));
 const chapters = [
-  {name: "基礎文法編", lessons: fundamentals, collapsible: true},
+  {name: "基礎文法編", lessons: foundationData, collapsible: true},
   ...kinacoChapters.map(chapter => ({
     name: chapter.name,
     lessons: chapter.entries.map(entry => entry.data),
@@ -398,6 +402,20 @@ function draftKey(lesson) {
   return lesson.id === "reference-inspect" && state.referenceApi ? lesson.id + "-" + state.referenceApi : lesson.id;
 }
 
+function lessonDraft(lesson) {
+  const id = draftKey(lesson);
+  const draft = state.drafts[id];
+  if (lesson.apiLesson && draft?.includes("import inspect")) {
+    const oldDefault = apiInspectionSource(lesson.apiLesson.name);
+    if (draft === oldDefault || draft === oldDefault + "\n\n# 入力を変え、結果を print で確認する。") {
+      delete state.drafts[id];
+      save();
+      return;
+    }
+  }
+  return draft;
+}
+
 function updateLines() {
   $("lines").textContent = code.value.split("\n").map((_, i) => i + 1).join("\n");
   $("lines").scrollTop = code.scrollTop;
@@ -410,6 +428,13 @@ function replaceCode(value) {
 }
 
 function renderLessonNotes(lesson) {
+  if (lesson.apiLesson) {
+    const {name, type} = lesson.apiLesson;
+    const kind = type || searchIndex?.notes[name]?.[0] || searchIndex?.entries.find(entry => entry.name === name)?.kind;
+    $("subtitle").textContent = apiKindLabels[kind] ?? lesson.data[2];
+    $("explanation").replaceChildren(...[apiKindExplanations[kind], lesson.data[5]].filter(Boolean)
+      .map(text => dictionaryElement("p", text, "lesson-intro")));
+  }
   renderLessonPrerequisites($("lesson-prerequisites"), lesson, lessonCourse, searchIndex);
   renderDictionary($("inline-api"), lesson, searchIndex);
 }
@@ -436,22 +461,29 @@ function select(index, scroll = true) {
   $("mobile-title").textContent = title;
   $("subtitle").textContent = subtitle;
   $("objective").textContent = objective;
-  $("explanation").innerHTML = [first, second].filter(Boolean).map(text => `<div class="lesson-intro">${text}</div>`).join("");
+  if (!lesson.apiLesson) $("explanation").innerHTML = [first, second].filter(Boolean).map(text => `<div class="lesson-intro">${text}</div>`).join("");
   $("exercise").textContent = exercise;
   $("practice-text").textContent = exercise;
+  const expected = lesson.apiPractice?.expected;
+  for (const id of ["exercise-expected", "practice-expected"]) {
+    $(id).textContent = expected ? "完成したら確認する結果\n" + expected : "";
+    $(id).hidden = !expected;
+  }
   $("practice-reminder").open = false;
   $("practice-reminder").hidden = true;
   $("hint").textContent = hint;
   $("hint-box").open = false;
+  $("hint-box").hidden = !hint;
+  const exercisePanel = $("lesson-exercise");
+  const dictionary = $("inline-api");
+  exercisePanel.hidden = Boolean(lesson.apiLesson && !lesson.apiPractice);
+  if (lesson.apiLesson) exercisePanel.after(dictionary);
+  else exercisePanel.before(dictionary);
   $("legacy-practice").hidden = Boolean(lesson.training || lesson.reference);
-  $("solution").hidden = Boolean(lesson.apiLesson && !lesson.apiLesson.hasSolution);
-  $("starter").textContent = "練習用コードを使う";
-  $("api-lesson-links").hidden = !lesson.apiLesson;
-  if (lesson.apiLesson) {
-    const name = lesson.apiLesson.name;
-    $("api-lesson-inspect").hidden = !lesson.apiLesson.hasSolution;
-    $("api-lesson-inspect").href = "index.html?" + new URLSearchParams({lesson: "reference-inspect", api: name});
-  }
+  $("solution").hidden = !data[10];
+  $("starter").hidden = !data[9];
+  $("api-example").hidden = !lesson.apiPractice;
+  renderApiLessonPractice($("api-worked"), lesson);
   renderLessonNotes(lesson);
   $("training-actions").hidden = !lesson.training;
   $("training-toolbar").hidden = !lesson.training;
@@ -462,7 +494,7 @@ function select(index, scroll = true) {
     $("practice-reminder").hidden = !["starter", "blank"].includes(practice.mode);
     renderTraining();
   } else {
-    setCode(state.drafts[draftKey(lesson)] ?? lessonSample(lesson));
+    setCode(lessonDraft(lesson) ?? lessonSample(lesson));
   }
   renderTutorialFiles(lessons[index].files);
   setMenu(false);
@@ -694,12 +726,14 @@ $("reset").onclick = () => {
 };
 function openExercise(sourceIndex) {
   replaceCode(lessons[selected].data[sourceIndex]);
-  $("practice-reminder").hidden = false;
+  $("practice-reminder").hidden = sourceIndex === 8;
+  $("practice-reminder").open = sourceIndex === 9;
   if (compactLayout.matches) showPane("code", {reveal: true});
   else code.focus();
 }
 $("starter").onclick = () => openExercise(9);
 $("solution").onclick = () => openExercise(10);
+$("api-example").onclick = () => openExercise(8);
 $("clear").onclick = () => clearOutput(active?.lesson === selected ? "実行中…" : undefined);
 $("previous").onclick = () => adjacentCatalogEntry(-1);
 $("next").onclick = () => adjacentCatalogEntry(1);
@@ -723,10 +757,6 @@ $("menu").onclick = () => {
   }
 };
 $("menu-backdrop").onclick = () => setMenu(false, true);
-$("open-lesson-search").onclick = () => {
-  if (compactLayout.matches) setMenu(true);
-  lessonQuery.focus();
-};
 
 const context = $("art").getContext("2d");
 context.strokeStyle = "#ffffff12";

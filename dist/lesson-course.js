@@ -6,8 +6,9 @@ const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream"];
 const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "numpy", "matplotlib", "imageio", "kinaco"];
-const foundationOrder = ["execution", "names", "numbers", "strings", "sequences", "conditions", "iteration",
-  "references", "mapping", "functions", "comprehensions", "sorting", "exceptions", "imports", "files", "contexts"];
+const foundationOrder = ["execution", "names", "objects", "numbers", "strings", "sequences", "conditions", "iteration",
+  "references", "mapping", "functions", "function-call", "classes", "attributes", "methods",
+  "comprehensions", "sorting", "exceptions", "module-basics", "imports", "api-map", "files", "contexts"];
 
 function baseLessonStage(lesson) {
   const {id, group} = lesson;

@@ -23,11 +23,20 @@ async function collectCatalog() {
   const base = run("lessons");
   context.index = await run("loadLessonIndex()");
   const api = run("index.entries.map(({name, kind}) => createApiLesson(name, kind))");
-  const prototypes = run("Object.fromEntries(['builtins', 'numpy', 'matplotlib', 'imageio'].map(name => [name, apiInspectionSource(name)]))");
-  return {base, api, prototypes};
+  return {base, api};
+}
+
+async function collectPracticePlans() {
+  const run = source => vm.runInContext(source, context);
+  context.index = await run("loadLessonIndex()");
+  return run("index.entries.flatMap(({name}) => { const guide = getBeginnerGuide(name); const note = japaneseLessonNotes[name]; const direct = findApiCallExercise(name); const demo = guide?.example || note?.example; const source = demo || direct?.data[8]; return source ? [{name, source, fixture: !demo && Boolean(direct?.fixture), key: codeKey(source)}] : []; })");
 }
 
 if (require.main === module) {
-  collectCatalog().then(rows => process.stdout.write(JSON.stringify(rows)));
+  (process.argv.includes("--practice-plans") ? collectPracticePlans() : collectCatalog())
+    .then(rows => process.stdout.write(JSON.stringify(rows))).catch(error => {
+      console.error(error);
+      process.exitCode = 1;
+    });
 }
 module.exports = {collectCatalog};

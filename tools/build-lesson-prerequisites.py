@@ -65,7 +65,10 @@ TYPED_RETURNS = {
     "csv.reader": "csv.csvreader", "csv.writer": "csv.csvwriter",
     "csv.Sniffer": "csv.Sniffer", "contextlib.ExitStack": "contextlib.ExitStack",
     "contextlib.nullcontext": "contextlib.nullcontext", "numpy.dtype": "numpy.dtype",
-    "numpy.random.default_rng": "numpy.random.Generator", "numpy.memmap": "numpy.memmap",
+    "numpy.random.default_rng": "numpy.random.Generator", "numpy.random.Generator": "numpy.random.Generator",
+    "numpy.random.RandomState": "numpy.random.RandomState", "numpy.memmap": "numpy.memmap",
+    "numpy.finfo": "numpy.finfo", "numpy.iinfo": "numpy.iinfo",
+    "numpy.broadcast": "numpy.broadcast", "numpy.nditer": "numpy.nditer",
     "numpy.ma.array": "numpy.ma.MaskedArray", "numpy.ma.masked_invalid": "numpy.ma.MaskedArray",
     "numpy.ndarray.T": "numpy.ndarray", "numpy.ndarray.dtype": "numpy.dtype",
     "numpy.ma.MaskedArray.mask": "numpy.ndarray", "numpy.ma.MaskedArray.data": "numpy.ndarray",
@@ -157,6 +160,8 @@ class LessonReader(ast.NodeVisitor):
                 if name.startswith(("matplotlib.colors.", "matplotlib.ticker.", "builtins.")) and name.rsplit(".", 1)[-1][:1].isupper():
                     return symbol(name)
         if isinstance(expression, ast.Constant):
+            if expression.value is Ellipsis:
+                return None
             name = LITERALS.get(type(expression.value))
             return symbol("builtins." + name) if name else None
         if isinstance(expression, ast.JoinedStr):
@@ -366,10 +371,6 @@ class LessonReader(ast.NodeVisitor):
         return self.features
 
 
-def is_inspection(code):
-    return "import importlib\nimport inspect\n\nname = " in code
-
-
 def collect_features(lesson):
     fixture = lesson.get("fixture") or ""
     setup = LessonReader()
@@ -396,15 +397,14 @@ def main():
         return [[terms.setdefault(key, len(terms)), spot] for key, spot in features.items()]
 
     for lesson in catalog["base"] + catalog["api"]:
-        example, starter, solution = lesson["data"][8:11]
-        features = None if is_inspection(example) and (not starter or is_inspection(starter)) and not solution else collect_features(lesson)
-        if features is None:
-            continue
-        lessons[str(lesson["id"])] = encode(features)
-        counts.update(features.keys())
-    inspection = {name: encode(collect_features({"data": [""] * 8 + [source, "", ""]}))
-                  for name, source in catalog["prototypes"].items()}
-    data = {"lessons": lessons, "inspection": inspection, "terms": list(terms)}
+        try:
+            features = collect_features(lesson)
+        except SyntaxError as error:
+            raise ValueError(f"Invalid Python in {lesson['id']}: {error}") from error
+        if features:
+            lessons[str(lesson["id"])] = encode(features)
+            counts.update(features.keys())
+    data = {"lessons": lessons, "terms": list(terms)}
     destination = ROOT / "dist/lesson-prerequisites.json"
     destination.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"{len(lessons)} lessons with distinct sources, {len(terms)} concepts, {destination.stat().st_size} bytes")

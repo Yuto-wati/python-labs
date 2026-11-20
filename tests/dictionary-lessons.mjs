@@ -78,8 +78,13 @@ const processingIds = env.course.processing.map(item => item.id);
 assert.equal(new Set([...courseIds, ...processingIds]).size, baseLessons.length + env.index.entries.length);
 assert.equal(courseIds[0], "fundamentals-execution");
 assert.equal(courseIds[1], "fundamentals-names");
+assert.equal(courseIds[2], "fundamentals-objects");
 assert.ok(courseIds.indexOf("fundamentals-conditions") < courseIds.indexOf("fundamentals-iteration"));
 assert.ok(courseIds.indexOf("fundamentals-iteration") < courseIds.indexOf("fundamentals-mapping"));
+assert.ok(courseIds.indexOf("fundamentals-function-call") < courseIds.indexOf("fundamentals-classes"));
+assert.ok(courseIds.indexOf("fundamentals-classes") < courseIds.indexOf("fundamentals-attributes"));
+assert.ok(courseIds.indexOf("fundamentals-attributes") < courseIds.indexOf("fundamentals-methods"));
+assert.ok(courseIds.indexOf("fundamentals-module-basics") < courseIds.indexOf("fundamentals-api-map"));
 assert.ok(courseIds.indexOf(3) < courseIds.indexOf("fundamentals-indexing"));
 assert.ok(courseIds.indexOf("api:matplotlib.colors.LogNorm") < courseIds.indexOf("api:matplotlib.colors.LogNorm.autoscale_None"));
 assert.ok(processingIds.indexOf("tutorial-advection-diffusion") < processingIds.indexOf("kinaco-ssh"));
@@ -99,9 +104,33 @@ for (const key of env.prerequisites.terms) {
   assert.ok(explanation?.[0], key);
   assert.match(explanation[1], /[ぁ-んァ-ヶ一-龠]/u, key);
 }
-for (const rows of [...Object.values(env.prerequisites.lessons), ...Object.values(env.prerequisites.inspection)]) {
+for (const rows of Object.values(env.prerequisites.lessons)) {
   for (const [term, spot] of rows) {
     assert.ok(env.prerequisites.terms[term] && Number.isInteger(spot) && spot > 0 && spot < 30_000);
   }
 }
 console.log(env.prerequisites.terms.length + " code concepts and the study sequence passed");
+
+const apiLessons = run("index.entries.map(({name, kind}) => createApiLesson(name, kind))");
+let practiceCount = 0;
+for (const lesson of apiLessons) {
+  const [, , , goal, , , task, , example, starter, solution] = lesson.data;
+  assert.match(goal, /[ぁ-んァ-ヶ一-龠]/u, lesson.id);
+  assert.doesNotMatch([example, starter, solution].join("\n"), /import inspect|inspect\.signature/, lesson.id);
+  if (!lesson.apiPractice) {
+    assert.equal(example, "", lesson.id);
+    continue;
+  }
+  practiceCount++;
+  assert.ok(example && starter && solution && lesson.apiPractice.expected, lesson.id);
+  assert.match(task, /[ぁ-んァ-ヶ一-龠]/u, lesson.id);
+  assert.ok(env.prerequisites.lessons[lesson.id]?.length, lesson.id);
+  assert.doesNotMatch(task, /引数と戻り値を調べ、最小の入力/, lesson.id);
+}
+const arccosh = apiLessons.find(lesson => lesson.id === "api:numpy.arccosh");
+assert.match(arccosh.data[8], /np\.arccosh\(values\)/);
+assert.match(arccosh.data[9], /\[1\.0, 3\.0\]/);
+assert.match(arccosh.apiPractice.output, /1\.316958/);
+assert.match(arccosh.apiPractice.expected, /1\.762747/);
+assert.ok(practiceCount > 1400);
+console.log(practiceCount + " concrete API practices passed");

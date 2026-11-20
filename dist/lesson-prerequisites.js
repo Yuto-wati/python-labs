@@ -12,7 +12,7 @@ const prerequisiteSyntax = {
   none: ["値がないことを表す None", "まだ値がない場合などに使う特別な値です。確かめるときは is None と書けます。", "result = None"],
   complex: ["複素数と j", "実部と虚部を持つ数です。Pythonは虚数単位を j で書くので、3+2j は実部3と虚部2を持ちます。", "3 + 2j"],
   bytes: ["バイト列 b'…'", "先頭に b を付けると、文字の並びを表す str ではなく、0〜255の数で表されるバイトの並びになります。生のファイルデータを扱うときに使います。", "b'AB'"],
-  ellipsis: ["省略記号 ...", "Pythonに備わる Ellipsis という値です。NumPyの添字では、指定していない軸をまとめて全範囲として扱うために使えます。", "values[..., 0]"],
+  ellipsis: ["省略記号 ...", "練習用コードの = ... は、右側に式を書く場所の目印です。Python自体には Ellipsis という値として備わり、NumPyでは指定していない軸をまとめて全範囲にする添字にも使えます。", "values[..., 0]"],
   list: ["リスト [ ]", "順番に値をしまう入れ物です。各値をカンマで区切ります。作った後に要素の追加や変更ができます。", "[10, 20, 30]"],
   tuple: ["タプルとカンマ", "順番に値をまとめた組です。組に入れる位置や個数は後で変更できません。1個の組は (10,) とカンマを残します。", "(2, 3)"],
   dict: ["辞書 {キー: 値}", "名前や番号などのキーを手がかりに値を取り出す入れ物です。コロンの左にキー、右に値を書きます。", '{"x": 12, "y": 3}'],
@@ -105,6 +105,8 @@ const prerequisiteLibraries = {
   "numpy.lib": "NumPy のファイル形式や配列操作に関する補助機能を集めた部分です。",
   "numpy.testing": "NumPy の計算結果が予想した値と一致するか、許容誤差を含めて検査できます。",
   "numpy.polynomial": "係数から多項式を作り、評価・微分・近似を行う NumPy の部分です。",
+  lesson_missing_sensor: "この例では、わざと存在しないモジュール名を指定しています。import が失敗したときの例外を観察します。",
+  lesson_sea_sensor: "この練習では、わざと存在しないモジュール名を指定しています。import が失敗したときの例外を捕まえます。",
   matplotlib: "グラフや色付きの図を作るライブラリです。図全体と、データを描く枠は別の値です。",
   "matplotlib.pyplot": "図を作る、現在の枠に図を描く、図を閉じるといった描画用の機能をまとめた部分です。見本では plt と略すことが多いです。",
   "matplotlib.colors": "数値を色の位置へ割り当てる規則や色そのものを扱います。",
@@ -142,6 +144,74 @@ const prerequisiteLibraries = {
 };
 
 const prerequisiteMethods = {
+  get_title: "描画した枠のタイトルを、文字列で読み取ります。",
+  get_frame_on: "描画枠の外枠を描く設定になっているなら True を返します。",
+  get_positions: "箱ひげ図などの目盛りを配置するときに使われる位置を読み取ります。対象の機能により座標の形が変わります。",
+  get_array: "色の違いに対応させるため描画部品に渡した数値の配列を読み取ります。",
+  get_offsets: "散布図の各点の x、y 座標を、1点につき1行ある配列で読み取ります。",
+  get_cmap: "色付きの図で使っている色の並びを表すカラーマップを読み取ります。",
+  get_ylim: "描画枠の縦軸の表示範囲を、下側と上側の値の組で読み取ります。",
+  set_ylim: "描画枠の縦軸に表示する範囲を、下側と上側の値で指定します。",
+  get_xlim: "描画枠の横軸の表示範囲を、左側と右側の値の組で読み取ります。",
+  set_xlim: "描画枠の横軸に表示する範囲を、左側と右側の値で指定します。",
+  as_posix: "パスの各部分を / で区切った文字列を返します。実際の場所やファイル名は変更しません。",
+  as_uri: "絶対パスを、file: で始まる場所の文字列へ変換します。相対パスでは、現在のフォルダーを加えて絶対パスを用意します。",
+  is_absolute: "パスに起点からの場所が指定されているかを調べます。例えば /data/log.csv は絶対パスで、log.csv は相対パスです。",
+  is_relative_to: "対象のパスが、指定された基準のパスと同じか、その基準の下にあるかを名前の並びから調べます。",
+  joinpath: "指定したフォルダー名やファイル名を順につなぎ、その場所を表すパスを返します。",
+  match: "対象のパスが文字列のパターンに合うかを調べます。たとえば *.csv は拡張子が .csv の名前に一致します。",
+  relative_to: "指定した基準から、対象へたどる相対パスを取り出します。基準と無関係な場所ではエラーになります。",
+  with_name: "末尾のファイル名全体を指定の名前にしたパスを作ります。実際のファイル名は変更しません。",
+  with_stem: "末尾の拡張子を残し、名前の本体を変更したパスを作ります。対象のファイルは変更しません。",
+  sniff: "CSVの見本から区切り記号や引用符を推測し、同じ書式で読み取るための設定を返します。",
+  has_header: "CSVの1行目が列名の見出しに見えるかを、後ろの行と比べて推測します。結果は True または False です。",
+  raw_decode: "文字列の先頭からJSONを1個読み取り、変換した値と、読み終えた位置を2つ組で返します。",
+  encode: "入力を指定の形式で表した値へ変換します。文字列の encode は文字コードのバイト列、JSONEncoder の encode はJSONの文字列を返します。",
+  default: "独自の JSONEncoder で、通常の変換で処理できなかった値を、JSONに書ける値へ置き換える処理です。",
+  iterencode: "JSONへ変換した文字列を長い1本にまとめず、断片として順番に受け取れる値を返します。",
+  endswith: "文字列の末尾が指定した文字列と一致するかを調べます。返る値は True または False です。",
+  capitalize: "先頭の文字を大文字にし、残りを小文字にします。文字の配列では要素ごとに変換します。",
+  center: "指定した幅の中央に文字列を置き、左右の余った部分を空白などで埋めます。",
+  count: "文字列では指定部分の出現回数を、リストでは指定値の個数を返します。マスク付き配列では無効にした要素を除いた個数です。",
+  expandtabs: "タブを、指定したタブ位置へ進むのに必要な個数の空白に置き換えます。",
+  find: "指定した文字列が最初に現れる位置を返します。見つからなければ -1 です。",
+  index: "指定した値や文字列が最初に見つかる位置を返します。見つからなければ ValueError が起きます。",
+  isalnum: "文字が1つ以上あり、全てが文字または数を表す文字かを調べます。",
+  isalpha: "文字が1つ以上あり、全てが文字の種類としてアルファベットなどに分類されるかを調べます。数字や空白を含むと False です。",
+  isdecimal: "文字が1つ以上あり、全てが10進数の桁として使う数字かを調べます。",
+  islower: "大文字・小文字の区別がある文字が含まれ、その全てが小文字かを調べます。",
+  isnumeric: "文字が1つ以上あり、全てが数の意味を持つ文字かを調べます。通常の数字のほか、分数などの文字も対象です。",
+  isspace: "文字が1つ以上あり、全てが空白・タブ・改行などの空白文字であるかを調べます。",
+  istitle: "それぞれの語に当たる部分で、最初の英字が大文字で後ろが小文字になっているかを調べます。",
+  isupper: "大文字・小文字の区別がある文字が含まれ、その全てが大文字かを調べます。",
+  ljust: "指定した幅の左に文字列を寄せ、右側を空白などで埋めます。",
+  lstrip: "文字列の先頭にある空白を除きます。引数を渡せば先頭から除く文字の候補を指定できます。",
+  rfind: "指定した文字列が最後に現れる位置を返します。見つからなければ -1 です。",
+  rindex: "指定した文字列が最後に現れる位置を返します。見つからなければ ValueError が起きます。",
+  rjust: "指定した幅の右に文字列を寄せ、左側を空白などで埋めます。",
+  rpartition: "最後に現れる区切りを探し、その手前・区切り・その後ろの3つに分けます。",
+  rsplit: "右側の区切りから順に文字列を分けます。分ける回数を制限すれば、左側の中身をまとまったまま残せます。",
+  rstrip: "文字列の末尾にある空白を除きます。引数を渡せば末尾から除く文字の候補を指定できます。",
+  swapcase: "文字の大文字と小文字を入れ替えた文字列を作ります。",
+  title: "文字列を、それぞれの語に当たる部分の先頭が大文字になる形に変換します。",
+  integers: "乱数の発生器から、指定した範囲で整数を取り出します。通常は下限を含み上限を含みません。",
+  random: "乱数の発生器から、0 以上 1 未満の小数を取り出します。引数で値の個数や配列の形を指定できます。",
+  argmax: "配列の中で最も大きい値がある位置を、0から数える番号で返します。",
+  argmin: "配列の中で最も小さい値がある位置を、0から数える番号で返します。",
+  diagonal: "行と列を1つずつずらして、配列の斜めに並んだ要素を取得します。開始する斜めの列をずらすこともできます。",
+  flatten: "配列にある全ての値を1列に並べ、元の配列とは別の新しい配列として返します。",
+  get_ticks: "軸またはカラーバーの、目盛りがある位置を読み取ります。",
+  add_subplot: "1つの図を行と列で分け、指定する番号の場所に描画欄を追加します。",
+  get_size_inches: "図全体の横幅と高さをインチで読み取ります。",
+  get_width: "棒や長方形の横方向の長さを取り出します。",
+  get_xy: "図形の位置を取得します。点の集まりを表す図形では、形を作る各点の x と y を返します。",
+  get_segments: "線のまとまりから各線を取り出し、両端の座標を読み取れるようにします。",
+  get_data: "描画に使う値を取り出します。階段状の図では各区間の高さと横方向の境界などが入っています。",
+  get_drawstyle: "点の間をどんな形でつなぐかという折れ線の設定を取得します。steps-post なら点の後ろで水平な段を描きます。",
+  from_kelvin: "教材の Celsius クラスが用意した変換用のメソッドです。ケルビンの値から 273.15 を引き、摂氏を表す値を作ります。",
+  cm_to_m: "教材の Units クラスが用意した変換用のメソッドです。入力を100で割り、センチメートルをメートルに直します。",
+  label: "この教材で作った測定値から、表示に使う文字列を組み立てて返すメソッドです。",
+  offset_depth: "観測地点自身が持つ水深に指定した値を足して戻します。地点に記録してある水深は変わりません。",
   append: "リストの末尾に引数を1件加えます。リストそのものが変わり、戻り値は None です。",
   append_data: "GIFなどの書き込み先へ画像を1枚追加します。高さ・幅・色成分がそろった配列を、表示したい順に渡します。",
   items: "辞書のキーと値を組にして取り出せる形で返します。for key, value in record.items() と書くと1組ずつ分けて受け取れます。",
@@ -240,6 +310,44 @@ const prerequisiteMethods = {
 };
 
 const prerequisiteAttributes = {
+  bounds: "枠の位置と大きさを、左端、下端、幅、高さの順の4つの数で読み取ります。",
+  collections: "描画枠に追加された散布図の点など、複数の形をまとめて描く部品の一覧を読み取ります。",
+  lines: "描画枠に設定されている線の部品の一覧です。各部品から座標や線の種類などを読み取れます。",
+  right: "図全体の横幅を1としたときの、描画枠の右側の位置です。",
+  anchor: "パスの起点です。たとえばWindowsの絶対パスならドライブ名と、その後ろの区切り記号が含まれます。",
+  parents: "近い親の場所から順に並んだパスを取得できます。parents[0] は、すぐ上の場所です。",
+  parts: "パスを区切りごとに分けた名前の組です。元の順に要素を取り出せます。",
+  root: "パスの起点を示す区切り記号です。たとえば /data/file.csv の root は / です。",
+  suffixes: "末尾の名前から複数の拡張子を順に読みます。a.tar.gz の場合は .tar と .gz が含まれます。",
+  optimize: "Pythonの起動時に選ばれた最適化の程度です。0は通常、1や2は一部の処理を省く設定です。",
+  dont_write_bytecode: "Pythonがモジュールを読み込むとき、次回に備えた .pyc ファイルを書かない設定かどうかを示します。",
+  doc: "JSONの例外では、解析に失敗した元の文字列です。どの入力が読めなかったかを確認できます。",
+  msg: "JSONの例外では、文法に合わなかった原因を示す短い説明文です。",
+  pos: "JSONの例外では、文字列の先頭から0で数えたエラーの位置です。",
+  doublequote: "CSVの引用符内で、同じ引用符を続けて2回書くと引用符1文字として扱う設定です。",
+  escapechar: "CSVの行や列を分ける記号を、通常の文字として扱うときに手前へ置く目印です。",
+  lineterminator: "CSVを書き込むとき、1行の末尾に置く文字の並びです。",
+  quoting: "CSVのどの列を引用符で囲うかを指定します。",
+  skipinitialspace: "CSVの区切り記号の直後にある空白を読み飛ばす設定です。",
+  strict: "不正なCSVの内容を読み取ったとき、例外を出す設定です。",
+  mask: "配列の各位置が使えない値かどうかを示します。マスク付き配列では True が無効な位置です。",
+  axes: "図全体が持っている描画欄の一覧です。関数呼び出しではなく属性なので括弧を付けずに読みます。",
+  dataLim: "描画したデータを囲う範囲です。軸に表示される余白を含む範囲とは区別します。",
+  intervalx: "図形やデータの、x方向の下側と上側の位置を2つの値で表します。",
+  intervaly: "図形やデータの、y方向の下側と上側の位置を2つの値で表します。",
+  number: "pyplotが管理する図の番号です。どの図を選んでいるか調べるのに使えます。",
+  theta1: "円グラフの扇形で、角が始まる位置を度で表します。",
+  theta2: "円グラフの扇形で、角が終わる位置を度で表します。theta1 を引くと扇形の角度です。",
+  values: "階段グラフでは、各区間の高さを順に並べた値です。",
+  edges: "階段グラフでは、隣り合う区間を分ける横軸の位置を順に並べた値です。",
+  markerline: "茎葉状のグラフで、各茎の先端に置く点を管理する線のオブジェクトです。",
+  value: "教材のオブジェクトでは、そのオブジェクトに結び付けて保存した値です。摂氏のクラスでは温度の値です。",
+  count: "教材のオブジェクトで、件数として保存した値です。読み出すときは括弧を付けません。",
+  site: "教材の観測データで、場所の名前として保存した文字列です。",
+  width: "教材の長方形で、幅として保存した数値です。",
+  height: "教材の長方形で、高さとして保存した数値です。",
+  area: "面積として使う値です。Rectangle では、area を読むと内部で width と height を掛けた値が返ります。",
+  place: "教材の測定データで、測定場所の名前として保存した文字列です。",
   shape: "配列の軸ごとの長さです。(2, 3) は2行3列を表します。括弧で呼び出さず、ドットの後に名前を書いて読みます。",
   size: "NumPy配列に入っている要素の総数です。2行3列の例なら6です。",
   ndim: "配列がいくつの軸を持つかを表す整数です。表のような2次元の配列なら2です。",
@@ -398,6 +506,13 @@ const prerequisiteApi = {
   "matplotlib.figure.Figure.subplotpars.left": "図の横幅を1としたときに、描画枠を始める左位置です。",
   "matplotlib.backends.backend_agg.FigureCanvasAgg": "Figure を受け取り、描画内容をピクセルへ変換できるキャンバスを作ります。",
   "matplotlib.backends.backend_agg.FigureCanvasAgg.get_width_height": "描画画像の幅と高さを、ピクセル数の組で返します。",
+  "matplotlib.axes.Axes.get_xscale": "横軸の目盛りの種類を表す文字列を返します。linear は等間隔、log は対数目盛りです。",
+  "matplotlib.axes.Axes.get_yscale": "縦軸の目盛りの種類を表す文字列を返します。linear は等間隔、log は対数目盛りです。",
+  "matplotlib.axes.Axes.get_yticklabels": "縦軸の目盛りに付く表示用テキストの一覧を返します。各テキストの文字列は get_text() で取り出せます。",
+  "math.isinf": "与えた数が、正または負の無限大なら True を返します。有限の数では False です。",
+  "math.missing_value": "この名前は math に存在しません。この例では、存在しない名前を import したときの例外を観察します。",
+  "math.sea_depth": "この名前は math に存在しません。この練習では、名前を読み込めなかったときの例外を捕まえます。",
+  "builtins.int.to_bytes": "整数を、指定した長さと桁の順番でバイトの並びにします。指定の桁数に収まらなければ OverflowError です。",
 };
 
 const prerequisiteApiAliases = {
@@ -415,7 +530,23 @@ const prerequisiteApiAliases = {
   "matplotlib.axes.Axes.xaxis.set_major_locator": "matplotlib.axis.XAxis.set_major_locator",
   "matplotlib.axes.Axes.xaxis.set_major_formatter": "matplotlib.axis.XAxis.set_major_formatter",
   "matplotlib.pyplot.cm.ScalarMappable": "matplotlib.cm.ScalarMappable",
+  "pathlib.Path.as_posix": "pathlib.PurePath.as_posix",
+  "matplotlib.colors.LogNorm.vmin": "matplotlib.colors.Normalize.vmin",
+  "matplotlib.colors.LogNorm.vmax": "matplotlib.colors.Normalize.vmax",
+  "matplotlib.colors.SymLogNorm.vmin": "matplotlib.colors.Normalize.vmin",
+  "matplotlib.colors.SymLogNorm.vmax": "matplotlib.colors.Normalize.vmax",
 };
+
+const prerequisiteCharArrayMembers = new Set([
+  "capitalize", "center", "count", "encode", "endswith", "expandtabs", "find", "index",
+  "isalnum", "isalpha", "isdecimal", "islower", "isnumeric", "isspace", "istitle", "isupper",
+  "ljust", "lstrip", "rfind", "rindex", "rjust", "rpartition", "rsplit", "rstrip", "swapcase", "title",
+]);
+
+function prerequisiteCanonicalName(name) {
+  if (name.startsWith("csv.csvreader.dialect.")) return name.replace("csv.csvreader.dialect.", "csv.Dialect.");
+  return prerequisiteApiAliases[name] ?? name;
+}
 
 const prerequisiteSpecial = {
   __name__: "Pythonが現在のファイルに用意する名前です。直接起動したファイルでは通常 '__main__' になります。",
@@ -475,15 +606,15 @@ let prerequisiteRender = 0;
 const prerequisiteOrigins = new WeakMap();
 
 function lessonPrerequisiteRows(data, lesson) {
-  const root = lesson.apiLesson?.name?.split(".")[0] ?? lesson.name?.split(".")[0];
-  const inspection = root && (data.inspection[root] ?? data.inspection.builtins);
-  return data.lessons[lesson.id] ?? inspection ?? [];
+  return data.lessons[lesson.id] ?? [];
 }
 
 function prerequisiteIdentity(key) {
   if (!key.startsWith("api:")) return key;
   const name = key.slice(4);
-  return "api:" + (prerequisiteApiAliases[name] ?? name);
+  const member = name.split(".").at(-1);
+  if (name === "numpy.ndarray." + member && prerequisiteCharArrayMembers.has(member)) return "method:" + member;
+  return "api:" + prerequisiteCanonicalName(name);
 }
 
 function buildPrerequisiteOrigins(data, course) {
@@ -525,7 +656,7 @@ function prerequisiteExplanation(key, index) {
   const shortMeaning = {method: prerequisiteMethods, attribute: prerequisiteAttributes, special: prerequisiteSpecial}[kind]?.[name];
   if (shortMeaning) return [kind === "method" ? name + "()" : name, shortMeaning];
   if (kind !== "api") return;
-  const canonical = prerequisiteApiAliases[name] ?? name;
+  const canonical = prerequisiteCanonicalName(name);
   const member = canonical.split(".").at(-1);
   const alternate = canonical.replace(/^matplotlib\.(axes\.Axes|figure\.Figure)\./, matched => "matplotlib.pyplot." + matched.split(".").at(-2) + ".");
   const guide = getBeginnerGuide(canonical) ?? getBeginnerGuide(alternate);
@@ -535,10 +666,15 @@ function prerequisiteExplanation(key, index) {
     dictionarySupplement[canonical]?.[1]?.split("\n\n")[0] ?? notes?.[1];
   const manual = prerequisiteApi[name] ?? prerequisiteApi[canonical];
   const shared = [prerequisiteAttributes[member], prerequisiteMethods[member], prerequisiteSpecial[member]].find(Boolean);
-  const description = manual || local?.purpose || guide?.purpose || beginnerJapanese(raw, canonical) || shared;
+  const example = !manual && !local?.purpose && !guide?.purpose && (
+    getNumericApiPractice(canonical) ?? getStandardApiPractice(canonical) ?? getArrayApiPractice(canonical) ??
+    getExtendedApiPractice(canonical) ?? getValueApiPractice(canonical)
+  );
+  const description = manual || local?.purpose || guide?.purpose || example?.purpose || beginnerJapanese(raw, canonical) || shared;
   if (!description) return;
   const detail = !manual && guide?.result && guide.result !== description ? description + " " + guide.result : description;
-  return [name.replace(/^builtins\./, ""), detail];
+  const inferredStringMethod = name === "numpy.ndarray." + member && prerequisiteCharArrayMembers.has(member);
+  return [inferredStringMethod ? member + "()" : name.replace(/^builtins\./, ""), detail];
 }
 
 function renderPrerequisiteList(target, rows) {
@@ -561,7 +697,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   const request = ++prerequisiteRender;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=1").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=2").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

@@ -144,44 +144,38 @@ function validApiLessonName(name) {
     /^(?:builtins|pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
 }
 
-function createApiLesson(name, kind) {
-  const kindLabels = {method: "メソッド", function: "関数", class: "クラス", callable: "呼び出せるオブジェクト", module: "モジュール", attribute: "属性"};
-  kind = Object.hasOwn(kindLabels, kind) ? kind : "";
-  const type = kindLabels[kind] ?? "API";
-  const kinaco = name === "kinaco" || name.startsWith("kinaco.");
-  const note = japaneseLessonNotes[name];
-  const guide = getBeginnerGuide(name);
+function findApiCallExercise(name) {
+  if (name === "kinaco" || name.startsWith("kinaco.")) return;
   const lookup = name
     .replace(/^builtins\./, "")
     .replace(/^numpy\./, "np.")
     .replace(/^matplotlib\.pyplot\./, "plt.")
     .replace(/^imageio\.v2\./, "imageio.")
     .replace(/^(pathlib|contextlib|matplotlib\.colors|matplotlib\.ticker)\./, "");
-  const direct = kinaco ? undefined : callPracticeChapters.flatMap(chapter => chapter.entries)
+  return callPracticeChapters.flatMap(chapter => chapter.entries)
     .find(entry => entry.data[0] === lookup);
-  const instructions = {
-    method: "対象クラスのインスタンスを最小の入力で作り、このメソッドを呼び出してください。引数を変えて、戻り値と元のオブジェクトの変化を比べてください。",
-    function: "引数と戻り値を調べ、最小の入力と値を一つ変えた入力でこの関数を試してください。実行前に結果を予想します。",
-    class: "作成時の必須引数を調べ、最小のインスタンスを作ってください。使いたいメソッドを一つ選び、呼び出したときの結果を確認します。",
-    callable: "受け取る入力と出力を確認し、最小の呼び出しを書いてください。NumPyのufuncならスカラーと配列で結果の型や形を比較できます。"
-  };
-  const exercise = guide?.exercise ?? note?.exercise ?? (kinaco
-    ? "使っているKINACOと同じ環境で例題を実行し、引数と戻り値を調べてください。小さなコピーの実験データで呼び出しを試し、元データと結果を照合します。"
-    : (guide?.example ? "見本を実行して結果を確認します。入力を1つ変え、どの出力が変わるか予想して再実行してください。" : direct?.data[6] ?? instructions[kind]) ?? "説明を読み、対象を使う最小のコードを書いてください。属性なら値を表示し、型と意味を確認します。");
-  const inspect = apiInspectionSource(name);
+}
+
+function createApiLesson(name, kind) {
+  kind = Object.hasOwn(apiKindLabels, kind) ? kind : "";
+  const type = apiKindLabels[kind] ?? "API";
+  const kinaco = name === "kinaco" || name.startsWith("kinaco.");
+  const note = japaneseLessonNotes[name];
+  const guide = getBeginnerGuide(name);
+  const direct = findApiCallExercise(name);
+  const practice = getApiLessonPractice(name, kind, guide, note, direct);
+  const purpose = practice?.purpose || guide?.purpose || note?.purpose;
   return {
     id: "api:" + name,
-    apiLesson: {name, type: kind, hasSolution: Boolean(direct)},
-    fixture: direct?.fixture ? callPracticeFixture : "",
+    apiLesson: {name, type: kind},
+    apiPractice: practice,
+    fixture: practice?.fixture || "",
     data: [
-      name, name, type + "のLesson", "使い方を調べ、自分で再現する",
-      kinaco ? "選択したKINACOソースで見つかった項目です。" : "",
-      kinaco ? "この演習のPython環境では、KINACOをインストールした環境の代わりに使い方の確認ができます。実データでの呼び出しはKINACOが入った環境で行います。" : "",
-      exercise,
-      direct?.data[7] ?? "必須の引数を一つずつ確認します。メソッドにはインスタンスが必要な場合があります。",
-      guide?.example ?? note?.example ?? direct?.data[8] ?? inspect,
-      direct?.data[9] ?? (guide?.example ?? note?.example ?? inspect) + "\n\n# 入力を変え、結果を print で確認する。",
-      direct?.data[10] ?? ""
+      name, name, type, practice?.goal || purpose || name + " の目的と書き方を理解する",
+      apiKindExplanations[kind] || "",
+      practice?.intro || (kinaco ? "登録したKINACOソースに含まれる項目です。" : ""),
+      practice?.task || "", practice?.hint || "", practice?.example || "",
+      practice?.starter || "", practice?.solution || ""
     ]
   };
 }

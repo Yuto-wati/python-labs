@@ -4,14 +4,15 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=17">
-<script src="lessons.js?v=3" defer></script><script src="fundamentals.js?v=2" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=2" defer></script>
+<link rel="stylesheet" href="style.css?v=18">
+<script src="lessons.js?v=3" defer></script><script src="fundamentals.js?v=2" defer></script><script src="object-foundations.js" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=2" defer></script>
 <script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script>
-<script src="kinaco-reference-examples.js" defer></script><script src="kinaco-reference-lab.js?v=6" defer></script>
+<script src="kinaco-reference-examples.js" defer></script><script src="kinaco-reference-lab.js?v=7" defer></script>
 <script src="lesson-notes.js" defer></script><script src="dictionary-guides.js?v=3" defer></script><script src="dictionary-words.js" defer></script>
 <script src="beginner-standard.js" defer></script><script src="beginner-platform.js" defer></script><script src="beginner-numeric.js" defer></script><script src="beginner-transforms.js" defer></script><script src="beginner-api.js" defer></script><script src="beginner-code.js" defer></script>
-<script src="dictionary.js?v=4" defer></script><script src="lesson-search.js?v=6" defer></script>
-<script src="lesson-course.js" defer></script><script src="lesson-prerequisites.js" defer></script><script src="app.js?v=15" defer></script>
+<script src="dictionary.js?v=5" defer></script><script src="lesson-search.js?v=7" defer></script>
+<script src="api-practice-plans.js" defer></script><script src="api-practice-numeric.js" defer></script><script src="api-practice-standard.js" defer></script><script src="api-practice-extended.js" defer></script><script src="api-practice-arrays.js" defer></script><script src="api-practice-values.js" defer></script><script src="api-practice.js" defer></script>
+<script src="lesson-course.js?v=2" defer></script><script src="lesson-prerequisites.js?v=2" defer></script><script src="app.js?v=16" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
@@ -44,19 +45,17 @@
       <section class="lesson" id="lesson-panel" aria-label="解説と練習問題">
         <div class="section-label"><span>▤</span> 解説</div>
         <h2 id="objective"></h2>
-        <section id="lesson-prerequisites" aria-label="コードを読む前に" hidden></section>
         <div id="explanation"></div>
+        <section id="lesson-prerequisites" aria-label="コードを読む前に" hidden></section>
+        <section id="api-worked" aria-label="例題の入力と結果" hidden></section>
         <section id="inline-api" aria-label="使い方辞書とコード解説"></section>
-        <div class="exercise">
+        <div class="exercise" id="lesson-exercise">
           <div class="section-label"><span>◇</span> 練習問題</div>
           <p id="exercise"></p>
+          <p id="exercise-expected" class="exercise-expected" hidden></p>
           <a id="project-spec" href="kinaco-guide.html#spec" target="_blank" rel="noopener" hidden>課題仕様を開く（別タブ）</a>
-          <div id="api-lesson-links" hidden>
-            <a id="api-lesson-inspect" href="index.html?lesson=reference-inspect">このブラウザで使える項目か調べる</a>
-            <button type="button" class="secondary" id="open-lesson-search">他のレッスンを探す</button>
-          </div>
           <details id="hint-box"><summary>ヒントを見る</summary><p id="hint"></p></details>
-          <div id="legacy-practice"><button id="solution" class="secondary">解答例をエディタに入れる</button><button id="starter" class="secondary exercise-start">練習用コードを使う</button></div>
+          <div id="legacy-practice"><button id="starter" class="secondary exercise-start">練習用コードを開く</button><button id="api-example" class="secondary" hidden>見本コードを開く</button><button id="solution" class="secondary">解答例を開く</button></div>
           <div id="training-actions" hidden>
             <div class="training-choices" role="group" aria-label="練習のモード">
               <button class="secondary" data-training-mode="example">例題</button>
@@ -69,7 +68,7 @@
       </section>
       <section class="editor-card" aria-label="Python 実行環境">
         <div id="code-panel">
-          <details id="practice-reminder" hidden><summary>課題を確認する</summary><p id="practice-text"></p></details>
+          <details id="practice-reminder" hidden><summary>課題を確認する</summary><p id="practice-text"></p><p id="practice-expected" class="exercise-expected" hidden></p></details>
           <div id="training-toolbar" hidden>
             <span id="training-mode"></span><span id="training-status" role="status"></span>
             <button id="check" class="primary">判定する</button>
