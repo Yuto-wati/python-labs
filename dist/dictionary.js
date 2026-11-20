@@ -105,17 +105,61 @@ async function lookupLessonWalkthrough(source, fixture, checks) {
   return {rows, values};
 }
 
-function dictionaryValueFlow(events) {
+function traceValueDescription(action, value, types) {
+  if (action === "出力欄に表示される文字") return value;
+  // Quoted Python strings are data, even if they happen to contain a type label.
+  return value.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|([A-Za-z_]\w*) 型の値|型 ([A-Za-z_]\w*)/g,
+    (match, instance, type) => {
+      const key = instance ?? type;
+      if (!key) return match;
+      const guide = traceTypeGuides.get(key);
+      if (guide || instance) types.set(key, {guide, action});
+      return instance && guide ? guide[0] + "（" + key + "）" : match;
+    });
+}
+
+function dictionaryValueFlow(events, source, seen = new Set()) {
+  const section = dictionaryElement("div", undefined, "dictionary-value-trace");
   const flow = dictionaryElement("ol", undefined, "dictionary-value-flow");
+  const types = new Map();
   for (const [action, value] of events) {
     const step = dictionaryElement("li");
-    step.append(dictionaryElement("span", action), dictionaryCode(value));
+    step.append(dictionaryElement("span", action), dictionaryCode(traceValueDescription(action, value, types)));
     flow.append(step);
   }
-  return flow;
+  section.append(flow);
+  for (const [type, {guide, action}] of types) {
+    const title = guide ? guide[0] + "（" + type + "）の具体例" : type + " が得られるコード";
+    const details = dictionaryDetails(title);
+    details.className += " dictionary-value-type";
+    function appendExample() {
+      if (guide) {
+        const [, meaning, code, result] = guide;
+        details.append(dictionaryElement("p", meaning), dictionaryCode(code), dictionaryElement("p", result));
+      } else {
+        if (source) details.append(dictionaryCode(source));
+        details.append(dictionaryElement("p", "この例の「" + action + "」で得られた値の種類は " + type + " です。"));
+      }
+    }
+    details.open = !seen.has(type);
+    if (details.open) {
+      appendExample();
+    } else {
+      function reveal() {
+        if (!details.open) return;
+        appendExample();
+        details.removeEventListener("toggle", reveal);
+      }
+      details.addEventListener("toggle", reveal);
+    }
+    seen.add(type);
+    section.append(details);
+  }
+  return section;
 }
 
 const codeGlossary = [
+  [/\byield(?:\s+from)?\b/, "ジェネレーターと yield", "yield がある関数を呼ぶと、次にどこから処理を再開するかを覚える値が作られます。例えば yield 10、yield 20 が順にあるなら、next() を1回呼ぶと10を渡して一時停止し、2回目はその続きから進んで20を渡します。return まで進むと処理が終わります。"],
   [/\bimport\b/, "import / as", "モジュールはまとめて配布されたコードです。import で読み込みます。as は短い別名を付ける指定で、たとえば import numpy as np の np と numpy は同じモジュールを指します。"],
   [/\b(?:print|display)\(/, "print() と戻り値", "print() は値を出力欄に見せます。関数の戻り値は右辺で得られ、result = ... のように名前に付けられます。出力される文字と戻り値は別です。"],
   [/(?:^|\s)\w+\s*=\s*[^=]/m, "代入 =", "右辺を先に計算し、その値を左辺の名前で使えるようにします。== は2つの値が等しいかを調べる比較です。"],
@@ -174,6 +218,7 @@ function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, 
         body.append(dictionaryTable(["この行を書く", "その行を実行すると"], codeRows(preview.trace), "dictionary-walk"));
         return;
       }
+      const seenTypes = new Set();
       const explanation = [...walkthrough.values()].sort(([a], [b]) => a - b).map(([first, last, description]) => {
         const code = lines.slice(first - 1, last).join("\n");
         const codeLine = dictionaryElement("div");
@@ -188,7 +233,7 @@ function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, 
           if (!annotation && /^\s*(?:(?:async\s+)?(?:def|for)|if|while|assert)\b/.test(code) && description) {
             explanationCell.append(dictionaryElement("p", description + "。"));
           }
-          explanationCell.append(dictionaryValueFlow(events));
+          explanationCell.append(dictionaryValueFlow(events, code, seenTypes));
         } else if (!annotation) {
           explanationCell.append(dictionaryElement("p", description ? description + "。" : "この行で表示できる途中の値はありません。"));
         }
@@ -541,6 +586,16 @@ function renderDictionary(panel, lesson, searchIndex) {
     fold.open = true;
     fold.append(dictionaryTable(["入力・指定・条件", "Pythonが行う処理"], rules.slice(2, 8), "dictionary-rules"));
     panel.append(fold);
+  }
+  if (lesson.id === "kinaco-stream") {
+    panel.append(dictionaryElement("h4", "時刻をいつ読み始めるか"),
+      dictionaryTerms([
+        ['pending = read_one_at_a_time(["002", "010"])', "時刻2つを受け取ったジェネレーターが pending に入ります。読み込みの処理は、最初に次の値を求められたときに始まります。"],
+        ['print("準備済み")', "ここで出る文字は「準備済み」です。最初のファイル読み込みに当たる print は、まだ実行されていません。"],
+        ["1回目の print(next(pending))", "1つ目の時刻 '002' を取り出します。関数内で「読み込み 002」を出し、yield で文字列 '002' を渡して一時停止します。外側の print が 002 と表示します。"],
+        ["2回目の print(next(pending))", "前回の yield のすぐ後から再開し、「読み込み 010」を出して '010' を渡します。外側の print は 010 を表示します。"],
+        ["見本の後に next(pending, '終了') を追加", "残りの時刻がないので '終了' を受け取ります。もう一度最初から使うには、同じ時刻を渡して read_one_at_a_time(...) を呼び直し、新しいジェネレーターを作ります。"]
+      ], ["コード", "その時点で何が起きるか"]));
   }
   const fixture = lesson.fixture;
   appendWalkthrough(panel, "見本のコードを1行ずつ読む（実際の入力と結果）", example, {fixture, open: sorting || expressionRules});

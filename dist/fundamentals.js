@@ -116,7 +116,7 @@ fundamentals.push(
     "内包表記とジェネレーター", "条件で選んで集計する",
     "ループで書ける処理を、リストや辞書を作る式にまとめましょう。", "作る式と順次取り出す式",
     "<code>[v * 2 for v in values if v &gt; 0]</code> は、各値を確認してから条件を満たす値だけを変換します。<code>{v: v * 2 for v in values}</code> はキーと値から辞書を作ります。",
-    "<code>all(c.isdigit() for c in stamp)</code> の括弧内はジェネレーター式です。一件ずつ渡し、<code>all()</code> は偽が見つかった時点で止まります。空の場合は真になります。<code>any()</code> は真があるかを調べます。",
+    "<code>g = (c.isdigit() for c in '019')</code> は、文字が数字かどうかを1つずつ調べるためのジェネレーターを作ります。<code>next(g)</code> を1回呼ぶと、最初の文字 <code>'0'</code> に対する <code>True</code> を返し、続きの位置を覚えます。2回目は <code>'1'</code>、3回目は <code>'9'</code> に対する <code>True</code> です。見本の <code>all(c.isdigit() for c in '019')</code> では、<code>all()</code> が次の結果を順に求め、3つとも真だったので <code>True</code> を返します。<code>'x19'</code> なら、最初の <code>'x'</code> で <code>False</code> が出た時点で結論が決まります。",
     "空でない数字だけの時刻文字列を選び、整数をキー、元の文字列を値にした辞書を作りましょう。",
     "空文字を先に除き、all() で各文字が半角数字か調べます。",
     "values = [3, -2, 5]\nprint([v * 2 for v in values if v > 0])\nprint({v: v * 2 for v in values})\nprint(all(c.isdigit() for c in '019'))",

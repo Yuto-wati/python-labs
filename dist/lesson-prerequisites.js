@@ -29,7 +29,7 @@ const prerequisiteSyntax = {
   "list-comprehension": ["リスト内包表記", "右側の for で値を一件ずつ取り、if があれば残すものを選び、左側の式の結果を並べます。", "[v * 2 for v in values if v > 0]"],
   "dict-comprehension": ["辞書内包表記", "for で受け取った値から、キーと値を作って辞書に追加します。同じキーが再び出ると最後の値が残ります。", "{v: v * 2 for v in values}"],
   "set-comprehension": ["集合内包表記", "for で取り出した値を使って式を計算し、その結果を重複のない集合に集めます。", "{v % 2 for v in values}"],
-  "generator-expression": ["ジェネレーター式", "値を一度に全部用意せず、使う側が次の値を求めたときに一つずつ計算します。たとえば sum に渡すと順に消費されます。", "sum(v * 2 for v in values)"],
+  "generator-expression": ["ジェネレーター式", "g = (n * 2 for n in [3, 5]) では、掛け算をあとで1個ずつ進めるための値を作ります。next(g) を呼んだ1回目で3×2を計算して6、2回目で5×2を計算して10を返します。両方を取り出したあとの list(g) は空のリスト [] です。", "g = (n * 2 for n in [3, 5])\nprint(next(g))  # 6\nprint(next(g))  # 10\nprint(list(g))  # []"],
   if: ["条件分岐 if", "if の後は成り立つかを調べる条件です。行末に : を書き、条件が成り立つときだけ字下げした行を実行します。", "if temperature > 0:\n    print(temperature)"],
   elif: ["次の条件 elif", "手前の if や elif がすべて成り立たなかったときだけ、次の条件を調べます。", "elif temperature == 0:"],
   else: ["残りの場合 else", "if に対応する場合、手前の条件がすべて成り立たなかったときに実行します。try や for に対応する場合は、途中でエラーや break による終了がなかったときに使われます。", "else:\n    print(0)"],
@@ -50,8 +50,8 @@ const prerequisiteSyntax = {
   annotation: ["型ヒント : と ->", "変数名や仮引数の後ろの : には入力の型の目安、関数定義の -> には戻る値の型の目安を書きます。型の検査や変換が自動で行われるわけではありません。", "def double(value: int) -> int:"],
   class: ["値の型を自分で定義する class", "一緒に扱うデータと、そのデータに対する処理をまとめます。クラス名を呼ぶと、その型に属する値を作れます。メソッドの self は呼び出しの対象です。", "class Reading:"],
   decorator: ["定義の上の @", "すぐ下の関数などが作られたとき、@ の後ろの処理を適用します。たとえば @property は呼び出しを属性の読み取りのように使える形にします。", "@property"],
-  yield: ["値を一つ渡して待つ yield", "値を渡したところで実行を一時停止し、次の値を要求されたら続きから再開します。for で一つずつ取り出せます。", "yield value"],
-  "yield-from": ["別の並びから順に渡す yield from", "右に指定したものから順に値を取得して、関数を使う側へそのまま渡します。", "yield from values"],
+  yield: ["値を渡して一時停止する yield", "yield のある関数を呼ぶと、途中までの位置を覚えるジェネレーターが作られます。下の depths() に対する最初の next は yield 10 まで実行して10を渡し、2回目はそのすぐ後から進んで20を渡します。", generatorTypeExample],
+  "yield-from": ["別の並びから順に渡す yield from", "yield from [10, 20] では、最初に次の値を求められたときに10、2回目に20が使う側へ渡ります。", "def depths():\n    yield from [10, 20]\n\npending = depths()\nprint(next(pending))  # 10\nprint(next(pending))  # 20"],
   async: ["非同期処理 async / await", "async def は待ち時間のある処理を組み立てるための関数です。await は結果を待ち、その間に他の仕事を進められるようにします。", "await fetch_result()"],
   import: ["道具を読み込む import", "他のファイルやライブラリに用意された道具を使えるようにします。import の後に読み込みたい名前を書きます。", "import math"],
   "from-import": ["名前を選んで読み込む from … import …", "from の右のモジュールから、import の後に指定した名前だけを直接使えるようにします。", "from pathlib import Path"],
@@ -788,7 +788,7 @@ function appendPrerequisiteContext(detail, key, spot, lesson, sources) {
       }
       const steps = isNameAttribute(key) ? prerequisiteNameSteps(events) : [];
       if (steps.length) body.append(dictionaryTable(["コードの部分", "この行で起きること"], codeRows(steps), "dictionary-rules"));
-      else body.append(dictionaryValueFlow(events));
+      else body.append(dictionaryValueFlow(events, snippet.textContent));
     } catch {
       body.textContent = "値を読み込めませんでした。閉じてもう一度開くと確認できます。";
       delete body.dataset.ready;

@@ -174,6 +174,32 @@ for (const lesson of [...baseLessons, ...apiLessons]) {
   const answer = lesson.data[10];
   if (answer && answer !== example) assert.ok(recordedValues(lesson, answer, lesson.training?.checks), lesson.id + " answer");
 }
+env.typeTrace = [
+  ["関数から返る値", "generator 型の値"],
+  ["乱数を作る値", "Generator 型の値"],
+  ["文字列", "'generator 型の値'"],
+  ["出力欄に表示される文字", "generator 型の値"]
+];
+const examplesForTypes = run("dictionaryValueFlow(typeTrace, 'pending = depths()')");
+assert.match(examplesForTypes.textContent, /ジェネレーター（generator）[\s\S]*NumPyの乱数を作る道具（Generator）/);
+assert.match(examplesForTypes.textContent, /'generator 型の値'\s*出力欄に表示される文字\s*generator 型の値/);
+assert.match(examplesForTypes.textContent, /print\(next\(pending\)\)[\s\S]*最初の yield で 10[\s\S]*2回目は続きから 20/);
+const unknownTypes = new Set();
+const describeValue = run("traceValueDescription");
+for (const [filename, shard] of jsonCache) {
+  if (!filename.startsWith("lesson-values/")) continue;
+  const types = new Map();
+  for (const rows of Object.values(shard)) {
+    for (const events of Object.values(rows)) {
+      for (const [action, value] of events) describeValue(action, value, types);
+    }
+  }
+  for (const [type, {guide}] of types) {
+    if (!guide) unknownTypes.add(type);
+  }
+}
+assert.deepEqual([...unknownTypes], []);
+console.log(run("traceTypeGuides.size") + " type example guides cover the recorded labels");
 
 const sorting = baseLessons.find(lesson => lesson.id === "fundamentals-sorting");
 const sortingTrace = recordedValues(sorting, sorting.data[10]);
@@ -206,6 +232,10 @@ assert.match(sortingText, /name に文字列 'S\.10'[\s\S]*'\.' を区切り[\s\
 assert.match(sortingText, /2回目は name = 'S\.2'[\s\S]*3回目は name = 'S\.1'[\s\S]*出力欄に \['S\.1', 'S\.2', 'S\.10'\]/);
 const getattrText = await openWalkthrough(getattr, "見本を1行ずつ読む");
 assert.match(getattrText, /getattr\(\) に左から2番目に渡す値\s*'delta_y'[\s\S]*返す値\s*750/);
+const stream = baseLessons.find(lesson => lesson.id === "kinaco-stream");
+const streamWalk = await openWalkthrough(stream, "見本のコードを1行ずつ読む");
+assert.match(streamWalk, /read_one_at_a_time\(\["002", "010"\]\)[\s\S]*ジェネレーター（generator）[\s\S]*準備済み/);
+assert.doesNotMatch(streamWalk, /generator 型の値/);
 console.log(traceKeys.size + " runtime walkthroughs and the rendered value tables passed");
 
 async function lessonPrerequisites(lesson) {

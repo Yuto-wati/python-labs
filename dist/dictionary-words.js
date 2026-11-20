@@ -1,4 +1,6 @@
 const dictionaryWords = [
+  [/\bgenerator\b|ジェネレーター|ジェネレータ|\byield\b/u, "次の値を求められて動くジェネレーター", "g = (n * 2 for n in [3, 5]) を作り、next(g) を2回呼ぶと、1回目は6、2回目は10です。next(g, '終了') をさらに呼ぶと '終了' が返ります。"],
+  [/\bStopIteration\b/u, "次の値が尽きたことを知らせる StopIteration", "g = iter([10]) を作ると、最初の next(g) は10、2回目は StopIteration です。for はこの知らせを受け取ると繰り返しを終えます。next(g, '終了') なら指定した '終了' を受け取れます。"],
   [/\b(?:parameter|argument|default)\b|引数|既定値/i, "引数と、省略したときの値", "関数を呼ぶときに丸括弧に書く値が引数です。たとえば sorted([3, 1], reverse=True) では、1番目が [3, 1] で、名前 reverse の指定が True です。書かなかった指定に対して使われる値が既定値です。reverse を書かなければ既定値 False が使われます。"],
   [/\b(?:return|returns)\b|戻り値|返します|返る|出力欄/i, "戻り値・代入・画面表示", "result = int('10') では、int が作った整数 10 が戻り値で、変数 result に入ります。出力欄に文字を見せるには print(result) と書きます。print 自体の戻り値は None です。"],
   [/\b(?:None|null)\b|値なし/i, "None（値がないことを表す値）", "Pythonで値がないことを表す専用の値です。たとえば print(10) は 10 を画面に表示し、呼び出した場所へは None を返します。0 は数、False は条件が成り立たない印、'' は中身のない文字列です。"],

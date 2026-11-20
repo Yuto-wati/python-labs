@@ -260,9 +260,12 @@ button{-webkit-tap-highlight-color:transparent}
 #inline-api .dictionary-cases td .dictionary-code+p{margin-top:6px}
 #inline-api .dictionary-values td p+p{margin-top:8px}
 .dictionary-value-flow{margin:0;padding-inline-start:1.35rem}
-.dictionary-values p+.dictionary-value-flow{margin-top:8px}
+.dictionary-values p+.dictionary-value-trace{margin-top:8px}
 .dictionary-value-flow li+li{margin-top:6px}
 .dictionary-value-flow .dictionary-code{display:table;margin-top:2px;padding:2px 7px;background:#f3effa}
+.dictionary-value-type{margin-top:8px}
+.dictionary-value-type .dictionary-code{margin:6px 0;padding:6px 8px;background:#f3effa}
+#inline-api .dictionary-table .dictionary-value-type p,.dictionary-value-type p{margin:6px 0}
 @media(max-width:600px){
   #inline-api{padding:12px}
   .dictionary-table,.dictionary-table tbody,.dictionary-table tbody th,.dictionary-table tbody td{display:block}
