@@ -30,9 +30,10 @@ function apiSearchEntry(name, kind, note, japanese = "") {
   const aliases = name.startsWith("imageio.v2.") ? name.replace("imageio.v2.", "imageio.") : "";
   const library = lessonApiLibrary(name);
   const guide = getBeginnerGuide(name);
-  const raw = guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ??
+  const behavior = dictionaryBehaviorGuides[name];
+  const raw = behavior?.summary ?? guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ??
     beginnerJapanese(japanese || note?.[1], name);
-  const words = guide ? [...guide.inputs.flat(), guide.result, ...guide.variants].join(" ") : "";
+  const words = [...(guide ? [...guide.inputs.flat(), guide.result, ...guide.variants] : []), ...(behavior?.rules.flat() ?? [])].join(" ");
   const title = name.replace(/^builtins\./, "");
   return searchEntry(title, library, [descriptors[kind], aliases, raw, words].join(" "),
     {name, kind, library, documented: true, id: "api:" + name});
@@ -66,6 +67,9 @@ async function loadLessonIndex() {
     }
   }
   for (const [name, kind] of [
+    ["builtins.list.sort", "method"],
+    ["builtins.list.append", "method"],
+    ["builtins.str.split", "method"],
     ["matplotlib.cm.ScalarMappable", "class"],
     ["matplotlib.backends.backend_agg.FigureCanvasAgg.draw", "method"],
     ["matplotlib.backends.backend_agg.FigureCanvasAgg.buffer_rgba", "method"]

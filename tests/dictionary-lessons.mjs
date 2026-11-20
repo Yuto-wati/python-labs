@@ -53,14 +53,33 @@ for (const [, filename] of read("index.html").matchAll(/<script src="([^"?]+)[^"
 env.index = await run("loadLessonIndex()");
 assert.equal(env.index.partial, false);
 assert.ok(env.index.entries.length >= 3000);
+const withRules = new Set();
+const dictionaryPanels = new Map();
+const detailedEntries = run("Object.keys(dictionaryBehaviorGuides)");
 for (const entry of env.index.entries) {
   env.entry = entry;
   env.panel = new Element("section");
   run("renderDictionary(panel, createApiLesson(entry.name, entry.kind), index)");
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(env.panel.textContent, /何をするか[\s\S]*戻り値・読み取れる値/, entry.name);
-  assert.doesNotMatch(env.panel.textContent, /公式リファレンス|公式例|https?:\/\/|説明を読み込み中|具体的な用途は確認できていません/u, entry.name);
+  const content = env.panel.textContent;
+  assert.match(content, /何をするか[\s\S]*戻り値・読み取れる値/, entry.name);
+  assert.doesNotMatch(content, /公式リファレンス|公式例|https?:\/\/|説明を読み込み中|具体的な用途は確認できていません/u, entry.name);
+  if (content.includes("どのルールで動くか")) withRules.add(entry.name);
+  if (detailedEntries.includes(entry.name)) dictionaryPanels.set(entry.name, content);
 }
+for (const name of detailedEntries) assert.ok(withRules.has(name), name);
+const sorted = dictionaryPanels.get("builtins.sorted");
+assert.match(sorted, /左端から1文字ずつ[\s\S]*Unicode[\s\S]*各要素をその関数に1個ずつ[\s\S]*同点の要素どうしは元の並び[\s\S]*TypeError/);
+assert.match(sorted, /sorted\(\[10, 2, 1\]\)\s*\[1, 2, 10\]/);
+assert.match(sorted, /sorted\(\['10', '2', '1'\]\)\s*\['1', '10', '2'\]/);
+assert.match(dictionaryPanels.get("builtins.list.sort"), /numbers\.sort\(\)[\s\S]*None[\s\S]*alias/);
+assert.match(dictionaryPanels.get("builtins.str.split"), /sep=None で 0[\s\S]*\['a  b  '\]/);
+const sortedEntry = env.index.entries.find(entry => entry.name === "builtins.sorted");
+assert.match(sortedEntry.searchKey, /五十音順/);
+for (const name of ["builtins.list.sort", "builtins.str.split", "builtins.list.append"]) {
+  assert.equal(env.index.entries.find(entry => entry.name === name)?.kind, "method");
+}
+console.log(withRules.size + " rule tables, including " + detailedEntries.length + " detailed guides, passed");
 
 const baseLessons = run("lessons");
 for (const lesson of baseLessons) {

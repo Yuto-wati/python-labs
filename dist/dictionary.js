@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=1`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=2`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -277,6 +277,15 @@ function explainParameter(token) {
 }
 
 const dictionaryForms = {
+  "builtins.sorted": [
+    ["sorted(data)", "data から取り出した値をそのまま比べ、小さい順の新しいリストを返します。"],
+    ["sorted(data, key=int)", "各要素を int に渡して比べる数を作ります。返るリストには元の要素が入ります。"],
+    ["sorted(data, reverse=True)", "値を大きい順に並べます。同じ順位の値どうしは元の順を保ちます。"],
+    ["sorted(data, key=int, reverse=True)", "比べる数を int で作り、その数が大きい順に元の要素を並べます。"]
+  ],
+  "builtins.list.sort": [["data.sort(*, key=None, reverse=False)", "data はリストです。* は書式上の区切りです。実際に書くときは data.sort() や data.sort(key=int, reverse=True) のように書きます。置き場所を変更するのは data の中身です。"]],
+  "builtins.list.append": [["data.append(value)", "data はリストです。value の場所に追加する値を1個書きます。data.append(30) なら 30 が末尾に加わります。"]],
+  "builtins.str.split": [["text.split(sep=None, maxsplit=-1)", "text は文字列です。sep には区切り、maxsplit には切る回数の上限を書きます。text.split()、text.split('.')、text.split('.', 1) のように省略できます。"]],
   "builtins.getattr": [
     ["getattr(object, name)", "属性の値を返します。属性が見つからないと AttributeError です。"],
     ["getattr(object, name, default)", "属性が見つかればその値が返ります。見つからなければ指定した default が返ります。"]
@@ -294,7 +303,7 @@ const dictionaryForms = {
 
 function appendApiExampleWalkthrough(panel, guide, preview) {
   if (!guide?.example) return;
-  appendWalkthrough(panel, "見本を1行ずつ読む（実際の入力と結果）", guide.example, {preview});
+  appendWalkthrough(panel, "見本を1行ずつ読む（実際の入力と結果）", guide.example, {preview, open: true});
   if (preview?.cases?.length) {
     panel.append(dictionaryElement("h4", "引数を変えたらどうなるか"),
       dictionaryTable(["書くコード", "結果と理由"], codeRows(preview.cases), "dictionary-cases"));
@@ -315,9 +324,26 @@ function localizedRows(entries, apiName) {
 function appendDictionaryVocabulary(panel, text) {
   const terms = dictionaryWords.filter(([pattern]) => pattern.test(text)).map(([, title, meaning]) => [title, meaning]);
   if (!terms.length) return;
-  const fold = dictionaryDetails("用語を身近な例で読む");
+  const fold = dictionaryDetails("このページに出る用語を身近な例で読む");
+  fold.open = true;
   fold.append(dictionaryTable(["出てくる用語", "具体例と考え方"], terms));
   panel.append(fold);
+}
+
+function appendBehaviorGuide(panel, guide) {
+  panel.append(dictionaryElement("h4", "この説明で使う言葉"),
+    dictionaryTable(["用語", "このページでの意味"], guide.terms));
+  panel.append(dictionaryElement("h4", "どのルールで動くか"),
+    dictionaryTable(["入力・指定・条件", "Pythonが行う処理"], guide.rules, "dictionary-rules"));
+  const examples = dictionaryDetails("具体的な入力ごとに結果と理由を読む");
+  examples.open = true;
+  const rows = guide.cases.map(([code, value, reason]) => {
+    const explanation = dictionaryElement("div");
+    explanation.append(dictionaryCode(value), dictionaryElement("p", reason));
+    return [dictionaryCode(code), explanation];
+  });
+  examples.append(dictionaryTable(["書くコード", "結果・理由"], rows, "dictionary-cases"));
+  panel.append(examples);
 }
 
 function appendApiDocs(panel, note, guide, record) {
@@ -347,6 +373,7 @@ function appendApiDocs(panel, note, guide, record) {
     const tokens = splitParameterList(actual);
     if (tokens.length) {
       const syntax = dictionaryDetails("書式に出てくる引数・記号");
+      syntax.open = true;
       syntax.append(dictionaryElement("p", "名前=値 と書かれたところは省略でき、そのときは = の右の値が使われます。-> の後ろがある場合は、返る値の型の目安です。"),
         dictionaryTerms(tokens.map(explainParameter)));
       panel.append(syntax);
@@ -371,35 +398,42 @@ function appendApiDocs(panel, note, guide, record) {
         note.category === "class" ? "クラスを呼び出すと、通常はその型の新しい値が得られます。result に代入して再利用できます。" :
           "呼び出し結果は result = ... で受け取ります。結果を返さず、入力・図・ファイルを更新する操作では、操作前後の対象を比べます。");
   panel.append(dictionaryTable(["実行後の確認", "値・変化"], [["戻り値・読み取れる値", outcome]]));
-  if (guide?.variants?.length) panel.append(dictionaryElement("h4", "使い分け・つまずきやすい点"), dictionaryList(guide.variants));
+  appendDictionaryVocabulary(panel, [note.name, guide?.purpose, guide?.result, actual, ...overview, ...context,
+    ...(guide?.inputs?.flat() ?? []), ...(guide?.variants ?? []), ...argumentRows.flat(), ...resultRows.flat()].filter(Boolean).join(" "));
+  if (!note.behavior) {
+    const ruleRows = [
+      ...(guide?.variants ?? []).map(value => ["入力・指定で変わる点", value]),
+      ...overview.map(value => beginnerJapanese(value, note.name)).filter(value => value && value !== guide?.purpose)
+        .map(value => ["処理の仕組み", value]),
+      ...context.map(value => beginnerJapanese(value, note.name)).filter(Boolean)
+        .map(value => ["実行条件・補足", value])
+    ];
+    const seen = new Set();
+    const rules = ruleRows.filter(([, value]) => {
+      if (seen.has(value)) return false;
+      seen.add(value);
+      return true;
+    });
+    if (rules.length) panel.append(dictionaryElement("h4", "どのルールで動くか"),
+      dictionaryTable(["確認すること", "処理のルール"], rules, "dictionary-rules"));
+  }
   const errorRows = localizedRows(errors, note.name);
   if (argumentRows.length) {
     const options = dictionaryDetails(guide ? "引数ごとの指定条件を詳しく読む" : "引数ごとに、渡せる値と指定の効果を読む");
-    options.open = !guide;
+    options.open = true;
     options.append(dictionaryTerms(argumentRows, ["引数", "どんな値を渡せるか"]));
     panel.append(options);
   }
   if (resultRows.length) {
     const fold = dictionaryDetails("何が返るか・取得できる値");
-    fold.open = !guide;
+    fold.open = true;
     fold.append(dictionaryTerms(resultRows, ["返る値", "値の意味・使い方"]));
     panel.append(fold);
   }
   if (errorRows.length) {
     const fold = dictionaryDetails("どんなときにエラーや警告が出るか");
+    fold.open = true;
     fold.append(dictionaryTerms(errorRows, ["エラー・警告", "出る条件"]));
-    panel.append(fold);
-  }
-  const conditions = context.map(value => beginnerJapanese(value, note.name)).filter(Boolean);
-  if (conditions.length) {
-    const fold = dictionaryDetails("条件によって変わる点");
-    fold.append(dictionaryList(conditions));
-    panel.append(fold);
-  }
-  const details = overview.slice(1).map(value => beginnerJapanese(value, note.name)).filter(Boolean);
-  if (details.length && !guide) {
-    const fold = dictionaryDetails("処理をもう少し詳しく読む");
-    fold.append(dictionaryList(details));
     panel.append(fold);
   }
   if (!japanese && hasJapanese(dictionarySupplement[note.name]?.[1])) {
@@ -407,16 +441,16 @@ function appendApiDocs(panel, note, guide, record) {
       .map(value => beginnerJapanese(value, note.name)).filter(Boolean);
     if (body.length) panel.append(dictionaryList(body));
   }
-  appendDictionaryVocabulary(panel, [note.name, guide?.purpose, guide?.result, actual, ...overview, ...argumentRows.flat(), ...resultRows.flat()].filter(Boolean).join(" "));
 }
 
 function apiPreparation(name, category, notes) {
   const root = name.split(".")[0];
-  if (root === "builtins") return "Pythonに組み込まれているので、名前の前に import を書く必要はありません。";
   if (root === "kinaco") return "KINACOをインストールしたPythonで、項目を定義しているモジュールを読み込みます。";
   if (category === "method") {
+    if (root === "builtins") return "import は不要です。先に対象の値を作り、その値や、値を入れた変数をドットの左に書きます。このページの見本で準備する値を確認できます。";
     return "メソッドを持つ値を先に用意します。呼び出すときは、その値を入れた変数をドットの左に書きます。クラスの名前から直接呼ぶメソッドもあります。";
   }
+  if (root === "builtins") return "Pythonに組み込まれているので、名前の前に import を書く必要はありません。";
   const [importLine] = beginnerApiAccess(name, category, notes);
   if (!importLine && category === "attribute") return "その属性を持つ値を用意します。見本がある場合は、属性名の手前の変数を作る行から書きます。";
   return "最初に " + (importLine || "import " + root) + " を書きます。as の後ろに別名がある場合、以降はその別名で呼び出せます。";
@@ -427,6 +461,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   const runtime = searchIndex?.notes[name] ?? supplementalLessonNotes[name];
   const authored = japaneseLessonNotes[name];
   const authoredGuide = getBeginnerGuide(name);
+  const behavior = dictionaryBehaviorGuides[name];
   const practice = lesson.apiPractice;
   const guide = practice ? {
     ...authoredGuide,
@@ -437,7 +472,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   } : authoredGuide && {...authoredGuide, example: undefined};
   const title = dictionaryElement("h3", "使い方");
   const category = type || runtime?.[0];
-  const authoredPurpose = [guide?.purpose, authored?.purpose, dictionarySupplement[name]?.[1]?.split("\n\n", 1)[0]]
+  const authoredPurpose = [behavior?.summary, guide?.purpose, authored?.purpose, dictionarySupplement[name]?.[1]?.split("\n\n", 1)[0]]
     .map(value => beginnerJapanese(value, name)).find(Boolean);
   const runtimePurpose = beginnerJapanese(runtime?.[1], name) ?? "";
   const domain = beginnerDomain(name);
@@ -450,16 +485,16 @@ function renderApiDictionary(panel, lesson, searchIndex) {
     background.append(dictionaryElement("p", domain));
     panel.append(background);
   }
-
+  if (behavior) appendBehaviorGuide(panel, behavior);
+  const details = dictionaryElement("div");
+  panel.append(details);
+  const note = {name, runtime, authored, category, behavior, notes: searchIndex?.notes};
+  appendApiDocs(details, note, guide, dictionarySupplement[name]);
   if (practice) {
     appendApiExampleWalkthrough(panel, guide, guide.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined);
     const solution = lesson.data[10];
     if (solution && solution !== guide.example) appendWalkthrough(panel, "練習の解答を1行ずつ読む（実際の入力と結果）", solution);
   }
-  const details = dictionaryElement("div");
-  panel.append(details);
-  const note = {name, runtime, authored, category, notes: searchIndex?.notes};
-  appendApiDocs(details, note, guide, dictionarySupplement[name]);
   const noDescription = runtimePurpose || commonMemberNotes[name.split(".").at(-1)] ||
     "この項目の具体的な用途は確認できていません。利用できる呼び出し書式と、値を確かめる手順を下に示します。";
   if (name === "kinaco" || name.startsWith("kinaco.")) {
@@ -483,6 +518,13 @@ function renderDictionary(panel, lesson, searchIndex) {
   const [, , , , , , , hint, example, , solution] = lesson.data;
   panel.append(dictionaryElement("h3", "コードと用語を確認する"));
   const sorting = lesson.id === "fundamentals-sorting";
+  if (sorting) {
+    const rules = dictionaryBehaviorGuides["builtins.sorted"].rules;
+    const fold = dictionaryDetails("最初に読む｜並べ替えのルール");
+    fold.open = true;
+    fold.append(dictionaryTable(["入力・指定・条件", "Pythonが行う処理"], rules.slice(2, 8), "dictionary-rules"));
+    panel.append(fold);
+  }
   const fixture = lesson.fixture;
   appendWalkthrough(panel, "見本のコードを1行ずつ読む（実際の入力と結果）", example, {fixture, open: sorting});
   if (solution && solution !== example) {

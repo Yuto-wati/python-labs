@@ -475,10 +475,7 @@ function select(index, scroll = true) {
   $("hint-box").open = false;
   $("hint-box").hidden = !hint;
   const exercisePanel = $("lesson-exercise");
-  const dictionary = $("inline-api");
   exercisePanel.hidden = Boolean(lesson.apiLesson && !lesson.apiPractice);
-  if (lesson.apiLesson) exercisePanel.after(dictionary);
-  else exercisePanel.before(dictionary);
   $("legacy-practice").hidden = Boolean(lesson.training || lesson.reference);
   $("solution").hidden = !data[10];
   $("starter").hidden = !data[9];

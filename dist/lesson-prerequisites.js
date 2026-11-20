@@ -697,7 +697,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   const request = ++prerequisiteRender;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=2").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=3").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

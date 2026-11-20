@@ -251,6 +251,8 @@ button{-webkit-tap-highlight-color:transparent}
 .dictionary-walk thead th:first-child,.dictionary-cases thead th:first-child{width:50%}
 .dictionary-walk .dictionary-code{margin-top:4px}
 .dictionary-values thead th:first-child{width:34%}
+.dictionary-rules thead th:first-child{width:30%}
+#inline-api .dictionary-cases td .dictionary-code+p{margin-top:6px}
 #inline-api .dictionary-values td p+p{margin-top:8px}
 .dictionary-value-flow{margin:0;padding-inline-start:1.35rem}
 .dictionary-values p+.dictionary-value-flow{margin-top:8px}
