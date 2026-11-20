@@ -122,7 +122,7 @@ try:
         except AttributeError:
             obj = importlib.import_module(".".join(parts[:i+1]))
 except (ImportError, AttributeError) as error:
-    print("この実行環境では参照できません。公式資料で対応バージョンを確認してください。")
+    print("このブラウザの実行環境には、この名前がありません。レッスンの書式と引数の説明は引き続き読めます。")
     print(error)
 else:
     print(name)
@@ -150,7 +150,7 @@ function createApiLesson(name, kind) {
   const type = kindLabels[kind] ?? "API";
   const kinaco = name === "kinaco" || name.startsWith("kinaco.");
   const note = japaneseLessonNotes[name];
-  const guide = dictionaryGuides[name];
+  const guide = getBeginnerGuide(name);
   const lookup = name
     .replace(/^builtins\./, "")
     .replace(/^numpy\./, "np.")
@@ -165,9 +165,9 @@ function createApiLesson(name, kind) {
     class: "作成時の必須引数を調べ、最小のインスタンスを作ってください。使いたいメソッドを一つ選び、呼び出したときの結果を確認します。",
     callable: "受け取る入力と出力を確認し、最小の呼び出しを書いてください。NumPyのufuncならスカラーと配列で結果の型や形を比較できます。"
   };
-  const exercise = note?.exercise ?? (kinaco
+  const exercise = guide?.exercise ?? note?.exercise ?? (kinaco
     ? "使っているKINACOと同じ環境で例題を実行し、引数と戻り値を調べてください。小さなコピーの実験データで呼び出しを試し、元データと結果を照合します。"
-    : direct?.data[6] ?? (guide?.example ? "見本を実行して結果を確認します。入力を1つ変え、どの出力が変わるか予想して再実行してください。" : instructions[kind]) ?? "説明を読み、対象を使う最小のコードを書いてください。属性なら値を表示し、型と意味を確認します。");
+    : (guide?.example ? "見本を実行して結果を確認します。入力を1つ変え、どの出力が変わるか予想して再実行してください。" : direct?.data[6] ?? instructions[kind]) ?? "説明を読み、対象を使う最小のコードを書いてください。属性なら値を表示し、型と意味を確認します。");
   const inspect = apiInspectionSource(name);
   return {
     id: "api:" + name,
@@ -189,8 +189,8 @@ function createApiLesson(name, kind) {
 const inspectionData = [
   "APIを実行環境で調べる", "APIを実行環境で調べる", "Python APIリファレンス",
   "手元で使えるシグネチャや説明を確認する",
-  "公式API索引から選んだ項目を、ブラウザのPythonで調べます。",
-  "ライブラリの版によって、利用できるAPIや引数が異なります。公式資料と実行結果を照合してください。",
+  "辞書から選んだ項目を、ブラウザのPythonで調べます。",
+  "ライブラリの版によって、利用できる項目や引数が異なります。実行結果で、このブラウザにその名前があるかを確かめます。",
   "実行して使い方を読み、コード内の name を同じライブラリの別のAPIへ変更してください。",
   "別のライブラリを調べるときは、そのライブラリの import も追加してください。",
   apiInspectionSource("pathlib.Path"), apiInspectionSource("pathlib.Path"), apiInspectionSource("pathlib.Path")
@@ -202,11 +202,11 @@ const referenceEntries = referenceChapters.map((heading, id) => {
   return {
     id: "reference-" + id, fixture: referenceFixtures[id] ?? "", referenceAnchor: "reference-" + id,
     data: [
-      title, title, "Python APIリファレンス", "資料の内容をコードで試す",
-      "資料の該当章でAPIの仕様を確認し、エディタで実行してください。",
+      title, title, "Pythonの使い方", "書き方を小さな例で試す",
+      "このページの解説を読み、見本が受け取る値を確認してからエディタで実行します。",
       id === 11 ? "この演習の kinaco.py は説明用の模擬モジュールです。実環境では使用中のモジュールで確認してください。"
-        : id === 10 ? "実行例はブラウザで利用できるGIFプラグインを使用し、durationはミリ秒で渡します。資料本文では旧GIF-PILの秒指定も確認できます。"
-        : "資料のコードに必要なファイルや配列は、演習用に準備しています。",
+        : id === 10 ? "見本が使うPillowのGIF処理では、duration に1フレーム当たりのミリ秒を渡します。旧GIF-PILを指定する場合は秒です。"
+        : "見本に必要なファイルや配列は、練習用に用意しています。",
       "入力値や設定を1つ変え、実行結果がどう変わるか確認してください。",
       "変える前の出力を予想し、Pythonの結果と比べてください。",
       source, source, source

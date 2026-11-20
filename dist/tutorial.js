@@ -12,9 +12,7 @@ const tutorialChapters = [
 function tutorialLesson(chapterIndex, id, title, objective, explanation, syntax, task, hint, setup, example, answer, files = []) {
   const chapter = tutorialChapters[chapterIndex];
   const compose = body => [setup.trim(), body.trim()].filter(Boolean).join("\n\n");
-  const links = chapter.pages.map(([page, label]) => '<a href="' + tutorialBase + page + '">' + label + '</a>').join(" · ");
-  const data = [title, title, chapter.name, objective, explanation,
-    syntax + '<p class="lesson-source">原典の資料　' + links + '</p>',
+  const data = [title, title, chapter.name, objective, explanation, syntax,
     task, hint, compose(example), compose("# " + task), compose(answer)];
   chapter.entries.push({id:"tutorial-" + id, data, files});
 }

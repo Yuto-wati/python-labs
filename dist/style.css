@@ -188,22 +188,17 @@ button{-webkit-tap-highlight-color:transparent}
 .tutorial-guide .unit-lessons{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 20px;padding-left:21px}
 .tutorial-guide a{color:#5238b5;text-underline-offset:3px}
 #inline-api{margin-block:18px;padding:15px}
-#inline-api h4{font-size:.95rem;margin:16px 0 5px}
+#inline-api h4{font-size:1.03rem;margin:20px 0 7px}
+#inline-api p{font-size:1rem;line-height:1.75;overflow-wrap:anywhere}
 .dictionary-fold{border-top:1px solid #e4dcee;margin-top:10px;padding-top:4px}
-.dictionary-fold summary{cursor:pointer;color:#5136ad;font-weight:700;font-size:.895rem;align-content:center;min-height:44px}
-.dictionary-list{font-size:.875rem;line-height:1.7}
+.dictionary-fold summary{cursor:pointer;color:#5136ad;font-weight:700;font-size:1rem;align-content:center;min-height:44px}
+.dictionary-list{font-size:1rem;line-height:1.75}
 .dictionary-list{padding-inline-start:1.25rem}
 .dictionary-list li+li{margin-top:6px}
-.dictionary-code{padding:9px;border-radius:6px;background:#eeebf9;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere;font: .82rem/1.55 var(--mono);max-width:100%}
+.dictionary-code{padding:10px;border-radius:6px;background:#eeebf9;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;font:.9rem/1.6 var(--mono);max-width:100%}
 .dictionary-code code{font:inherit;background:none;padding:0;color:inherit;border-radius:0}
 .dictionary-code[lang=en]{color:#332b51}
 .dictionary-line{color:#59459f;font-size:.8rem;font-weight:700}
-.dictionary-source{display:inline-block;margin:10px 0 2px;color:#5238b5;font-size:.875rem}
-@media(max-width:700px){
-  #inline-api{padding:12px}
-  .dictionary-fold summary,.dictionary-list{font-size:.95rem}
-  .dictionary-code{font-size:.875rem}
-}
 
 .lesson-intro{color:#55526b;line-height:1.9;font-size:.875rem;margin-block:9px}
 
@@ -212,8 +207,8 @@ button{-webkit-tap-highlight-color:transparent}
   margin:8px 0 14px;
   table-layout:fixed;
   border-collapse:collapse;
-  font-size:.875rem;
-  line-height:1.65;
+  font-size:1rem;
+  line-height:1.75;
 }
 .dictionary-table th,.dictionary-table td{
   padding:8px 9px;
@@ -227,15 +222,17 @@ button{-webkit-tap-highlight-color:transparent}
 .dictionary-table thead th:first-child{width:38%}
 .dictionary-table tbody th{font-weight:600;color:#443264;background:#f4effb}
 .dictionary-table tbody td{background:#fff}
-.dictionary-table td p,.dictionary-table th p{margin:0;color:inherit;font-size:inherit;line-height:inherit}
+#inline-api .dictionary-table td p,#inline-api .dictionary-table th p{margin:0;color:inherit;font-size:inherit;line-height:inherit}
 .dictionary-table td p + p,.dictionary-table td pre + p{margin-top:6px}
 .dictionary-table .dictionary-code{margin:0;padding:0;white-space:pre-wrap;background:none;overflow-wrap:anywhere}
 .dictionary-example thead th:first-child{width:28%}
 .dictionary-walk thead th:first-child,.dictionary-cases thead th:first-child{width:50%}
 .dictionary-walk .dictionary-code{margin-top:4px}
-@media(max-width:700px){
-  .dictionary-table{font-size:.875rem}
-  .dictionary-table th,.dictionary-table td{padding:6px}
-  .dictionary-table .dictionary-code{font-size:.78rem}
-  .dictionary-table.dictionary-example td .dictionary-code{font-size:.82rem}
+@media(max-width:600px){
+  #inline-api{padding:12px}
+  .dictionary-table,.dictionary-table tbody,.dictionary-table tbody th,.dictionary-table tbody td{display:block}
+  .dictionary-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .dictionary-table tbody tr{display:block;margin-bottom:8px}
+  .dictionary-table tbody th{padding:6px 9px;border-radius:5px 5px 0 0}
+  .dictionary-table tbody td{padding:8px 9px;border-top:0;border-radius:0 0 5px 5px}
 }

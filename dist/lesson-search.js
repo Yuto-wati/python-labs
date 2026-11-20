@@ -26,11 +26,12 @@ function searchEntry(title, group, words, data) {
 }
 
 function apiSearchEntry(name, kind, note, japanese = "") {
-  const descriptors = {function: "関数", method: "メソッド", class: "クラス", callable: "関数 呼び出し"};
+  const descriptors = {function: "関数", method: "メソッド", class: "クラス", callable: "関数 呼び出し", attribute: "属性 設定", module: "モジュール ライブラリ"};
   const aliases = name.startsWith("imageio.v2.") ? name.replace("imageio.v2.", "imageio.") : "";
   const library = lessonApiLibrary(name);
-  const guide = dictionaryGuides[name];
-  const raw = guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ?? (japanese || note?.[1] || "");
+  const guide = getBeginnerGuide(name);
+  const raw = guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ??
+    beginnerJapanese(japanese || note?.[1], name);
   const words = guide ? [...guide.inputs.flat(), guide.result, ...guide.variants].join(" ") : "";
   const title = name.replace(/^builtins\./, "");
   return searchEntry(title, library, [descriptors[kind], aliases, raw, words].join(" "),
@@ -63,6 +64,13 @@ async function loadLessonIndex() {
     } else if (name.startsWith("matplotlib.axes.")) {
       sources.set(name, "https://matplotlib.org/stable/api/_as_gen/" + name + ".html");
     }
+  }
+  for (const [name, kind] of [
+    ["matplotlib.cm.ScalarMappable", "class"],
+    ["matplotlib.backends.backend_agg.FigureCanvasAgg.draw", "method"],
+    ["matplotlib.backends.backend_agg.FigureCanvasAgg.buffer_rgba", "method"]
+  ]) {
+    if (!entries.has(name)) entries.set(name, apiSearchEntry(name, kind));
   }
   let kinaco = [];
   try { kinaco = JSON.parse(localStorage.getItem("python-lab-kinaco-index") ?? "[]"); } catch {}

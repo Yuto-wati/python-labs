@@ -452,8 +452,6 @@ function select(index, scroll = true) {
     $("api-lesson-inspect").href = "index.html?" + new URLSearchParams({lesson: "reference-inspect", api: name});
   }
   renderLessonNotes(lesson);
-  $("reference-chapter").hidden = !lesson.reference;
-  if (lesson.reference) $("reference-chapter").href = "kinaco-reference.html#" + lesson.reference;
   $("training-actions").hidden = !lesson.training;
   $("training-toolbar").hidden = !lesson.training;
   $("project-spec").hidden = !lesson.training?.project;
