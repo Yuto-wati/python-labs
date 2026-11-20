@@ -205,3 +205,45 @@ assert.match(sortingText, /2回目は name = 'S\.2'[\s\S]*3回目は name = 'S\.
 const getattrText = await openWalkthrough(getattr, "見本を1行ずつ読む");
 assert.match(getattrText, /getattr\(\) に左から2番目に渡す値\s*'delta_y'[\s\S]*返す値\s*750/);
 console.log(traceKeys.size + " runtime walkthroughs and the rendered value tables passed");
+
+async function lessonPrerequisites(lesson) {
+  env.lesson = lesson;
+  env.panel = new Element("section");
+  run("renderLessonPrerequisites(panel, lesson, course, index)");
+  await new Promise(resolve => setImmediate(resolve));
+  return env.panel;
+}
+
+function prerequisiteCard(panel, label) {
+  for (const group of panel.children.filter(child => child.tag === "details")) {
+    const list = group.children.find(child => child.tag === "dl");
+    const term = list?.children.findIndex(child => child.tag === "dt" && child.children[0].textContent === label);
+    if (term >= 0) return [list.children[term], list.children[term + 1]];
+  }
+}
+
+const floatLesson = apiLessons.find(lesson => lesson.id === "api:builtins.float");
+const [nameTerm, nameCard] = prerequisiteCard(await lessonPrerequisites(floatLesson), "__name__");
+assert.match(nameTerm.textContent, /例題 4行目/);
+assert.match(nameCard.textContent, /print\(type\(text\).__name__, type\(temperature\).__name__\)/);
+assert.match(nameCard.textContent, /丸括弧に '18\.5' が渡ります[\s\S]*型 str[\s\S]*文字列 'str'/);
+assert.match(nameCard.textContent, /丸括弧に 18\.5 が渡ります[\s\S]*型 float[\s\S]*文字列 'float'[\s\S]*str float/);
+
+const exceptionLesson = baseLessons.find(lesson => lesson.id === "fundamentals-exceptions");
+const [, exceptionCard] = prerequisiteCard(await lessonPrerequisites(exceptionLesson), "__name__");
+assert.match(exceptionCard.textContent, /ValueError が起きたときのエラー情報[\s\S]*型 ValueError[\s\S]*文字列 'ValueError'/);
+
+const csvLesson = baseLessons.find(lesson => lesson.id === "tutorial-csv-controls");
+const [, stringIOCard] = prerequisiteCard(await lessonPrerequisites(csvLesson), "__name__");
+assert.match(stringIOCard.textContent, /StringIO\.__name__[\s\S]*ドットの左側に書かれた StringIO[\s\S]*文字列 'StringIO'/);
+assert.equal(run('prerequisiteIdentity("api:io.StringIO.__name__")'), "attribute:__name__");
+assert.match(run('prerequisiteExplanation("special:__name__")[1]'), /sensor\.py[\s\S]*'__main__'[\s\S]*'sensor'/);
+
+const names = baseLessons.find(lesson => lesson.id === "fundamentals-names");
+const [, assignment] = prerequisiteCard(await lessonPrerequisites(names), "代入 =");
+const assignmentContext = assignment.children.find(item => item.tag === "details");
+assert.match(assignmentContext.textContent, /depth = 3/);
+assignmentContext.open = true;
+await assignmentContext.events.toggle();
+assert.match(assignmentContext.textContent, /depth に入れる値\s*3/);
+console.log("Prerequisite cards point to the exact code and explain its actual values");

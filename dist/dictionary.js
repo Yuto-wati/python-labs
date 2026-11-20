@@ -95,6 +95,26 @@ function lookupLessonShard(cache, directory, key) {
   return cache.get(shard).then(entries => entries[key]);
 }
 
+async function lookupLessonWalkthrough(source, fixture, checks) {
+  const sourceKey = codeKey(source);
+  const valueKey = fixture || checks ? codeKey([fixture, source, checks].join("\0")) : sourceKey;
+  const [rows = [], values] = await Promise.all([
+    lookupLessonShard(walkthroughCache, "lesson-walkthroughs", sourceKey),
+    lookupLessonShard(lessonValueCache, "lesson-values", valueKey)
+  ]);
+  return {rows, values};
+}
+
+function dictionaryValueFlow(events) {
+  const flow = dictionaryElement("ol", undefined, "dictionary-value-flow");
+  for (const [action, value] of events) {
+    const step = dictionaryElement("li");
+    step.append(dictionaryElement("span", action), dictionaryCode(value));
+    flow.append(step);
+  }
+  return flow;
+}
+
 const codeGlossary = [
   [/\bimport\b/, "import / as", "モジュールはまとめて配布されたコードです。import で読み込みます。as は短い別名を付ける指定で、たとえば import numpy as np の np と numpy は同じモジュールを指します。"],
   [/\b(?:print|display)\(/, "print() と戻り値", "print() は値を出力欄に見せます。関数の戻り値は右辺で得られ、result = ... のように名前に付けられます。出力される文字と戻り値は別です。"],
@@ -127,12 +147,7 @@ function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, 
     body.dataset.ready = "true";
     body.textContent = "行の解説を読み込み中…";
     try {
-      const sourceKey = codeKey(source);
-      const valueKey = fixture || checks ? codeKey([fixture, source, checks].join("\0")) : sourceKey;
-      const [rows = [], values] = await Promise.all([
-        lookupLessonShard(walkthroughCache, "lesson-walkthroughs", sourceKey),
-        lookupLessonShard(lessonValueCache, "lesson-values", valueKey)
-      ]);
+      const {rows, values} = await lookupLessonWalkthrough(source, fixture, checks);
       body.replaceChildren();
       if (!rows.length && !values && !preview?.trace?.length) {
         body.append(dictionaryCode(source));
@@ -173,13 +188,7 @@ function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, 
           if (!annotation && /^\s*(?:(?:async\s+)?(?:def|for)|if|while|assert)\b/.test(code) && description) {
             explanationCell.append(dictionaryElement("p", description + "。"));
           }
-          const flow = dictionaryElement("ol", undefined, "dictionary-value-flow");
-          for (const [action, value] of events) {
-            const step = dictionaryElement("li");
-            step.append(dictionaryElement("span", action), dictionaryCode(value));
-            flow.append(step);
-          }
-          explanationCell.append(flow);
+          explanationCell.append(dictionaryValueFlow(events));
         } else if (!annotation) {
           explanationCell.append(dictionaryElement("p", description ? description + "。" : "この行で表示できる途中の値はありません。"));
         }

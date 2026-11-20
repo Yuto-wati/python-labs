@@ -364,7 +364,6 @@ const prerequisiteAttributes = {
   itemsize: "要素1個のデータが占めるバイト数です。4が返れば、1要素が4バイトです。",
   nbytes: "配列に入る要素のデータ量を合計したバイト数です。",
   strides: "各軸で位置を一つ進むときに、格納場所を何バイト動かすかを表します。",
-  __name__: "関数、クラス、モジュールなどが持つ、その名前を表す文字列です。",
   name: "対象の名前です。パスなら最後のファイル名・フォルダ名、型なら表示用の名前などを返します。",
   filename: "対象と関連するファイル名です。エラーの例では、開こうとしたファイルを調べる手掛かりになります。",
   args: "例外などに渡して作った値を、順番を保ったタプルで取得できます。",
@@ -549,11 +548,35 @@ function prerequisiteCanonicalName(name) {
 }
 
 const prerequisiteSpecial = {
-  __name__: "Pythonが現在のファイルに用意する名前です。直接起動したファイルでは通常 '__main__' になります。",
   __file__: "実行中のソースファイルのパスを参照する名前です。対話環境など、ファイルのない場所では用意されないことがあります。",
   NotImplemented: "ある型の組み合わせでは演算を担当できないことをPythonに伝える特別な値です。",
   TYPE_CHECKING: "型検査ツール向けの処理と実行時の処理を分けるときに使う目印です。",
 };
+
+const prerequisiteNameAttribute = [
+  "__name__",
+  "ドットの右の __name__ は、左の対象に付いている名前を文字で読み取る指定です。たとえば type(30) は「整数の型」を返し、その右に .__name__ を付けると、型に付いた名前 'int' が文字列で得られます。print で出すと引用符なしの int と表示されます。name の前後にはアンダースコア（_）を2つずつ書きます。名前を読み取るだけなので、__name__ の直後に丸括弧は付けません。",
+  undefined,
+  [
+    ["print(type(30).__name__)", "int", "type の括弧に整数 30 が入ります。type(30) が返した型の名前を .__name__ で読むと、文字列 'int' が得られます。"],
+    ["print(type('30').__name__)", "str", "type に渡るのは、引用符で囲まれた文字列 '30' です。文字列の型の名前は 'str' なので、数字に見える中身でも str と表示されます。"],
+    ["def double(value):\n    return value * 2\n\noperation = double\nprint(operation.__name__)", "double", "def で処理に double と名付けています。operation も同じ処理を指すので、名前を読むと 'double' が得られます。掛け算が動くのは operation(3) のように括弧を付けて呼んだときです。"],
+    ["class Reading:\n    pass\n\nprint(Reading.__name__)", "Reading", "class Reading という行で Reading という新しい型を作っています。Reading.__name__ は、その型に付けた名前 'Reading' を読みます。"],
+    ["import math as m\nprint(m.__name__)", "math", "import math as m は、数学の道具を集めた math を読み込み、このコード内で m と呼べるようにします。m.__name__ は読み込んだ道具の集まり自体の名前 'math' を読みます。"],
+    ["print(__name__)", "__main__", "ドットのない __name__ は、その行を実行しているモジュール（ここではエディタのコード）の名前を読みます。Python Labで実行すると '__main__' です。"]
+  ]
+];
+
+const prerequisiteModuleName = [
+  "__name__",
+  "ドットを付けず __name__ と書くと、今この行を実行しているモジュールの名前が得られます。モジュールとは、ここでは Python のコードを書いたファイルです。たとえば sensor.py を直接起動すると '__main__'、別のファイルから import sensor で読み込むと sensor.py の中では 'sensor' です。",
+  undefined,
+  [
+    ["print(__name__)", "__main__", "Python Labのエディタにこの1行を書いて実行した場合です。エディタのコードには、開始地点を表す名前 '__main__' が用意されています。"],
+    ["# sensor.py\nif __name__ == '__main__':\n    print('観測を開始')", "観測を開始", "sensor.py を直接起動した場合、__name__ は '__main__' です。== の両側が同じ文字列なので、字下げした print が動きます。"],
+    ["# 別のファイルから読み込む\nimport sensor", "表示なし", "直前の例の sensor.py を読み込むと、sensor.py 内の __name__ は 'sensor' です。'sensor' と '__main__' は違うため、その中の print は動きません。"]
+  ]
+];
 
 const prerequisiteLocal = {
   list_files: "変数の名前から、対象の出力ファイルを探します。時刻をキー、見つかったファイルのパスを値にした辞書を返すので、時刻からファイルを選べます。",
@@ -609,7 +632,12 @@ function lessonPrerequisiteRows(data, lesson) {
   return data.lessons[lesson.id] ?? [];
 }
 
+function isNameAttribute(key) {
+  return key === "attribute:__name__" || (key.startsWith("api:") && key.endsWith(".__name__"));
+}
+
 function prerequisiteIdentity(key) {
+  if (isNameAttribute(key)) return "attribute:__name__";
   if (!key.startsWith("api:")) return key;
   const name = key.slice(4);
   const member = name.split(".").at(-1);
@@ -636,6 +664,8 @@ function buildPrerequisiteOrigins(data, course) {
 }
 
 function prerequisiteExplanation(key, index) {
+  if (isNameAttribute(key)) return prerequisiteNameAttribute;
+  if (key === "special:__name__") return prerequisiteModuleName;
   const separator = key.indexOf(":");
   const kind = key.slice(0, separator);
   const name = key.slice(separator + 1);
@@ -677,16 +707,115 @@ function prerequisiteExplanation(key, index) {
   return [inferredStringMethod ? member + "()" : name.replace(/^builtins\./, ""), detail];
 }
 
-function renderPrerequisiteList(target, rows) {
+const prerequisiteTypeMeanings = {
+  int: "整数（小数点以下がない数）",
+  str: "文字列（文字を並べた値）",
+  float: "小数を扱える数",
+  bool: "True と False で条件の成否を表す値",
+  list: "リスト（値を順番に並べた入れ物）",
+  bytes: "バイト列（文字やファイルの中身を数の並びで扱う値）",
+  dict: "辞書（名前などに値を対応させた入れ物）",
+  tuple: "タプル（値を順番にまとめた組）",
+  NoneType: "None という、値がないことを表す値"
+};
+
+function prerequisiteNameSteps(events) {
+  const steps = [];
+  for (const [index, [action, value]] of events.entries()) {
+    const label = action.match(/^(.+)\.__name__ から取り出した値$/)?.[1];
+    if (!label) continue;
+    const preceding = events[index - 1];
+    const type = /^type\(.+\)$/.test(label) && preceding?.[0] === "type() が呼び出した場所に返す値" ?
+      preceding[1].match(/^型 (.+)$/)?.[1] : undefined;
+    if (type) {
+      const argument = events[index - 2]?.[0] === "type() に左から1番目に渡す値" ? events[index - 2][1] : undefined;
+      const input = argument === type && /(?:Error|Exception|Warning)$/.test(type) ?
+        type + " が起きたときのエラー情報" : argument;
+      const meaning = Object.hasOwn(prerequisiteTypeMeanings, type) ? prerequisiteTypeMeanings[type] : "";
+      const reason = meaning ? meaning + " なので、" : "";
+      const inputText = input === undefined ? "" : "丸括弧に " + input + " が渡ります。";
+      steps.push([label, inputText + "type は渡された値の種類を調べます。ここでは " + reason + "型 " + type + " を得ます。"]);
+      steps.push([label + ".__name__", "ドットの左にある型 " + type + " が持つ名前を読みます。得られる値は文字列 " + value + " です。"]);
+    } else {
+      steps.push([label + ".__name__", "ドットの左側に書かれた " + label + " が指す対象の名前を読みます。得られる値は文字列 " + value + " です。"]);
+    }
+  }
+  if (steps.length) {
+    for (const [action, value] of events) {
+      if (action === "出力欄に表示される文字") {
+        const result = dictionaryElement("div");
+        result.append(dictionaryElement("p", "print に渡した値が画面に出ます。文字列を囲って書く引用符は、表示する文字には含まれません。"), dictionaryCode(value));
+        steps.push(["出力欄に表示される文字", result]);
+      }
+    }
+  }
+  return steps;
+}
+
+function appendPrerequisiteContext(detail, key, spot, lesson, sources) {
+  const mode = Math.floor(spot / 10_000);
+  const line = spot % 10_000;
+  const {source, lines} = sources[mode];
+  if (!lines[line - 1]?.trim()) return;
+  const named = isNameAttribute(key) || key === "special:__name__";
+  const frame = dictionaryDetails(prerequisiteModes[mode] + (mode === 1 ? "の該当行を見る" : "の該当行と途中の値を見る"));
+  const snippet = dictionaryCode(lines[line - 1]);
+  frame.append(snippet);
+  detail.append(frame);
+  frame.open = named;
+  if (mode === 1) return;
+  const body = dictionaryElement("div");
+  frame.append(body);
+  const checks = mode === 2 && source !== sources[0].source ? lesson.training?.checks : undefined;
+  async function fill() {
+    if (!frame.open || body.dataset.ready) return;
+    body.dataset.ready = "true";
+    body.textContent = "この行の値を読み込み中…";
+    try {
+      const {rows, values} = await lookupLessonWalkthrough(source, lesson.fixture, checks);
+      const statement = rows.find(([start, end]) => start <= line && line <= end);
+      if (statement) {
+        const [start, end] = statement;
+        if (start !== end) snippet.replaceChildren(dictionaryElement("code", lines.slice(start - 1, end).join("\n")));
+      }
+      const events = values?.[line] ?? values?.[statement?.[0]] ?? [];
+      body.replaceChildren();
+      if (!events.length) {
+        body.append(dictionaryElement("p", "この行の途中の値は記録されていません。"));
+        return;
+      }
+      const steps = isNameAttribute(key) ? prerequisiteNameSteps(events) : [];
+      if (steps.length) body.append(dictionaryTable(["コードの部分", "この行で起きること"], codeRows(steps), "dictionary-rules"));
+      else body.append(dictionaryValueFlow(events));
+    } catch {
+      body.textContent = "値を読み込めませんでした。閉じてもう一度開くと確認できます。";
+      delete body.dataset.ready;
+    }
+  }
+  frame.addEventListener("toggle", fill);
+  if (named) void fill();
+}
+
+function renderPrerequisiteList(target, rows, lesson, sources) {
   const list = dictionaryElement("dl", undefined, "prerequisite-list");
   for (const {key, spot, explanation} of rows) {
-    const [label, meaning, sample] = explanation;
+    const [label, meaning, sample, examples] = explanation;
     const term = dictionaryElement("dt");
     term.append(dictionaryElement("code", label),
       dictionaryElement("span", prerequisiteModes[Math.floor(spot / 10_000)] + " " + spot % 10_000 + "行目", "prerequisite-location"));
     const detail = dictionaryElement("dd");
     detail.append(dictionaryElement("p", meaning));
     if (sample) detail.append(dictionaryCode(sample));
+    appendPrerequisiteContext(detail, key, spot, lesson, sources);
+    if (examples) {
+      const cases = dictionaryDetails("別の短いコードでも確認する");
+      cases.append(dictionaryTable(["書く行", "表示と理由"], examples.map(([source, output, reason]) => {
+        const result = dictionaryElement("div");
+        result.append(dictionaryCode(output), dictionaryElement("p", reason));
+        return [dictionaryCode(source), result];
+      }), "dictionary-cases"));
+      detail.append(cases);
+    }
     if (key.startsWith("local:")) detail.className = "prerequisite-local";
     list.append(term, detail);
   }
@@ -716,15 +845,16 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
     }
     panel.replaceChildren();
     panel.hidden = !current.length && !previous.length;
+    const sources = lesson.data.slice(8, 11).map(source => ({source, lines: source?.split("\n") ?? []}));
     if (current.length) {
       const details = dictionaryDetails("このレッスンで初めて使うもの（" + current.length + "件）");
       details.open = true;
-      renderPrerequisiteList(details, current);
+      renderPrerequisiteList(details, current, lesson, sources);
       panel.append(details);
     }
     if (previous.length) {
       const details = dictionaryDetails("前のレッスンで出てきたもの（" + previous.length + "件）");
-      renderPrerequisiteList(details, previous);
+      renderPrerequisiteList(details, previous, lesson, sources);
       panel.append(details);
     }
   }).catch(() => {
