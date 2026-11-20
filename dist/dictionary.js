@@ -1,5 +1,6 @@
 const dictionaryDocCache = new Map();
-let walkthroughRequest;
+const walkthroughCache = new Map();
+const lessonValueCache = new Map();
 
 function codeKey(source) {
   let value = 0;
@@ -83,6 +84,17 @@ function lookupDictionaryDoc(name) {
   return dictionaryDocCache.get(shard).then(entries => entries[name]);
 }
 
+function lookupLessonShard(cache, directory, key) {
+  const shard = Number(key) % 32;
+  if (!cache.has(shard)) {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=1`).catch(error => {
+      cache.delete(shard);
+      throw error;
+    }));
+  }
+  return cache.get(shard).then(entries => entries[key]);
+}
+
 const codeGlossary = [
   [/\bimport\b/, "import / as", "モジュールはまとめて配布されたコードです。import で読み込みます。as は短い別名を付ける指定で、たとえば import numpy as np の np と numpy は同じモジュールを指します。"],
   [/\b(?:print|display)\(/, "print() と戻り値", "print() は値を出力欄に見せます。関数の戻り値は右辺で得られ、result = ... のように名前に付けられます。出力される文字と戻り値は別です。"],
@@ -101,42 +113,108 @@ const codeGlossary = [
   [/\b(?:rows|fieldnames|csv|DictWriter)\b/, "CSV・列名・行", "CSVは表の値を区切り記号で並べたテキストです。行が1件の記録、列が項目です。辞書で書くならキーを列名に合わせ、書き込む順序は fieldnames で決めます。"]
 ];
 
-function appendWalkthrough(panel, title, source, hint) {
+function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, open = false, preview} = {}) {
   if (!source) return;
   const details = dictionaryDetails(title);
   if (hint) details.append(dictionaryElement("p", hint));
+  if (preview?.setup) details.append(dictionaryElement("p", preview.setup));
+  if (preview?.effect) details.append(dictionaryElement("p", preview.effect));
   const body = dictionaryElement("div");
   details.append(body);
   panel.append(details);
-  details.addEventListener("toggle", async () => {
+  async function fill() {
     if (!details.open || body.dataset.ready) return;
     body.dataset.ready = "true";
     body.textContent = "行の解説を読み込み中…";
     try {
-      walkthroughRequest ??= loadDictionaryJson("lesson-walkthroughs.json?v=1");
-      const rows = (await walkthroughRequest)[codeKey(source)] ?? [];
+      const sourceKey = codeKey(source);
+      const valueKey = fixture || checks ? codeKey([fixture, source, checks].join("\0")) : sourceKey;
+      const [rows = [], values] = await Promise.all([
+        lookupLessonShard(walkthroughCache, "lesson-walkthroughs", sourceKey),
+        lookupLessonShard(lessonValueCache, "lesson-values", valueKey)
+      ]);
       body.replaceChildren();
-      if (!rows.length) {
+      if (!rows.length && !values && !preview?.trace?.length) {
         body.append(dictionaryCode(source));
         const sourceRows = beginnerPythonRows(source);
         const concepts = [...beginnerImports(sourceRows), ...beginnerFunctionDefinitions(sourceRows), ...beginnerSyntaxRows(sourceRows)];
         if (concepts.length) body.append(dictionaryTable(["見本の行", "その行の読み方"], concepts, "dictionary-walk"));
         return;
       }
+      if (values && !notes) body.append(dictionaryElement("p", "各行で、実際に値が入ってから結果が出るまでを追えます。『返す値』は、関数を呼んだ場所で受け取れる値です。たとえば result = int('10') では、int が返した整数 10 が result に入ります。画面に出る文字は『出力欄』に示します。"));
+      if (values && checks) body.append(dictionaryElement("p", "解答が関数を用意する場合は、後からアプリの判定コードが関数を呼びます。そのとき実際に渡す値も、関数の定義と中の行に載せています。"));
+      if (!values && !notes && !preview?.trace?.length) {
+        body.append(dictionaryElement("p", "この例は書き方の説明を表示しています。実行時の具体的な値は収録されていません。"));
+      }
       const lines = source.split("\n");
-      const explanation = rows.map(([first, last, description]) => {
+      const curated = new Map(preview?.trace?.map(([code, explanation]) => [code.trim(), explanation]));
+      const walkthrough = new Map(rows.map(row => [row[0], row]));
+      // Supplement the syntax index with lines that actually produced values, including API examples.
+      for (const first of Object.keys(values ?? {}).map(Number)) {
+        if (!walkthrough.has(first) && !rows.some(([start, end]) => start < first && first <= end)) {
+          walkthrough.set(first, [first, first, ""]);
+        }
+      }
+      if (!walkthrough.size) {
+        body.append(dictionaryTable(["この行を書く", "その行を実行すると"], codeRows(preview.trace), "dictionary-walk"));
+        return;
+      }
+      const explanation = [...walkthrough.values()].sort(([a], [b]) => a - b).map(([first, last, description]) => {
+        const code = lines.slice(first - 1, last).join("\n");
         const codeLine = dictionaryElement("div");
         codeLine.append(dictionaryElement("span", first === last ? `${first}行目` : `${first}〜${last}行目`, "dictionary-line"),
-          dictionaryCode(lines.slice(first - 1, last).join("\n")));
-        return [codeLine, description + "。"];
+          dictionaryCode(code));
+        const explanationCell = dictionaryElement("div");
+        const annotation = notes?.[first] ?? curated.get(code.trim());
+        if (annotation) explanationCell.append(...[annotation].flat().map(line => dictionaryElement("p", line)));
+        const events = [];
+        for (let line = first; line <= last; line++) events.push(...(values?.[line] ?? []));
+        if (!notes?.[first] && events.length) {
+          if (!annotation && /^\s*(?:(?:async\s+)?(?:def|for)|if|while|assert)\b/.test(code) && description) {
+            explanationCell.append(dictionaryElement("p", description + "。"));
+          }
+          const flow = dictionaryElement("ol", undefined, "dictionary-value-flow");
+          for (const [action, value] of events) {
+            const step = dictionaryElement("li");
+            step.append(dictionaryElement("span", action), dictionaryCode(value));
+            flow.append(step);
+          }
+          explanationCell.append(flow);
+        } else if (!annotation) {
+          explanationCell.append(dictionaryElement("p", description ? description + "。" : "この行で表示できる途中の値はありません。"));
+        }
+        return [codeLine, explanationCell];
       });
-      body.append(dictionaryTable(["書くコード", "その行で起きること"], explanation, "dictionary-walk"));
+      body.append(dictionaryTable(["書くコード", "実際に入る値と、その次に起きること"], explanation, "dictionary-walk dictionary-values"));
     } catch {
-      walkthroughRequest = undefined;
-      body.replaceChildren(dictionaryCode(source));
+      body.replaceChildren(dictionaryElement("p", "解説を読み込めませんでした。閉じてからもう一度開くと再試行できます。"), dictionaryCode(source));
+      delete body.dataset.ready;
     }
-  });
+  }
+  details.addEventListener("toggle", fill);
+  if (open) details.open = true;
 }
+
+const sortingSolutionNotes = {
+  1: "'S.10'、'S.2'、'S.1' は3つのファイル名です。引用符で囲まれたものは文字として扱います。[ ] で3つを順番のあるひとまとまり（リスト）にし、= の左側の名前 names で使えるようにします。",
+  2: "def は、あとで何度でも使える手順（関数）を用意する書き方です。ここでは step という名前で用意します。括弧内の name は、step を呼ぶたびに1つのファイル名を受け取る場所です。ここではまだ name に何も入りません。次の字下げされた行も、step が実際に呼ばれたときに動きます。",
+  3: [
+    "5行目から step('S.10') と呼ばれた1回目を追ってみます。name に文字列 'S.10' が入ります。",
+    "① name.split('.') は、'S.10' に対して split を使い、丸括弧の中の '.' を区切りにします。点の手前が 'S'、後ろが '10' なので、結果は ['S', '10'] です。",
+    "② 直後の [-1] は、今できたリスト ['S', '10'] の最後の1個を取り出します。ここでの結果は文字列の '10' です。",
+    "③ int( ) の中には②の結果が入ります。実際に行うのは int('10') です。文字として書かれた '10' が、数の大小を比べられる整数 10 に変わります。",
+    "④ return で整数 10 を、step を呼んだ5行目の sorted に渡します。sorted はこれを 'S.10' の並び順を決める数に使います。画面に表示するのは6行目です。",
+    "2回目は name = 'S.2' です。['S', '2'] ができ、[-1] で '2' を取り出し、int('2') で整数 2 を返します。",
+    "3回目は name = 'S.1' です。['S', '1'] ができ、[-1] で '1' を取り出し、int('1') で整数 1 を返します。"
+  ],
+  5: [
+    "sorted の1つ目の引数は names に入っている ['S.10', 'S.2', 'S.1'] です。key=step は、各ファイル名の並び順を決めるときに step を使ってほしい、という指定です。step の後ろに ( ) を付けず、手順そのものを渡します。",
+    "sorted はリストの各要素につき1回、step('S.10')、step('S.2')、step('S.1') と呼びます。3行目を実行して順に 10、2、1 を受け取ります。この数を小さい順にすると 1、2、10 です。",
+    "その順に対応するファイル名を並べた新しいリスト ['S.1', 'S.2', 'S.10'] ができます。= で ordered に入れます。names には引き続き元のリスト ['S.10', 'S.2', 'S.1'] が入っています。"
+  ],
+  6: "print の丸括弧にある ordered を読むと、['S.1', 'S.2', 'S.10'] が取り出されます。print はこのリストを受け取り、出力欄に ['S.1', 'S.2', 'S.10'] と表示します。",
+  7: "== の左側にある ordered は ['S.1', 'S.2', 'S.10'] です。右側も ['S.1', 'S.2', 'S.10'] なので、3つの中身も順番も一致して、比較結果は True になります。assert はこの True を確認して先に進みます。成功時に表示はありません。もし違って False なら、AssertionError を表示してここで止まります。"
+};
 
 function splitParameterList(signature) {
   const start = signature.indexOf("(");
@@ -216,18 +294,8 @@ const dictionaryForms = {
 
 function appendApiExampleWalkthrough(panel, guide, preview) {
   if (!guide?.example) return;
-  if (preview?.trace?.length) {
-    const walk = dictionaryDetails("見本を1行ずつ読む");
-    if (preview.setup) walk.append(dictionaryElement("p", preview.setup));
-    if (preview.effect) walk.append(dictionaryElement("p", preview.effect));
-    walk.append(
-      dictionaryTable(["この行を書く", "その行を実行すると"], codeRows(preview.trace), "dictionary-walk"));
-    panel.append(walk);
-  } else {
-    appendWalkthrough(panel, "見本を1行ずつ読む", guide.example);
-  }
+  appendWalkthrough(panel, "見本を1行ずつ読む（実際の入力と結果）", guide.example, {preview});
   if (preview?.cases?.length) {
-    if (!preview.trace?.length && preview.setup) panel.append(dictionaryElement("p", preview.setup));
     panel.append(dictionaryElement("h4", "引数を変えたらどうなるか"),
       dictionaryTable(["書くコード", "結果と理由"], codeRows(preview.cases), "dictionary-cases"));
   }
@@ -383,7 +451,11 @@ function renderApiDictionary(panel, lesson, searchIndex) {
     panel.append(background);
   }
 
-  if (practice) appendApiExampleWalkthrough(panel, guide, guide.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined);
+  if (practice) {
+    appendApiExampleWalkthrough(panel, guide, guide.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined);
+    const solution = lesson.data[10];
+    if (solution && solution !== guide.example) appendWalkthrough(panel, "練習の解答を1行ずつ読む（実際の入力と結果）", solution);
+  }
   const details = dictionaryElement("div");
   panel.append(details);
   const note = {name, runtime, authored, category, notes: searchIndex?.notes};
@@ -410,6 +482,14 @@ function renderDictionary(panel, lesson, searchIndex) {
   }
   const [, , , , , , , hint, example, , solution] = lesson.data;
   panel.append(dictionaryElement("h3", "コードと用語を確認する"));
+  const sorting = lesson.id === "fundamentals-sorting";
+  const fixture = lesson.fixture;
+  appendWalkthrough(panel, "見本のコードを1行ずつ読む（実際の入力と結果）", example, {fixture, open: sorting});
+  if (solution && solution !== example) {
+    appendWalkthrough(panel, "解答の書き方と検算を1行ずつ読む", solution, {hint, fixture, checks: lesson.training?.checks, notes: sorting ? sortingSolutionNotes : undefined});
+  } else if (hint) {
+    panel.append(dictionaryElement("p", "練習の手がかり　" + hint));
+  }
   renderBeginnerCode(panel, lesson);
   const terms = codeGlossary.filter(([pattern]) => pattern.test(example + "\n" + solution)).map(([, label, meaning]) => [label, meaning]);
   if (terms.length) {
@@ -448,11 +528,5 @@ function renderDictionary(panel, lesson, searchIndex) {
     }
     links.append(list);
     panel.append(links);
-  }
-  appendWalkthrough(panel, "見本のコードを1行ずつ読む", example);
-  if (solution && solution !== example) {
-    appendWalkthrough(panel, "解答の書き方と検算を1行ずつ読む", solution, hint);
-  } else if (hint) {
-    panel.append(dictionaryElement("p", "練習の手がかり　" + hint));
   }
 }

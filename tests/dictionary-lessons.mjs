@@ -11,6 +11,7 @@ class Element {
     this.tag = tag;
     this.children = [];
     this.dataset = {};
+    this.events = {};
   }
 
   get textContent() { return this.children.map(item => item instanceof Element ? item.textContent : item).join("\n"); }
@@ -18,7 +19,7 @@ class Element {
   append(...items) { this.children.push(...items); }
   prepend(...items) { this.children.unshift(...items); }
   replaceChildren(...items) { this.children = items; }
-  addEventListener() {}
+  addEventListener(event, callback) { this.events[event] = callback; }
 
   add(tag) {
     const element = new Element(tag);
@@ -134,3 +135,54 @@ assert.match(arccosh.apiPractice.output, /1\.316958/);
 assert.match(arccosh.apiPractice.expected, /1\.762747/);
 assert.ok(practiceCount > 1400);
 console.log(practiceCount + " concrete API practices passed");
+
+const traceKeys = new Set();
+function recordedValues(lesson, source, checks) {
+  const identity = lesson.fixture || checks ? [lesson.fixture, source, checks].join("\0") : source;
+  env.identity = identity;
+  const key = run("codeKey(identity)");
+  const path = `lesson-values/${Number(key) % 32}.json`;
+  if (!jsonCache.has(path)) jsonCache.set(path, JSON.parse(read(path)));
+  traceKeys.add(key);
+  return jsonCache.get(path)[key];
+}
+for (const lesson of [...baseLessons, ...apiLessons]) {
+  const example = lesson.data[8];
+  if (!example) continue;
+  assert.ok(recordedValues(lesson, example), lesson.id + " example");
+  const answer = lesson.data[10];
+  if (answer && answer !== example) assert.ok(recordedValues(lesson, answer, lesson.training?.checks), lesson.id + " answer");
+}
+
+const sorting = baseLessons.find(lesson => lesson.id === "fundamentals-sorting");
+const sortingTrace = recordedValues(sorting, sorting.data[10]);
+assert.deepEqual(sortingTrace[3].slice(0, 9).map(([, value]) => value), [
+  "'S.10'", "'.'", "['S', '10']", "['S', '10']", "-1", "'10'", "'10'", "10", "10"
+]);
+assert.deepEqual(sortingTrace[2].map(([, value]) => value), ["name = 'S.10'", "name = 'S.2'", "name = 'S.1'"]);
+assert.ok(sortingTrace[6].some(([action, value]) => action.includes("出力欄に表示") && value === "['S.1', 'S.2', 'S.10']"));
+assert.equal(sortingTrace[7].at(-1)[1], "True");
+const getattr = apiLessons.find(lesson => lesson.id === "api:builtins.getattr");
+assert.deepEqual(recordedValues(getattr, getattr.data[8])[5].map(([, value]) => value), [
+  "SimpleNamespace(delta_x=500, delta_y=750, note=None)", "'delta_y'", "750", "750"
+]);
+const functions = baseLessons.find(lesson => lesson.id === "kinaco-trace");
+assert.match(recordedValues(functions, functions.data[10], functions.training.checks)[1][0][0], /判定コードから呼ばれた report/);
+assert.match(recordedValues(functions, functions.data[10], functions.training.checks)[1][0][1], /values = \[0, None, -2\]/);
+
+async function openWalkthrough(lesson, title) {
+  env.lesson = lesson;
+  env.panel = new Element("section");
+  run("renderDictionary(panel, lesson, index)");
+  const details = env.panel.children.find(child => child.tag === "details" && child.children[0].textContent.startsWith(title));
+  assert.ok(details, title);
+  details.open = true;
+  await details.events.toggle();
+  return details.textContent;
+}
+const sortingText = await openWalkthrough(sorting, "解答の書き方");
+assert.match(sortingText, /name に文字列 'S\.10'[\s\S]*'\.' を区切り[\s\S]*\['S', '10'\][\s\S]*最後の1個[\s\S]*int\('10'\)[\s\S]*5行目の sorted に渡します/);
+assert.match(sortingText, /2回目は name = 'S\.2'[\s\S]*3回目は name = 'S\.1'[\s\S]*出力欄に \['S\.1', 'S\.2', 'S\.10'\]/);
+const getattrText = await openWalkthrough(getattr, "見本を1行ずつ読む");
+assert.match(getattrText, /getattr\(\) に左から2番目に渡す値\s*'delta_y'[\s\S]*返す値\s*750/);
+console.log(traceKeys.size + " runtime walkthroughs and the rendered value tables passed");

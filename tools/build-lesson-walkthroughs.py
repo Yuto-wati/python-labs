@@ -6,26 +6,6 @@ import subprocess
 from pathlib import Path
 
 DIST = Path(__file__).resolve().parents[1] / "dist"
-CATALOG = r"""
-const fs = require("node:fs");
-const vm = require("node:vm");
-const context = vm.createContext();
-const html = fs.readFileSync("index.html", "utf8");
-for (const [, file] of html.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"/g)) {
-  if (!["app.js", "dictionary.js"].includes(file)) {
-    vm.runInContext(fs.readFileSync(file, "utf8"), context, {filename: file});
-  }
-}
-const rows = vm.runInContext(`[
-  ...groups.flatMap(group => group.lessons),
-  ...fundamentals,
-  ...[kinacoChapters, tutorialChapters, callPracticeChapters].flatMap(chapters =>
-    chapters.flatMap(chapter => chapter.entries.map(entry => entry.data))),
-  ...referenceEntries.map(entry => entry.data)
-]`, context);
-process.stdout.write(JSON.stringify(rows.map(data => [data[0], data[8], data[10]])));
-"""
-
 OPERATORS = {
     ast.Add: "+ で加えるか、同じ種類の並びを結合する",
     ast.Sub: "− で右の値を左の値から引く",
@@ -116,7 +96,7 @@ def statement(node):
     if isinstance(node, ast.ClassDef):
         return f"クラス {node.name} を定義する。字下げした部分に属性やメソッドを記述する"
     if isinstance(node, ast.Return):
-        return f"{shown(node.value) if node.value else 'None'} を呼び出し元に返して関数を終える"
+        return "return の右を先に計算する。計算でできた値を、関数を呼んだ場所に渡して、この関数の実行を終える" if node.value else "この関数の実行を終え、関数を呼んだ場所に None を渡す"
     if isinstance(node, (ast.For, ast.AsyncFor)):
         return f"{shown(node.iter)} から値を順に取り出し {shown(node.target)} に入れる。そのたびに内側の行を実行する"
     if isinstance(node, ast.While):
@@ -177,12 +157,15 @@ def checksum(source):
 
 
 def main():
-    entries = json.loads(subprocess.check_output(["node", "-e", CATALOG], cwd=DIST))
-    walks = {}
+    catalog = json.loads(subprocess.check_output(["node", str(DIST.parent / "tools" / "lesson-catalog.cjs")]))
+    entries = [lesson for lessons in catalog.values() for lesson in lessons if lesson["data"][8]]
+    shards = [{} for _ in range(32)]
     sources = {}
-    for title, *codes in entries:
-        for source in codes:
+    for lesson in entries:
+        title = lesson["id"]
+        for source in set(lesson["data"][8:11:2]):
             key = checksum(source)
+            walks = shards[int(key) % len(shards)]
             if key not in walks:
                 try:
                     walks[key] = build_rows(source)
@@ -191,8 +174,11 @@ def main():
                 sources[key] = source
             elif source != sources[key]:
                 raise ValueError(f"Checksum collision in {title}")
-    (DIST / "lesson-walkthroughs.json").write_text(json.dumps(walks, ensure_ascii=False, separators=(",", ":")) + "\n")
-    print(f"{len(entries)} lessons, {len(walks)} distinct examples and solutions")
+    directory = DIST / "lesson-walkthroughs"
+    directory.mkdir(exist_ok=True)
+    for shard, walks in enumerate(shards):
+        (directory / f"{shard}.json").write_text(json.dumps(walks, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n")
+    print(f"{len(entries)} lessons, {len(sources)} distinct examples and solutions")
 
 
 if __name__ == "__main__":

@@ -250,6 +250,12 @@ button{-webkit-tap-highlight-color:transparent}
 .dictionary-example thead th:first-child{width:28%}
 .dictionary-walk thead th:first-child,.dictionary-cases thead th:first-child{width:50%}
 .dictionary-walk .dictionary-code{margin-top:4px}
+.dictionary-values thead th:first-child{width:34%}
+#inline-api .dictionary-values td p+p{margin-top:8px}
+.dictionary-value-flow{margin:0;padding-inline-start:1.35rem}
+.dictionary-values p+.dictionary-value-flow{margin-top:8px}
+.dictionary-value-flow li+li{margin-top:6px}
+.dictionary-value-flow .dictionary-code{display:table;margin-top:2px;padding:2px 7px;background:#f3effa}
 @media(max-width:600px){
   #inline-api{padding:12px}
   .dictionary-table,.dictionary-table tbody,.dictionary-table tbody th,.dictionary-table tbody td{display:block}
