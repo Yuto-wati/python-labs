@@ -69,3 +69,39 @@ for (const lesson of baseLessons) {
   assert.match(env.panel.textContent, /コードと用語を確認する/, lesson.id);
 }
 console.log(env.index.entries.length + " dictionary entries and " + baseLessons.length + " base lessons passed");
+
+env.prerequisites = JSON.parse(read("lesson-prerequisites.json"));
+env.course = run("buildLessonCourse(lessons, index.entries)");
+env.origins = run("buildPrerequisiteOrigins(prerequisites, course)");
+const courseIds = env.course.study.map(item => item.id);
+const processingIds = env.course.processing.map(item => item.id);
+assert.equal(new Set([...courseIds, ...processingIds]).size, baseLessons.length + env.index.entries.length);
+assert.equal(courseIds[0], "fundamentals-execution");
+assert.equal(courseIds[1], "fundamentals-names");
+assert.ok(courseIds.indexOf("fundamentals-conditions") < courseIds.indexOf("fundamentals-iteration"));
+assert.ok(courseIds.indexOf("fundamentals-iteration") < courseIds.indexOf("fundamentals-mapping"));
+assert.ok(courseIds.indexOf(3) < courseIds.indexOf("fundamentals-indexing"));
+assert.ok(courseIds.indexOf("api:matplotlib.colors.LogNorm") < courseIds.indexOf("api:matplotlib.colors.LogNorm.autoscale_None"));
+assert.ok(processingIds.indexOf("tutorial-advection-diffusion") < processingIds.indexOf("kinaco-ssh"));
+assert.equal(env.origins.study.get("api:builtins.print"), "fundamentals-execution");
+assert.equal(env.origins.study.get("syntax:assign"), "fundamentals-names");
+assert.equal(env.origins.study.get("syntax:for"), "fundamentals-iteration");
+assert.equal(env.origins.study.get("library:matplotlib.pyplot"), 5);
+assert.equal(env.origins.processing.get("library:netCDF4"), "tutorial-netcdf");
+assert.ok(!env.origins.study.has("library:netCDF4"));
+
+for (const lesson of baseLessons) {
+  assert.ok(env.prerequisites.lessons[lesson.id]?.length, lesson.id);
+}
+for (const key of env.prerequisites.terms) {
+  env.topic = key;
+  const explanation = run("prerequisiteExplanation(topic, index)");
+  assert.ok(explanation?.[0], key);
+  assert.match(explanation[1], /[ぁ-んァ-ヶ一-龠]/u, key);
+}
+for (const rows of [...Object.values(env.prerequisites.lessons), ...Object.values(env.prerequisites.inspection)]) {
+  for (const [term, spot] of rows) {
+    assert.ok(env.prerequisites.terms[term] && Number.isInteger(spot) && spot > 0 && spot < 30_000);
+  }
+}
+console.log(env.prerequisites.terms.length + " code concepts and the study sequence passed");

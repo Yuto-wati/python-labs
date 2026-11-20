@@ -154,6 +154,7 @@ button{-webkit-tap-highlight-color:transparent}
 #api-lesson-links a:not([hidden]){display:inline-flex;align-items:center;min-height:44px;color:#4e35b1;font-size:.875rem;font-weight:700}
 #api-lesson-links button{min-height:44px;font-size:.875rem}
 #lesson-search-form{padding:0 13px 10px}
+#course-start{display:block;width:100%;min-height:44px;margin:6px 0 12px;font-size:.875rem;text-align:left}
 #lesson-search-form label{display:block;font-size:.875rem;font-weight:700;margin-bottom:5px}
 .lesson-search-controls{position:relative}
 #lesson-search{display:block;width:100%;min-height:44px;border:1px solid #b8abc9;background:#fff;border-radius:8px;padding:8px 34px 8px 10px;font-size:1rem;line-height:1.2;color:var(--ink)}
@@ -189,6 +190,16 @@ button{-webkit-tap-highlight-color:transparent}
 .tutorial-guide a{color:#5238b5;text-underline-offset:3px}
 #inline-api{margin-block:18px;padding:15px}
 #inline-api h4{font-size:1.03rem;margin:20px 0 7px}
+#lesson-prerequisites{padding:0 12px 6px;margin:12px 0 16px;border:1px solid #e4dcee;border-radius:9px;background:#fcfaff}
+#lesson-prerequisites>.dictionary-fold:first-child{border-top:0;margin-top:0}
+#lesson-prerequisites summary{padding:5px 0;line-height:1.45}
+.prerequisite-list{margin:0;padding:3px 0 5px}
+.prerequisite-list dt{display:flex;align-items:baseline;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;padding-top:9px;border-top:1px solid #eee7f5}
+.prerequisite-list dt code{font-size:.9375rem;overflow-wrap:anywhere;max-width:100%}
+.prerequisite-location{font-size:.8125rem;color:#615a73}
+.prerequisite-list dd{margin:0 0 9px}
+.prerequisite-list dd p{font-size:1rem;line-height:1.7;margin:5px 0;overflow-wrap:anywhere}
+.prerequisite-list .dictionary-code{margin:5px 0;padding:5px 8px}
 #inline-api p{font-size:1rem;line-height:1.75;overflow-wrap:anywhere}
 .dictionary-fold{border-top:1px solid #e4dcee;margin-top:10px;padding-top:4px}
 .dictionary-fold summary{cursor:pointer;color:#5136ad;font-weight:700;font-size:1rem;align-content:center;min-height:44px}

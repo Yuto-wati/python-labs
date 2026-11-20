@@ -1,0 +1,33 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const dist = path.resolve(__dirname, "../dist");
+const read = name => fs.readFileSync(path.join(dist, name), "utf8");
+const jsonCache = new Map();
+const context = vm.createContext({
+  localStorage: {getItem: () => null},
+  fetch: async url => {
+    const file = url.split("?")[0];
+    if (!jsonCache.has(file)) jsonCache.set(file, JSON.parse(read(file)));
+    return {ok: true, json: async () => jsonCache.get(file)};
+  }
+});
+for (const [, file] of read("index.html").matchAll(/<script src="([^"?]+)[^"]*" defer>/g)) {
+  const source = read(file);
+  vm.runInContext(file === "app.js" ? source.split("const baseLessonCount")[0] : source, context, {filename: file});
+}
+
+async function collectCatalog() {
+  const run = source => vm.runInContext(source, context);
+  const base = run("lessons");
+  context.index = await run("loadLessonIndex()");
+  const api = run("index.entries.map(({name, kind}) => createApiLesson(name, kind))");
+  const prototypes = run("Object.fromEntries(['builtins', 'numpy', 'matplotlib', 'imageio'].map(name => [name, apiInspectionSource(name)]))");
+  return {base, api, prototypes};
+}
+
+if (require.main === module) {
+  collectCatalog().then(rows => process.stdout.write(JSON.stringify(rows)));
+}
+module.exports = {collectCatalog};

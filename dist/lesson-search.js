@@ -84,5 +84,6 @@ async function loadLessonIndex() {
       entries.set(name, apiSearchEntry(name, kind, note));
     }
   }
-  return {entries: [...entries.values()], notes, sources, partial: builtins.status === "rejected" || official.status === "rejected" || help.status === "rejected" || help.value?.partial};
+  return {entries: [...entries.values()], notes, sources, localized: localized.value ?? {},
+    partial: builtins.status === "rejected" || official.status === "rejected" || help.status === "rejected" || help.value?.partial};
 }

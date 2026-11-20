@@ -95,11 +95,12 @@ let loadedSearch;
 let searchIndex;
 let resultLimit = 36;
 let catalogMode = "study";
-let visibleCourse = [];
+let lessonCourse = buildLessonCourse(lessons.slice(0, baseLessonCount));
 
 function prepareLessonSearch() {
   loadedSearch ??= loadLessonIndex().then(result => {
     searchIndex = result;
+    lessonCourse = buildLessonCourse(lessons.slice(0, baseLessonCount), result.entries);
     renderNav();
     renderLessonNotes(lessons[selected]);
   });
@@ -109,36 +110,15 @@ function renderLessonMatches() {
   const phrase = lessonSearchText(lessonQuery.value.trim());
   const terms = phrase.split(/\s+/).filter(Boolean);
   const results = [];
-  const apiTitles = new Set();
   const library = $("lesson-library").value;
   const kind = $("lesson-kind").value;
   const matchesFilters = entry => catalogMode === "processing" || ((!library || entry.library === library) && (!kind || entry.kind === kind));
-  for (const entry of catalogMode === "study" ? searchIndex?.entries ?? [] : []) {
+  for (const lesson of lessonCourse[catalogMode]) {
+    const entry = lesson.name ? lesson : chapterSearchEntries[lessonPositions.get(lesson.id)];
     const rank = lessonSearchRank(entry, phrase, terms);
-    if (rank >= 0 && matchesFilters(entry)) {
-      results.push({entry, rank});
-      apiTitles.add(entry.titleKey);
-    }
-  }
-  for (const entry of chapterSearchEntries) {
-    const rank = lessonSearchRank(entry, phrase, terms);
-    if (rank >= 0 && entry.processing === (catalogMode === "processing") && matchesFilters(entry) && !apiTitles.has(entry.titleKey)) results.push({entry, rank});
+    if (rank >= 0 && matchesFilters(entry)) results.push({entry, rank});
   }
   if (phrase) results.sort((a, b) => a.rank - b.rank || a.entry.title.localeCompare(b.entry.title, "ja"));
-  else results.sort((a, b) => Number(Boolean(a.entry.name)) - Number(Boolean(b.entry.name)));
-  const catalog = chapterSearchEntries.filter(entry => !entry.processing);
-  const apiEntries = searchIndex?.entries ?? [];
-  const allApiTitles = new Set(apiEntries.map(entry => entry.titleKey));
-  const ordered = [...catalog.filter(entry => !allApiTitles.has(entry.titleKey)), ...apiEntries];
-  const numbering = new Map(ordered.map((entry, i) => [entry.id, i + 1]));
-  visibleCourse = results.map(({entry}) => entry);
-  const current = visibleCourse.findIndex(entry => entry.id === lessons[selected].id);
-  $("previous").hidden = false;
-  $("previous").disabled = current < 1;
-  $("next").hidden = current < 0 || current + 1 >= visibleCourse.length;
-  const lesson = lessons[selected];
-  $("chapter").textContent = lesson.processing ? "処理演習 · " + lesson.group
-    : numbering.has(lesson.id) ? `レッスン ${numbering.get(lesson.id)} / ${ordered.length}` : "レッスン";
   const done = new Set(state.done);
   const status = document.createElement("p");
   status.className = "lesson-search-status";
@@ -187,9 +167,29 @@ function openCatalogEntry(entry) {
   select(entry.name ? openApiPosition(entry.name, entry.kind) : lessonPositions.get(entry.id));
 }
 
+function currentCourse() {
+  return lessonCourse[lessons[selected].processing ? "processing" : "study"];
+}
+
+function renderCourseNavigation() {
+  const course = currentCourse();
+  const lesson = lessons[selected];
+  const position = course.findIndex(entry => entry.id === lesson.id);
+  const showButton = (id, target, label) => {
+    const button = $(id);
+    button.hidden = !target;
+    button.setAttribute("aria-label", target ? label + " " + (target.title ?? target.data[1]) : label);
+  };
+  showButton("previous", position > 0 && course[position - 1], "前のレッスン");
+  showButton("next", position >= 0 && course[position + 1], "次のレッスン");
+  const kind = lesson.processing ? "処理演習" : "レッスン";
+  $("chapter").textContent = position >= 0 ? kind + " " + (position + 1) + " / " + course.length : kind;
+}
+
 function adjacentCatalogEntry(offset) {
-  const index = visibleCourse.findIndex(entry => entry.id === lessons[selected].id);
-  if (index >= 0 && visibleCourse[index + offset]) openCatalogEntry(visibleCourse[index + offset]);
+  const course = currentCourse();
+  const position = course.findIndex(entry => entry.id === lessons[selected].id);
+  if (position >= 0 && course[position + offset]) openCatalogEntry(course[position + offset]);
 }
 
 function switchCatalog(mode) {
@@ -357,6 +357,7 @@ function renderNav() {
     button.setAttribute("aria-pressed", String(button.dataset.catalog === catalogMode));
   }
   renderLessonMatches();
+  renderCourseNavigation();
   const current = lessons[selected];
   const training = Boolean(current.training);
   const passed = kinacoLessons.filter(lesson => state.kinaco[lesson.id]?.passed).length;
@@ -409,6 +410,7 @@ function replaceCode(value) {
 }
 
 function renderLessonNotes(lesson) {
+  renderLessonPrerequisites($("lesson-prerequisites"), lesson, lessonCourse, searchIndex);
   renderDictionary($("inline-api"), lesson, searchIndex);
 }
 
@@ -427,10 +429,9 @@ function select(index, scroll = true) {
     history.replaceState(null, "", location.pathname);
   }
   save();
-  const {chapter, group, data} = lessons[index];
+  const {group, data} = lessons[index];
   const [label, title, subtitle, objective, first, second, exercise, hint] = data;
   $("breadcrumb").textContent = `レッスン  /  ${group}  /  ${label}`;
-  $("chapter").textContent = lesson.apiLesson ? group : `ステップ ${chapter + 1}  /  ${group}`;
   $("title").textContent = title;
   $("mobile-title").textContent = title;
   $("subtitle").textContent = subtitle;
@@ -464,9 +465,6 @@ function select(index, scroll = true) {
     setCode(state.drafts[draftKey(lesson)] ?? lessonSample(lesson));
   }
   renderTutorialFiles(lessons[index].files);
-  $("previous").hidden = Boolean(lesson.apiLesson);
-  $("previous").disabled = index === 0;
-  $("next").hidden = Boolean(lesson.apiLesson) || index >= baseLessonCount - 1;
   setMenu(false);
   clearOutput(active?.lesson === selected ? "実行中…" : undefined);
   renderNav();
@@ -705,7 +703,12 @@ $("solution").onclick = () => openExercise(10);
 $("clear").onclick = () => clearOutput(active?.lesson === selected ? "実行中…" : undefined);
 $("previous").onclick = () => adjacentCatalogEntry(-1);
 $("next").onclick = () => adjacentCatalogEntry(1);
-$("home").onclick = () => select(0);
+$("home").onclick = $("course-start").onclick = () => {
+  lessonQuery.value = "";
+  $("lesson-library").value = $("lesson-kind").value = "";
+  resultLimit = 36;
+  openCatalogEntry(lessonCourse.study[0]);
+};
 $("complete").onclick = () => {
   state.done = state.done.includes(lessons[selected].id) ? state.done.filter(id => id !== lessons[selected].id) : [...state.done, lessons[selected].id];
   save();

@@ -3,7 +3,7 @@ const fundamentals = [
     "実行順序と出力", "Pythonはどの順に動く？",
     "短いプログラムを上から読み、出力を予想しましょう。", "式を評価し、文を実行する",
     "Pythonはコードの構文を確認してから実行します。通常、同じ段の文は上から順に進みます。<code>2 + 3</code> のような式は値を生み、<code>print(2 + 3)</code> はその値を表示します。",
-    "スクリプトに式だけを書いても自動表示されません。<code>#</code> から行末までのコメントは実行されません。名前が使えるのは、その名前に値を結びつける文が実行された後です。Jupyterではセルを実行した順に状態が変わります。カーネルを再起動し、セルを上から実行すると依存関係を確認できます。",
+    "「コード」を開いて「実行」を押すと、<code>print(...)</code> の結果が出力欄に現れます。計算式だけを書いた行は計算されますが、その値は表示されません。<code>#</code> から行末までのコメントは、人が読むための説明です。",
     "出力を予想してから例を実行しましょう。練習では、最初に「開始」、次に 2 と 3 の和、最後に「終了」を表示してください。",
     "print() を3回、表示したい順に書きます。",
     "print('開始')\n2 + 3  # この式の値は表示されない\nprint(2 * 3)\nprint('終了')",
@@ -19,7 +19,7 @@ const fundamentals = [
     "old = depth を更新より前に書きます。",
     "depth = 3\nold = depth\ndepth = depth + 1\nprint(old, depth, type(depth))\nprint(type(0.5), type('3'), type(True), type(None))",
     "depth = 3\n# 更新前の値を残し、水深を2増やす",
-    "depth = 3\nold = depth\ndepth = depth + 2\nprint(old, depth, type(depth))\nassert (old, depth) == (3, 5)"
+    "depth = 3\nold = depth\ndepth = depth + 2\nprint(old, depth, type(depth))"
   ],
   [
     "数値・演算・型変換", "単位を意識して計算する",
@@ -30,7 +30,7 @@ const fundamentals = [
     "流速を float() で変換してから面積を掛けます。",
     "print(2 + 3 * 4, (2 + 3) * 4)\nprint(17 // 5, 17 % 5, 2**3)\nprint(0.1 + 0.2, abs(0.1 + 0.2 - 0.3) < 1e-12)",
     "speed_text = '0.2'\narea = 40\n# 流量を計算する",
-    "speed_text = '0.2'\narea = 40\nflow = float(speed_text) * area\nprint(flow)\nassert abs(flow - 8) < 1e-12"
+    "speed_text = '0.2'\narea = 40\nflow = float(speed_text) * area\nprint(flow)"
   ],
   [
     "文字列・メソッド・f文字列", "ファイル名を作って読み解く",
@@ -41,7 +41,7 @@ const fundamentals = [
     "軸は .upper()、時刻は :03d で整形します。",
     "axis = 'x'\nstep = 12\nstamp = f'{step:03d}'\nprint(f'{axis.upper()}.{stamp}')\nprint(stamp.isdigit(), axis, str(step))",
     "axis = 'z'\nstep = 7\n# ファイル名を作る",
-    "axis = 'z'\nstep = 7\nname = f'{axis.upper()}.{step:03d}'\nprint(name)\nassert name == 'Z.007'"
+    "axis = 'z'\nstep = 7\nname = f'{axis.upper()}.{step:03d}'\nprint(name)"
   ],
   [
     "リスト・タプル・スライス", "並んだデータから範囲を選ぶ",
@@ -52,7 +52,7 @@ const fundamentals = [
     "添字1から、終点の添字3を含めずに取り出します。",
     "times = [0, 10, 20, 30]\nprint(times[0], times[-1], times[::2])\nprint(times[slice(None)])\naxis, index = ('y', 1)\nprint(axis, index)",
     "times = [0, 10, 20, 30]\n# slice を作って時刻を絞る",
-    "times = [0, 10, 20, 30]\nselection = slice(1, 3)\nprint(times[selection])\nassert times[selection] == [10, 20]"
+    "times = [0, 10, 20, 30]\nselection = slice(1, 3)\nprint(times[selection])"
   ],
   [
     "辞書・集合・共通キー", "時刻に対応するファイルを引く",

@@ -1,0 +1,46 @@
+const foundationReview = [0, 1, 2, "kinaco-trace", "kinaco-debug"];
+const languageAndFiles = ["reference-1", "reference-2", "reference-3", "reference-4", "reference-5", 19, 20];
+const plotsAndOutput = ["reference-7", "reference-8", "reference-9", "reference-10", 12, 16];
+const scientificPractice = [6, 7, 8, 9, 10, 11, 13, 14, 15, 17, 18];
+const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "kinaco-grid", "kinaco-mask",
+  "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
+  "kinaco-gif", "kinaco-stream"];
+const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "numpy", "matplotlib", "imageio", "kinaco"];
+const foundationOrder = ["execution", "names", "numbers", "strings", "sequences", "conditions", "iteration",
+  "references", "mapping", "functions", "comprehensions", "sorting", "exceptions", "imports", "files", "contexts"];
+
+function baseLessonStage(lesson) {
+  const {id, group} = lesson;
+  if (id === "fundamentals-indexing") return 5;
+  if (id === "fundamentals-project") return 1;
+  if (typeof id === "string" && id.startsWith("fundamentals-")) return 0;
+  if (foundationReview.includes(id)) return 2;
+  if (languageAndFiles.includes(id) || /^(?:Python組み込みと文字列|Path・JSON・CSV)$/.test(group)) return 3;
+  if (id === 3) return 4;
+  if (id === 4 || id === "reference-6" || /^NumPyの/.test(group)) return 6;
+  if (id === 5 || group === "Matplotlibと描画") return 7;
+  if (plotsAndOutput.includes(id) || group === "GIFと実験設定") return 8;
+  if (scientificPractice.includes(id)) return 9;
+  if (analysisPreparation.includes(id) || group === "ノートブックで定義した関数" || id === "reference-11") return 10;
+  return 11;
+}
+
+function buildLessonCourse(courseLessons, apiEntries = []) {
+  const study = courseLessons.filter(lesson => !lesson.processing)
+    .sort((left, right) => {
+      const stage = baseLessonStage(left);
+      const difference = stage - baseLessonStage(right);
+      return difference || (stage === 0 ? foundationOrder.indexOf(String(left.id).slice(13)) -
+        foundationOrder.indexOf(String(right.id).slice(13)) : 0);
+    });
+  const processing = courseLessons.filter(lesson => lesson.processing)
+    .sort((left, right) => Number(Boolean(left.training?.project)) - Number(Boolean(right.training?.project)));
+  const api = [...apiEntries].sort((left, right) => {
+    const leftLibrary = courseLibraries.indexOf(left.name.split(".")[0]);
+    const rightLibrary = courseLibraries.indexOf(right.name.split(".")[0]);
+    if (leftLibrary !== rightLibrary) return leftLibrary - rightLibrary;
+    // A library, a module and a class precede their own members.
+    return left.name.toLowerCase().localeCompare(right.name.toLowerCase(), "en", {numeric: true}) || left.name.localeCompare(right.name, "en");
+  });
+  return {study: [...study, ...api], processing};
+}
