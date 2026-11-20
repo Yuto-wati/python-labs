@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=2`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=3`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -119,7 +119,7 @@ const codeGlossary = [
   [/\bimport\b/, "import / as", "モジュールはまとめて配布されたコードです。import で読み込みます。as は短い別名を付ける指定で、たとえば import numpy as np の np と numpy は同じモジュールを指します。"],
   [/\b(?:print|display)\(/, "print() と戻り値", "print() は値を出力欄に見せます。関数の戻り値は右辺で得られ、result = ... のように名前に付けられます。出力される文字と戻り値は別です。"],
   [/(?:^|\s)\w+\s*=\s*[^=]/m, "代入 =", "右辺を先に計算し、その値を左辺の名前で使えるようにします。== は2つの値が等しいかを調べる比較です。"],
-  [/\bdef\s+/, "def / return / 字下げ", "def の行は関数を定義します。括弧の中は入力を受け取る名前です。コロンの次から字下げした部分が本体で、呼ぶまで実行されません。return は結果を呼び出し元に返します。"],
+  [/\bdef\s+/, "def / return / 字下げ", "def double(n): の括弧には入力を受け取る名前 n を書きます。double(3) の括弧は呼び出しで、整数3を n へ渡して字下げ部分を実行します。return n * 2 なら、その場所に整数6が返ります。"],
   [/\b(?:for|while)\s+/, "ループの範囲", "for は値を1件ずつ取り出し、while は条件が真の間続きます。コロンの次の字下げ部分が1回分です。字下げを戻すとループの外に出ます。"],
   [/\bif\s+/, "条件式と条件分岐", "if の式が True になる場合だけ、対応する字下げの行を実行します。elif は次の候補、else は残りの場合です。A if 条件 else B は選んだ値を式として返します。"],
   [/\bNone\b/, "None", "値が未指定・存在しないことを表す値です。0・空文字・NaN とは別です。None か確かめるには is None を使います。"],
@@ -526,6 +526,14 @@ function renderDictionary(panel, lesson, searchIndex) {
   }
   const [, , , , , , , hint, example, , solution] = lesson.data;
   panel.append(dictionaryElement("h3", "コードと用語を確認する"));
+  const expressionRules = lesson.id === expressionRulesLesson;
+  if (expressionRules) {
+    panel.append(dictionaryElement("h4", "比較するコードの準備"), dictionaryCode(expressionRulesSetup));
+    for (const {title, introduction, rows} of expressionRulesSections) {
+      panel.append(dictionaryElement("h4", title), dictionaryElement("p", introduction),
+        dictionaryTerms(rows, ["書き方", "Pythonが読む順番と結果"]));
+    }
+  }
   const sorting = lesson.id === "fundamentals-sorting";
   if (sorting) {
     const rules = dictionaryBehaviorGuides["builtins.sorted"].rules;
@@ -535,7 +543,7 @@ function renderDictionary(panel, lesson, searchIndex) {
     panel.append(fold);
   }
   const fixture = lesson.fixture;
-  appendWalkthrough(panel, "見本のコードを1行ずつ読む（実際の入力と結果）", example, {fixture, open: sorting});
+  appendWalkthrough(panel, "見本のコードを1行ずつ読む（実際の入力と結果）", example, {fixture, open: sorting || expressionRules});
   if (solution && solution !== example) {
     appendWalkthrough(panel, "解答の書き方と検算を1行ずつ読む", solution, {hint, fixture, checks: lesson.training?.checks, notes: sorting ? sortingSolutionNotes : undefined});
   } else if (hint) {

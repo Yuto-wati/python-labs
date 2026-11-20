@@ -110,7 +110,7 @@ function prepareLessonSearch() {
   });
 }
 
-function renderLessonMatches() {
+function renderLessonMatches(completed) {
   const phrase = lessonSearchText(lessonQuery.value.trim());
   const terms = phrase.split(/\s+/).filter(Boolean);
   const results = [];
@@ -123,7 +123,6 @@ function renderLessonMatches() {
     if (rank >= 0 && matchesFilters(entry)) results.push({entry, rank});
   }
   if (phrase) results.sort((a, b) => a.rank - b.rank || a.entry.title.localeCompare(b.entry.title, "ja"));
-  const done = new Set(state.done);
   const status = document.createElement("p");
   status.className = "lesson-search-status";
   status.setAttribute("role", "status");
@@ -134,14 +133,24 @@ function renderLessonMatches() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "nav-item lesson-search-result";
+    const heading = document.createElement("span");
+    heading.className = "lesson-result-heading";
     const title = document.createElement("span");
+    title.className = "lesson-result-title";
     title.textContent = entry.title;
+    heading.append(title);
+    const finished = completed.has(entry.id);
+    if (finished) {
+      const mark = document.createElement("span");
+      mark.className = "lesson-result-complete";
+      mark.textContent = "✓ 完了済み";
+      heading.append(mark);
+    }
     const context = document.createElement("small");
-    const passed = state.kinaco[entry.id]?.passed;
-    context.textContent = [entry.library, lessonKinds[entry.kind], done.has(entry.id) || passed ? "完了" : ""].filter(Boolean).join(" · ");
-    button.setAttribute("aria-label", entry.title + " " + context.textContent);
+    context.textContent = [entry.library, lessonKinds[entry.kind]].filter(Boolean).join(" · ");
+    button.setAttribute("aria-label", [entry.title, finished ? "完了済み" : "", context.textContent].filter(Boolean).join("、"));
     if (lessons[selected].id === entry.id) button.setAttribute("aria-current", "step");
-    button.append(title, context);
+    button.append(heading, context);
     button.onclick = () => openCatalogEntry(entry);
     return button;
   });
@@ -159,7 +168,7 @@ function renderLessonMatches() {
     more.onclick = () => {
       const firstNew = resultLimit;
       resultLimit += 36;
-      renderLessonMatches();
+      renderLessonMatches(completed);
       $("nav").querySelectorAll(".lesson-search-result")[firstNew]?.focus();
     };
     buttons.push(more);
@@ -354,23 +363,23 @@ function switchTraining(mode) {
 }
 
 function renderNav() {
-  const done = new Set(state.done);
+  const passed = kinacoLessons.filter(lesson => state.kinaco[lesson.id]?.passed);
+  const completed = new Set([...state.done, ...passed.map(lesson => lesson.id)]);
   $("lesson-search-clear").hidden = !lessonQuery.value;
   $("lesson-filters").hidden = catalogMode === "processing";
   for (const button of document.querySelectorAll("[data-catalog]")) {
     button.setAttribute("aria-pressed", String(button.dataset.catalog === catalogMode));
   }
-  renderLessonMatches();
+  renderLessonMatches(completed);
   renderCourseNavigation();
   const current = lessons[selected];
   const training = Boolean(current.training);
-  const passed = kinacoLessons.filter(lesson => state.kinaco[lesson.id]?.passed).length;
   const projects = kinacoLessons.filter(lesson => lesson.training.project && state.kinaco[lesson.id]?.passed === "blank").length;
-  $("count").textContent = training ? `判定 ${passed}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5`
-    : `${done.size + passed}件完了`;
+  $("count").textContent = training ? `判定 ${passed.length}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5`
+    : `${completed.size}件完了`;
   $("progress").hidden = !training;
   $("progress").max = kinacoLessons.length;
-  $("progress").value = passed;
+  $("progress").value = passed.length;
   $("progress").setAttribute("aria-label", training ? "KINACO演習の判定進捗" : "学習の進捗");
   $("complete").hidden = training;
   $("complete").textContent = state.done.includes(lessons[selected].id) ? "✓ 完了済み" : "✓ 完了にする";

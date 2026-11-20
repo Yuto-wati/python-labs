@@ -1,10 +1,10 @@
 const prerequisiteSyntax = {
   comment: ["コメント #", "行の中で # から右にある文は、人が読む説明です。Pythonは実行しません。", "# 水温を表示する"],
-  call: ["呼び出し ()", "名前の後ろに丸括弧を付けると、その処理を実行します。括弧に渡す値を引数と呼びます。値を渡さなくても括弧は付けます。", "print(3)"],
+  call: ["呼び出し ()", "値を表す式の直後に丸括弧を書くと、先にその値を取り出してから呼び出します。例えば 'sea'.upper は文字列に結び付いた大文字化の処理を取り出し、'sea'.upper() はその処理を呼んで 'SEA' を得ます。呼べる値かどうかは callable(値) で調べられます。", "'sea'.upper()\n# 結果は 'SEA'"],
   assign: ["代入 =", "右側を先に計算して、その結果を左側の名前で使えるようにします。左側が初めての名前なら、その場で使えるようになります。", "temperature = 18"],
   update: ["値を更新する += など", "左側の今の値に右側の値を使って計算し、左側を書き換えます。リストや配列では、同じ対象を参照する他の名前からも変更が見える場合があります。", "total += 2"],
   "named-expression": ["式の中で代入する :=", "右で計算した値を左の名前に入れると同時に、その値を式の結果として使います。", "if (count := len(values)) > 0:"],
-  dot: ["ドット .", "左の対象が持つ名前を右に書きます。名前自体から値を読む場合はそのまま、対象を使った処理を呼ぶ場合は続けて括弧を書きます。", "values.append(20)"],
+  dot: ["ドット .", "左を評価して対象を決め、右に書いた名前の属性をその対象から取り出します。たとえば type(30).__name__ の左は整数の型 int で、そこから文字列 'int' が得られます。values.append のように、ドットの右から呼び出せる処理が得られる場合もあります。", "type(30).__name__\n# 結果は文字列 'int'"],
   int: ["整数", "小数点なしで書いた数です。負の値は先頭に - を置きます。0 も整数です。", "12"],
   float: ["小数を扱う数 float", "小数点や指数表記を使うと、小数を扱える値になります。計算ではごく小さな丸め誤差が出る場合があります。", "0.25  # 1e-3 は 0.001"],
   str: ["文字列と引用符", "文字を ' または \" で囲むと、文字列という値になります。左右で同じ種類の引用符を使います。", "'水温'"],
@@ -398,6 +398,7 @@ const prerequisiteAttributes = {
   colno: "エラーが起きた行の、先頭からの位置を表す列番号です。",
   score: "練習用データの1列です。見本で定義した名前付きフィールドをドットで選んでいます。",
   depth: "練習データの深さを表す属性です。符号と単位は入力や見本の定義に合わせます。",
+  offset: "「式を読む原則」の reading.offset は、水深を補正する処理を取り出す式です。水深30の reading から取り出した処理を action に入れて action(2) と呼ぶと、結果は32です。",
   origin: "練習データで位置を数え始める基準点や、図のデータをどちらの側に置くかを表します。",
 };
 
@@ -624,6 +625,7 @@ const prerequisiteLocal = {
 };
 
 const prerequisiteModes = ["例題", "練習用コード", "解答例"];
+const expressionRuleTopics = new Set(["syntax:call", "syntax:dot", "syntax:def", "attribute:__name__", "special:__name__"]);
 let prerequisiteRequest;
 let prerequisiteRender = 0;
 const prerequisiteOrigins = new WeakMap();
@@ -826,7 +828,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   const request = ++prerequisiteRender;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=3").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=4").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });
@@ -845,6 +847,14 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
     }
     panel.replaceChildren();
     panel.hidden = !current.length && !previous.length;
+    if (lesson.id !== expressionRulesLesson &&
+        [...current, ...previous].some(({key}) => expressionRuleTopics.has(prerequisiteIdentity(key)))) {
+      const link = dictionaryElement("a", "ドット・丸括弧・アンダースコアの原則を読む");
+      link.href = "index.html?lesson=" + expressionRulesLesson;
+      const text = dictionaryElement("p");
+      text.append(link);
+      panel.append(text);
+    }
     const sources = lesson.data.slice(8, 11).map(source => ({source, lines: source?.split("\n") ?? []}));
     if (current.length) {
       const details = dictionaryDetails("このレッスンで初めて使うもの（" + current.length + "件）");

@@ -33,7 +33,7 @@ const objectFoundations = [
       "クラスとインスタンス", "同じ型から観測地点を作る",
       "地点名と水深をひとまとまりにし、二つの地点の値を作ります。", "クラスの定義と、クラスに属する値を区別する",
       "<p>クラスは、同じ種類のオブジェクトがどんな値や処理を持つかを決める定義です。見本では <code>class Station:</code> の次に字下げした行が、観測地点という型の定義です。<code>int</code> や <code>str</code> はPythonに用意されているクラスで、<code>Station</code> は今回自分で作るクラスです。</p><p><code>Station('河口', 18)</code> と呼ぶと、新しい観測地点オブジェクトが作られます。特定のクラスから作ったオブジェクトを、そのクラスのインスタンスと呼びます。<code>station = Station('河口', 18)</code> では、返ったインスタンスを <code>station</code> という名前で使えます。</p>",
-      "<p>インスタンスを作るとき、Pythonは <code>__init__</code> を使って最初の値を設定します。名前は左右に下線を2本ずつ書きます。<code>self</code> には作られた地点が自動で渡されるので、<code>Station(...)</code> の括弧には地点名と水深を渡します。<code>self.name = name</code> と <code>self.depth = depth</code> は、受け取った値をその地点の <code>name</code> と <code>depth</code> に保存しています。オブジェクトが名前で持つ値を属性と呼び、ここでは <code>station.depth</code> の形で読み取ります。</p><p>見本は二つの地点を作ります。型はどちらも <code>Station</code> で、値は「河口 18」と「湾口 30」です。同じクラスに属する別々のインスタンスなので、それぞれ異なる水深を持てます。</p>",
+      "<p>インスタンスを作るとき、Pythonは最初の値を設定するために <code>__init__</code> という名前を探します。これはPythonが決めた名前なので、左右の下線を2本ずつ含めて書きます。<code>init</code> という名前で定義した場合は通常のメソッドになり、作った直後の初期化には使われません。<code>self</code> には作られた地点が自動で渡されるので、<code>Station(...)</code> の括弧には地点名と水深を渡します。<code>self.name = name</code> と <code>self.depth = depth</code> は、受け取った値をその地点の <code>name</code> と <code>depth</code> に保存しています。オブジェクトが名前で持つ値を属性と呼び、ここでは <code>station.depth</code> の形で読み取ります。</p><p>見本は二つの地点を作ります。型はどちらも <code>Station</code> で、値は「河口 18」と「湾口 30」です。同じクラスに属する別々のインスタンスなので、それぞれ異なる水深を持てます。</p>",
       "用意された Station を使い、「防波堤」では水深4、「沿岸」では水深12のオブジェクトを作り、pier と coast に保存します。各地点の名前と水深を1行ずつ表示してください。最後に type(pier) == type(coast) を表示し、同じクラスに属するかを確認します。出力は順に「防波堤 4」「沿岸 12」「True」です。",
       "新しい値を作るときは Station('防波堤', 4) と書きます。pier.name と pier.depth は括弧を付けずに読み取ります。",
       "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\nstation = Station('河口', 18)\nother = Station('湾口', 30)\n\nprint(station.name, station.depth)\nprint(other.name, other.depth)\nprint(type(station) == type(other))",
@@ -81,6 +81,20 @@ const objectFoundations = [
       "import math\nimport math as m\n\nprint('math で呼ぶ', math.sqrt(36))\nprint('m で呼ぶ', m.sqrt(36))\nprint('円周率', m.pi)",
       "import math as m\n\n# 49の平方根を表示する\n# 円周率の値を表示する",
       "import math as m\n\nprint(m.sqrt(49))\nprint(m.pi)"
+    ]
+  },
+  {
+    id: expressionRulesLesson,
+    data: [
+      "式を読む原則（ドット・丸括弧・アンダースコア）", "名前・ドット・丸括弧を順番に読む",
+      "名前を書いたとき、ドットで属性を取ったとき、丸括弧で呼んだときの違いを追います。", "記号の位置と、その時点で得られた値から次の動きを判断する",
+      "<p>長い式は、小さな式が順につながっています。<code>reading.offset(2)</code> なら、まず <code>reading</code> が指す観測データを取り出し、ドットで <code>offset</code> という処理を取り出し、最後に <code>(2)</code> で呼びます。呼ぶ時点では、先に取り出したものがどんな値かを考えます。</p>",
+      "<p><code>type(reading.depth).__name__</code> では、<code>reading.depth</code> から整数 30、<code>type(30)</code> から整数の型 <code>int</code>、最後の <code>.__name__</code> から文字列 <code>'int'</code> を得ます。<code>__name__</code> の前後の下線は名前の一部です。この式で <code>type</code> の後に括弧があるのは型を調べる処理を呼ぶためで、<code>__name__</code> の後まで進むと、手に入るのはすでに名前を表す文字列です。</p>",
+      "水深18の reading を使います。reading.offset を呼び出す前の状態で action に入れ、callable(action) を表示してください。次に action(3) を呼んで結果を表示します。さらに reading.depth、type(reading.depth).__name__、Reading.__name__ の順に表示してください。出力は5行で True、21、18、int、Reading です。実行前に、各行で丸括弧をどの値につけるかと、その理由を考えてみましょう。",
+      "action = reading.offset で、対象を覚えた処理を受け取れます。補正の実行は action(3) です。型の名前は type(reading.depth).__name__ で読めます。",
+      expressionRulesSetup + "\n\nprint(reading.depth)\nprint(callable(reading.offset), callable(reading.depth))\nprint(action(2))\nprint(reading.name, Reading.__name__)\nprint(type(reading.depth).__name__)\nprint(__name__)",
+      expressionRulesClass + "\n\nreading = Reading(18)\n\n# 補正の処理を action に入れてから、指定の5行を表示する",
+      expressionRulesClass + "\n\nreading = Reading(18)\naction = reading.offset\n\nprint(callable(action))\nprint(action(3))\nprint(reading.depth)\nprint(type(reading.depth).__name__)\nprint(Reading.__name__)\nassert reading.depth == 18"
     ]
   },
   {

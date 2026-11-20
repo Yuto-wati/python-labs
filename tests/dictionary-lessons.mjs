@@ -104,6 +104,8 @@ assert.ok(courseIds.indexOf("fundamentals-iteration") < courseIds.indexOf("funda
 assert.ok(courseIds.indexOf("fundamentals-function-call") < courseIds.indexOf("fundamentals-classes"));
 assert.ok(courseIds.indexOf("fundamentals-classes") < courseIds.indexOf("fundamentals-attributes"));
 assert.ok(courseIds.indexOf("fundamentals-attributes") < courseIds.indexOf("fundamentals-methods"));
+assert.ok(courseIds.indexOf("fundamentals-module-basics") < courseIds.indexOf("fundamentals-expression-rules"));
+assert.ok(courseIds.indexOf("fundamentals-expression-rules") < courseIds.indexOf("fundamentals-imports"));
 assert.ok(courseIds.indexOf("fundamentals-module-basics") < courseIds.indexOf("fundamentals-api-map"));
 assert.ok(courseIds.indexOf(3) < courseIds.indexOf("fundamentals-indexing"));
 assert.ok(courseIds.indexOf("api:matplotlib.colors.LogNorm") < courseIds.indexOf("api:matplotlib.colors.LogNorm.autoscale_None"));
@@ -223,7 +225,9 @@ function prerequisiteCard(panel, label) {
 }
 
 const floatLesson = apiLessons.find(lesson => lesson.id === "api:builtins.float");
-const [nameTerm, nameCard] = prerequisiteCard(await lessonPrerequisites(floatLesson), "__name__");
+const floatPrerequisites = await lessonPrerequisites(floatLesson);
+assert.equal(floatPrerequisites.children[0].children[0].href, "index.html?lesson=fundamentals-expression-rules");
+const [nameTerm, nameCard] = prerequisiteCard(floatPrerequisites, "__name__");
 assert.match(nameTerm.textContent, /例題 4行目/);
 assert.match(nameCard.textContent, /print\(type\(text\).__name__, type\(temperature\).__name__\)/);
 assert.match(nameCard.textContent, /丸括弧に '18\.5' が渡ります[\s\S]*型 str[\s\S]*文字列 'str'/);
@@ -247,3 +251,15 @@ assignmentContext.open = true;
 await assignmentContext.events.toggle();
 assert.match(assignmentContext.textContent, /depth に入れる値\s*3/);
 console.log("Prerequisite cards point to the exact code and explain its actual values");
+
+const expressionLesson = baseLessons.find(lesson => lesson.id === "fundamentals-expression-rules");
+env.lesson = expressionLesson;
+env.panel = new Element("section");
+run("renderDictionary(panel, lesson, index)");
+const expressionGuide = env.panel.textContent;
+assert.match(expressionGuide, /reading\.offset\(2\)[\s\S]*self は水深30[\s\S]*整数30です[\s\S]*30を呼ぼうとするため TypeError/);
+assert.match(expressionGuide, /\(2 \+ 3\) \* 4[\s\S]*\(5,\) は5を1つ入れたタプル/);
+assert.match(expressionGuide, /_Reading__depth[\s\S]*__name__ は名前を読む項目[\s\S]*__depth__ という名前を作るだけ[\s\S]*文字列 'int'/);
+const expressionOutput = Object.values(recordedValues(expressionLesson, expressionLesson.data[10])).flat()
+  .filter(([action]) => action === "出力欄に表示される文字").map(([, value]) => value);
+assert.deepEqual(expressionOutput, ["True", "21", "18", "int", "Reading"]);

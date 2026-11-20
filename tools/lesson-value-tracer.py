@@ -244,7 +244,15 @@ class TraceOutput(io.StringIO):
         self.pending = ''
 
     def write(self, fragment):
-        if self.line is not None:
+        # A nested call can return to a line without another trace event on that line.
+        # Locate the code emitting the text when the write happens.
+        frame = sys._getframe(1)
+        while frame is not None and frame.f_code.co_filename != FILENAME:
+            frame = frame.f_back
+        if frame is not None:
+            if self.line != frame.f_lineno:
+                self.finish_line()
+                self.line = frame.f_lineno
             self.pending += fragment
             if self.pending.endswith('\n'):
                 self.finish_line()
