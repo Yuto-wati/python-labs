@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
 <script src="lessons.js?v=3" defer></script><script src="fundamentals.js?v=3" defer></script><script src="expression-rules.js" defer></script><script src="object-foundations.js?v=2" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=2" defer></script>
 <script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script>
 <script src="kinaco-reference-examples.js" defer></script><script src="kinaco-reference-lab.js?v=7" defer></script>
@@ -12,7 +12,7 @@
 <script src="beginner-standard.js" defer></script><script src="beginner-platform.js" defer></script><script src="beginner-numeric.js" defer></script><script src="beginner-transforms.js" defer></script><script src="beginner-api.js" defer></script><script src="beginner-code.js" defer></script>
 <script src="dictionary.js?v=10" defer></script><script src="lesson-search.js?v=8" defer></script>
 <script src="api-practice-plans.js" defer></script><script src="api-practice-numeric.js" defer></script><script src="api-practice-standard.js" defer></script><script src="api-practice-extended.js" defer></script><script src="api-practice-arrays.js" defer></script><script src="api-practice-values.js" defer></script><script src="api-practice.js?v=2" defer></script>
-<script src="lesson-course.js?v=3" defer></script><script src="lesson-prerequisites.js?v=6" defer></script><script src="app.js?v=18" defer></script>
+<script src="lesson-course.js?v=3" defer></script><script src="lesson-prerequisites.js?v=6" defer></script><script src="error-guide.js" defer></script><script src="app.js?v=19" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
@@ -90,7 +90,32 @@
         </div>
           <div class="code-area"><pre id="lines" aria-hidden="true">1</pre><textarea id="code" autocorrect="off" aria-label="Python コード" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
         </div>
-        <div class="output" id="result-panel" role="region" aria-label="実行結果"><div class="output-head"><span>&gt;_ 出力</span><button id="clear">クリア</button></div><pre id="output" aria-live="polite"></pre><a id="download-results" hidden>検算用の成果物を保存（ZIP）</a><div id="plots"></div></div>
+        <div class="output" id="result-panel" role="region" aria-label="実行結果">
+          <div class="output-head"><span>&gt;_ 出力</span><button id="clear">クリア</button></div>
+          <section id="execution-error" aria-labelledby="execution-error-title" hidden>
+            <h3 id="execution-error-title">エラーの説明</h3>
+            <p id="execution-error-context" hidden></p>
+            <p id="execution-error-reason" role="alert"></p>
+            <div id="execution-error-location" hidden>
+              <p id="execution-error-place"></p>
+              <pre id="execution-error-code" hidden></pre>
+              <button id="execution-error-jump" class="secondary" type="button" hidden>該当行をコードで開く</button>
+            </div>
+            <h4>直し方・確認すること</h4>
+            <p id="execution-error-next"></p>
+            <details id="execution-error-example" open hidden>
+              <summary>書き方の例</summary>
+              <pre id="execution-error-example-code"></pre>
+            </details>
+            <details id="execution-error-original">
+              <summary>元のエラーメッセージ</summary>
+              <pre id="execution-error-raw"></pre>
+            </details>
+          </section>
+          <pre id="output" aria-live="polite"></pre>
+          <a id="download-results" hidden>検算用の成果物を保存（ZIP）</a>
+          <div id="plots"></div>
+        </div>
       </section>
     </div>
     <footer><button id="previous" class="secondary">前のレッスン</button><div><button id="complete" class="secondary"></button><button id="next" class="primary">次のレッスン</button></div></footer>

@@ -2,6 +2,7 @@ const runtimeURL = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
 let runtime;
 let loaded;
 let inputPaths = [];
+const pythonSourceFiles = {code: "main.py", fixture: "教材の準備.py", checks: "判定ケース.py"};
 
 function copyInputFiles(files) {
   const fs = runtime.FS;
@@ -24,6 +25,50 @@ function copyInputFiles(files) {
 async function initialize() {
   importScripts(runtimeURL + "pyodide.js");
   return loadPyodide({indexURL: runtimeURL, env: {MPLBACKEND: "Agg"}});
+}
+
+function readPythonFailure(error) {
+  if (error?.name !== "PythonError") return;
+  // Pyodide saves the exception when it crosses into JavaScript.
+  try {
+    return JSON.parse(runtime.runPython(String.raw`
+import sys as _error_sys
+import json as _error_json
+
+def _python_lab_error_details():
+    saved = _error_sys.last_exc
+    files = {"main.py": "code", "教材の準備.py": "fixture", "判定ケース.py": "checks"}
+    info = {"type": type(saved).__name__, "message": str(saved)[:1600]}
+    locations = {}
+    frame = saved.__traceback__
+    while frame:
+        source = files.get(frame.tb_frame.f_code.co_filename)
+        if source:
+            locations[source] = frame.tb_lineno
+        frame = frame.tb_next
+    # A SyntaxError raised by a library can point to data or dynamically compiled code.
+    if isinstance(saved, SyntaxError):
+        source = files.get(saved.filename)
+        if source and saved.lineno:
+            locations[source] = saved.lineno
+        info["message"] = saved.msg[:1600]
+    for source in ("code", "checks", "fixture"):
+        if source in locations:
+            info.update(source=source, line=locations[source])
+            break
+    if isinstance(saved, (NameError, AttributeError, ImportError)) and isinstance(saved.name, str):
+        info["name"] = saved.name[:200]
+    if isinstance(saved, OSError) and isinstance(saved.filename, str):
+        info["filename"] = saved.filename[:400]
+    if isinstance(saved, _error_json.JSONDecodeError):
+        info.update(dataLine=saved.lineno, dataColumn=saved.colno)
+    return _error_json.dumps(info, ensure_ascii=False)
+
+_python_lab_error_details()
+`));
+  } catch {
+    return error.type ? {type: error.type} : undefined;
+  }
 }
 
 function sendArtifacts() {
@@ -63,21 +108,24 @@ self.onmessage = async ({data}) => {
   let scope;
   let workdir;
   let originalDirectory;
-  let checking = false;
+  let phase = "runtime";
   try {
     loaded ??= initialize();
     try {
       runtime = await loaded;
     } catch (error) {
       loaded = null;
-      throw new Error("Python の読み込みに失敗しました。ネットワーク接続を確認して再実行してください。", {cause: error});
+      throw error;
     }
+    phase = "files";
     copyInputFiles(data.files);
     runtime.setStdout({batched: text => postMessage({type: "stdout", text})});
     runtime.setStderr({batched: text => postMessage({type: "stderr", text})});
+    phase = "packages";
     for (const source of [data.fixture, data.code, data.checks].filter(Boolean)) {
       await runtime.loadPackagesFromImports(source, {messageCallback() {}});
     }
+    phase = "runtime";
     scope = runtime.toPy({__name__: "__main__"});
     if (data.isolated) {
       originalDirectory = runtime.FS.cwd();
@@ -92,13 +140,17 @@ if "_python_lab_matplotlib" in globals() or "matplotlib" in _sys.modules:
     _mpl.use("Agg")
 `, {globals: scope});
     postMessage({type: "ready"});
-    if (data.fixture) runtime.runPython(data.fixture, {globals: scope});
-    await runtime.runPythonAsync(data.code, {globals: scope});
-    if (data.checks) {
-      checking = true;
-      await runtime.runPythonAsync(data.checks, {globals: scope, filename: "判定ケース.py"});
-      checking = false;
+    if (data.fixture) {
+      phase = "fixture";
+      runtime.runPython(data.fixture, {globals: scope, filename: pythonSourceFiles.fixture});
     }
+    phase = "code";
+    await runtime.runPythonAsync(data.code, {globals: scope, filename: pythonSourceFiles.code});
+    if (data.checks) {
+      phase = "checks";
+      await runtime.runPythonAsync(data.checks, {globals: scope, filename: pythonSourceFiles.checks});
+    }
+    phase = "result";
     const plots = runtime.runPython(`
 import sys
 def _collect():
@@ -131,10 +183,11 @@ _collect()
     }
     postMessage({type: "done"});
   } catch (error) {
+    const python = readPythonFailure(error);
     try {
       runtime?.runPython('import sys\nif "matplotlib.pyplot" in sys.modules: sys.modules["matplotlib.pyplot"].close("all")');
     } catch {}
-    postMessage({type: "error", text: checking ? "判定ケースで失敗しました。末尾のエラーを確認してください。\n" + error.message : error.message});
+    postMessage({type: "error", phase, python, text: error?.message || String(error)});
   } finally {
     scope?.destroy();
     if (workdir) {

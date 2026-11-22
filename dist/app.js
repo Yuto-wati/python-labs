@@ -388,7 +388,10 @@ function renderNav() {
 
 function clearOutput(message = "実行すると、ここに結果が表示されます。") {
   output.textContent = message;
-  output.classList.remove("error");
+  $("execution-error").hidden = true;
+  $("execution-error-reason").textContent = "";
+  $("execution-error-raw").textContent = "";
+  $("execution-error-jump").onclick = null;
   $("plots").replaceChildren();
   if (artifactUrl) URL.revokeObjectURL(artifactUrl);
   artifactUrl = undefined;
@@ -509,22 +512,65 @@ function select(index, scroll = true) {
   showPane("lesson", {reset: scroll});
 }
 
-function finish(message, failed = false) {
+function finish(message) {
   clearTimeout(timer);
   if (active?.lesson === selected && message) {
     if (output.textContent === "実行中…" || output.textContent.startsWith("Python を準備")) output.textContent = "";
     output.textContent += (output.textContent ? "\n" : "") + message;
-    output.classList.toggle("error", failed);
   }
   active = null;
   setRunLabel(false);
 }
 
+function finishError(text, problem) {
+  if (active?.lesson === selected) {
+    const source = active.source;
+    const guide = explainExecutionError(problem, source);
+    if (output.textContent === "実行中…" || output.textContent.startsWith("Python を準備")) output.textContent = "";
+    const panel = $("execution-error");
+    const context = $("execution-error-context");
+    context.textContent = [guide.phase, guide.type].filter(Boolean).join(" · ");
+    context.hidden = !context.textContent;
+    $("execution-error-location").hidden = !guide.location;
+    $("execution-error-place").textContent = guide.location ?? "";
+    $("execution-error-code").hidden = guide.code === undefined;
+    $("execution-error-code").textContent = guide.code ?? "";
+    $("execution-error-next").textContent = guide.next;
+    $("execution-error-example").hidden = !guide.example;
+    $("execution-error-example").open = true;
+    $("execution-error-example-code").textContent = guide.example ?? "";
+    $("execution-error-original").open = false;
+    $("execution-error-raw").textContent = text;
+    const jump = $("execution-error-jump");
+    jump.hidden = !guide.line || code.value !== source;
+    jump.textContent = "該当行をコードで開く";
+    jump.onclick = () => {
+      if (code.value !== source) {
+        jump.textContent = "コードが変わりました。もう一度実行してください";
+        return;
+      }
+      const start = source.split("\n").slice(0, guide.line - 1).reduce((sum, line) => sum + line.length + 1, 0);
+      showPane("code", {reveal: true});
+      code.focus({preventScroll: true});
+      code.setSelectionRange(start, start + guide.code.length);
+      if (!state.wrap) {
+        const spacing = parseFloat(getComputedStyle(code).lineHeight);
+        code.scrollTop = Math.max(0, (guide.line - 1) * spacing - code.clientHeight / 2);
+        $("lines").scrollTop = code.scrollTop;
+      }
+    };
+    panel.hidden = false;
+    $("execution-error-reason").textContent = guide.reason;
+  }
+  finish();
+}
+
 function startWorker() {
-  const instance = new Worker("python-worker.js?v=5");
+  const instance = new Worker("python-worker.js?v=6");
   instance.onmessage = ({data}) => {
     if (worker !== instance || !active) return;
     if (data.type === "ready") {
+      active.ready = true;
       if (active.lesson === selected) output.textContent = "実行中…";
       return;
     }
@@ -548,7 +594,7 @@ function startWorker() {
       return;
     }
     if (data.type === "error") {
-      finish(data.text, true);
+      finishError(data.text, data);
       return;
     }
     if (active.lesson !== selected) return;
@@ -569,11 +615,11 @@ function startWorker() {
       output.scrollTop = output.scrollHeight;
     }
   };
-  instance.onerror = () => {
+  instance.onerror = event => {
     if (worker !== instance) return;
     instance.terminate();
     worker = null;
-    finish("Python の実行環境を起動できませんでした。ページを再読み込みしてお試しください。", true);
+    finishError(event.message || "Python の実行環境を起動できませんでした。", {phase: "runtime"});
   };
   return instance;
 }
@@ -586,8 +632,8 @@ async function execute(check = false) {
     return;
   }
   const lesson = lessons[selected];
-  const execution = {lesson: selected, check, mode: lesson.training ? practiceState(lesson).mode : null};
   const source = code.value;
+  const execution = {lesson: selected, check, source, mode: lesson.training ? practiceState(lesson).mode : null};
   const fixture = lesson.fixture;
   const selectedFiles = [...fileInput.files];
   active = execution;
@@ -597,11 +643,13 @@ async function execute(check = false) {
     code.blur();
     showPane("result", {reveal: true});
   }
+  let phase = "files";
   try {
     const files = selectedFiles.length
       ? await Promise.all(selectedFiles.map(async file => ({name:file.name, bytes:await file.arrayBuffer()})))
       : [];
     if (active !== execution) return;
+    phase = "runtime";
     worker ??= startWorker();
     worker.postMessage({
       code: source, fixture, files, isolated: Boolean(lesson.training || lesson.reference || lesson.apiLesson),
@@ -611,10 +659,10 @@ async function execute(check = false) {
     timer = setTimeout(() => {
       worker?.terminate();
       worker = null;
-      finish("実行がタイムアウトしました。もう一度お試しください。", true);
+      finishError("実行がタイムアウトしました。", {phase: "timeout", ready: execution.ready});
     }, 90000);
-  } catch {
-    if (active === execution) finish("Python の実行環境を起動できないか、選択ファイルを読み込めませんでした。", true);
+  } catch (error) {
+    if (active === execution) finishError(error?.message || String(error), {phase});
   }
 }
 run.onclick = () => execute();

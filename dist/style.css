@@ -266,6 +266,17 @@ button{-webkit-tap-highlight-color:transparent}
 .dictionary-value-type{margin-top:8px}
 .dictionary-value-type .dictionary-code{margin:6px 0;padding:6px 8px;background:#f3effa}
 #inline-api .dictionary-table .dictionary-value-type p,.dictionary-value-type p{margin:6px 0}
+#execution-error{margin:12px;padding:12px;border:1px solid #926379;border-left:4px solid #eea0b4;border-radius:8px;background:#302437;color:#fff0f4;overflow-wrap:anywhere}
+#execution-error h3,#execution-error h4{margin:0 0 6px;font-size:1rem}
+#execution-error p{margin:6px 0 10px;font-size:.92rem;line-height:1.65}
+#execution-error-context{color:#f2c5d3;font-size:.84rem}
+#execution-error-location{margin-bottom:12px}
+#execution-error-location p{font-weight:700;margin-bottom:4px}
+#execution-error pre{margin:6px 0;padding:7px 8px;background:#23182b;color:#fbe8f0;border-radius:5px;font:.83rem/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#execution-error summary{cursor:pointer;align-content:center;min-height:44px;color:#ffd6e3;font-size:.9rem;font-weight:700}
+#execution-error-original pre{max-height:240px;overflow:auto}
+#execution-error-jump{margin-top:5px;min-height:44px}
+#output:empty{display:none}
 @media(max-width:600px){
   #inline-api{padding:12px}
   .dictionary-table,.dictionary-table tbody,.dictionary-table tbody th,.dictionary-table tbody td{display:block}
