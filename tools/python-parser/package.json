@@ -1,0 +1,11 @@
+{
+  "name": "python-lab-parser",
+  "private": true,
+  "scripts": {
+    "build": "esbuild index.js --bundle --format=iife --global-name=pythonGrammar --minify --outfile=../../dist/python-grammar.js"
+  },
+  "devDependencies": {
+    "@lezer/python": "1.1.19",
+    "esbuild": "0.28.2"
+  }
+}

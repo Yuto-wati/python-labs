@@ -81,6 +81,7 @@ let active = null;
 let timer;
 let artifactUrl;
 const code = $("code");
+const pythonEditor = createPythonEditor(code, $("code-paint"), $("code-suggestions"), $("suggest-code"));
 const output = $("output");
 const run = $("run");
 const fileInput = $("tutorial-upload");
@@ -104,6 +105,7 @@ let lessonCourse = buildLessonCourse(lessons.slice(0, baseLessonCount));
 function prepareLessonSearch() {
   loadedSearch ??= loadLessonIndex().then(result => {
     searchIndex = result;
+    pythonEditor.loadCatalog(result.entries);
     lessonCourse = buildLessonCourse(lessons.slice(0, baseLessonCount), result.entries);
     renderNav();
     renderLessonNotes(lessons[selected]);
@@ -403,6 +405,7 @@ function setCode(value) {
   code.value = value;
   code.scrollTop = 0;
   code.scrollLeft = 0;
+  pythonEditor.reset(lessons[selected].fixture);
   updateLines();
 }
 
@@ -558,6 +561,7 @@ function finishError(text, problem) {
         code.scrollTop = Math.max(0, (guide.line - 1) * spacing - code.clientHeight / 2);
         $("lines").scrollTop = code.scrollTop;
       }
+      pythonEditor.syncScroll();
     };
     panel.hidden = false;
     $("execution-error-reason").textContent = guide.reason;
@@ -746,6 +750,7 @@ function renderWrap() {
   code.wrap = enabled ? "soft" : "off";
   $("code-panel").classList.toggle("wrap-code", enabled);
   $("wrap-code").setAttribute("aria-pressed", String(enabled));
+  pythonEditor.syncScroll();
 }
 
 $("wrap-code").onclick = () => {
