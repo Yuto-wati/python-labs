@@ -1,0 +1,191 @@
+const grammarOverview = {
+  title: "Python文法の見取り図",
+  rule: "まず「どんな仕事を指示する文か」を見分けます。次に、その仕事に使う値を式から求めます。文には、if のように字下げした複数の行を含むものもあります。",
+  diagram: [
+    ["文を見分ける", "名前 = 式 は代入の文です。右で得た値に、左の名前を付けます。"],
+    ["必要な式を読む", "count = 2 + 3 では、右の式を計算して 5 を得ます。"],
+    ["文の仕事をする", "count が整数 5 を指すようにします。次の行で count と書くと 5 を使えます。"]
+  ],
+  rows: [
+    ["count = 2 + 3", "代入の文です。まず 2 + 3 から 5 を得て、count という名前を結びます。"],
+    ["print(count)", "呼び出しを1行に書きました。count の値である 5 を print に渡すと、出力欄に 5 が出ます。"],
+    ["if count > 3:\n    print('多い')", "条件で進む文です。5 > 3 が True なので、字下げした行を実行し、「多い」を表示します。"],
+    ["for word in ['海', '湾']:\n    print(word)", "繰り返す文です。word を '海'、次に '湾' に結び、それぞれについて字下げした行を実行します。"],
+    ["def double(n):\n    return n * 2", "後で使う処理を定義する文です。double(5) と呼んだときに、n が 5 になり、10 が呼び出した場所に戻ります。"]
+  ],
+  check: ["count が 5 のとき、next_count = count + 1 の行を実行すると、画面に何が出て、どの名前が何を指しますか？", "この行からの表示はありません。右の count + 1 が 6 になり、next_count は 6、count は引き続き 5 を指します。"]
+};
+
+const grammarExpressions = {
+  title: "式の形から、次に何をするかを決める",
+  rule: "式は値を得るための部品です。式の後ろに .名前、(入力)、[指定] が続くと、手前で得た値を使う操作が一つ増えます。",
+  diagram: [
+    ["式", "最初の値を求めます。名前なら、その名前が指す値を取り出します。"],
+    [".名前", "直前の値から、ドットの右に書いた名前を選びます。"],
+    ["(入力)", "直前に得た値を呼びます。括弧に書いた式を評価し、得た値を渡します。"],
+    ["[指定]", "直前に得た値の中から、位置の番号や、辞書で使う手掛かり（キー）で中身を選びます。"]
+  ],
+  rows: [
+    ["text.split", "text が文字列を指しているとき、その文字列用の split の処理を取り出します。分ける処理を呼ぶには、続けて丸括弧を書きます。"],
+    ["text.split(',')", "取り出した split に文字列 ',' を渡します。text が '海,湾' なら、カンマで分けたリスト ['海', '湾'] が返ります。"],
+    ["len('海')", "len が指す処理を取り出し、'海' を渡して呼びます。文字が1個あるので 1 が返ります。"],
+    ["type('海').__name__", "type に '海' を渡すと、文字列の型である str が得られます。.__name__ で、その型の名前を表す文字列 'str' を読みます。前後の下線は名前の一部です。"],
+    ["(2 + 3) * 4", "ここでは式が始まるところに ( があります。中を先に一まとまりとして計算し、5 に 4 を掛けて 20 を得ます。"],
+    ["(5)   (5,)   ()", "(5) は式をまとめた整数 5 です。(5,) はカンマがあるため、5 を一つ持つタプルです。() は空のタプルです。"],
+    ["def double(n):", "def で始まる行の括弧は、処理を定義する形の一部です。後で呼ばれたときに値を受け取る名前 n を書きます。"]
+  ],
+  check: ["text が '海,湾' を指しています。choice = text.split(',')[0] で、choice は何を指しますか？", "text を読み、.split で処理を選び、(',') で呼ぶと ['海', '湾'] です。最後の [0] は位置0の '海' を選ぶので、choice は文字列 '海' を指します。"]
+};
+
+const grammarConceptsByLesson = {
+  execution: "overview",
+  names: "values",
+  numbers: "values",
+  strings: "expressions",
+  sequences: "collections",
+  mapping: "collections",
+  indexing: "collections",
+  references: "values",
+  conditions: "blocks",
+  iteration: "blocks",
+  comprehensions: "blocks",
+  functions: "calls",
+  "function-call": "calls",
+  sorting: "calls",
+  objects: "objects",
+  classes: "objects",
+  attributes: "expressions",
+  methods: "objects",
+  exceptions: "blocks",
+  imports: "modules",
+  "module-basics": "modules",
+  "expression-rules": "expressions",
+  "api-map": "objects",
+  files: "blocks",
+  contexts: "blocks"
+};
+
+const grammarRoadmap = [
+  ["文の構造", [
+    ["条件と繰り返し", "コロンと字下げで一緒に動く範囲を読む", "conditions"],
+    ["処理を定義して呼ぶ", "受け取る名前と、実際に渡す値を対応させる", "functions"]
+  ]],
+  ["式の構造", [
+    ["記号の読み方", "ドット・丸括弧・角括弧の位置を見る", "strings"],
+    ["名前・値・型", "3 が数か文字かで、できる操作が変わる", "names"]
+  ]],
+  ["値と道具の構造", [
+    ["値をまとめる", "位置・キー・有無のどれを知りたいかで選ぶ", "sequences"],
+    ["オブジェクトとクラス", "一つの値、値の種類、その値から取り出せるもの", "objects"],
+    ["モジュール", "別の場所にある道具を使える名前にする", "module-basics"]
+  ]]
+];
+
+const grammarExpressionParts = [
+  ["text", "最初の値を確かめる", "文字列 '海,湾' が得られます。下の続きはこの文字列に対して読みます。"],
+  [".split", "名前で処理を選ぶ", "文字列が持つ、文字を区切る処理が取り出されます。どの文字列を使うかは、先ほどの '海,湾' で決まっています。"],
+  ["(',')", "選んだ処理を呼ぶ", "文字列 ',' を区切りとして渡します。呼び出した結果はリスト ['海', '湾'] です。"],
+  ["[1]", "返ってきた値から中身を選ぶ", "リストの位置は左から 0、1 と数えます。位置1の値は文字列 '湾' です。"]
+];
+
+function grammarConceptSearchWords(id) {
+  return id === "fundamentals-execution" ? "文法の見取り図 文法の全体像 文型" :
+    id === "fundamentals-strings" ? "式 ドット 丸括弧 角括弧 記号" : "";
+}
+
+function grammarLessonLink(label, id) {
+  const link = dictionaryElement("a", label);
+  link.href = "index.html?lesson=fundamentals-" + id;
+  return link;
+}
+
+function grammarMap() {
+  const map = dictionaryElement("nav", undefined, "grammar-map");
+  map.setAttribute("aria-label", "文法の見取り図からレッスンを選ぶ");
+  map.append(dictionaryElement("h4", "知りたいところから読む"));
+  const branches = dictionaryElement("div", undefined, "grammar-map-branches");
+  for (const [title, lessons] of grammarRoadmap) {
+    const branch = dictionaryElement("div", undefined, "grammar-map-branch");
+    branch.append(dictionaryElement("h5", title));
+    const list = dictionaryElement("ul");
+    for (const [label, meaning, id] of lessons) {
+      const item = dictionaryElement("li");
+      item.append(grammarLessonLink(label, id), dictionaryElement("span", meaning));
+      list.append(item);
+    }
+    branch.append(list);
+    branches.append(branch);
+  }
+  map.append(branches);
+  return map;
+}
+
+function grammarFigure(concept) {
+  const figure = dictionaryElement("figure", undefined, "grammar-diagram");
+  figure.append(dictionaryElement("figcaption", concept.diagramQuestion ?? "文法の形を図で読む"));
+  const boxes = dictionaryElement(concept.diagramQuestion ? "ul" : "ol");
+  for (const [title, explanation] of concept.diagram) {
+    const box = dictionaryElement("li");
+    box.append(dictionaryElement("strong", title), dictionaryElement("span", explanation));
+    boxes.append(box);
+  }
+  figure.append(boxes);
+  return figure;
+}
+
+function grammarExpressionDemo() {
+  const demo = dictionaryElement("section", undefined, "grammar-demo");
+  const heading = dictionaryElement("h4", "記号を一つずつたどる");
+  const group = dictionaryElement("div", undefined, "grammar-demo-steps");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "text.split(',')[1] を構成する部品");
+  const result = dictionaryElement("p", undefined, "grammar-demo-result");
+  result.setAttribute("aria-live", "polite");
+  const buttons = grammarExpressionParts.map(([part]) => {
+    const button = dictionaryElement("button");
+    button.type = "button";
+    button.append(dictionaryElement("code", part));
+    return button;
+  });
+  function selectPart(index) {
+    buttons.forEach((button, position) => button.setAttribute("aria-pressed", String(position === index)));
+    const [, operation, explanation] = grammarExpressionParts[index];
+    const code = grammarExpressionParts.slice(0, index + 1).map(([part]) => part).join("");
+    result.replaceChildren(dictionaryElement("strong", operation), dictionaryElement("code", code),
+      dictionaryElement("span", explanation));
+  }
+  buttons.forEach((button, index) => button.addEventListener("click", () => selectPart(index)));
+  group.append(...buttons);
+  selectPart(0);
+  demo.append(heading, dictionaryElement("p", "text = '海,湾' を出発点にします。左から順に部品を押すと、そこまでの式で得られる値を確かめられます。"),
+    group, result);
+  return demo;
+}
+
+function renderGrammarConcept(panel, lessonId) {
+  panel.replaceChildren();
+  const key = typeof lessonId === "string" && lessonId.startsWith("fundamentals-")
+    ? grammarConceptsByLesson[lessonId.slice("fundamentals-".length)] : undefined;
+  const concept = key === "overview" ? grammarOverview : key === "expressions" ? grammarExpressions :
+    grammarConceptsValues[key] ?? grammarConceptsBlocks[key];
+  panel.hidden = !concept;
+  if (!concept) return;
+  panel.append(dictionaryElement("h3", concept.title), dictionaryElement("p", concept.rule, "grammar-rule"),
+    grammarFigure(concept));
+  if (key === "overview") panel.append(grammarMap());
+  if (key === "expressions") panel.append(grammarExpressionDemo());
+  const examples = dictionaryDetails(key === "overview" ? "よく出る文の形を見比べる" : "同じルールを短いコードで見比べる");
+  examples.open = key === "overview";
+  if (concept.setup) examples.append(dictionaryElement("p", "下の例で共通して使う準備"), dictionaryCode(concept.setup));
+  examples.append(dictionaryTerms(concept.rows, ["書くコード", "ルールを当てはめると"]));
+  panel.append(examples, dictionaryElement("p", concept.check[0], "grammar-question"));
+  const answer = dictionaryDetails("予想した答えを確かめる");
+  answer.append(dictionaryElement("p", concept.check[1]));
+  panel.append(answer);
+  if (key !== "overview") {
+    const back = dictionaryElement("p", undefined, "grammar-back");
+    back.append(grammarLessonLink("文法の見取り図に戻る", "execution"));
+    if (lessonId === "fundamentals-strings") back.append(grammarLessonLink("ドット・丸括弧・下線をさらに読む", "expression-rules"));
+    panel.append(back);
+  }
+}

@@ -94,7 +94,7 @@ const chapterSearchEntries = lessons.slice(0, baseLessonCount).map(({id, group, 
     : /KINACO|入力・配列・格子|計算・描画・保存/.test(group + " " + data[0]) ? "KINACO"
     : "Python";
   const kind = processing ? "practice" : /^fundamentals-/.test(id) || group === "基礎の到達確認" ? "basic" : "exercise";
-  return searchEntry(data[0], group, words + " " + library + " " + lessonKinds[kind], {id, library, kind, processing});
+  return searchEntry(data[0], group, [words, library, lessonKinds[kind], grammarConceptSearchWords(id)].join(" "), {id, library, kind, processing});
 });
 let loadedSearch;
 let searchIndex;
@@ -476,6 +476,7 @@ function select(index, scroll = true) {
   $("mobile-title").textContent = title;
   $("subtitle").textContent = subtitle;
   $("objective").textContent = objective;
+  renderGrammarConcept($("grammar-concept"), lesson.id);
   if (!lesson.apiLesson) $("explanation").innerHTML = [first, second].filter(Boolean).map(text => `<div class="lesson-intro">${text}</div>`).join("");
   $("exercise").textContent = exercise;
   $("practice-text").textContent = exercise;
