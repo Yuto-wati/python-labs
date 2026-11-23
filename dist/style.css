@@ -212,10 +212,10 @@ button{-webkit-tap-highlight-color:transparent}
 #lesson-prerequisites>.dictionary-fold:first-child{border-top:0;margin-top:0}
 #lesson-prerequisites summary{padding:5px 0;line-height:1.45}
 .prerequisite-list{margin:0;padding:3px 0 5px}
-.prerequisite-list dt{display:flex;align-items:baseline;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;padding-top:9px;border-top:1px solid #eee7f5}
-.prerequisite-list dt code{font-size:.9375rem;overflow-wrap:anywhere;max-width:100%}
+.prerequisite-list>dt{display:flex;align-items:baseline;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;padding-top:9px;border-top:1px solid #eee7f5}
+.prerequisite-list>dt code{font-size:.9375rem;overflow-wrap:anywhere;max-width:100%}
 .prerequisite-location{font-size:.8125rem;color:#615a73}
-.prerequisite-list dd{margin:0 0 9px}
+.prerequisite-list>dd{margin:0 0 9px}
 .prerequisite-list dd p{font-size:1rem;line-height:1.7;margin:5px 0;overflow-wrap:anywhere}
 .prerequisite-list .dictionary-code{margin:5px 0;padding:5px 8px}
 .prerequisite-list dd .dictionary-fold{margin:4px 0 9px;border-top:0;padding-top:0}
@@ -266,6 +266,9 @@ button{-webkit-tap-highlight-color:transparent}
 .dictionary-value-flow{margin:0;padding-inline-start:1.35rem}
 .dictionary-values p+.dictionary-value-trace{margin-top:8px}
 .dictionary-value-flow li+li{margin-top:6px}
+.dictionary-file-steps{margin:8px 0;overflow-wrap:anywhere;line-height:1.65}
+.dictionary-file-steps dt{color:#443264;font-weight:700}
+.dictionary-file-steps dd{margin:0 0 8px}
 .dictionary-value-flow .dictionary-code{display:table;margin-top:2px;padding:2px 7px;background:#f3effa}
 .dictionary-value-type{margin-top:8px}
 .dictionary-value-type .dictionary-code{margin:6px 0;padding:6px 8px;background:#f3effa}

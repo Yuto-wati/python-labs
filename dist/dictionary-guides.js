@@ -127,15 +127,15 @@ explainApi("builtins.sum builtins.min builtins.max",
   "a = [-4, 2, 3]\nprint(sum(a), min(a), max(a, key=abs))\nprint(max([], default=None))", "1 -4 -4、None。");
 
 explainApi("pathlib.Path.open builtins.open",
-  "ファイルを読み書きできるオブジェクトとして開きます。Path のメソッドはパスを指す変数から呼び、組み込みの open はパスを引数に渡します。",
-  [["file", "組み込みの open の第1引数。パスなどを渡します。Path.open の場合は既に Path が場所を持っています。"],
-   ["mode", "開く目的。既定は 'r'。基本文字 r/w/x/a のいずれかに必要な記号を加えます。"],
+  "指定した場所のファイルを開き、そのファイルを操作するための値を返します。path.open(...) は path が指す場所を使います。open('demo_summary.txt', ...) と書く場合は、丸括弧の最初に場所を渡します。",
+  [["file", "組み込みの open に渡す場所です。たとえば 'demo_summary.txt' は、今の作業フォルダ内のファイル名です。path.open(...) では、場所はすでに path に入っています。"],
+   ["mode", "何をするために開くかの指定です。'r' は読むため、'w' は書くために開きます。'w' で開くと、ファイルがなければ作り、あれば開いた時点で中身を空にします。省略時は 'r' です。"],
    ["buffering", "データをまとめて読み書きする設定。-1は既定。0はバイナリ専用。"],
-   ["encoding", "テキストとバイトの変換方式。共有する日本語ファイルには 'utf-8' を明示できます。"],
+   ["encoding", "文字と、ファイルに保存される数字の並び（バイト列）を変換するための指定です。encoding='utf-8' は日本語を含む文字を扱える変換方法を選びます。読み戻すときも、書いたときと同じ文字コードを指定します。"],
    ["errors", "文字変換で問題が起きたときの扱い。通常は既定のままにします。"],
    ["newline", "改行の変換方法。CSVを csv モジュールで扱うときは '' を渡します。"],
    ["closefd / opener", "組み込みの open 固有。ファイル記述子の所有や、低レベルで開く関数を指定する上級用です。"]],
-  "テキストモードでは str、バイナリモードでは bytes を読み書きできるファイルオブジェクトです。with を出ると自動で閉じます。",
+  "文字として開いた場合は、開いたファイルを操作する値（型の名前は TextIOWrapper）が返ります。with ... as file なら、その値を file という名前で使えます。書き込み用で開いた場合は file.write('水温') と書けます。読み取り用で開いた場合は file.read() が中身を文字列として返します。with の範囲を出ると、開いたファイルは自動で閉じます。'rb' などで開くと、文字に変換せずバイト列を扱う値が返ります。",
   ["r：読む。存在しなければ FileNotFoundError。", "w：書く。既存内容は開いた時点で空になります。", "x：新規作成。既に存在すると FileExistsError。", "a：末尾へ追加。存在しなければ作ります。", "t：文字を扱う既定。b：生のバイトを扱い、encoding を使いません。", "+：読取りと書込みを両方許可。r+ は既存内容を残し、w+ は内容を消し、a+ の書込みは末尾です。"],
   "from pathlib import Path\npath = Path('dictionary_demo.txt')\nwith path.open('w', encoding='utf-8') as file:\n    file.write('水温')\nwith path.open('rb') as file:\n    raw = file.read()\nprint(type(raw).__name__, raw.decode('utf-8'))", "bytes 水温。テキストとバイトの違いを確認できます。");
 

@@ -158,6 +158,76 @@ function dictionaryValueFlow(events, source, seen = new Set()) {
   return section;
 }
 
+const fileOpeningModes = {
+  r: "読み取り用で開きます。ファイルが存在しなければ FileNotFoundError が起きます。",
+  w: "書き込み用で開きます。ファイルがなければ作り、すでにあれば開いた時点で中身を空にします。",
+  x: "新しいファイルを作って書き込み用で開きます。同じ場所にファイルがあれば FileExistsError が起きます。",
+  a: "今ある中身を残して、末尾に追記するために開きます。ファイルがなければ作ります。"
+};
+
+function fileOpeningLine(code) {
+  const parts = code.trim().match(/^(?:(with)\s+|(\w+)\s*=\s*)?((?:\w+\.)?open)\s*\((?:[^()'"#]|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")*\)(?:\s+as\s+(\w+))?\s*(:)?\s*(?:#[^\n]*)?$/);
+  if (parts && Boolean(parts[1]) === Boolean(parts[5]) && (!parts[4] || parts[1])) return parts;
+}
+
+function fileOpeningSteps(code, events) {
+  const expression = fileOpeningLine(code);
+  if (!expression) return;
+  const [, withBlock, target, callable, alias] = expression;
+  const call = callable + "()";
+  const resultLabel = call + " が呼び出した場所に返す値";
+  const results = events.filter(([label]) => label === resultLabel);
+  if (results.length !== 1) return;
+  const textFile = results[0][1] === "TextIOWrapper 型の値";
+  if (!textFile && !/^(?:BufferedReader|BufferedWriter|BufferedRandom|FileIO) 型の値$/.test(results[0][1])) return;
+  const actual = new Map(events);
+  const receiver = actual.get(call + " を使う相手（ドットの左）");
+  const builtIn = callable === "open";
+  const position = n => actual.get(call + " に左から" + n + "番目に渡す値");
+  const keyword = name => actual.get(call + " の " + name + " に渡す値");
+  if (!builtIn && !receiver?.startsWith("ファイルの場所 ")) return;
+  const path = builtIn ? keyword("file") ?? position(1) : receiver.slice("ファイルの場所 ".length);
+  const specifiedMode = keyword("mode") ?? position(builtIn ? 2 : 1);
+  const mode = (specifiedMode ?? "'r'").match(/^(['"])([rwaxbt+]+)\1$/)?.[2];
+  const base = mode && Array.from(mode).find(letter => Object.hasOwn(fileOpeningModes, letter));
+  if (!path || !base || (builtIn && !/^(?:['"]|ファイルの場所 )/.test(path))) return;
+  const otherArguments = ["buffering", "errors", "newline", "closefd", "opener"];
+  if (position(builtIn ? 3 : 2) || position(builtIn ? 5 : 4) || otherArguments.some(name => keyword(name) !== undefined)) return;
+  const encoding = keyword("encoding") ?? position(builtIn ? 4 : 3);
+  const modeLabel = specifiedMode === undefined ? "mode を省略 → 'r'" : "mode に渡す値 → " + specifiedMode;
+  let modeMeaning = "mode は「何をするために開くか」の指定です。" + fileOpeningModes[base];
+  if (mode.includes("+")) modeMeaning += "この指定では、開いた後に読み書きの両方ができます。";
+  if (mode.includes("b")) modeMeaning += "b は、文字に変換せず、ファイル内の数字の並び（バイト列）を扱う指定です。";
+  const steps = [
+    ["開く場所", builtIn ? "open に渡した " + path.replace(/^ファイルの場所 /, "") + " のファイルを開きます。" :
+      callable.split(".")[0] + " が指す " + path + " のファイルを開きます。"],
+    [modeLabel, modeMeaning]
+  ];
+  if (textFile) steps.push(encoding && encoding !== "None" ?
+    ["encoding に渡す値 → " + encoding, "encoding は、文字とファイル内の数字の並び（バイト列）を変換するときの約束です。ここでは " + encoding + " の約束で変換します。" +
+      (encoding === "'utf-8'" || encoding === '"utf-8"' ? "UTF-8 は日本語を含む文字を扱えます。" : "")] :
+    ["encoding の既定値", "文字とバイト列の変換には、実行環境の既定の文字コードを使います。"]);
+  const fileValue = textFile ?
+    "開いたファイルを文字として操作するための値が返ります。この値の型（種類）の名前が TextIOWrapper です。" :
+    "開いたファイルをバイト列として操作するための値が返ります。";
+  steps.push(["開いた結果", fileValue +
+    (target ? "この値を " + target + " に入れます。" : "")]);
+  const binding = [];
+  if (alias) binding.push(["as " + alias, "今開いたファイルを " + alias +
+    " という名前で使えるようにします。コロンの次から、字下げされている行で使います。"]);
+  if (withBlock) binding.push(["with の範囲を出ると", "字下げされた範囲を出ると、ファイルは自動で閉じます。" +
+    (base !== "r" || mode.includes("+") ? "閉じるとき、残っている書き込みもファイルに反映されます。" : "")]);
+  return {steps, binding};
+}
+
+function dictionaryFileSteps(steps) {
+  const list = dictionaryElement("dl", undefined, "dictionary-file-steps");
+  for (const [label, meaning] of steps) {
+    list.append(dictionaryElement("dt", label), dictionaryElement("dd", meaning));
+  }
+  return list;
+}
+
 const codeGlossary = [
   [/\byield(?:\s+from)?\b/, "ジェネレーターと yield", "yield がある関数を呼ぶと、次にどこから処理を再開するかを覚える値が作られます。例えば yield 10、yield 20 が順にあるなら、next() を1回呼ぶと10を渡して一時停止し、2回目はその続きから進んで20を渡します。return まで進むと処理が終わります。"],
   [/\bimport\b/, "import / as", "モジュールはまとめて配布されたコードです。import で読み込みます。as は短い別名を付ける指定で、たとえば import numpy as np の np と numpy は同じモジュールを指します。"],
@@ -225,11 +295,14 @@ function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, 
         codeLine.append(dictionaryElement("span", first === last ? `${first}行目` : `${first}〜${last}行目`, "dictionary-line"),
           dictionaryCode(code));
         const explanationCell = dictionaryElement("div");
-        const annotation = notes?.[first] ?? curated.get(code.trim());
-        if (annotation) explanationCell.append(...[annotation].flat().map(line => dictionaryElement("p", line)));
         const events = [];
         for (let line = first; line <= last; line++) events.push(...(values?.[line] ?? []));
-        if (!notes?.[first] && events.length) {
+        const file = notes?.[first] ? undefined : fileOpeningSteps(code, events);
+        const annotation = notes?.[first] ?? (!file && curated.get(code.trim()));
+        if (annotation) explanationCell.append(...[annotation].flat().map(line => dictionaryElement("p", line)));
+        if (file) {
+          explanationCell.append(dictionaryFileSteps([...file.steps, ...file.binding]));
+        } else if (!notes?.[first] && events.length) {
           if (!annotation && /^\s*(?:(?:async\s+)?(?:def|for)|if|while|assert)\b/.test(code) && description) {
             explanationCell.append(dictionaryElement("p", description + "。"));
           }
@@ -598,9 +671,12 @@ function renderDictionary(panel, lesson, searchIndex) {
       ], ["コード", "その時点で何が起きるか"]));
   }
   const fixture = lesson.fixture;
-  appendWalkthrough(panel, "見本のコードを1行ずつ読む（実際の入力と結果）", example, {fixture, open: sorting || expressionRules});
+  const files = lesson.id === "fundamentals-files";
+  appendWalkthrough(panel, "見本のコードを1行ずつ読む（実際の入力と結果）", example,
+    {fixture, notes: files ? fileLessonExampleNotes : undefined, open: sorting || expressionRules || files});
   if (solution && solution !== example) {
-    appendWalkthrough(panel, "解答の書き方と検算を1行ずつ読む", solution, {hint, fixture, checks: lesson.training?.checks, notes: sorting ? sortingSolutionNotes : undefined});
+    const notes = sorting ? sortingSolutionNotes : files ? fileLessonSolutionNotes : undefined;
+    appendWalkthrough(panel, "解答の書き方と検算を1行ずつ読む", solution, {hint, fixture, checks: lesson.training?.checks, notes});
   } else if (hint) {
     panel.append(dictionaryElement("p", "練習の手がかり　" + hint));
   }

@@ -280,6 +280,27 @@ assert.match(assignmentContext.textContent, /depth = 3/);
 assignmentContext.open = true;
 await assignmentContext.events.toggle();
 assert.match(assignmentContext.textContent, /depth に入れる値\s*3/);
+
+const files = baseLessons.find(lesson => lesson.id === "fundamentals-files");
+const filePrerequisites = await lessonPrerequisites(files);
+const [, withCard] = prerequisiteCard(filePrerequisites, "準備と後片付けをまとめる with");
+const [, pathOpenCard] = prerequisiteCard(filePrerequisites, "pathlib.Path.open");
+const withContext = withCard.children.find(item => item.tag === "details");
+const openContext = pathOpenCard.children.find(item => item.tag === "details");
+assert.equal(withContext.open, true);
+assert.equal(openContext.open, true);
+assert.match(withContext.textContent, /as file[\s\S]*字下げ[\s\S]*自動で閉じます[\s\S]*file\.write\('集計開始'\)[\s\S]*True 集計開始/);
+assert.match(openContext.textContent, /demo_summary\.txt[\s\S]*mode に渡す値 → 'w'[\s\S]*なければ作り[\s\S]*開いた時点で中身を空[\s\S]*encoding に渡す値 → 'utf-8'[\s\S]*文字として操作するための値が返ります[\s\S]*TextIOWrapper/);
+assert.doesNotMatch(withContext.textContent + openContext.textContent, /左から1番目に渡す値|f\.seek/);
+
+const filesExample = await openWalkthrough(files, "見本のコードを1行ずつ読む");
+assert.match(filesExample, /'demo_summary\.txt'[\s\S]*開いた時点で中身を空[\s\S]*開いた結果[\s\S]*TextIOWrapper[\s\S]*書いた文字数の 4[\s\S]*出力欄に True 集計開始/);
+const filesSolution = await openWalkthrough(files, "解答の書き方");
+assert.match(filesSolution, /mode に渡す値 → 'w'[\s\S]*mode に渡す値 → 'r'[\s\S]*末尾まで読みます[\s\S]*出力欄に 有効点数: 2/);
+
+const openLesson = apiLessons.find(lesson => lesson.id === "api:pathlib.Path.open");
+const openExample = await openWalkthrough(openLesson, "見本を1行ずつ読む");
+assert.match(openExample, /mode に渡す値 → 'rb'[\s\S]*バイト列として操作するための値が返ります/);
 console.log("Prerequisite cards point to the exact code and explain its actual values");
 
 const expressionLesson = baseLessons.find(lesson => lesson.id === "fundamentals-expression-rules");

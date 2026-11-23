@@ -159,10 +159,10 @@ fundamentals.push(
   [
     "パスとファイルの開閉", "読み書きする場所を指定する",
     "作業フォルダ、ファイルのパス、開いたファイルを区別しましょう。", "Path と with as",
-    "<code>Path.cwd()</code> は現在の作業フォルダです。<code>root / 'summary.txt'</code> はファイルへのパスを作ります。<code>is_file()</code> はファイルの存在を調べ、<code>glob()</code> はパターンに合うパスを探します。",
-    "<code>with path.open(...) as file</code> は開いたファイルをブロックの終了時に閉じます。<code>'w'</code> は上書き、<code>'r'</code> は読み込みです。存在しないファイルが必須なら <code>FileNotFoundError</code> を使えます。",
-    "summary.txt に「有効点数: 2」をUTF-8で書き、読み直して表示しましょう。",
-    "open() の w と r をそれぞれ with で使います。",
+    "<code>path = Path('demo_summary.txt')</code> で、今の作業フォルダの中の <code>demo_summary.txt</code> の場所を <code>path</code> に入れます。次の <code>path.open('w', encoding='utf-8')</code> で、ファイルがなければ作ります。同名のファイルがあれば、開いた時点で中身は空になります。",
+    "<code>'w'</code> は書き込み用、<code>encoding='utf-8'</code> は日本語を含む文字を保存するための変換方法の指定です。開いたファイルは <code>as file</code> によって <code>file</code> という名前で使えます。字下げされた行で「集計開始」と書き、字下げを戻すとファイルが閉じます。最後に、ファイルがあることと読み戻した中身が <code>True 集計開始</code> と表示されます。",
+    "summary.txt に「有効点数: 2」をUTF-8で書き、読み直して表示しましょう。出力欄に「有効点数: 2」と1行表示できれば成功です。",
+    "最初の with は 'w' で開き、字下げした行に file.write(...) を書きます。字下げを戻し、2つ目の with では 'r' で開いて file.read() の結果を text に入れます。",
     "from pathlib import Path\npath = Path('demo_summary.txt')\nwith path.open('w', encoding='utf-8') as file:\n    file.write('集計開始')\nprint(path.is_file(), path.read_text(encoding='utf-8'))",
     "from pathlib import Path\npath = Path('summary.txt')\n# 書き込み、別の with で読み込む",
     "from pathlib import Path\npath = Path('summary.txt')\nwith path.open('w', encoding='utf-8') as file:\n    file.write('有効点数: 2')\nwith path.open('r', encoding='utf-8') as file:\n    text = file.read()\nprint(text)\nassert text == '有効点数: 2'"
@@ -201,3 +201,23 @@ fundamentals.push(
     "s_names = ['S.007', 'S.log', 'S.010']\nv_names = ['V.007', 'V.020']\n\ndef index_names(names):\n    indexed = {}\n    for name in names:\n        prefix, separator, stamp = name.partition('.')\n        if not separator or not stamp.isascii() or not stamp.isdigit():\n            continue\n        indexed[int(stamp)] = name\n    return indexed\n\ns_files, v_files = index_names(s_names), index_names(v_names)\nshared = sorted(s_files.keys() & v_files.keys())\nfor step in shared:\n    print(step, s_files[step], v_files[step])\nassert shared == [7]\nassert index_names([]) == {}"
   ]
 );
+
+const fileLessonExampleNotes = {
+  1: "pathlib は、ファイルやフォルダの場所を扱う機能を集めたモジュールです。from pathlib import Path で、その中から場所を作る Path という名前を使えるようにします。",
+  2: "Path の括弧にファイル名の文字列 'demo_summary.txt' を渡します。名前だけを渡したので、Python が今作業しているフォルダの中の場所を表します。作った場所を path に入れます。この時点ではファイルはまだ開かれません。",
+  4: "file は3行目で開いた demo_summary.txt を操作するための名前です。write に文字列 '集計開始' を渡すと、ファイルにその4文字を書きます。write は書いた文字数の 4 を返しますが、この例ではどの変数にも入れず、画面にも表示しません。",
+  5: [
+    "字下げが戻ったので、この行を始める前に with が書き込み用のファイルを閉じます。",
+    "path.is_file() が調べるのは、path の場所にファイルがあるかです。ここでは書いたファイルがあるので True が返ります。path.read_text(encoding='utf-8') は同じファイルを開き直し、書くときと同じ文字コードで中身の文字列 '集計開始' を読み、そのファイルも閉じます。",
+    "print は True と '集計開始' を空白で区切り、出力欄に True 集計開始 と1行表示します。引用符は入力する文字列の範囲を示す記号です。"
+  ]
+};
+
+const fileLessonSolutionNotes = {
+  1: fileLessonExampleNotes[1],
+  2: "Path に 'summary.txt' を渡し、今の作業フォルダの中にある summary.txt の場所を path に入れます。",
+  4: "書き込み用の file に文字列 '有効点数: 2' を渡します。summary.txt の中身は、この文字列だけになります。",
+  6: "file.read() の括弧を空にすると、開いた位置からファイルの末尾まで読みます。今回の読み始めは先頭なので、文字列 '有効点数: 2' 全体が戻ります。= でその結果を text に入れます。",
+  7: "字下げを戻したので読み取り用の file は閉じています。6行目で取り出した文字列は text に残っています。print(text) は、出力欄に 有効点数: 2 と表示します。",
+  8: "== は2つの値が等しいかを調べます。text の中身と右側の文字列は同じなので True です。assert は True を確認して先に進みます。中身が違うと AssertionError が起きます。"
+};

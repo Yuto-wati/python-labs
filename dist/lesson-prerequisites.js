@@ -57,7 +57,7 @@ const prerequisiteSyntax = {
   "from-import": ["名前を選んで読み込む from … import …", "from の右のモジュールから、import の後に指定した名前だけを直接使えるようにします。", "from pathlib import Path"],
   alias: ["as で別名を付ける", "長い名前を短く呼びたいときは、as の右にこのコードで使う名前を書きます。import numpy as np の後は np と書けます。", "import numpy as np"],
   "star-import": ["* で名前をまとめて読み込む", "モジュールが公開している複数の名前を現在の場所へ読み込みます。どこから名前が来たか分かりやすくするには必要な名前を個別に指定します。", "from math import *"],
-  with: ["準備と後片付けをまとめる with", "with の行で対象を開くなどの準備をし、字下げ部分で使います。範囲から出るときに後片付けが呼ばれるので、ファイルを閉じる処理などを任せられます。", 'with open("reading.txt", "r") as file:'],
+  with: ["準備と後片付けをまとめる with", "with は、使う前の準備と、使い終えた後の処理をまとめる書き方です。ファイルの場合は、開いたファイルをコロンの下の字下げされた範囲で使い、その範囲を出ると自動で閉じます。"],
   "with-as": ["with の中で使う名前 as", "with が準備して渡した値を、as の右の名前で受け取ります。その値を中の字下げした処理で使います。", "with manager as value:"],
   try: ["失敗するかもしれない操作 try", "try の内側で例外が発生すると、そこでの残りの処理を飛ばし、対応する except を探します。", 'try:\n    number = int("x")'],
   except: ["例外を受け取る except", "try の中で起きた例外が指定した種類なら、字下げした対応処理を行います。as の右の名前には、具体的なエラー情報が入ります。", "except ValueError as error:"],
@@ -256,7 +256,7 @@ const prerequisiteMethods = {
   glob: "ワイルドカードで条件を指定し、合う場所を探します。例えば '*.bin' は拡張子が .bin の名前を探します。",
   resolve: "相対パスや途中の .. を整理し、基準フォルダからの絶対パスを返します。",
   mkdir: "指定した場所にフォルダを作ります。parents=True は親フォルダも作る指定、exist_ok=True は同じフォルダがすでにあっても続ける指定です。",
-  open: "ファイルを開き、読み書き用の値を受け取ります。r で読み、w で新しく書き込みます。with を使うと閉じる手順も管理できます。",
+  open: "ファイルを開き、そのファイルを操作するための値を受け取ります。'r' は読むために開きます。'w' は書くために開き、ファイルがなければ作り、すでにあれば開いた時点で中身を空にします。",
   read_text: "ファイル全体を文字列として読みます。日本語を含むファイルでは、必要に応じて encoding='utf-8' を指定します。",
   write_text: "指定した文字列をファイルに書き、書いた文字数を返します。同じファイルがある場合は内容を置き換えます。",
   read: "読み取り位置からデータを取り出します。テキストを開いていれば文字列、バイナリで開いていればバイト列です。呼ぶと読み取り位置が進みます。",
@@ -403,6 +403,8 @@ const prerequisiteAttributes = {
 };
 
 const prerequisiteApi = {
+  "builtins.open": "括弧の最初に渡した場所のファイルを開きます。後ろの指定で、読むために開くか、書くために開くかを選びます。",
+  "pathlib.Path.open": "ドットの左側にある Path が指す場所のファイルを開きます。括弧の中で、読むために開くか、書くために開くかを指定できます。",
   "builtins.print": "括弧に入れた値を、エディタの出力欄に表示します。文字を表示するときは引用符で囲みます。計算式を渡すと、先に計算してから結果を表示します。たとえば print(2 + 3) では 5 が表示されます。",
   "builtins.dict.pop": "指定したキーの値を返し、辞書からその項目を削除します。キーがない場合に使う値を第2引数に指定できます。",
   "builtins.list.pop": "指定した位置の値を取り出してリストから削除します。位置を省くと最後の要素を取り出します。",
@@ -760,11 +762,15 @@ function appendPrerequisiteContext(detail, key, spot, lesson, sources) {
   const {source, lines} = sources[mode];
   if (!lines[line - 1]?.trim()) return;
   const named = isNameAttribute(key) || key === "special:__name__";
-  const frame = dictionaryDetails(prerequisiteModes[mode] + (mode === 1 ? "の該当行を見る" : "の該当行と途中の値を見る"));
+  const fileTopic = mode !== 1 && /^(?:syntax:with|method:open|api:(?:builtins\.open|pathlib\.Path\.open))$/.test(key) &&
+    fileOpeningLine(lines[line - 1]);
+  const open = named || Boolean(fileTopic);
+  const frame = dictionaryDetails(prerequisiteModes[mode] + (mode === 1 ? "の該当行を見る" :
+    fileTopic ? "のこの行で何が起きるか" : "の該当行と途中の値を見る"));
   const snippet = dictionaryCode(lines[line - 1]);
   frame.append(snippet);
   detail.append(frame);
-  frame.open = named;
+  frame.open = open;
   if (mode === 1) return;
   const body = dictionaryElement("div");
   frame.append(body);
@@ -786,6 +792,14 @@ function appendPrerequisiteContext(detail, key, spot, lesson, sources) {
         body.append(dictionaryElement("p", "この行の途中の値は記録されていません。"));
         return;
       }
+      const file = fileTopic && fileOpeningSteps(snippet.textContent, events);
+      if (file) {
+        body.append(dictionaryFileSteps(key === "syntax:with" ? file.binding : file.steps));
+        if (key === "syntax:with" && lesson.id === "fundamentals-files" && mode === 0) {
+          body.append(dictionaryElement("p", "次の行の file.write('集計開始') が、開いた demo_summary.txt に「集計開始」と書きます。with の範囲を出た後、5行目で読み直して True 集計開始 と表示します。"));
+        }
+        return;
+      }
       const steps = isNameAttribute(key) ? prerequisiteNameSteps(events) : [];
       if (steps.length) body.append(dictionaryTable(["コードの部分", "この行で起きること"], codeRows(steps), "dictionary-rules"));
       else body.append(dictionaryValueFlow(events, snippet.textContent));
@@ -795,7 +809,7 @@ function appendPrerequisiteContext(detail, key, spot, lesson, sources) {
     }
   }
   frame.addEventListener("toggle", fill);
-  if (named) void fill();
+  if (open) void fill();
 }
 
 function renderPrerequisiteList(target, rows, lesson, sources) {
