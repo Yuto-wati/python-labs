@@ -99,9 +99,15 @@ function grammarLessonLink(label, id) {
   return link;
 }
 
+function grammarIndexLink(label, key) {
+  const link = dictionaryElement("a", label);
+  link.href = "grammar-index.html" + (key ? "#" + key : "");
+  return link;
+}
+
 function grammarMap() {
   const map = dictionaryElement("nav", undefined, "grammar-map");
-  map.setAttribute("aria-label", "文法の見取り図からレッスンを選ぶ");
+  map.setAttribute("aria-label", "文法の索引から説明を選ぶ");
   map.append(dictionaryElement("h4", "知りたいところから読む"));
   const branches = dictionaryElement("div", undefined, "grammar-map-branches");
   for (const [title, lessons] of grammarRoadmap) {
@@ -110,7 +116,7 @@ function grammarMap() {
     const list = dictionaryElement("ul");
     for (const [label, meaning, id] of lessons) {
       const item = dictionaryElement("li");
-      item.append(grammarLessonLink(label, id), dictionaryElement("span", meaning));
+      item.append(grammarIndexLink(label, grammarConceptsByLesson[id]), dictionaryElement("span", meaning));
       list.append(item);
     }
     branch.append(list);
@@ -133,9 +139,9 @@ function grammarFigure(concept) {
   return figure;
 }
 
-function grammarExpressionDemo() {
+function grammarExpressionDemo(headingTag) {
   const demo = dictionaryElement("section", undefined, "grammar-demo");
-  const heading = dictionaryElement("h4", "記号を一つずつたどる");
+  const heading = dictionaryElement(headingTag, "記号を一つずつたどる");
   const group = dictionaryElement("div", undefined, "grammar-demo-steps");
   group.setAttribute("role", "group");
   group.setAttribute("aria-label", "text.split(',')[1] を構成する部品");
@@ -166,14 +172,22 @@ function renderGrammarConcept(panel, lessonId) {
   panel.replaceChildren();
   const key = typeof lessonId === "string" && lessonId.startsWith("fundamentals-")
     ? grammarConceptsByLesson[lessonId.slice("fundamentals-".length)] : undefined;
+  panel.hidden = !key;
+  if (!key) return;
+  appendGrammarConcept(panel, key);
+  const links = dictionaryElement("p", undefined, "grammar-back");
+  links.append(grammarIndexLink("文法索引でこの説明を開く", key));
+  if (lessonId === "fundamentals-strings") links.append(grammarLessonLink("ドット・丸括弧・下線をさらに読む", "expression-rules"));
+  panel.append(links);
+}
+
+function appendGrammarConcept(panel, key, reference = false) {
   const concept = key === "overview" ? grammarOverview : key === "expressions" ? grammarExpressions :
     grammarConceptsValues[key] ?? grammarConceptsBlocks[key];
-  panel.hidden = !concept;
-  if (!concept) return;
-  panel.append(dictionaryElement("h3", concept.title), dictionaryElement("p", concept.rule, "grammar-rule"),
+  panel.append(dictionaryElement(reference ? "h2" : "h3", concept.title), dictionaryElement("p", concept.rule, "grammar-rule"),
     grammarFigure(concept));
-  if (key === "overview") panel.append(grammarMap());
-  if (key === "expressions") panel.append(grammarExpressionDemo());
+  if (key === "overview" && !reference) panel.append(grammarMap());
+  if (key === "expressions") panel.append(grammarExpressionDemo(reference ? "h3" : "h4"));
   const examples = dictionaryDetails(key === "overview" ? "よく出る文の形を見比べる" : "同じルールを短いコードで見比べる");
   examples.open = key === "overview";
   if (concept.setup) examples.append(dictionaryElement("p", "下の例で共通して使う準備"), dictionaryCode(concept.setup));
@@ -182,10 +196,4 @@ function renderGrammarConcept(panel, lessonId) {
   const answer = dictionaryDetails("予想した答えを確かめる");
   answer.append(dictionaryElement("p", concept.check[1]));
   panel.append(answer);
-  if (key !== "overview") {
-    const back = dictionaryElement("p", undefined, "grammar-back");
-    back.append(grammarLessonLink("文法の見取り図に戻る", "execution"));
-    if (lessonId === "fundamentals-strings") back.append(grammarLessonLink("ドット・丸括弧・下線をさらに読む", "expression-rules"));
-    panel.append(back);
-  }
 }

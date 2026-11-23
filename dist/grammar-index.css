@@ -1,0 +1,105 @@
+.grammar-index-page {
+  --grammar-index-width: 900px;
+  --grammar-index-gutter: clamp(12px, 4vw, 32px);
+  --grammar-index-header-space: calc(57px + env(safe-area-inset-top, 0px));
+}
+
+.grammar-index-page .grammar-index-header {
+  position: sticky;
+  z-index: 4;
+  inset-block-start: 0;
+  display: block;
+  min-height: var(--grammar-index-header-space);
+  padding: env(safe-area-inset-top, 0px) 0 0;
+  background: #fff;
+}
+
+.grammar-index-page .grammar-index-bar,
+.grammar-index-page .grammar-index-main {
+  max-width: var(--grammar-index-width);
+  margin: 0 auto;
+  padding-left: max(var(--grammar-index-gutter), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--grammar-index-gutter), env(safe-area-inset-right, 0px));
+}
+
+.grammar-index-page .grammar-index-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+}
+
+.grammar-index-page .grammar-index-bar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid #e2dbf0;
+  border-radius: 7px;
+  background: #f5f1ff;
+  color: #483092;
+  font-size: .875rem;
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+.grammar-index-page .grammar-index-main {
+  padding-block: clamp(16px, 4vw, 30px) calc(28px + env(safe-area-inset-bottom, 0px));
+}
+
+.grammar-index-intro {
+  padding: clamp(16px, 4vw, 28px);
+  border-radius: 13px;
+  background: #211947;
+  color: #fff;
+}
+
+.grammar-index-intro h1 {
+  margin: 0;
+  font-size: clamp(1.625rem, 5vw, 2.375rem);
+  line-height: 1.3;
+}
+
+.grammar-index-intro p {
+  margin: 8px 0 0;
+  color: #e9e1ff;
+  line-height: 1.7;
+}
+
+.grammar-index-page #contents,
+.grammar-index-page .grammar-concept {
+  scroll-margin-block-start: calc(var(--grammar-index-header-space) + 12px);
+}
+
+.grammar-index-page #contents {
+  margin-block: 16px;
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid #dcd5f0;
+  border-radius: 12px;
+  background: #fbf9ff;
+}
+
+.grammar-index-page #contents h2 {
+  margin: 0;
+  color: #302450;
+  font-size: 1.125rem;
+}
+
+.grammar-index-page .grammar-concept:target { border-color: #9d89d0; }
+
+.grammar-index-page #grammar-index-toc {
+  overflow: visible;
+  padding: 0;
+}
+
+.grammar-index-page :is(.grammar-map-branch, .grammar-back) a {
+  min-height: 44px;
+  text-underline-offset: 3px;
+}
+
+.grammar-index-page .grammar-map-branch li + li { margin-top: 4px; }
+
+.grammar-index-page a:focus-visible {
+  outline: 2px solid #6743bc;
+  outline-offset: 2px;
+}
