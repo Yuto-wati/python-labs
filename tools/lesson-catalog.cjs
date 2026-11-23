@@ -33,7 +33,10 @@ async function collectPracticePlans() {
 }
 
 if (require.main === module) {
-  (process.argv.includes("--practice-plans") ? collectPracticePlans() : collectCatalog())
+  const rows = process.argv.includes("--type-examples")
+    ? Promise.resolve(vm.runInContext("[...traceTypeGuides].map(([type, guide]) => [type, guide[2]])", context))
+    : process.argv.includes("--practice-plans") ? collectPracticePlans() : collectCatalog();
+  rows
     .then(rows => process.stdout.write(JSON.stringify(rows))).catch(error => {
       console.error(error);
       process.exitCode = 1;

@@ -58,6 +58,8 @@ TYPED_RETURNS = {
     "pathlib.Path.resolve": "pathlib.Path", "pathlib.Path.joinpath": "pathlib.Path",
     "pathlib.Path.with_name": "pathlib.Path", "pathlib.Path.with_suffix": "pathlib.Path",
     "pathlib.Path.read_text": "builtins.str", "pathlib.Path.read_bytes": "builtins.bytes",
+    "builtins.str.split": "builtins.list", "builtins.str.rsplit": "builtins.list",
+    "builtins.dict.copy": "builtins.dict", "builtins.list.copy": "builtins.list",
     "json.dumps": "builtins.str", "builtins.str": "builtins.str", "builtins.list": "builtins.list",
     "builtins.dict": "builtins.dict", "builtins.set": "builtins.set", "builtins.tuple": "builtins.tuple",
     "builtins.sorted": "builtins.list", "builtins.bytearray": "builtins.bytearray",
@@ -106,11 +108,32 @@ def symbol(name):
 
 
 class LessonReader(ast.NodeVisitor):
-    def __init__(self, predefined=None, definitions=None):
+    def __init__(self, predefined=None, definitions=None, classes=None):
         self.scopes = [dict(predefined or {})]
         self.definitions = dict(definitions or {})
         self.features = {}
         self.modules = set()
+        self.members = {}
+        self.classes = dict(classes or {})
+        self.calls = {}
+        self.passed = set()
+
+    def member(self, node, expression, receiver, owner, name, usage):
+        self.members.setdefault((expression, receiver, owner, name, usage), node.lineno)
+
+    def record_attribute(self, node):
+        value = self.value_info(node.value)
+        receiver = ast.unparse(node.value)
+        owner = (value.qualified if isinstance(value, Symbol) else
+                 "builtins.tuple" if isinstance(value, tuple) else "")
+        name = owner + "." + node.attr if owner else node.attr
+        call = self.calls.get(node)
+        usage = ("call" if call else "pass" if node in self.passed else
+                 "write" if isinstance(node.ctx, ast.Store) else
+                 "delete" if isinstance(node.ctx, ast.Del) else "read")
+        if owner in self.modules:
+            usage = "module-" + usage
+        self.member(node, ast.unparse(call or node), receiver, owner, name, usage)
 
     def add(self, key, node):
         if key:
@@ -144,6 +167,8 @@ class LessonReader(ast.NodeVisitor):
             caller = self.resolve(expression.func)
             if isinstance(caller, Symbol):
                 name = caller.qualified
+                if name.startswith("local.") and name in self.classes:
+                    return symbol(name)
                 result = TYPED_RETURNS.get(name)
                 if name == "matplotlib.pyplot.subplots":
                     dimensions = [*expression.args[:2], *(item.value for item in expression.keywords if item.arg in {"nrows", "ncols"})]
@@ -211,17 +236,20 @@ class LessonReader(ast.NodeVisitor):
         if node.value:
             self.syntax("assign", node)
             self.visit(node.value)
+        self.visit(node.target)
         self.bind(node.target, self.value_info(node.value))
 
     def visit_Import(self, node):
         for item in node.names:
-            self.modules.add(item.name)
+            parts = item.name.split(".")
+            self.modules.update(".".join(parts[:i]) for i in range(1, len(parts) + 1))
             self.add("library:" + item.name, node)
             if item.asname:
                 self.syntax("alias", node)
-            root = item.name.split(".")[0]
-            self.modules.add(root)
-            self.scopes[-1][item.asname or root] = Symbol(item.name if item.asname else root)
+            bound = item.asname or parts[0]
+            self.scopes[-1][bound] = Symbol(item.name if item.asname else bound)
+            self.member(node, "import " + item.name + (" as " + item.asname if item.asname else ""),
+                        bound, item.name, item.name, "import")
 
     def visit_ImportFrom(self, node):
         module = "." * node.level + (node.module or "")
@@ -232,36 +260,47 @@ class LessonReader(ast.NodeVisitor):
                 self.syntax("alias", node)
             if item.name == "*":
                 self.syntax("star-import", node)
+                self.member(node, f"from {module} import *", "", module, module, "star-import")
                 continue
-            name = module + "." + item.name
+            name = module + ("" if module.endswith(".") else ".") + item.name
             self.scopes[-1][item.asname or item.name] = Symbol(name)
             self.add("api:" + name, node)
+            spelling = item.name + (" as " + item.asname if item.asname else "")
+            self.member(node, f"from {module} import {spelling}", item.asname or item.name,
+                        module, name, "from-import")
 
     def visit_Name(self, node):
         if isinstance(node.ctx, ast.Load):
             target = self.lookup(node.id)
-            if isinstance(target, Symbol) and not target.instance and target.qualified not in self.modules:
+            if isinstance(target, Symbol) and not target.instance and target.qualified not in self.modules and not target.qualified.startswith("local."):
                 self.add("api:" + target.qualified, node)
             elif node.id in {"__name__", "__file__", "NotImplemented", "TYPE_CHECKING"}:
                 self.add("special:" + node.id, node)
 
     def visit_Attribute(self, node):
+        self.record_attribute(node)
         target = self.resolve(node)
         owner = self.resolve(node.value)
-        if isinstance(node.ctx, ast.Load) and isinstance(target, Symbol) and target.qualified not in self.modules:
+        if (isinstance(node.ctx, ast.Load) and isinstance(target, Symbol)
+                and target.qualified not in self.modules and not target.qualified.startswith("local.")):
             self.add("api:" + target.qualified, node)
-        elif isinstance(node.ctx, ast.Load) and not isinstance(owner, Symbol):
+        elif isinstance(node.ctx, ast.Load) and not isinstance(owner, Symbol) and node not in self.calls:
             self.add("attribute:" + node.attr, node)
         self.visit(node.value)
 
     def visit_Call(self, node):
         target = self.resolve(node.func)
-        if isinstance(node.func, ast.Attribute) and not isinstance(target, Symbol):
+        if isinstance(node.func, ast.Attribute) and (not isinstance(target, Symbol) or target.qualified.startswith("local.")):
             self.add("method:" + node.func.attr, node)
-            self.syntax("dot", node.func)
-            self.visit(node.func.value)
-        else:
-            self.visit(node.func)
+        self.calls[node.func] = node
+        self.passed.update(node.args)
+        self.passed.update(item.value for item in node.keywords)
+        self.visit(node.func)
+        if isinstance(node.func, ast.Name) and isinstance(target, Symbol) and not target.instance:
+            owner = target.qualified.rpartition(".")[0]
+            if target.qualified in self.classes or any(
+                    target.qualified.startswith(module + ".") for module in self.modules):
+                self.member(node, ast.unparse(node), node.func.id, owner, target.qualified, "direct-call")
         if isinstance(node.func, ast.Name) and node.func.id in self.definitions and not isinstance(target, Symbol):
             self.add("local:" + self.definitions[node.func.id], node)
         for child in node.args:
@@ -317,10 +356,39 @@ class LessonReader(ast.NodeVisitor):
             if item.optional_vars:
                 self.syntax("with-as", item.optional_vars)
                 self.bind(item.optional_vars, self.resolve(item.context_expr))
+            owner = self.resolve(item.context_expr)
+            if owner == symbol("contextlib.ExitStack"):
+                text = "with " + ast.unparse(item.context_expr)
+                if item.optional_vars:
+                    text += " as " + ast.unparse(item.optional_vars)
+                self.member(node, text + ":", ast.unparse(item.optional_vars or item.context_expr),
+                            owner.qualified, owner.qualified, "exit-stack-with")
         for item in node.body:
             self.visit(item)
 
+    def visit_ClassDef(self, node):
+        owner = "local." + node.name
+        self.classes[owner] = node
+        for expression in [*node.bases, *node.decorator_list]:
+            self.visit(expression)
+        self.scopes.append({})
+        for statement in node.body:
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.read_function(statement, owner)
+            else:
+                self.visit(statement)
+        self.scopes.pop()
+        self.scopes[-1][node.name] = Symbol(owner)
+
     def visit_FunctionDef(self, node):
+        self.read_function(node)
+
+    def read_function(self, node, owner=None):
+        if owner:
+            self.syntax("def", node)
+            args = ast.unparse(node.args)
+            self.member(node, f"def {node.name}({args}):", owner.removeprefix("local."),
+                        owner, owner + "." + node.name, "definition")
         self.syntax("indent", node)
         fields = [item.arg for item in [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]]
         if node.args.vararg:
@@ -343,6 +411,12 @@ class LessonReader(ast.NodeVisitor):
         for expression in [*node.args.defaults, *filter(None, node.args.kw_defaults), *node.decorator_list, *annotations]:
             self.visit(expression)
         self.scopes.append({field.lstrip("*"): None for field in fields})
+        positional = [*node.args.posonlyargs, *node.args.args]
+        if owner and positional:
+            if positional[0].arg == "self":
+                self.scopes[-1]["self"] = symbol(owner)
+            elif positional[0].arg == "cls":
+                self.scopes[-1]["cls"] = Symbol(owner)
         if node.returns:
             self.visit(node.returns)
         for statement in node.body:
@@ -377,37 +451,58 @@ def collect_features(lesson):
     if fixture:
         setup.finish(fixture)
     featured = {}
+    members = {}
     for mode, code in enumerate(lesson["data"][8:11]):
         if not code.strip():
             continue
-        reader = LessonReader(setup.scopes[0], setup.definitions)
+        reader = LessonReader(setup.scopes[0], setup.definitions, setup.classes)
         reader.modules.update(setup.modules)
         features = reader.finish(code)
         for key, line in sorted(features.items(), key=lambda item: item[1]):
             featured.setdefault(key, mode * 10_000 + line)
-    return featured
+        for row, line in sorted(reader.members.items(), key=lambda item: item[1]):
+            members.setdefault(row, mode * 10_000 + line)
+    return featured, members
 
 
 def main():
     catalog = json.loads(subprocess.check_output(["node", str(ROOT / "tools/lesson-catalog.cjs")], cwd=ROOT))
+    type_examples = json.loads(subprocess.check_output(
+        ["node", str(ROOT / "tools/lesson-catalog.cjs"), "--type-examples"], cwd=ROOT))
     lessons, counts = {}, Counter()
     terms = {}
+    members, examples, member_terms = {}, {}, {}
 
     def encode(features):
         return [[terms.setdefault(key, len(terms)), spot] for key, spot in features.items()]
 
+    def encode_members(rows):
+        return [[member_terms.setdefault(key, len(member_terms)), spot] for key, spot in rows.items()]
+
     for lesson in catalog["base"] + catalog["api"]:
         try:
-            features = collect_features(lesson)
+            features, references = collect_features(lesson)
         except SyntaxError as error:
             raise ValueError(f"Invalid Python in {lesson['id']}: {error}") from error
         if features:
             lessons[str(lesson["id"])] = encode(features)
             counts.update(features.keys())
+        if references:
+            members[str(lesson["id"])] = encode_members(references)
+    for name, code in type_examples:
+        reader = LessonReader()
+        reader.finish(code)
+        if reader.members:
+            examples[name] = encode_members(dict(sorted(reader.members.items(), key=lambda item: item[1])))
     data = {"lessons": lessons, "terms": list(terms)}
     destination = ROOT / "dist/lesson-prerequisites.json"
     destination.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    member_data = {"lessons": members, "examples": examples, "terms": list(member_terms)}
+    member_path = ROOT / "dist/lesson-members.json"
+    member_path.write_text(json.dumps(member_data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"{len(lessons)} lessons with distinct sources, {len(terms)} concepts, {destination.stat().st_size} bytes")
+    print(f"{len(members)} lesson inventories and {len(examples)} type-example inventories, "
+          f"{len(member_terms)} distinct member references, {member_path.stat().st_size} bytes")
     if "--inventory" in sys.argv:
         for key, count in counts.most_common():
             print(f"{count:4} {key}")

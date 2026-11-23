@@ -135,7 +135,9 @@ function dictionaryValueFlow(events, source, seen = new Set()) {
     function appendExample() {
       if (guide) {
         const [, meaning, code, result] = guide;
-        details.append(dictionaryElement("p", meaning), dictionaryCode(code), dictionaryElement("p", result));
+        details.append(dictionaryElement("p", meaning));
+        appendTypeExampleInventory(details, type);
+        details.append(dictionaryCode(code), dictionaryElement("p", result));
       } else {
         if (source) details.append(dictionaryCode(source));
         details.append(dictionaryElement("p", "この例の「" + action + "」で得られた値の種類は " + type + " です。"));
@@ -618,6 +620,14 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   const note = {name, runtime, authored, category, behavior, notes: searchIndex?.notes};
   appendApiDocs(details, note, guide, dictionarySupplement[name]);
   if (practice) {
+    if (name === "contextlib.ExitStack" || name === "contextlib.ExitStack.callback") {
+      const registration = dictionaryDetails("登録した2件が実行される順番を確認する");
+      registration.open = true;
+      const [, , source, result] = traceTypeGuides.get("ExitStack");
+      appendTypeExampleInventory(registration, "ExitStack");
+      registration.append(dictionaryCode(source), dictionaryElement("p", result));
+      panel.append(registration);
+    }
     appendApiExampleWalkthrough(panel, guide, guide.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined);
     const solution = lesson.data[10];
     if (solution && solution !== guide.example) appendWalkthrough(panel, "練習の解答を1行ずつ読む（実際の入力と結果）", solution);

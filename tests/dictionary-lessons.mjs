@@ -20,6 +20,7 @@ class Element {
   prepend(...items) { this.children.unshift(...items); }
   replaceChildren(...items) { this.children = items; }
   addEventListener(event, callback) { this.events[event] = callback; }
+  removeEventListener(event, callback) { if (this.events[event] === callback) delete this.events[event]; }
 
   add(tag) {
     const element = new Element(tag);
@@ -256,7 +257,7 @@ function prerequisiteCard(panel, label) {
 
 const floatLesson = apiLessons.find(lesson => lesson.id === "api:builtins.float");
 const floatPrerequisites = await lessonPrerequisites(floatLesson);
-assert.equal(floatPrerequisites.children[0].children[0].href, "index.html?lesson=fundamentals-expression-rules");
+assert.ok(floatPrerequisites.children.some(child => child.children[0]?.href === "index.html?lesson=fundamentals-expression-rules"));
 const [nameTerm, nameCard] = prerequisiteCard(floatPrerequisites, "__name__");
 assert.match(nameTerm.textContent, /例題 4行目/);
 assert.match(nameCard.textContent, /print\(type\(text\).__name__, type\(temperature\).__name__\)/);
@@ -297,6 +298,35 @@ const filesExample = await openWalkthrough(files, "見本のコードを1行ず�
 assert.match(filesExample, /'demo_summary\.txt'[\s\S]*開いた時点で中身を空[\s\S]*開いた結果[\s\S]*TextIOWrapper[\s\S]*書いた文字数の 4[\s\S]*出力欄に True 集計開始/);
 const filesSolution = await openWalkthrough(files, "解答の書き方");
 assert.match(filesSolution, /mode に渡す値 → 'w'[\s\S]*mode に渡す値 → 'r'[\s\S]*末尾まで読みます[\s\S]*出力欄に 有効点数: 2/);
+
+const memberData = JSON.parse(read("lesson-members.json"));
+const decodedMembers = rows => (rows ?? []).map(([term, spot]) => [...memberData.terms[term], spot]);
+assert.deepEqual(decodedMembers(memberData.examples.ExitStack).filter(([, , , , use]) => use === "pass"), [
+  ["items.append", "items", "builtins.list", "builtins.list.append", "pass", 4]
+]);
+assert.equal(decodedMembers(memberData.examples.ExitStack).filter(([, , , name, use]) => name === "contextlib.ExitStack.callback" && use === "call").length, 2);
+assert.ok(decodedMembers(memberData.examples.DictWriter).some(([, receiver, owner, name]) => receiver === "w" && owner === "csv.DictWriter" && name.endsWith(".writerow")));
+assert.ok(decodedMembers(memberData.examples.Generator).some(([, receiver, owner, name]) => receiver === "rng" && owner === "numpy.random.Generator" && name.endsWith(".integers")));
+assert.ok(decodedMembers(memberData.lessons["api:json.loads"]).some(([, receiver, owner, name]) => receiver === "json" && owner === "json" && name === "json.loads"));
+const exitStack = apiLessons.find(lesson => lesson.id === "api:contextlib.ExitStack");
+env.lesson = exitStack;
+env.panel = new Element("section");
+run("renderDictionary(panel, lesson, index)");
+await new Promise(resolve => setImmediate(resolve));
+const registration = env.panel.children.find(item => item.tag === "details" && item.children[0].textContent.startsWith("登録した2件"));
+assert.ok(registration?.open);
+const inventory = registration.children.find(item => item.tag === "section");
+assert.ok(registration.children.indexOf(inventory) < registration.children.findIndex(item => item.tag === "pre"));
+assert.match(inventory.textContent, /このリストの末尾に1個追加する処理[\s\S]*丸括弧がないので、処理そのもの[\s\S]*items は \[\] のまま[\s\S]*items\.append\('後に登録'\)[\s\S]*\['後に登録', '先に登録'\]/);
+const library = inventory.children.find(item => item.tag === "details");
+const exitMethods = library.children.find(item => item.tag === "details" && item.children[0].textContent.includes("ExitStack"));
+assert.ok(exitMethods?.open);
+const methodTable = exitMethods.children.find(item => item.tag === "table");
+assert.equal(methodTable.children.find(item => item.tag === "tbody").children.length, 5);
+for (const method of ["callback", "enter_context", "push", "pop_all", "close"]) {
+  assert.ok(methodTable.textContent.includes("stack." + method + "("));
+}
+console.log("Module aliases, object members, and the ExitStack example inventory passed");
 
 const openLesson = apiLessons.find(lesson => lesson.id === "api:pathlib.Path.open");
 const openExample = await openWalkthrough(openLesson, "見本を1行ずつ読む");

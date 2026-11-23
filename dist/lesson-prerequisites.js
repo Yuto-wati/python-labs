@@ -840,13 +840,15 @@ function renderPrerequisiteList(target, rows, lesson, sources) {
 
 function renderLessonPrerequisites(panel, lesson, course, index) {
   const request = ++prerequisiteRender;
+  if (index) activeMemberSearchIndex = index;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=4").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=5").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });
-  prerequisiteRequest.then(data => {
+  const memberData = loadLessonMembers().catch(() => undefined);
+  Promise.all([prerequisiteRequest, memberData]).then(([data, inventory]) => {
     if (request !== prerequisiteRender) return;
     if (!prerequisiteOrigins.has(course)) prerequisiteOrigins.set(course, buildPrerequisiteOrigins(data, course));
     const origins = prerequisiteOrigins.get(course)[lesson.processing ? "processing" : "study"];
@@ -860,7 +862,14 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
       (!first || first === lesson.id || key.startsWith("local:") ? current : previous).push({key, spot, explanation});
     }
     panel.replaceChildren();
-    panel.hidden = !current.length && !previous.length;
+    if (inventory) {
+      const members = dictionaryElement("section", undefined, "member-inventory");
+      renderMemberInventory(members, inventory, inventory.lessons[lesson.id] ?? [], index, lesson.name);
+      if (members.children.length) panel.append(members);
+    } else {
+      panel.append(dictionaryElement("p", "機能の一覧を読み込めませんでした。"));
+    }
+    panel.hidden = !panel.children.length && !current.length && !previous.length;
     if (lesson.id !== expressionRulesLesson &&
         [...current, ...previous].some(({key}) => expressionRuleTopics.has(prerequisiteIdentity(key)))) {
       const link = dictionaryElement("a", "ドット・丸括弧・アンダースコアの原則を読む");

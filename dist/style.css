@@ -256,6 +256,13 @@ button{-webkit-tap-highlight-color:transparent}
 #inline-api .dictionary-table td p,#inline-api .dictionary-table th p{margin:0;color:inherit;font-size:inherit;line-height:inherit}
 .dictionary-table td p + p,.dictionary-table td pre + p{margin-top:6px}
 .dictionary-table .dictionary-code{margin:0;padding:0;white-space:pre-wrap;background:none;overflow-wrap:anywhere}
+.member-inventory h4{margin:12px 0 6px;color:#443264;font-size:1rem}
+.member-inventory .member-table p{margin:0;color:inherit;font-size:inherit;line-height:inherit}
+.member-inventory .member-table p+p,.member-inventory .member-table a{display:block;margin-top:6px}
+.member-inventory .member-table a{font-size:.875rem}
+.member-inventory .dictionary-fold .dictionary-fold{margin-left:8px}
+.member-inventory summary{min-height:32px;align-content:center}
+.member-inventory:empty{display:none}
 .dictionary-example thead th:first-child{width:28%}
 .dictionary-walk thead th:first-child,.dictionary-cases thead th:first-child{width:50%}
 .dictionary-walk .dictionary-code{margin-top:4px}
@@ -328,4 +335,5 @@ button{-webkit-tap-highlight-color:transparent}
   .dictionary-table tbody tr{display:block;margin-bottom:8px}
   .dictionary-table tbody th{padding:6px 9px;border-radius:5px 5px 0 0}
   .dictionary-table tbody td{padding:8px 9px;border-top:0;border-radius:0 0 5px 5px}
+  .member-inventory summary{min-height:44px}
 }
