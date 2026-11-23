@@ -697,7 +697,7 @@ code.addEventListener("beforeinput", event => {
   const before = code.value.slice(0, code.selectionStart);
   const line = before.slice(before.lastIndexOf("\n") + 1);
   const indent = line.match(/^ */)[0];
-  const extra = line.trimEnd().endsWith(":") ? "    " : "";
+  const extra = line.trimEnd().endsWith(":") ? " ".repeat(pythonIndentWidth) : "";
   if (!indent && !extra) return;
   event.preventDefault();
   code.setRangeText("\n" + indent + extra, code.selectionStart, code.selectionEnd, "end");
@@ -712,7 +712,7 @@ for (const button of document.querySelectorAll("[data-insert]")) {
     const end = code.selectionEnd;
     const pair = token.length === 2;
     const value = pair ? token[0] + code.value.slice(start, end) + token[1] : token;
-    code.focus();
+    code.focus({preventScroll: true});
     code.setRangeText(value, start, end, "end");
     if (pair) code.setSelectionRange(start + 1, end + 1);
     code.dispatchEvent(new Event("input"));
@@ -727,7 +727,9 @@ function changeIndent(remove = false) {
   const lineEnd = code.value.indexOf("\n", lastSelected);
   const stop = lineEnd === -1 ? code.value.length : lineEnd;
   const lines = code.value.slice(lineStart, stop).split("\n");
-  const changed = lines.map(line => remove ? line.replace(/^ {0,4}/, "") : "    " + line);
+  const changed = lines.map(line => remove
+    ? line.slice(Math.min(line.match(/^ */)[0].length, pythonIndentWidth))
+    : " ".repeat(pythonIndentWidth) + line);
   const replacement = changed.join("\n");
   const firstDelta = changed[0].length - lines[0].length;
   const totalDelta = replacement.length - (stop - lineStart);

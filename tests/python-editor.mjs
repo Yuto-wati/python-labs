@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import {createContext, runInContext} from "node:vm";
 
 const ctx = createContext();
-for (const file of ["python-grammar.js", "python-editor-language.js"]) {
+for (const file of ["python-grammar.js", "python-editor-language.js", "python-editor.js"]) {
   runInContext(readFileSync(new URL("../dist/" + file, import.meta.url), "utf8"), ctx, {filename: file});
 }
 const analyze = runInContext(`
@@ -77,4 +77,20 @@ const midword = analyzeAt("prin|xxxx", "");
 hasSuggestion(midword, "print", "function");
 assert.equal(midword.from, 0);
 assert.equal(midword.to, 8);
-console.log("Python editor token colors, local names, libraries, fixtures, and replacement ranges passed");
+
+const indentBackspace = runInContext("pythonIndentBackspaceStart", ctx);
+function removeWithBackspace(marked) {
+  const caret = marked.indexOf("|");
+  const source = marked.replace("|", "");
+  const start = indentBackspace(source, caret, caret);
+  return start === null ? null : source.slice(0, start) + "|" + source.slice(caret);
+}
+assert.equal(removeWithBackspace("if condition:\n    |run()"), "if condition:\n|run()");
+assert.equal(removeWithBackspace("if first:\n    if second:\n        |run()"), "if first:\n    if second:\n    |run()");
+assert.equal(removeWithBackspace("if condition:\n      |"), "if condition:\n    |");
+assert.equal(removeWithBackspace("if condition:\n \t\t|run()"), "if condition:\n \t|run()");
+assert.equal(removeWithBackspace("    print('a')  |"), null);
+assert.equal(removeWithBackspace("if condition:\n|    run()"), null);
+assert.equal(removeWithBackspace("|"), null);
+assert.equal(indentBackspace("    print('a')", 1, 4), null);
+console.log("Python editor token colors, local names, libraries, fixtures, replacement ranges, and indent deletion passed");

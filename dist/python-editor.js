@@ -1,3 +1,20 @@
+const pythonIndentWidth = 4;
+
+function pythonIndentBackspaceStart(source, caret, selectionEnd) {
+  if (caret !== selectionEnd || caret === 0) return null;
+  const lineStart = source.lastIndexOf("\n", caret - 1) + 1;
+  if (caret === lineStart) return null;
+  let column = 0;
+  let previousStop = lineStart;
+  for (let index = lineStart; index < caret; index++) {
+    const char = source[index];
+    if (char !== " " && char !== "\t") return null;
+    column += char === "\t" ? pythonIndentWidth - column % pythonIndentWidth : 1;
+    if (index + 1 < caret && column % pythonIndentWidth === 0) previousStop = index + 1;
+  }
+  return previousStop;
+}
+
 function createPythonEditor(input, paint, suggestions, trigger) {
   const surface = input.parentElement;
   let catalog = pythonEditorCatalog();
@@ -158,6 +175,12 @@ function createPythonEditor(input, paint, suggestions, trigger) {
   });
   input.addEventListener("keydown", event => {
     if (composing || event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Backspace" && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const start = pythonIndentBackspaceStart(input.value, input.selectionStart, input.selectionEnd);
+      // Let the browser delete the selected indentation in one undoable edit.
+      if (start !== null) input.setSelectionRange(start, input.selectionStart);
+      return;
+    }
     if (event.ctrlKey && (event.key === " " || event.code === "Space")) {
       event.preventDefault();
       openSuggestions();
@@ -177,6 +200,16 @@ function createPythonEditor(input, paint, suggestions, trigger) {
       event.preventDefault();
       insertCandidate(active < 0 ? 0 : active);
     }
+  });
+  input.addEventListener("beforeinput", event => {
+    if (event.defaultPrevented || !event.cancelable || composing || event.isComposing ||
+        event.inputType !== "deleteContentBackward") return;
+    const start = pythonIndentBackspaceStart(input.value, input.selectionStart, input.selectionEnd);
+    if (start === null) return;
+    // Touch keyboards can send a deletion without a corresponding keydown.
+    event.preventDefault();
+    input.setRangeText("", start, input.selectionStart, "end");
+    input.dispatchEvent(new InputEvent("input", {bubbles: true, inputType: "deleteContentBackward"}));
   });
   trigger.addEventListener("pointerdown", event => event.preventDefault());
   trigger.addEventListener("click", () => {
