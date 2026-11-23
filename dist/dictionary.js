@@ -249,7 +249,75 @@ const codeGlossary = [
   [/\b(?:rows|fieldnames|csv|DictWriter)\b/, "CSV・列名・行", "CSVは表の値を区切り記号で並べたテキストです。行が1件の記録、列が項目です。辞書で書くならキーを列名に合わせ、書き込む順序は fieldnames で決めます。"]
 ];
 
-function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, open = false, preview} = {}) {
+function walkthroughCodeCell(first, last, source) {
+  const cell = dictionaryElement("div");
+  cell.append(dictionaryElement("span", first === last ? `${first}行目` : `${first}〜${last}行目`, "dictionary-line"),
+    dictionaryCode(source));
+  return cell;
+}
+
+function appendContextWalkthrough(panel, source, guide) {
+  const lines = source.split("\n");
+  panel.append(dictionaryElement("p", guide.summary));
+  if (guide.output !== undefined) {
+    panel.append(dictionaryElement("p", "このコードで出力欄に出る文字"), dictionaryCode(guide.output));
+  }
+  panel.append(dictionaryTable(["書くコード", "この行の値・実行結果"],
+    Object.entries(guide.lines).map(([line, note]) =>
+      [walkthroughCodeCell(Number(line), Number(line), lines[Number(line) - 1]), note]),
+    "dictionary-walk dictionary-values"));
+  if (guide.observations) {
+    const extra = dictionaryDetails("途中の値を print で確かめる");
+    extra.append(dictionaryTable(["加える位置とコード", "その print の出力"], guide.observations.map(([place, code, output]) => {
+      const label = dictionaryElement("div");
+      label.append(dictionaryElement("p", place), dictionaryCode(code));
+      return [label, dictionaryCode(output)];
+    }), "dictionary-walk"));
+    panel.append(extra);
+  }
+  if (guide.alternative) {
+    const {change, rows, output} = guide.alternative;
+    const other = dictionaryDetails("write を True に変えた場合の値と出力");
+    other.append(dictionaryElement("p", change), dictionaryTable(["変更後のコード", "その行で実際に起きること"],
+      codeRows(rows), "dictionary-walk dictionary-values"), dictionaryElement("p", "この場合の出力欄"), dictionaryCode(output));
+    panel.append(other);
+  }
+}
+
+function walkthroughBranchNotes(source, values) {
+  const notes = new Map();
+  if (!values) return notes;
+  const lines = beginnerPythonRows(source);
+  for (const [index, row] of lines.entries()) {
+    const header = row.clean.match(/^\s*(if|elif)\s+.+:\s*$/);
+    if (!header) continue;
+    const events = values[row.line] ?? [];
+    if (events.some(([label]) => label === "この行はさらに処理を繰り返します")) continue;
+    const tested = events.filter(([label]) => label === "if に渡る判定結果");
+    if (tested.length !== 1 || !["True", "False"].includes(tested[0][1])) continue;
+    const truth = tested[0][1] === "True";
+    const body = [];
+    for (let position = index + 1; position < lines.length; position++) {
+      const next = lines[position];
+      if (!next.clean.trim()) continue;
+      if (next.indent <= row.indent) break;
+      body.push(next.line);
+    }
+    if (!body.length) continue;
+    notes.set(row.line, "この見本で条件を調べた結果は " + tested[0][1] + " です。" +
+      (truth ? body[0] + "行目から、ひと段深い本体に入ります。" :
+        body[0] + "行目からの、ひと段深い本体を飛ばします。"));
+    if (!truth) {
+      for (const line of body) {
+        if (!values[line]?.length) notes.set(line,
+          row.line + "行目の条件が False なので、この行はこの見本の実行で飛ばされます。");
+      }
+    }
+  }
+  return notes;
+}
+
+function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, open = false, preview, authored} = {}) {
   if (!source) return;
   const details = dictionaryDetails(title);
   if (hint) details.append(dictionaryElement("p", hint));
@@ -263,21 +331,25 @@ function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, 
     body.dataset.ready = "true";
     body.textContent = "行の解説を読み込み中…";
     try {
+      if (authored) {
+        body.replaceChildren();
+        appendContextWalkthrough(body, source, authored);
+        return;
+      }
       const {rows, values} = await lookupLessonWalkthrough(source, fixture, checks);
       body.replaceChildren();
       if (!rows.length && !values && !preview?.trace?.length) {
+        body.append(dictionaryElement("p", "このコードの実行時の値は収録されていません。"));
         body.append(dictionaryCode(source));
-        const sourceRows = beginnerPythonRows(source);
-        const concepts = [...beginnerImports(sourceRows), ...beginnerFunctionDefinitions(sourceRows), ...beginnerSyntaxRows(sourceRows)];
-        if (concepts.length) body.append(dictionaryTable(["見本の行", "その行の読み方"], concepts, "dictionary-walk"));
         return;
       }
-      if (values && !notes) body.append(dictionaryElement("p", "各行で、実際に値が入ってから結果が出るまでを追えます。『返す値』は、関数を呼んだ場所で受け取れる値です。たとえば result = int('10') では、int が返した整数 10 が result に入ります。画面に出る文字は『出力欄』に示します。"));
+      if (values && !notes) body.append(dictionaryElement("p", "このコードを実行したときに渡った値と、そこから得られた値です。画面に表示された文字は、その行の「出力欄」に示します。"));
       if (values && checks) body.append(dictionaryElement("p", "解答が関数を用意する場合は、後からアプリの判定コードが関数を呼びます。そのとき実際に渡す値も、関数の定義と中の行に載せています。"));
       if (!values && !notes && !preview?.trace?.length) {
         body.append(dictionaryElement("p", "この例は書き方の説明を表示しています。実行時の具体的な値は収録されていません。"));
       }
       const lines = source.split("\n");
+      const branchNotes = walkthroughBranchNotes(source, values);
       const curated = new Map(preview?.trace?.map(([code, explanation]) => [code.trim(), explanation]));
       const walkthrough = new Map(rows.map(row => [row[0], row]));
       // Supplement the syntax index with lines that actually produced values, including API examples.
@@ -293,14 +365,12 @@ function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, 
       const seenTypes = new Set();
       const explanation = [...walkthrough.values()].sort(([a], [b]) => a - b).map(([first, last, description]) => {
         const code = lines.slice(first - 1, last).join("\n");
-        const codeLine = dictionaryElement("div");
-        codeLine.append(dictionaryElement("span", first === last ? `${first}行目` : `${first}〜${last}行目`, "dictionary-line"),
-          dictionaryCode(code));
+        const codeLine = walkthroughCodeCell(first, last, code);
         const explanationCell = dictionaryElement("div");
         const events = [];
         for (let line = first; line <= last; line++) events.push(...(values?.[line] ?? []));
         const file = notes?.[first] ? undefined : fileOpeningSteps(code, events);
-        const annotation = notes?.[first] ?? (!file && curated.get(code.trim()));
+        const annotation = notes?.[first] ?? (!file && (curated.get(code.trim()) ?? branchNotes.get(first)));
         if (annotation) explanationCell.append(...[annotation].flat().map(line => dictionaryElement("p", line)));
         if (file) {
           explanationCell.append(dictionaryFileSteps([...file.steps, ...file.binding]));
@@ -310,7 +380,8 @@ function appendWalkthrough(panel, title, source, {hint, fixture, checks, notes, 
           }
           explanationCell.append(dictionaryValueFlow(events, code, seenTypes));
         } else if (!annotation) {
-          explanationCell.append(dictionaryElement("p", description ? description + "。" : "この行で表示できる途中の値はありません。"));
+          if (description) explanationCell.append(dictionaryElement("p", "この行まで進んだ場合は、" + description + "。"));
+          explanationCell.append(dictionaryElement("p", "この行の実行時の値は記録されていません。"));
         }
         return [codeLine, explanationCell];
       });
@@ -682,11 +753,18 @@ function renderDictionary(panel, lesson, searchIndex) {
   }
   const fixture = lesson.fixture;
   const files = lesson.id === "fundamentals-files";
+  const context = lesson.id === "fundamentals-contexts" ? contextLessonWalkthroughs : undefined;
+  const shortExample = example?.split("\n").length <= 12;
   appendWalkthrough(panel, "見本のコードを1行ずつ読む（実際の入力と結果）", example,
-    {fixture, notes: files ? fileLessonExampleNotes : undefined, open: sorting || expressionRules || files});
+    {fixture, notes: files ? fileLessonExampleNotes : undefined, authored: context?.example,
+      open: shortExample || sorting || expressionRules || files});
+  if (context) {
+    appendWalkthrough(panel, "練習用コードを1行ずつ読む", lesson.data[9], {authored: context.starter});
+  }
   if (solution && solution !== example) {
     const notes = sorting ? sortingSolutionNotes : files ? fileLessonSolutionNotes : undefined;
-    appendWalkthrough(panel, "解答の書き方と検算を1行ずつ読む", solution, {hint, fixture, checks: lesson.training?.checks, notes});
+    appendWalkthrough(panel, "解答の書き方と検算を1行ずつ読む", solution,
+      {hint, fixture, checks: lesson.training?.checks, notes, authored: context?.solution});
   } else if (hint) {
     panel.append(dictionaryElement("p", "練習の手がかり　" + hint));
   }

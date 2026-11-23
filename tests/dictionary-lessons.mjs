@@ -299,6 +299,22 @@ assert.match(filesExample, /'demo_summary\.txt'[\s\S]*開いた時点で中身�
 const filesSolution = await openWalkthrough(files, "解答の書き方");
 assert.match(filesSolution, /mode に渡す値 → 'w'[\s\S]*mode に渡す値 → 'r'[\s\S]*末尾まで読みます[\s\S]*出力欄に 有効点数: 2/);
 
+const contextLesson = baseLessons.find(lesson => lesson.id === "fundamentals-contexts");
+const contextExample = await openWalkthrough(contextLesson, "見本のコードを1行ずつ読む");
+assert.match(contextExample, /path\.open\('w'\) は実行されません[\s\S]*enter_result に None[\s\S]*as writer[\s\S]*結果は False[\s\S]*7行目を飛ばします[\s\S]*print に渡る1番目の引数は、この真偽値 True/);
+assert.match(contextExample, /print\(path\)[\s\S]*optional\.txt[\s\S]*print\(writer\)[\s\S]*None[\s\S]*print\(writer is not None\)[\s\S]*False/);
+assert.match(contextExample, /write を True に変えた場合[\s\S]*引数 mode に入ります[\s\S]*引数 text に入り[\s\S]*戻り値は書いた文字数の 6[\s\S]*この場合の出力欄\s*False/);
+assert.doesNotMatch(env.panel.textContent, /見本に出てくる書き方|真と偽を組み合わせる|対象の名前の後ろに操作を書く/);
+assert.match(await openWalkthrough(contextLesson, "練習用コードを1行ずつ読む"), /'S' と 'V'[\s\S]*コメント/);
+assert.match(await openWalkthrough(contextLesson, "解答の書き方"), /V\.txt、S\.txt の順に閉じます[\s\S]*このコードで出力欄に出る文字\s*\[True, True\]/);
+env.source = "if enabled:\n    send(value)\nprint(enabled)";
+env.values = {1: [["if に渡る判定結果", "False"]], 3: [["出力欄に表示される文字", "False"]]};
+assert.match(run("walkthroughBranchNotes(source, values).get(2)"), /1行目の条件が False.*飛ばされます/);
+assert.equal(run("walkthroughBranchNotes(source, values).has(3)"), false);
+env.values[1].push(["if に渡る判定結果", "True"]);
+assert.equal(run("walkthroughBranchNotes(source, values).has(2)"), false);
+console.log("Concrete context values, skipped branches, and alternative output passed");
+
 const memberData = JSON.parse(read("lesson-members.json"));
 const decodedMembers = rows => (rows ?? []).map(([term, spot]) => [...memberData.terms[term], spot]);
 assert.deepEqual(decodedMembers(memberData.examples.ExitStack).filter(([, , , , use]) => use === "pass"), [

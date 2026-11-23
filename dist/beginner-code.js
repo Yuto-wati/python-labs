@@ -91,9 +91,9 @@ const beginnerFundamentals = {
   ],
   contexts: [
     "必要なものだけ開き、使い終わったら閉じる",
-    "見本の write は False なので、ファイルを開く代わりに nullcontext(None) が選ばれ、writer に None が入ります。if で確認した後にだけ書き込む設定です。",
-    "練習では ExitStack の enter_context() が、開いたファイルを返すと同時に閉じる処理を登録します。with の中で複数に書き込み、抜けた後で各 writer.closed を確認します。",
-    "names を ('S',) に変えると開くファイルは一つです。S が閉じられたことを示す結果は [True] になります。"
+    "見本の5行目では write が False なので nullcontext(None) だけを呼び、開始処理が返した None が writer に入ります。",
+    "見本の7行目は飛ばされます。8行目の print は writer is None の結果である True を受け取り、出力欄に True と表示します。",
+    "見本の3行目を write = True にすると、optional.txt に result を書いて、出力欄に False と表示します。S.txt と V.txt を扱う練習は「練習用コード」と「解答」で別に追えます。"
   ],
   indexing: [
     "条件を配列の各要素に適用する",
@@ -489,39 +489,6 @@ const beginnerLibraries = {
   types: "Pythonの型などを提供します。SimpleNamespace は、小さな設定を名前付きの属性として持たせたいときに使えます。"
 };
 
-const beginnerSyntax = [
-  [/^\s*(?:async\s+)?def\s+/, "関数の定義", "def の後ろに関数名、括弧内に入力を受け取る名前を書きます。行末のコロンから先は、呼び出されたときだけ動く部分なので、同じ段まで字下げします。"],
-  [/^\s*return(?:\s|$)/, "戻り値", "return の右側の式を計算し、呼び出した場所へ値を渡してその関数を終了します。受け取った側が変数に代入したり、表示したりできます。"],
-  [/^\s*class\s+/, "クラスの定義", "class から始まる段は、同じ種類のデータと操作をまとめた型を作ります。名前を呼び出して実物を作り、用意された操作を使います。"],
-  [/^[ \t]*if\b/, "条件を調べる", "if からコロンまでが判定です。真ならひと段右に書いた処理を実行します。同じ段まで戻ると、その判定に関係しない次の処理です。"],
-  [/^[ \t]*elif\b/, "次の条件を試す", "先に書かれた if や elif の条件がすべて偽だったとき、次の elif の条件を調べます。複数に当てはまっても先に真になった枝だけが実行されます。"],
-  [/^[ \t]*else\s*:/, "残っている場合の処理", "if につながる else には、それまでの条件がすべて偽のときに入ります。try では例外なしで本体が終わったとき、for や while では break せずに終わったときに入ります。"],
-  [/^[ \t]*for\b/, "一件ずつ繰り返す", "in の右側から一件ずつ値を取り、左側の名前に結び付けます。ひと段右に書かれた処理を、その値ごとに実行します。"],
-  [/^[ \t]*while\b/, "条件が続く間だけ繰り返す", "while の条件を毎回調べ、真の間は本体を実行します。条件に関わる値が変わる場所を見つけ、いつ終了するかを確認します。"],
-  [/^[ \t]*(?:break|continue)\b/, "繰り返しの進み方を変える", "break は一番内側の繰り返しを終了します。continue は今回の残りを飛ばすため、今回の値はその後ろの行に届きません。"],
-  [/^[ \t]*try\b/, "失敗することがある場所を囲む", "try の中を上から実行し、例外が起きた行で中断します。一致する種類を扱う except があれば、その中の処理に進みます。"],
-  [/^[ \t]*except\b/, "エラーから受け取れる情報", "except の後ろには捕まえる例外の種類を書けます。as があれば、その先の名前から実際に起きたエラーの内容を調べられます。"],
-  [/^[ \t]*finally\b/, "最後に実行する処理", "finally の中は try を抜ける直前に実行されます。早く抜けたり失敗したりしても必要な後片付けを、ここに置くことがあります。"],
-  [/^[ \t]*raise\b/, "条件に合わない入力を伝える", "raise は自分で例外を起こす指示です。例外の種類と理由を示す文字列を組み合わせると、処理を続けられない理由が分かります。"],
-  [/^[ \t]*with\b/, "使い終わったら片付ける", "with の後ろには入口と出口を持つ道具を置けます。as で受け取った値を字下げした範囲で使い、その範囲を抜けると道具の終了処理が働きます。"],
-  [/^[ \t]*assert\b/, "期待する結果と照合する", "assert の右に、真になってほしい条件を書きます。条件が真なら通常は表示されず、偽なら AssertionError で止まります。"],
-  [/\bprint[ \t]*\(/, "値を画面で見る", "print の括弧内の式を先に計算し、その値を出力欄へ表示します。カンマで複数を渡すと、既定では空白で区切って同じ行に並べます。"],
-  [/^\s*[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*=(?!=)/, "値に名前を付ける", "イコール一つの代入では、右側を先に計算し、左側の名前に結び付けます。左側に複数の名前がある場合は、右側の組を同じ数に分けて受け取ります。"],
-  [/\+=|-=|\*=|\/=|\|=|&=/, "すでにある値を更新する", "たとえば count += 1 は現在の count を使って1を加えます。配列やリストでは同じ記号が元のデータへ直接作用する場合があるので、前後を比べます。"],
-  [/(?:==|!=|<=|>=)|\bis\s+(?:not\s+)?None\b/, "二つの値を比べる", "== は等しいかを調べ、= は値を名前に結び付けます。None は未設定などを表す特別な値で、is None で確かめられます。"],
-  [/\b[A-Za-z_]\w*\s*\([^\n]*\b[A-Za-z_]\w*\s*=(?!=)/, "名前付きの指定", "呼び出しの括弧の中で名前=値と書くと、値をどの引数に渡すか指定できます。関数の定義にある引数名=値は、省略したときに用いる値です。"],
-  [/\b(?:and|or|not)\b/, "真と偽を組み合わせる", "and は両方が真か、or は少なくとも一方が真かを調べます。左側だけで答えが決まれば、右側を調べずに進むので条件の順序が大切です。"],
-  [/\[\s*[^\]]*:[^\]]*\]/, "配列や並びから部分を選ぶ", "角括弧のコロンは範囲を表します。開始を含み、終了の位置を含めません。配列でカンマがある場合、指定は軸ごとに左から対応します。"],
-  [/\w\s*\[[^\]\n]+\]/, "角括弧で値を取り出す", "リストなら角括弧内に位置を番号で書き、最初は0です。辞書なら番号の代わりにキーを書きます。配列によっては条件の真偽配列を渡して要素を選べます。"],
-  [/\b[A-Za-z_]\w*\s*\.[A-Za-z_]\w*\s*\(/, "対象の名前の後ろに操作を書く", "ドットの左が操作する相手、右がその相手の機能の名前です。括弧内に必要な値を渡します。結果を返す操作と、相手を変更する操作があるため区別します。"],
-  [/\b[A-Za-z_]\w*\.(?:shape|dtype|ndim)\b/, "配列の形と型を見る", "shape は軸ごとの長さ、ndim は軸の数、dtype は要素の型です。いずれも配列の性質を表す値なので、読むときは後ろに括弧を付けません。"],
-  [/\b(?:print|np\.[A-Za-z_]\w*|[A-Za-z_]\w*)\([^\n]*\b(?:[kK]eepdims|axis|dtype|where|out)\s*=/, "計算の設定を引数で選ぶ", "axis は処理する軸、dtype は型の指定です。where や out がある場合は、どの位置を処理し、どの値を結果に残すかも追います。"],
-  [/\blambda\b/, "その場で短い関数を定義する", "lambda の後に受け取る名前、コロンの後に返す式を書きます。lambda を渡しただけでは、まだその式を計算しません。"],
-  [/[\[({].*\bfor\s+[^:]+\bin\s+/, "値を選びながら作る式", "一つの式に for が入っているときは、まず in の右を見つけます。そこで値を取り出し、if があれば選び、最後に for の手前の式で結果を組み立てます。"],
-  [/\b(?:savefig|to_csv|savez?|write_text|write_bytes|writerow)\s*\(/, "ファイルに書き出す", "出力先の名前と、そこへ渡している計算結果を確かめます。ファイルに書く機能は、実行しても画面へ値を表示しない場合があります。"],
-  [/^\s*del\b/, "名前や項目を外す", "del の対象が名前なら、値を指していた名前を外します。他の名前から参照されている値は使えます。添字を指定した del は、コレクションの項目を外します。"]
-];
-
 function beginnerPythonRows(source) {
   // Keep offsets intact while scanning syntax outside strings and comments.
   const masked = source.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|#[^\n]*/g,
@@ -557,85 +524,6 @@ function beginnerImports(rows) {
     }
   }
   return imports;
-}
-
-function beginnerParameters(row) {
-  const slots = [];
-  const opening = row.clean.indexOf("(");
-  let start = opening + 1;
-  let depth = 1;
-  for (let index = start; index < row.clean.length; index++) {
-    const token = row.clean[index];
-    if ("([{".includes(token)) depth++;
-    if (")]}".includes(token)) depth--;
-    if (depth === 0 || (depth === 1 && token === ",")) {
-      const clean = row.clean.slice(start, index).trim();
-      const code = row.code.slice(start, index).trim();
-      if (clean) slots.push({clean, code});
-      start = index + 1;
-    }
-    if (depth === 0) break;
-  }
-  return slots.flatMap(({clean, code}) => {
-    if (clean === "/") return ["「/」より前の引数は、名前を付けず位置で渡します。"];
-    if (clean === "*") return ["「*」より後ろの引数には、呼び出し時に引数名を付けます。"];
-    const name = clean.match(/^\*{0,2}([A-Za-z_]\w*)/)?.[1];
-    if (!name) return [];
-    if (clean.startsWith("**")) return [`${name} は、余った名前付きの引数を辞書として受け取ります。`];
-    if (clean.startsWith("*")) return [`${name} は、余った位置引数をタプルとして受け取ります。`];
-    const equals = clean.indexOf("=");
-    if (equals < 0) return [];
-    const value = code.slice(code.indexOf("=") + 1).trim();
-    return [`${name} を省略すると、定義の ${value} が使われます。`];
-  });
-}
-
-function beginnerFunctionDefinitions(rows) {
-  const definitions = [];
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index];
-    const def = row.clean.trim().match(/^(?:async +)?def +(\w+)\s*\(/);
-    if (!def) continue;
-    const body = [];
-    for (let next = index + 1; next < rows.length; next++) {
-      const candidate = rows[next];
-      if (!candidate.clean.trim()) continue;
-      if (candidate.indent <= row.indent) break;
-      body.push(candidate);
-    }
-    let returns = [];
-    let nestedDefinition;
-    for (const candidate of body) {
-      if (nestedDefinition !== undefined && candidate.indent <= nestedDefinition) nestedDefinition = undefined;
-      if (/^\s*(?:async\s+)?(?:def|class)\b/.test(candidate.clean)) nestedDefinition = candidate.indent;
-      if (nestedDefinition === undefined && /^\s*return(?:\s|$)/.test(candidate.clean)) returns.push(candidate.code.trim());
-    }
-    returns = [...new Set(returns)];
-    const details = dictionaryElement("div");
-    details.append(dictionaryElement("p", `${def[1]} を呼ぶと、括弧内の名前で受け取った値をもとに、本体の処理を行います。def の行は関数を作る指示で、本体はそのあとの字下げされた範囲です。`));
-    const parameters = beginnerParameters(row);
-    if (parameters.length) details.append(dictionaryList(parameters));
-    if (returns.length) {
-      details.append(dictionaryElement("p", returns.length === 1 ? "呼び出し元へ返す箇所" : "通った条件によって使われる戻り値"),
-        dictionaryCode(returns.join("\n")));
-    } else if (body.some(candidate => /\byield\b/.test(candidate.clean))) {
-      details.append(dictionaryElement("p", "yield のある関数を呼ぶと、一回ずつ処理を進められるものを受け取ります。for や next で進めるたびに、次の yield まで動いて値を渡します。"));
-    } else {
-      details.append(dictionaryElement("p", "明示された return はありません。普通の関数で最後まで進むと None を受け取ります。画面表示やファイル保存をする場合は、呼び出し後にその結果を確認します。"));
-    }
-    definitions.push([dictionaryCode(row.code.trim()), details]);
-  }
-  return definitions;
-}
-
-function beginnerSyntaxRows(rows) {
-  return beginnerSyntax.flatMap(([pattern, label, description]) => {
-    const match = rows.find(row => pattern.test(row.clean));
-    if (!match) return [];
-    const explanation = dictionaryElement("div");
-    explanation.append(dictionaryElement("strong", label), dictionaryElement("p", description));
-    return [[dictionaryCode(match.code.trim()), explanation]];
-  });
 }
 
 function beginnerFixtureNames(rows, used) {
@@ -730,20 +618,6 @@ function renderBeginnerCode(panel, lesson) {
     const importDetails = dictionaryDetails("このコードが使う道具と読み込み方");
     importDetails.append(dictionaryTable(["指定の書き方", "何を読み込むか"], imports));
     section.append(importDetails);
-  }
-
-  const syntax = beginnerSyntaxRows([...examples, ...starters]);
-  if (syntax.length) {
-    const details = dictionaryDetails("見本に出てくる書き方");
-    details.append(dictionaryTable(["実際のコード", "そこで起きること"], syntax, "dictionary-walk"));
-    section.append(details);
-  }
-
-  const definitions = beginnerFunctionDefinitions(examples);
-  if (definitions.length) {
-    const details = dictionaryDetails("見本の関数は何を受け取り、どこへ返すか");
-    details.append(dictionaryTable(["定義", "呼び出したときの動き"], definitions, "dictionary-walk"));
-    section.append(details);
   }
 
   if (lesson.training?.checks || checks.some(row => /^\s*assert\b/.test(row.clean))) {
