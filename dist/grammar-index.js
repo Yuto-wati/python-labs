@@ -33,11 +33,16 @@ for (const [index, [group, topics]] of grammarRoadmap.entries()) {
 }
 grammarIndexToc.append(grammarIndexBranches);
 
-// The first fragment can be resolved before the deferred script renders its section.
-const grammarIndexTarget = document.getElementById(location.hash.slice(1));
-if (grammarIndexTopics.contains(grammarIndexTarget)) {
+// Resolve direct links after rendering and open any collapsed topic before scrolling.
+function showGrammarIndexTarget() {
+  const target = document.getElementById(location.hash.slice(1));
+  if (!grammarIndexTopics.contains(target)) return;
+  if (target.tagName === "DETAILS") target.open = true;
   requestAnimationFrame(() => {
-    grammarIndexTarget.focus({preventScroll: true});
-    grammarIndexTarget.scrollIntoView({block: "start"});
+    if (location.hash.slice(1) !== target.id) return;
+    target.focus({preventScroll: true});
+    target.scrollIntoView({block: "start"});
   });
 }
+showGrammarIndexTarget();
+window.addEventListener("hashchange", showGrammarIndexTarget);

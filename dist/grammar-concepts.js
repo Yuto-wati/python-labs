@@ -67,7 +67,7 @@ const grammarConceptsByLesson = {
 
 const grammarRoadmap = [
   ["文の構造", [
-    ["条件と繰り返し", "コロンと字下げで一緒に動く範囲を読む", "conditions"],
+    ["インデントブロック", "字下げで作るまとまりと、すべての見出しを読む", "conditions"],
     ["処理を定義して呼ぶ", "受け取る名前と、実際に渡す値を対応させる", "functions"]
   ]],
   ["式の構造", [
@@ -90,7 +90,8 @@ const grammarExpressionParts = [
 
 function grammarConceptSearchWords(id) {
   return id === "fundamentals-execution" ? "文法の見取り図 文法の全体像 文型" :
-    id === "fundamentals-strings" ? "式 ドット 丸括弧 角括弧 記号" : "";
+    id === "fundamentals-strings" ? "式 ドット 丸括弧 角括弧 記号" :
+      id === "fundamentals-conditions" ? "インデントブロック 字下げ ブロック コロン" : "";
 }
 
 function grammarLessonLink(label, id) {
@@ -188,6 +189,14 @@ function appendGrammarConcept(panel, key, reference = false) {
     grammarFigure(concept));
   if (key === "overview" && !reference) panel.append(grammarMap());
   if (key === "expressions") panel.append(grammarExpressionDemo(reference ? "h3" : "h4"));
+  if (key === "blocks") {
+    if (reference) appendGrammarBlockCatalog(panel);
+    else {
+      const link = dictionaryElement("p", undefined, "grammar-back");
+      link.append(grammarIndexLink("ブロックを作る構文をすべて見る", "blocks-syntax"));
+      panel.append(link);
+    }
+  }
   const examples = dictionaryDetails(key === "overview" ? "よく出る文の形を見比べる" : "同じルールを短いコードで見比べる");
   examples.open = key === "overview";
   if (concept.setup) examples.append(dictionaryElement("p", "下の例で共通して使う準備"), dictionaryCode(concept.setup));
