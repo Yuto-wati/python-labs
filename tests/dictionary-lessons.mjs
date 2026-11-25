@@ -193,6 +193,11 @@ assert.match(arccosh.data[9], /\[1\.0, 3\.0\]/);
 assert.match(arccosh.apiPractice.output, /1\.316958/);
 assert.match(arccosh.apiPractice.expected, /1\.762747/);
 assert.ok(practiceCount > 1400);
+const starterFor = name => apiLessons.find(lesson => lesson.id === "api:" + name).data[9];
+assert.match(starterFor("numpy.argmin"), /print\(np\.argmax\(a, axis=1\)\)\nprint\(\.\.\.\)/);
+assert.match(starterFor("builtins.any"), /^print\(all\(\[True, False\]\), \.\.\.\)/);
+assert.match(starterFor("numpy.ndarray.__iadd__"), /\n\.\.\.  # ここに処理を書く\nprint\(values\)/);
+assert.match(starterFor("numpy.polynomial.chebyshev.Chebyshev.__call__"), /series = Series\(coefficients\)\nresult = \.\.\./);
 console.log(practiceCount + " concrete API practices passed");
 
 const traceKeys = new Set();
@@ -213,8 +218,9 @@ for (const lesson of [...baseLessons, ...apiLessons]) {
   if (answer && answer !== example) assert.ok(recordedValues(lesson, answer, lesson.training?.checks), lesson.id + " answer");
 }
 const guidedLessons = baseLessons.filter(lesson => lesson.training?.guided);
-assert.equal(guidedLessons.length, 39);
-assert.ok(courseIds.slice(0, guidedLessons.length).every(id => guidedLessons.some(lesson => lesson.id === id)));
+const guidedFoundations = new Set(guidedLessons.map(lesson => lesson.id).filter(id => id.startsWith("fundamentals-")));
+assert.equal(guidedFoundations.size, 61);
+assert.ok(courseIds.slice(0, guidedFoundations.size).every(id => guidedFoundations.has(id)));
 for (const lesson of guidedLessons) {
   for (const [slot, expected] of [[8, lesson.training.exampleOutput], [10, lesson.expected]]) {
     const events = Object.values(recordedValues(lesson, lesson.data[slot])).flat();
@@ -353,8 +359,10 @@ assert.match(contextExample, /path\.open\('w'\) は実行されません[\s\S]*e
 assert.match(contextExample, /print\(path\)[\s\S]*optional\.txt[\s\S]*print\(writer\)[\s\S]*None[\s\S]*print\(writer is not None\)[\s\S]*False/);
 assert.match(contextExample, /write を True に変えた場合[\s\S]*引数 mode に入ります[\s\S]*引数 text に入り[\s\S]*戻り値は書いた文字数の 6[\s\S]*この場合の出力欄\s*False/);
 assert.doesNotMatch(env.panel.textContent, /見本に出てくる書き方|真と偽を組み合わせる|対象の名前の後ろに操作を書く/);
-assert.match(await openWalkthrough(contextLesson, "練習用コードを1行ずつ読む"), /'S' と 'V'[\s\S]*コメント/);
-assert.match(await openWalkthrough(contextLesson, "解答の書き方"), /V\.txt、S\.txt の順に閉じます[\s\S]*このコードで出力欄に出る文字\s*\[True, True\]/);
+assert.match(await openWalkthrough(contextLesson, "練習用コードを1行ずつ読む"), /station\.txt[\s\S]*False と True/);
+const contextSolution = await openWalkthrough(contextLesson, "解答の書き方");
+assert.match(contextSolution, /書いた文字の数の2/);
+assert.match(contextSolution, /このコードで出力欄に出る文字\s*True\s*False\s*沿岸/);
 env.source = "if enabled:\n    send(value)\nprint(enabled)";
 env.values = {1: [["if に渡る判定結果", "False"]], 3: [["出力欄に表示される文字", "False"]]};
 assert.match(run("walkthroughBranchNotes(source, values).get(2)"), /1行目の条件が False.*飛ばされます/);

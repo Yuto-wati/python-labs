@@ -135,26 +135,26 @@ fundamentals.push(
     "names = ['S.10', 'S.2', 'S.1']\ndef step(name):\n    return int(name.split('.')[-1])\n\nordered = sorted(names, key=step)\nprint(ordered)\nassert ordered == ['S.1', 'S.2', 'S.10']"
   ],
   [
-    "エラーと例外処理", "失敗した場所を特定する",
-    "エラーの種類と、どの文で起きたかを確認しましょう。", "raise・try・except・finally",
-    "<code>SyntaxError</code> は構文に問題があるときに発生します。<code>NameError</code> や <code>ValueError</code> は実行中に現れます。トレースバックは一番下の例外名と理由を読み、その上で発生箇所を探します。",
-    "<code>raise</code> でルール違反を知らせます。<code>except ValueError</code> のように処理する例外を限定できます。<code>finally</code> には成功・失敗にかかわらず実行する後始末を書きます。",
-    "断面の添字を確認する関数を作り、範囲外なら ValueError を出しましょう。呼び出し側で理由を表示し、最後に必ず「確認終了」と表示します。",
-    "有効範囲を 0 <= y < 3 と書きます。",
-    "try:\n    print(int('河口'))\nexcept ValueError as error:\n    print(type(error).__name__, error)\nfinally:\n    print('確認終了')",
-    "def check_index(y):\n    # 0〜2 の範囲を確認する\n    pass\n\n# y=4 を試し、例外と後始末を確認する",
-    "def check_index(y):\n    if not 0 <= y < 3:\n        raise ValueError('y は 0〜2 を指定してください')\n    return y\n\nassert check_index(1) == 1\ntry:\n    check_index(4)\nexcept ValueError as error:\n    print(error)\nfinally:\n    print('確認終了')"
+    "エラーを受け止める try / except", "読めない値があっても次の観測を読む",
+    "起きたときの処理だけを別の段に書きます。", "ValueError を except で受け止める",
+    "<p><code>int('河口')</code> の括弧に入った文字列は整数として読めません。Pythonは値の内容に問題があるという意味の <code>ValueError</code> を出します。<code>try:</code> の右にずらした範囲でそれが起きると、同じ深さに戻った <code>except ValueError</code> の内側へ移ります。</p>",
+    "<p>見本では <code>int('河口')</code> が数を返さないので、外側の <code>print()</code> は実行されません。<code>as error</code> が失敗の情報を受け取ります。<code>type(error).__name__</code> では型の名前 <code>'ValueError'</code> を読みます。練習で <code>raw='17'</code> の回は数を追加し、<code>raw='欠測'</code> の回だけ失敗時の表示をします。</p>",
+    "readings から文字を1つずつ読みます。int() で整数にできた数は values に追加してください。ValueError が起きた回だけ「欠測」を1行表示します。繰り返しの後に values を表示します。期待する出力は「欠測」、[17, 0] の2行です。",
+    "for の内側に try と except ValueError: を同じ深さで書きます。int(raw) と values.append の行は try の内側に入れます。",
+    "try:\n    print(int('河口'))\nexcept ValueError as error:\n    print(type(error).__name__, error)",
+    "readings = ['17', '欠測', '0']\nvalues = []\n",
+    "readings = ['17', '欠測', '0']\nvalues = []\nfor raw in readings:\n    try:\n        values.append(int(raw))\n    except ValueError:\n        print('欠測')\nprint(values)"
   ],
   [
     "import・属性・getattr", "他のモジュールから機能を使う",
     "名前空間とドットの意味を確認し、属性名を組み立てましょう。", "モジュール・オブジェクト・属性",
-    "<code>import math as m</code> はモジュールに短い名前を付けます。<code>from math import sqrt</code> では関数を直接使えます。<code>m.pi</code> も <code>m.sqrt</code> も属性ですが、括弧を付けて呼び出せるのは後者です。",
-    "<code>getattr(obj, name)</code> は文字列で属性を選びます。解析では座標軸に応じて <code>delta_x</code> などを選択します。<code>sys.path</code> はモジュールを検索する場所の一覧です。",
-    "軸 'z' を使って属性名 'delta_z' を作り、格子間隔を取得しましょう。",
-    "getattr(grid, f'delta_{axis}') を使います。",
-    "import math as m\nfrom math import sqrt\nprint(m.pi, sqrt(9))\nprint(getattr(m, 'sqrt')(16))",
-    "from types import SimpleNamespace\ngrid = SimpleNamespace(delta_x=10, delta_z=2)\naxis = 'z'\n# 軸名に対応する間隔を取得する",
-    "from types import SimpleNamespace\ngrid = SimpleNamespace(delta_x=10, delta_z=2)\naxis = 'z'\nspacing = getattr(grid, f'delta_{axis}')\nprint(spacing)\nassert spacing == 2"
+    "<p>用意した <code>grid</code> には <code>delta_x=10</code> と <code>delta_z=2</code> があります。読みたい項目が最初から決まっていれば <code>grid.delta_z</code> です。項目名をあとで文字列から決めるときは <code>getattr(対象, '項目名')</code> を使います。</p>",
+    "<p>見本で <code>axis</code> が <code>'z'</code> なので <code>f'delta_{axis}'</code> は <code>'delta_z'</code> です。<code>getattr(grid, field)</code> の1個目に格子設定、2個目に文字列 <code>'delta_z'</code> を渡すと、整数 <code>2</code> が返ります。<code>grid.field</code> と書いた場合は <code>field</code> という名前の項目を探すので、変数の中身を使う場合とは動きが異なります。</p>",
+    "用意された axes を先頭から調べます。軸の文字を使って属性名を作り、getattr() でその軸の間隔を読み、1行ずつ表示してください。axes は 'z' と 'x' の順なので、期待する出力は 2、10 です。",
+    "f'delta_{axis}' の結果を field に入れ、getattr(grid, field) を print() に渡します。",
+    "from types import SimpleNamespace\ngrid = SimpleNamespace(delta_x=10, delta_z=2)\naxis = 'z'\nfield = f'delta_{axis}'\nprint(field)\nprint(getattr(grid, field))",
+    "from types import SimpleNamespace\ngrid = SimpleNamespace(delta_x=10, delta_z=2)\naxes = ['z', 'x']\n",
+    "from types import SimpleNamespace\ngrid = SimpleNamespace(delta_x=10, delta_z=2)\naxes = ['z', 'x']\nfor axis in axes:\n    field = f'delta_{axis}'\n    print(getattr(grid, field))"
   ],
   [
     "パスとファイルの開閉", "読み書きする場所を指定する",
@@ -168,15 +168,15 @@ fundamentals.push(
     "from pathlib import Path\npath = Path('summary.txt')\nwith path.open('w', encoding='utf-8') as file:\n    file.write('有効点数: 2')\nwith path.open('r', encoding='utf-8') as file:\n    text = file.read()\nprint(text)\nassert text == '有効点数: 2'"
   ],
   [
-    "複数リソースと後始末", "必要な出力先をまとめて閉じる",
-    "GIFなどの出力を任意に切り替える仕組みを、小さなファイルで練習しましょう。", "nullcontext と ExitStack",
+    "任意のファイルを開く", "設定に合わせてファイル出力を切り替える",
+    "保存しない回も、同じ with の形で進めます。", "nullcontext によって書き込み先のない回を表す",
     "<code>with</code> に渡す値は、ブロックに入るときと出るときの処理を持つコンテキストマネージャーです。<code>nullcontext(None)</code> は入ったときに None を返し、終了時は何も行いません。",
-    "出力先の個数が変わるとき、<code>ExitStack</code> の <code>enter_context()</code> で複数のリソースを登録できます。途中で例外が起きても、すでに登録済みのリソースは閉じられます。",
-    "変数 S と V ごとにファイルを開いて変数名を書き、with の外で両方が閉じたことを確かめましょう。",
-    "辞書内包表記で、名前と stack.enter_context() の戻り値を対応させます。",
+    "見本の write は False なので、<code>nullcontext(None)</code> が選ばれ、<code>as writer</code> が None を受け取ります。今はファイルを開く行を通らず、<code>writer is None</code> は True です。保存する回は <code>path.open('w')</code> から実際の書き込み先が渡ります。",
+    "settings の False、True を順に使い、False の回はファイルを開かず、True の回だけ station.txt を開いて「沿岸」を書いてください。どちらの回も with の内側で writer is None を表示します。最後にファイルを読み直します。出力は True、False、沿岸 の3行です。",
+    "for の内側で with を使います。保存しない回は nullcontext(None) を選び、writer が None なら write を行わないようにします。",
     "from contextlib import nullcontext\nfrom pathlib import Path\nwrite = False\npath = Path('optional.txt')\nwith (path.open('w') if write else nullcontext(None)) as writer:\n    if writer is not None:\n        writer.write('result')\n    print(writer is None)",
-    "from contextlib import ExitStack\nfrom pathlib import Path\nnames = ('S', 'V')\n# ファイルを開いて変数名を書き、閉じたか確認する",
-    "from contextlib import ExitStack\nfrom pathlib import Path\nnames = ('S', 'V')\nwith ExitStack() as stack:\n    writers = {name: stack.enter_context(Path(f'{name}.txt').open('w')) for name in names}\n    for name, writer in writers.items():\n        writer.write(name)\nprint([writer.closed for writer in writers.values()])\nassert all(writer.closed for writer in writers.values())"
+    "from contextlib import nullcontext\nfrom pathlib import Path\n\npath = Path('station.txt')\nsettings = [False, True]\n",
+    "from contextlib import nullcontext\nfrom pathlib import Path\n\npath = Path('station.txt')\nsettings = [False, True]\nfor enabled in settings:\n    with (path.open('w', encoding='utf-8') if enabled else nullcontext(None)) as writer:\n        print(writer is None)\n        if writer is not None:\n            writer.write('沿岸')\nprint(path.read_text(encoding='utf-8'))"
   ],
   [
     "添字の組と配列マスク", "Pythonの構文を配列へつなぐ",
@@ -192,13 +192,13 @@ fundamentals.push(
   [
     "基礎の総合演習", "時刻一覧の処理を自分で書く",
     "有効な名前を選び、複数変数の共通時刻を集計しましょう。", "仕様を関数に分けて検算する",
-    "関数の入力から出力までを紙に書き出します。ここでは、各変数のファイル名一覧から「時刻 → ファイル名」の辞書を作り、共通の時刻を数値順に処理します。",
-    "時刻がない入力、無効なファイル名が混じる入力、共通時刻がある入力を用意して <code>assert</code> で検算します。<code>assert</code> は学習時の検算に使い、入力値の検証には例外を使います。",
-    "S.007、S.010、V.007、V.020 から共通時刻7を取り出してください。'S.log' を無視し、空リストでも動く関数にします。",
-    "文字列の分割と数字判定を関数にまとめ、辞書のキーの共通部分を sorted() に渡します。",
-    "names = ['S.007', 'S.log', 'V.020']\nfor name in names:\n    variable, stamp = name.split('.', 1)\n    print(variable, stamp, stamp.isascii() and stamp.isdigit())",
+    "<p>先に <code>index_names</code> を作ります。例題の <code>'A.008'</code> を <code>split('.')</code> に通すと <code>['A', '008']</code> です。<code>len(parts)</code> はリスト内の2個を数えます。2個に分けられたときだけ後ろを調べ、半角数字だけなら整数8をキー、元の文字列 <code>'A.008'</code> を値にして辞書へ入れます。</p>",
+    "<p>例題では <code>'A.log'</code> を外すので、Aの辞書のキーは2と8、Bの辞書のキーは8と11です。<code>sorted(a_files)</code> でAのキーを数の順に見て、<code>step in b_files</code> でBにもある時刻だけを選びます。両方にあるのは8なので、その時刻と両方のファイル名を空白区切りで1行表示します。</p>",
+    "SとVに共通する時刻を取り出してください。index_names(names) を定義し、ピリオドで2個に分けられ、後ろが半角の数字だけのファイルを辞書に入れます。文字が混じる S.log は外し、空のリストでは空の辞書を返します。共通の時刻、Sの名前、Vの名前を並べて表示します。出力は 7 S.007 V.007 です。",
+    "辞書を作る関数と、共通時刻だけを表示する処理に分けます。最初に sorted(s_files) で S のキーを数の昇順にし、その時刻が v_files にある回だけ出力します。",
+    "def index_names(names):\n    indexed = {}\n    for name in names:\n        parts = name.split('.')\n        if len(parts) == 2:\n            stamp = parts[1]\n            if stamp.isascii():\n                if stamp.isdigit():\n                    indexed[int(stamp)] = name\n    return indexed\n\na_files = index_names(['A.002', 'A.log', 'A.008'])\nb_files = index_names(['B.008', 'B.011'])\nfor step in sorted(a_files):\n    if step in b_files:\n        print(step, a_files[step], b_files[step])",
     "s_names = ['S.007', 'S.log', 'S.010']\nv_names = ['V.007', 'V.020']\n# 時刻からファイル名を引ける辞書を作る\n# 共通時刻を求め、空の入力でも検算する",
-    "s_names = ['S.007', 'S.log', 'S.010']\nv_names = ['V.007', 'V.020']\n\ndef index_names(names):\n    indexed = {}\n    for name in names:\n        prefix, separator, stamp = name.partition('.')\n        if not separator or not stamp.isascii() or not stamp.isdigit():\n            continue\n        indexed[int(stamp)] = name\n    return indexed\n\ns_files, v_files = index_names(s_names), index_names(v_names)\nshared = sorted(s_files.keys() & v_files.keys())\nfor step in shared:\n    print(step, s_files[step], v_files[step])\nassert shared == [7]\nassert index_names([]) == {}"
+    "s_names = ['S.007', 'S.log', 'S.010']\nv_names = ['V.007', 'V.020']\n\ndef index_names(names):\n    indexed = {}\n    for name in names:\n        parts = name.split('.')\n        if len(parts) == 2:\n            stamp = parts[1]\n            if stamp.isascii():\n                if stamp.isdigit():\n                    indexed[int(stamp)] = name\n    return indexed\n\ns_files = index_names(s_names)\nv_files = index_names(v_names)\nfor step in sorted(s_files):\n    if step in v_files:\n        print(step, s_files[step], v_files[step])\nassert index_names([]) == {}\nassert index_names(['S.log', 'abc', '007', 'S.']) == {}"
   ]
 );
 

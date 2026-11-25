@@ -146,6 +146,7 @@ const prerequisiteLibraries = {
 };
 
 const prerequisiteMethods = {
+  to_dict: "pandasのSeriesからラベルと値を辞書に変換します。ラベルが A と B、値が 180.0 と 250.0 なら {'A': 180.0, 'B': 250.0} が返ります。DataFrameから引数を省いて使う場合は、列ごとにラベルと値の辞書ができます。",
   measure: "観測地点の見本で使うメソッドです。pier.measure() では、ドットの左の pier が対象として渡り、その地点の depth が 3 なら整数の 3 が返ります。丸括弧の中には値を渡しません。表示するには結果を print() に渡します。",
   contour: "描画枠に、指定された値と等しくなる位置をつないだ線を描きます。ax.contour([0, 2], [0, 1], [[30, 34], [30, 34]], levels=[32]) では、両方の行で30と34の真ん中が32なので、横座標1に縦の線ができます。戻り値は描いた線などの設定を持つオブジェクトです。",
   compressed: "マスク付き配列から、無効の印がある要素を除きます。残る値を元の順に並べた1次元のNumPy配列を返します。",
@@ -316,6 +317,8 @@ const prerequisiteMethods = {
 };
 
 const prerequisiteAttributes = {
+  kind: "NumPyの dtype から、何の種類の数かを表す1文字を読みます。符号あり整数の int32 は 'i'、符号なし整数の uint32 は 'u'、小数の float64 は 'f' です。丸括弧は付けません。",
+  allsegs: "等値線の高さごとに、実際に描けた線の点をまとめた値です。levels が [32.0] なら、allsegs[0] が32の線の点です。そこにある配列がすべて空なら、32を挟む値があってもつながった線が描けていません。",
   bounds: "枠の位置と大きさを、左端、下端、幅、高さの順の4つの数で読み取ります。",
   collections: "描画枠に追加された散布図の点など、複数の形をまとめて描く部品の一覧を読み取ります。",
   lines: "描画枠に設定されている線の部品の一覧です。各部品から座標や線の種類などを読み取れます。",
@@ -409,6 +412,7 @@ const prerequisiteAttributes = {
 };
 
 const prerequisiteApi = {
+  "sys.stdin.readline": "Pythonの文字入力の入口から1行を読みます。入口に '海\\n' の1行だけがあると、1回目は改行までを含む文字列 '海\\n'、次は入力の終わりなので空文字列 '' です。",
   "tomllib.load": "バイナリ読み取り用に open('rb') したファイルを渡し、TOMLの設定を辞書として読み取ります。[fr] の下に root = \"shared/Fr\" とあると、返る辞書は {'fr': {'root': 'shared/Fr'}} です。読み取れないTOMLでは TOMLDecodeError が出ます。",
   "re.fullmatch": "第1引数に文字列の形、第2引数に調べる文字列を渡します。re.fullmatch(r'S[.][0-9]{3}', 'S.010') は一致した箇所の情報を返します。'S.010.bak' に置き換えると、末尾まで一致しないので None が返ります。",
   "builtins.set.intersection": "ドットの左の集合にも、括弧に入れたすべての集合にもある値だけを集め、新しい集合を返します。{'002', '010'}.intersection({'001', '010'}, {'010', '011'}) なら {'010'} が返ります。",
@@ -854,7 +858,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   if (index) activeMemberSearchIndex = index;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=10").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=11").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

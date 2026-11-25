@@ -91,7 +91,8 @@ const frSavedFluxSolution = `def load_flux_inputs(input_dir, salt_stamps, x_inde
 
     z_grad = (z_center[:-1] + z_center[1:]) / 2
     with np.load(input_dir / "coordinates.npz", allow_pickle=False) as coords:
-        if int(coords["x_idx"]) != x_index:
+        saved_index = coords["x_idx"]
+        if saved_index.shape != () or saved_index.dtype.kind not in "iu" or int(saved_index) != x_index:
             raise ValueError("断面番号が一致しません")
         for key, expected in (("z_center", z_center), ("z_grad", z_grad)):
             actual = coords[key]
@@ -102,9 +103,9 @@ const frSavedFluxSolution = `def load_flux_inputs(input_dir, salt_stamps, x_inde
 kinacoLesson(kinacoFr, "fr-saved-flux", "保存済みフラックスを同じ時刻・同じ断面で使う",
   "時刻一覧と座標ファイルを検査してから、次の解析へ渡す",
   "<p><code>processed_times.npy</code> は、その解析で処理した元の時刻名を保存するファイルです。見本では <code>['010', '002']</code> を読み、ゼロ埋めされているので並べると <code>['002', '010']</code> になります。<code>slice(0, 1)</code> を当てると <code>['002']</code> です。フォルダに古い <code>F_z_x_2.001.npy</code> があっても、今回の時刻一覧に <code>'001'</code> がないので候補には入りません。</p>",
-  "<p>新しい解析の <code>z_center</code> は <code>[-4, -2, -1]</code> です。隣り合う中心を足して2で割ると、フラックスを置く高さは <code>[-3, -1.5]</code> です。<code>coordinates.npz</code> から <code>x_idx</code> と二つの座標を読み、断面番号・配列の形・値を確認します。同じ形で高さだけが変わった場合も、別の格子なので停止します。</p>",
+  "<p>新しい解析の <code>z_center</code> は <code>[-4, -2, -1]</code> です。隣り合う中心を足して2で割ると、フラックスを置く高さは <code>[-3, -1.5]</code> です。<code>coordinates.npz</code> の <code>x_idx</code> は、整数1個を次元のない配列にして保存したものです。形は <code>()</code> で、<code>dtype.kind</code> は符号あり整数の <code>'i'</code> か符号なし整数の <code>'u'</code> です。小数 <code>2.9</code> を先に <code>int()</code> へ渡すと2になり、誤って合格するので、先に保存した型を検査します。</p><p>高さは <code>np.allclose</code> の既定の許容差を使います。基準値が -4 なら、許容差は 10⁻⁸ + 10⁻⁵ × 4 です。この範囲を超えた差は違う格子として扱います。</p>",
   "load_flux_inputs(input_dir, salt_stamps, x_index, z_center, selection=slice(None)) を書いてください。保存済み一次元時刻の重複を拒否し、ソートしてから selection を適用します。選んだ時刻に塩分データと対応する F_z のファイルがそろっているか確認します。coordinates.npz の断面番号と高さが今回と一致したら (処理する時刻のリスト, 中点の配列) を返してください。準備済みの flux_input、salt_stamps、断面番号2、z_center、slice(0, 1) なら ['002'] と [-3.0, -1.5] です。対応するファイルや時刻が足りない場合は FileNotFoundError、重複・空選択・異なる座標なら ValueError にします。",
-  "np.load(input_dir / 'processed_times.npy', allow_pickle=False) で時刻を読みます。coordinates.npz は with で開き、各キーの shape が一致してから np.allclose を使います。断面番号は int(coords['x_idx']) で整数にできます。", {
+  "np.load(input_dir / 'processed_times.npy', allow_pickle=False) で時刻を読みます。coordinates.npz は with で開きます。x_idx の形が () で、dtype.kind が i または u のときに int() で番号を取り出します。高さは shape が一致してから np.allclose を使います。", {
     fixture: frSavedFluxFixture,
     example: frSavedFluxSolution + `
 
@@ -138,6 +139,13 @@ except ValueError:
     pass
 else:
     raise AssertionError("選択時刻が空なら停止します")
+np.savez(flux_input / "coordinates.npz", x_idx=2.9, z_center=z_center, z_grad=z_grad_input)
+try:
+    load_flux_inputs(flux_input, salt_stamps, 2, z_center)
+except ValueError:
+    pass
+else:
+    raise AssertionError("保存断面番号を小数から切り捨ててはいけません")
 np.save(flux_input / "processed_times.npy", np.array(["002", "002"]))
 try:
     load_flux_inputs(flux_input, salt_stamps, 2, z_center)

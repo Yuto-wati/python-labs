@@ -1005,3 +1005,71 @@ standardApiPractices.sys.observation = "現在のPythonのバージョンの最�
 standardApiPractices.sys.expected = "Pythonの版の2つ目にある数です。たとえば 3.12 を使用していれば 12 です。";
 standardApiPractices["sys.version"].observation = "現在のPythonの版とビルドについて、長い文字列が表示されます。";
 standardApiPractices["sys.version"].expected = "版番号だけが表示されます。例えば 3.12.7 です。";
+
+addStandardValuePractice("pathlib.PurePath",
+  "パスの名前を組み立て、ファイルを開かずに末尾を読み取ります。",
+  "PurePath で figures/section.png を表し、最後の名前と拡張子をこの順で表示してください。",
+  "見本は stations.csv .csv、練習は section.png .png と表示されます。",
+  "PurePath('raw') / 'stations.csv'", "PurePath('figures') / 'section.png'",
+  {setup: "from pathlib import PurePath", show: "print(result.name, result.suffix)", hint: "ドットの右に name と suffix を置いて読み取ります。"});
+
+const commandArgumentsExample = "import sys\narguments = ['report.py', 'station.csv', '3']";
+const readCommandArguments = "previous = sys.argv\ntry:\n    sys.argv = arguments\n    filename = sys.argv[1]\n    count = int(sys.argv[2])\n    print(filename, count)\nfinally:\n    sys.argv = previous";
+addStandardApiPractice("sys.argv",
+  "起動時に受け取った文字列を、名前とその後の項目に分けて読みます。",
+  "用意した起動時の値を一時的に sys.argv に入れ、添字1のファイル名と、添字2を整数にした件数を表示してください。",
+  "rate.csv 5 と表示されます。添字0は report.py、添字1は rate.csv、添字2は文字列 '5' です。",
+  commandArgumentsExample, readCommandArguments, "import sys\narguments = ['report.py', 'rate.csv', '5']",
+  readCommandArguments, "もとの sys.argv を覚え、finally で戻します。ファイル名と件数は sys.argv[1] と sys.argv[2] です。");
+
+const readStandardInput = "previous = sys.stdin\ntry:\n    sys.stdin = stream\n    print(repr(sys.stdin.readline()))\n    print(repr(sys.stdin.readline()))\nfinally:\n    sys.stdin = previous";
+addStandardApiPractice("sys.stdin",
+  "sys.stdin は、文字の入力を1行ずつ読むための入口です。",
+  "この演習の入力を一時的に sys.stdin に設定し、1行だけある「海」を読んだあと、もう一度読みます。両方を repr() で表示してください。",
+  "1行目は '海\\n'、2行目は空文字列を表す '' です。改行は1行目の文字列に含まれます。",
+  "import sys\nfrom io import StringIO\nstream = StringIO('湾\\n')", readStandardInput,
+  "import sys\nfrom io import StringIO\nstream = StringIO('海\\n')", readStandardInput,
+  "sys.stdin.readline() を2回呼びます。finally で元の入口へ戻します。");
+
+addStandardValuePractice("csv.Dialect",
+  "列の区切りや値を囲む引用符など、CSVを読む決まりを一組にします。",
+  "csv.excel() で区切りの設定を作り、区切り文字と、読み取った1行を表示してください。",
+  "練習は ',' と ['B', '11'] の2行です。csv.excel() の区切りはカンマです。",
+  "csv.excel_tab()", "csv.excel()",
+  {setup: "import csv\nrow = 'A\\t3'", practiceSetup: "import csv\nrow = 'B,11'",
+    show: "print(repr(result.delimiter))\nprint(next(csv.reader([row], dialect=result)))",
+    hint: "作った設定を csv.reader の dialect に渡すと、区切りの規則を適用して読みます。"});
+
+for (const [name, label, exampleCall, practiceCall, result] of [
+  ["nanmean", "平均", "np.nanmean(a)", "np.nanmean(a)", "7.0"],
+  ["nanmedian", "中央値", "np.nanmedian(a)", "np.nanmedian(a)", "5.0"],
+  ["nanpercentile", "75パーセント点", "np.nanpercentile(a, 75)", "np.nanpercentile(a, 75)", "9.0"],
+  ["nanquantile", "0.75分位点", "np.nanquantile(a, 0.75)", "np.nanquantile(a, 0.75)", "9.0"]
+]) {
+  addStandardValuePractice("numpy." + name, "NaN を除いた数値から " + label + " を求めます。",
+    "a の NaN を除いて " + label + " を計算し、表示してください。使われる数は 3、5、13 です。",
+    "練習の出力は " + result + " です。",
+    exampleCall, practiceCall, {
+      setup: "import numpy as np\na = np.array([1., np.nan, 5., 9.])",
+      practiceSetup: "import numpy as np\na = np.array([3., np.nan, 5., 13.])",
+      hint: practiceCall + " の結果を print() に渡します。配列を事前に詰め直す必要はありません。"
+    });
+}
+
+for (const [operation, side, first, second, check] of [
+  ["xlabel", "横軸の名前", "'時刻'", "'距離 [m]'", "ax.get_xlabel()"],
+  ["ylabel", "縦軸の名前", "'水温'", "'水深 [m]'", "ax.get_ylabel()"],
+  ["xlim", "横軸の表示範囲", "0, 8", "1, 11", "ax.get_xlim()"],
+  ["ylim", "縦軸の表示範囲", "0, 40", "30, 0", "ax.get_ylim()"]
+]) {
+  const labels = operation.endsWith("label");
+  const expected = labels ? second.slice(1, -1) : "(" + second.split(", ").map(n => n + ".0").join(", ") + ")";
+  const setup = "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([0, 4, 10], [3, 14, 9])";
+  addStandardApiPractice("matplotlib.pyplot." + operation,
+    "plt." + operation + "() で現在選ばれている図の " + side + " を設定します。",
+    "plt." + operation + "() に " + second + " を渡し、" + check + " で設定値を読み取って表示してください。",
+    "練習の出力は " + expected + " です。図でも同じ設定が見えます。",
+    setup, "plt." + operation + "(" + first + ")\nprint(" + check + ")", null,
+    "plt." + operation + "(" + second + ")\nprint(" + check + ")",
+    "plt." + operation + "() で設定する行と、ax から設定を読み出して表示する行を分けます。");
+}

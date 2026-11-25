@@ -25,49 +25,49 @@ const groups = [
   ]},
   {name: "データ分析", lessons: [
     ["NumPy", "配列でまとめて計算", "NumPy を使い、複数の数値を一度に処理しましょう。", "配列とベクトル化",
-     "<code>np.array()</code> で配列を作ります。配列に定数を足したり掛けたりすると、各要素に同じ演算が適用されます。",
-     "<code>np.mean()</code> で平均を計算します。<code>np.std()</code> の既定値は母標準偏差です。",
-     "摂氏 [0, 10, 20, 30] を華氏に変換して表示しましょう。", "配列 c に対し c * 9 / 5 + 32 を計算します。",
-     "import numpy as np\n\nscores = np.array([52, 81, 79, 95, 60])\nprint('平均:', np.mean(scores))\nprint('平均との差:', scores - np.mean(scores))",
+     "<p><code>np.array([12, 18, 30])</code> は、3個の数を順番に持つNumPy配列を作ります。配列に一つの数を足す、引く、掛ける、または割ると、それぞれの位置で同じ計算が行われます。</p>",
+     "<p>見本の <code>raw - 6</code> は <code>[6, 12, 24]</code>、それを <code>3</code> で割った結果は <code>[2.0, 4.0, 8.0]</code> です。途中の値に名前を付けると、計算の順序が分かります。Pythonのリスト <code>[12, 18, 30]</code> に直接 <code>- 6</code> を使うと <code>TypeError</code> が出ます。ここでは最初に <code>np.array()</code> で配列にします。</p>",
+     "摂氏 [0, 10, 20, 30] を華氏に変換します。各値に 9 を掛け、その結果を 5 で割り、最後に 32 を足してください。華氏の配列を表示すると [32. 50. 68. 86.] になります。", "9 を掛けて 5 で割った結果を scaled に入れ、次の行で 32 を足すと、手順を一つずつ確認できます。",
+     "import numpy as np\n\nraw = np.array([12, 18, 30])\ncorrected = raw - 6\nscaled = corrected / 3\nprint(corrected)\nprint(scaled)",
      "import numpy as np\nc = np.array([0, 10, 20, 30])\n# 華氏に変換する",
-     "import numpy as np\nc = np.array([0, 10, 20, 30])\nprint(c * 9 / 5 + 32)"],
+     "import numpy as np\nc = np.array([0, 10, 20, 30])\nscaled = c * 9 / 5\nfahrenheit = scaled + 32\nprint(fahrenheit)"],
     ["pandas", "表データを集計する", "pandas で売上データを読み解きましょう。", "DataFrame と groupby",
-     "<code>DataFrame</code> は行と列を持つ表です。<code>df['sales']</code> で売上列を取得できます。CSVファイルを読む場合は <code>pd.read_csv()</code> が使えます。",
-     "<code>groupby('store')['sales'].sum()</code> は店舗ごとに行をまとめ、売上の合計を返します。",
-     "店舗 A と B の1件あたりの平均売上を求めましょう。", "sum() の代わりに mean() を使います。",
-     "import pandas as pd\n\ndf = pd.DataFrame({'store': ['A', 'B', 'A', 'B'],\n                   'sales': [120, 200, 180, 300]})\nprint(df.groupby('store')['sales'].sum())",
-     "import pandas as pd\ndf = pd.DataFrame({'store': ['A', 'B', 'A', 'B'],\n                   'sales': [120, 200, 180, 300]})\n# 店舗ごとの平均を表示する",
-     "import pandas as pd\ndf = pd.DataFrame({'store': ['A', 'B', 'A', 'B'],\n                   'sales': [120, 200, 180, 300]})\nprint(df.groupby('store')['sales'].mean())"],
+     "<p><code>DataFrame</code> は行と列を持つ表です。同じ位置の店舗名と売上が一つの行になります。たとえば位置0は店舗 <code>'A'</code> の売上 <code>120</code> です。<code>df.groupby('store')</code> は <code>store</code> 列の値が同じ行をグループにします。見本ではAの行に <code>120</code> と <code>180</code>、Bの行に <code>200</code> と <code>300</code> が入ります。</p>",
+     "<p><code>by_store['sales']</code> で、各グループから集計する売上列を選びます。<code>.sum()</code> ならグループごとの合計、<code>.mean()</code> ならグループごとの合計をそのグループの件数で割った平均、<code>.count()</code> なら売上がある行の件数を得ます。<code>.to_dict()</code> は結果を店舗名をキーとする辞書にします。</p>",
+     "AとBで行の数が違う売上表を、店舗ごとに集計してください。1件あたりの平均売上と件数を、この順で辞書にして表示します。出力は {'A': 180.0, 'B': 250.0} と {'A': 3, 'B': 2} です。", "store でグループ化して sales を選び、その同じ集計対象に mean() と count() を使います。",
+     "import pandas as pd\n\ndf = pd.DataFrame({'store': ['A', 'B', 'A', 'B'],\n                   'sales': [120, 200, 180, 300]})\nby_store = df.groupby('store')\nsales_by_store = by_store['sales']\ntotals = sales_by_store.sum()\nprint(totals.to_dict())",
+     "import pandas as pd\n\ndf = pd.DataFrame({'store': ['A', 'B', 'A', 'A', 'B'],\n                   'sales': [120, 200, 180, 240, 300]})\n# 店舗ごとの平均と件数を表示する",
+     "import pandas as pd\n\ndf = pd.DataFrame({'store': ['A', 'B', 'A', 'A', 'B'],\n                   'sales': [120, 200, 180, 240, 300]})\nby_store = df.groupby('store')\nsales_by_store = by_store['sales']\nprint(sales_by_store.mean().to_dict())\nprint(sales_by_store.count().to_dict())"],
     ["Matplotlib", "グラフを描く", "値の並びをグラフにして、変化を見てみましょう。", "関数を折れ線で可視化する",
-     "<code>np.linspace(-3, 3, 100)</code> は −3 から 3 までの等間隔な100点を作ります。各点で関数の値を求めます。",
-     "<code>plt.plot(x, y)</code> は点を線でつなぎます。複数の線にラベルを付けて <code>plt.legend()</code> で凡例を表示できます。",
-     "同じグラフに y = x³ を追加し、凡例で2本を区別しましょう。", "plot を2回呼び、最後に legend() を呼びます。",
-     "import numpy as np\nimport matplotlib.pyplot as plt\n\nx = np.linspace(-3, 3, 100)\nplt.plot(x, x**2, label='x^2')\nplt.xlabel('x')\nplt.ylabel('y')\nplt.grid(alpha=0.3)\nplt.legend()\nplt.show()",
-     "import numpy as np\nimport matplotlib.pyplot as plt\nx = np.linspace(-3, 3, 100)\nplt.plot(x, x**2, label='x^2')\n# x^3 を追加して凡例を表示する",
-     "import numpy as np\nimport matplotlib.pyplot as plt\nx = np.linspace(-3, 3, 100)\nplt.plot(x, x**2, label='x^2')\nplt.plot(x, x**3, label='x^3')\nplt.legend()\nplt.show()"]
+     "<p><code>plt.plot(x, y)</code> は、同じ位置にある <code>x</code> と <code>y</code> を1点にして、順に線でつなぎます。見本では最初の組 <code>(-2, 4)</code> を置き、続いて <code>(-1, 1)</code>、<code>(0, 0)</code> へ進みます。左右の配列の長さをそろえます。</p>",
+     "<p><code>x**2</code> では、配列の各値を2回掛けた二乗を得ます。三乗は <code>x**3</code> です。<code>plot()</code> をもう一度呼ぶと同じ図に線が増えます。それぞれの <code>label</code> に線の名前を指定し、2本を描いてから <code>plt.legend()</code> を呼ぶと凡例が並びます。最後に <code>plt.show()</code> で図を表示します。</p>",
+     "同じ5個の x を使い、二乗と三乗の2本をグラフに描いてください。凡例は x^2 と x^3 です。x が −2 のとき、二乗の線は 4、三乗の線は −8 を通ります。", "squared = x**2 と cubed = x**3 を作り、それぞれを同じ x と組み合わせて plot に渡します。",
+     "import numpy as np\nimport matplotlib.pyplot as plt\n\nx = np.array([-2, -1, 0, 1, 2])\nsquared = x**2\nplt.plot(x, squared, label='x^2')\nplt.legend()\nplt.show()",
+     "import numpy as np\nimport matplotlib.pyplot as plt\n\nx = np.array([-2, -1, 0, 1, 2])\n# 二乗と三乗を同じ図に描く",
+     "import numpy as np\nimport matplotlib.pyplot as plt\n\nx = np.array([-2, -1, 0, 1, 2])\nsquared = x**2\ncubed = x**3\nplt.plot(x, squared, label='x^2')\nplt.plot(x, cubed, label='x^3')\nplt.legend()\nplt.show()"]
   ]},
   {name: "数学と数値計算", lessons: [
     ["微分 · SymPy", "変化の速さを求める", "関数を微分し、ある点でのグラフの傾きを求めましょう。", "導関数と接線の傾き",
-     "導関数は、入力の変化に対して関数値がどれくらい変わるかを表します。たとえば f(x) = x² の導関数は 2x です。",
-     "SymPy の <code>symbols()</code> で数式に使う記号を作り、<code>diff(f, x)</code> で x について微分します。<code>subs(x, 2)</code> は x に2を代入します。",
-     "f(x) = x³ − 4x を微分し、x = 2 での傾きを求めましょう。", "x**3 - 4*x を diff に渡し、導関数に2を代入します。",
+     "<p>導関数は、グラフの各点での瞬間の傾きを与える式です。上がっている所では正、下がっている所では負になります。たとえば <code>f(x) = x²</code> の導関数は <code>2x</code> なので、<code>x = 2</code> の傾きは <code>4</code>、<code>x = -2</code> の傾きは <code>-4</code> です。</p>",
+     "<p><code>x = sp.symbols('x')</code> は、数式に残しておける記号を作ります。<code>sp.diff(f, x)</code> はその記号について微分した新しい式 <code>2*x</code> を返します。先に微分してから <code>derivative.subs(x, 2)</code> と書くと、その導関数の <code>x</code> に <code>2</code> を入れた <code>4</code> が得られます。元の式 <code>f</code> に <code>2</code> を入れた場合に得る値は、グラフ上の縦の座標です。たとえば <code>x = 1</code> では座標が <code>1</code>、傾きが <code>2</code> です。</p>",
+     "f(x) = x³ − 4x を微分し、導関数、x = 0 の傾き、x = 2 の傾きをこの順で表示します。出力は 3*x**2 - 4、-4、8 です。", "sp.diff(f, x) で一度だけ微分し、その同じ導関数に 0 と 2 を別々に代入します。",
      "import sympy as sp\n\nx = sp.symbols('x')\nf = x**2\nderivative = sp.diff(f, x)\nprint('導関数:', derivative)\nprint('x = 2 の傾き:', derivative.subs(x, 2))",
-     "import sympy as sp\nx = sp.symbols('x')\nf = x**3 - 4*x\n# 導関数と x = 2 での傾きを表示する",
-     "import sympy as sp\nx = sp.symbols('x')\nf = x**3 - 4*x\nderivative = sp.diff(f, x)\nprint(derivative)\nprint(derivative.subs(x, 2))"],
+     "import sympy as sp\nx = sp.symbols('x')\nf = x**3 - 4*x\n# 導関数と x = 0、x = 2 での傾きを表示する",
+     "import sympy as sp\nx = sp.symbols('x')\nf = x**3 - 4*x\nderivative = sp.diff(f, x)\nprint(derivative)\nprint(derivative.subs(x, 0))\nprint(derivative.subs(x, 2))"],
     ["積分 · SymPy", "面積を積分で求める", "不定積分と定積分を Python で計算しましょう。", "原始関数と区間の面積",
-     "<code>integrate(f, x)</code> は原始関数の一つを求めます。不定積分を式で表すときは積分定数 C を加えます。",
-     "<code>integrate(f, (x, a, b))</code> は区間 [a, b] の定積分を求めます。グラフが x 軸より下にある区間では面積が負として数えられます。",
-     "sin(x) を 0 から π まで積分しましょう。", "関数は sp.sin(x)、π は sp.pi で表します。",
+     "<p><code>sp.integrate(f, x)</code> は、微分すると元の <code>f</code> に戻る式を一つ返します。この式を原始関数と呼びます。見本では <code>x**2</code> の原始関数は <code>x**3/3</code> です。定数を足した式も微分すると同じ <code>x**2</code> になるので、原始関数全部を式で表すときは <code>+ C</code> を添えます。</p>",
+     "<p><code>sp.integrate(f, (x, 0, 2))</code> の2番目の入力は、記号・左端・右端の3つを一組にした値です。定積分は原始関数の右端での値から左端での値を引いた数です。見本では <code>8/3 - 0 = 8/3</code> です。グラフが軸より上の面積を正、下の面積を負として足すので、上下に同じ大きさの部分があれば打ち消し合います。練習の <code>sp.sin(x)</code> は正弦、<code>sp.pi</code> は円周率の記号です。</p>",
+     "同じ sin(x) について、0 から π までの定積分と、−π から π までの定積分を計算します。この順で表示すると 2 と 0 です。2番目の区間で、軸より上と下の部分がどう合わさるか確かめてください。", "f = sp.sin(x) と right = sp.pi を使い、(x, 0, right) と (x, -right, right) の2組を作ります。",
      "import sympy as sp\n\nx = sp.symbols('x')\nf = x**2\nprint('原始関数:', sp.integrate(f, x), '+ C')\nprint('定積分:', sp.integrate(f, (x, 0, 2)))",
-     "import sympy as sp\nx = sp.symbols('x')\n# sin(x) を 0 から π まで積分する",
-     "import sympy as sp\nx = sp.symbols('x')\nprint(sp.integrate(sp.sin(x), (x, 0, sp.pi)))"],
+     "import sympy as sp\nx = sp.symbols('x')\nf = sp.sin(x)\nright = sp.pi\n# 2つの区間で積分する",
+     "import sympy as sp\nx = sp.symbols('x')\nf = sp.sin(x)\nright = sp.pi\nprint(sp.integrate(f, (x, 0, right)))\nprint(sp.integrate(f, (x, -right, right)))"],
     ["数値積分 · SciPy", "積分を数値で近似", "SciPy で定積分の値と誤差の推定を求めましょう。", "quad で定積分を計算する",
-     "数値積分は、区間内のいくつかの点で関数を評価し、定積分の値を近似します。原始関数を簡単な形で書けない関数にも使えます。",
-     "<code>quad(f, a, b)</code> は近似値と絶対誤差の推定値を返します。<code>lambda x: ...</code> で短い関数をその場で定義できます。",
-     "1 / (1 + x²) を 0 から 1 まで積分し、π / 4 と比較しましょう。", "math.pi / 4 を使い、abs() で差の絶対値を求めます。",
-     "from math import exp\nfrom scipy.integrate import quad\n\nvalue, error = quad(lambda x: exp(-x**2), 0, 1)\nprint(f'近似値: {value:.10f}')\nprint(f'推定誤差: {error:.2e}')",
-     "from math import pi\nfrom scipy.integrate import quad\n# 近似値と π / 4 の差を表示する",
-     "from math import pi\nfrom scipy.integrate import quad\nvalue, error = quad(lambda x: 1 / (1 + x**2), 0, 1)\nprint(value)\nprint('π / 4 との差:', abs(value - pi / 4))"]
+     "<p>数値積分では、区間の中で何度も関数を呼び、得た数から定積分を近似します。<code>quad(square, 0, 1)</code> は、関数を呼ぶための名前 <code>square</code> と区間の端 <code>0</code>、<code>1</code> を受け取ります。<code>square(0)</code> と書くと数 <code>0</code> に変わるので、その数を関数の位置に渡すと <code>quad()</code> は呼び出せずエラーになります。</p>",
+     "<p><code>value, estimated_error = quad(square, 0, 1)</code> は、返った2つの数を順に近似値と推定誤差に分けます。<code>square</code> の定積分は <code>1/3</code> と分かっているので、<code>abs(value - 1/3)</code> で既知の値との差も確認できます。この差と、<code>quad()</code> が計算の過程から見積もった誤差には、それぞれ用途があります。</p>",
+     "1 / (1 + x²) を 0 から 1 まで数値積分してください。近似値を小数第6位まで表示し、既知の値 π / 4 との差の絶対値が 0.00000001 未満かも表示します。出力は 0.785398 と True です。", "関数を def で作って quad に名前を渡します。round(value, 6) と abs(value - pi / 4) < 0.00000001 を別々に表示します。",
+     "from scipy.integrate import quad\n\ndef square(x):\n    return x**2\n\nvalue, estimated_error = quad(square, 0, 1)\nprint(round(value, 6))\nprint(estimated_error)\nprint(abs(value - 1/3) < 0.00000001)",
+     "from math import pi\nfrom scipy.integrate import quad\n# 関数を定義し、近似値と既知の値との差を確かめる",
+     "from math import pi\nfrom scipy.integrate import quad\n\ndef integrand(x):\n    return 1 / (1 + x**2)\n\nvalue, estimated_error = quad(integrand, 0, 1)\nprint(round(value, 6))\nprint(abs(value - pi / 4) < 0.00000001)"]
   ]}
 ];
 
@@ -80,23 +80,22 @@ function addPractice(group, data, setup, demonstration, task, solution) {
 
 addPractice(3, [
   "ファイルと時刻", "データを時刻順に読む", "出力ファイルの一覧から解析対象を取り出しましょう。", "Path・辞書・sorted",
-  "<code>Path.glob()</code> で候補を探し、<code>path.suffix</code> から時刻を取り出します。辞書に時刻とファイル名を保存すると、同じ時刻に出力された別の変数を照合できます。",
-  "<code>sorted()</code> で時刻順に並べます。数値の時刻には <code>int()</code> を使い、文字列としての順序と混同しないようにします。",
-  "S と V の両方が存在する時刻だけを表示しましょう。", "それぞれの辞書のキーを set() に変換し、& で共通部分を取ります。"
+  "<p><code>root.glob('S.*')</code> で <code>S.</code> で始まるファイルを探します。名前が <code>S.10</code> のとき、<code>path.suffix</code> は <code>'.10'</code>、先頭のドットを飛ばした <code>path.suffix[1:]</code> は <code>'10'</code> です。<code>int()</code> で整数 <code>10</code> にして、時刻をキー、パスを値とする辞書へ入れます。</p>",
+  "<p><code>set(salinity)</code> は辞書のキーを集めるので、ファイルの中身を読まずに時刻をそろえられます。集合の <code>&amp;</code> は両側にある値だけを選びます。たとえば <code>{2, 3, 10} &amp; {2, 10, 12}</code> は <code>{2, 10}</code> になります。<code>sorted()</code> で整数の時刻を小さい順に並べます。文字列の <code>'10'</code> と <code>'2'</code> を並べると <code>'10'</code> が先になります。</p>",
+  "S と V が両方ある時刻を小さい順に表示してください。出力は [2, 10] です。片方にしかない時刻 3 と 12 は集合を照合したときに外れます。", "index_files() を S と V で呼び、それぞれの辞書のキーを set() に変換します。"
 ], `
 from pathlib import Path
 
 root = Path("demo_files")
 root.mkdir(exist_ok=True)
-for name in ["S.1", "S.10", "V.10", "V.2"]:
+for name in ["S.2", "S.3", "S.10", "V.10", "V.12", "V.2"]:
     (root / name).touch()
 
 def index_files(variable):
     return {int(p.suffix[1:]): p for p in root.glob(f"{variable}.*")}
 `, `
 salinity = index_files("S")
-for time in sorted(salinity):
-    print(time, salinity[time])
+print(sorted(salinity))
 `, `
 salinity = index_files("S")
 velocity = index_files("V")
@@ -108,10 +107,10 @@ print(sorted(set(salinity) & set(velocity)))
 `);
 
 addPractice(3, [
-  "3次元配列と断面", "3次元格子から断面を取る", "配列の軸と物理座標の対応を確認しましょう。", "shape・reshape・memmap",
-  "この教材では <code>(z, y, x)</code> の順で配列を持ちます。<code>field[0, :, :]</code> は表層の平面、<code>field[:, 1, :]</code> は y の添字を1に固定した鉛直断面です。",
-  "<code>np.memmap()</code> はバイナリを配列のように扱います。実データを読むには、型・バイト順・軸順・形状を出力仕様と照合します。",
-  "y の添字が1の断面を取り、形状と値を確認しましょう。", "第2軸だけを整数にすると、残る軸は z と x の順になります。"
+  "3次元配列と断面", "3次元格子から断面を取る", "配列の軸と物理座標の対応を確認しましょう。", "3つの軸のうち一つを固定して断面を取る",
+  "<p>この格子の軸順は <code>(z, y, x)</code>、<code>shape</code> は <code>(2, 3, 4)</code> です。上下の層が2つあり、各層には行が3つ、各行には列が4つあります。添字を3つ並べると、この順で各軸を指定します。<code>:</code> はその軸の全体、整数はその軸の一か所を選びます。<code>field[0, :, :]</code> は上の層だけを選び、y と x の軸が残るので形は <code>(3, 4)</code> です。</p>",
+  "<p>格子の準備では、整数0から23を4バイトの小数として <code>grid.bin</code> に書き、<code>np.memmap()</code> で配列のように読みます。<code>dtype='&lt;f4'</code> は4バイトの小数とバイト順を、<code>mode='r'</code> は読み取り専用を指定します。実際の出力では型、バイト順、軸順、形状を出力の仕様と照らし合わせます。上下の層は値が <code>0</code> と <code>12</code> から始まります。各層の行1は、行0の4個の次にあるので <code>4</code> と <code>16</code> から始まります。</p>",
+  "y の添字が1の断面を取り、形状と値を表示します。形状は (2, 4)、値は [[4.0, 5.0, 6.0, 7.0], [16.0, 17.0, 18.0, 19.0]] です。", "添字を z、y、x の順に並べ、y だけを 1 にします。値は section.tolist() でリストにします。"
 ], `
 import numpy as np
 
@@ -121,34 +120,36 @@ field = np.memmap("grid.bin", dtype="<f4", mode="r", shape=shape)
 `, `
 plane = field[0, :, :]
 print(plane.shape)
-print(plane)
+print(plane.tolist())
 `, `
 # y = 1 の断面を取り出す
 `, `
 section = field[:, 1, :]
 print(section.shape)
-print(section)
+print(section.tolist())
 `);
 
 addPractice(3, [
   "欠損と水域マスク", "有効な点だけ集計する", "陸域や欠損値を除いて、集計結果を確かめましょう。", "np.isfinite とブール配列",
-  "<code>np.isfinite()</code> は有限値の場所を True にします。水域マスクと <code>&amp;</code> で組み合わせると、両方を満たす値を取り出せます。",
-  "有効点がゼロのときは集計できません。件数を先に確認し、ゼロなら欠損として出力します。",
-  "有効な点の最小値・最大値を表示しましょう。", "values.size を確認してから min() と max() を呼びます。"
+  "<p><code>np.isfinite(ssh)</code> は、値が有限な場所を <code>True</code>、<code>np.nan</code> や無限大の場所を <code>False</code> にします。水域を表す <code>wet</code> と同じ形の真偽値が返ります。<code>wet &amp; finite</code> は同じ位置を一つずつ照合し、水域と有限の両方を満たす場所だけ <code>True</code> になります。見本の <code>99.0</code> は有限でも陸域なので、この条件を満たしません。</p>",
+  "<p><code>ssh[valid]</code> で <code>True</code> の位置から値を選ぶと、<code>[0.04, -0.03]</code> が1次元に並びます。<code>values.size</code> は2です。集計の前に件数を確かめます。0件なら欠損を表す <code>np.nan</code> を使い、値があるときに最小値や最大値を求めます。</p>",
+  "水域で有限の値だけを選び、最小値と最大値をこの順で表示してください。出力は -0.03 0.04 です。次に wet の4か所をすべて False に変え、nan nan になることも確かめます。", "np.isfinite() と wet を & で組み合わせます。選んだ値の size が0より大きいときに min() と max() を呼びます。"
 ], `
 import numpy as np
 
 ssh = np.array([[0.04, np.nan], [-0.03, 99.]])
 wet = np.array([[True, True], [True, False]])
+`, `
+finite = np.isfinite(ssh)
+valid = wet & finite
+values = ssh[valid]
+print("有効点:", values.size)
+`, `
+# 有効点を選び、件数を確認してから最小値と最大値を出す
+`, `
 valid = wet & np.isfinite(ssh)
 values = ssh[valid]
-`, `
-print("有効点:", values.size)
-print("平均:", values.mean() if values.size else np.nan)
-`, `
-# 有効点があれば最小値と最大値を出す
-`, `
-if values.size:
+if values.size > 0:
     print(values.min(), values.max())
 else:
     print(np.nan, np.nan)
@@ -182,13 +183,14 @@ plt.show()
 addPractice(3, [
   "塩分の鉛直差分", "測定点から勾配を求める", "間隔の異なる深さで、塩分の鉛直勾配を計算しましょう。", "np.diff とブロードキャスト",
   "隣接点の差を座標差で割ると、その区間の勾配が得られます。結果の座標には隣接点の中点を使います。z を上向き正とするので、深くなるほど塩分が増える場合の勾配は負になります。",
-  "2次元断面の軸順が <code>(z, x)</code> なら <code>np.diff(section, axis=0)</code> が鉛直差分です。<code>dz[:, None]</code> は各区間の dz を x 方向に適用します。",
-  "2列の塩分断面を鉛直方向に差分し、勾配と中点を表示しましょう。", "section の形は (3, 2)、勾配の形は (2, 2) になります。"
+  "<code>np.diff(section, axis=0)</code> で深さの行の差を取り、各行の値をその区間の <code>dz</code> で割ります。見本の1列目は塩分 <code>30、32、35</code>、座標 <code>0、-2、-5</code> なので、勾配は <code>2 / -2 = -1</code>、<code>3 / -3 = -1</code> です。<code>dz[:, None]</code> が距離の形を <code>(2, 1)</code> にし、横の何列にも使えます。<a href='index.html?lesson=analysis-column-broadcast'>行ごとの計算の前提練習</a>",
+  "3行3列の塩分断面を鉛直方向に差分し、勾配の配列と中点を表示してください。勾配は先頭行が [-1.0, -0.5, -0.5]、次の行が [-1.0, 約 -0.667, -2.0]。高さの中点は [-1.0, -3.5] です。",
+  "section の形は (3, 3)、差分は (2, 3) になります。2区間の距離を dz[:, None] で縦一列にしてから割ります。"
 ], `
 import numpy as np
 
 z = np.array([0., -2., -5.])
-section = np.array([[30., 31.], [32., 32.], [35., 34.]])
+section = np.array([[30., 31., 28.], [32., 32., 29.], [35., 34., 35.]])
 `, `
 print(np.diff(section[:, 0]) / np.diff(z))
 `, `
@@ -355,9 +357,9 @@ print((root / "summary.csv").read_text())
 addPractice(4, [
   "応用課題 · SSH・乱流・Ri", "別の変数へ解析を広げる", "処理を再利用し、変数が変わるときの仕様を整理しましょう。", "入力・計算・出力を分ける",
   "SSH は <code>(y, x)</code> の2次元で、表層の水域マスクを使います。TKE・GLS・VISCT・DIFFT は変数ごとに出力時刻が違うことがあるので、分布と時系列は各変数の時刻で処理します。",
-  "Ri は BFREQ2 と SFREQ2 を同じ時刻・格子で照合します。変数の単位と出力形状を確認し、集計値を手計算できる小配列でテストしてから処理を広げましょう。",
-  "総合課題の構成を使い、SSHの時系列集計、乱流変数の最大値、Riの有効点数を出す処理をそれぞれ自作しましょう。ここでは少なくとも、SSHの集計関数を欠損あり・全点無効の両方で検算します。",
-  "SSH の最初のケースは、有効点2、平均0.01 m。全点無効なら有効点0、平均NaN。解答例はSSHの単体処理です。"
+  "この練習で作るのは一時刻の集計です。複数時刻の処理は <a href='index.html?lesson=kinaco-ssh'>SSHの総合課題</a> で扱います。<a href='index.html?lesson=kinaco-turbulence'>乱流</a> と <a href='index.html?lesson=kinaco-ri'>リチャードソン数</a> には別々の演習があります。",
+  "SSHを1時刻分だけ集計する summarize_ssh(field, wet) を書いてください。有効点数と平均の組を返し、水域マスクに真が一つもない場合は (0, np.nan) にします。",
+  "SSH の最初のケースは、有効点2、平均0.01 m。全点無効なら有効点0、平均NaNです。"
 ], `
 import numpy as np
 

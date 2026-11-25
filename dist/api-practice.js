@@ -16,11 +16,12 @@ function existingApiPractice(name, guide, note, direct) {
   const example = guide?.example || note?.example || direct?.data[8];
   if (!example) return;
   const plan = apiExamplePlans[codeKey(example)];
-  const expected = guide?.expected || plan?.output || guide?.result || "";
+  const edit = Object.hasOwn(plan?.edits ?? {}, name) ? plan.edits[name] : plan?.edit;
+  const expected = plan?.output || guide?.expected || guide?.result || "";
   const label = name.replace(/^builtins\./, "");
   const goal = guide?.goal || guide?.purpose || note?.purpose || label + " を使い、見本と同じ結果を得る";
   const fixture = !guide?.example && !note?.example && direct?.fixture ? callPracticeFixture : "";
-  if (!plan?.edit || !expected) {
+  if (!edit || !expected) {
     if (!expected) return;
     if (example !== direct?.data[8] || !direct.data[6] || !direct.data[9] || !direct.data[10]) {
       return {goal, intro: guide?.setup || "", example, fixture, output: plan?.output || "", observation: guide?.result || expected};
@@ -30,13 +31,13 @@ function existingApiPractice(name, guide, note, direct) {
       hint: direct.data[7], starter: direct.data[9], solution: direct.data[10]
     };
   }
-  const {line, last, functionName, inputs, assigned, needsOutput} = plan.edit;
+  const {line, last, functionName, inputs, assigned, needsOutput} = edit;
   const position = line === last ? line + "行目" : line + "〜" + last + "行目";
   const source = example.split("\n");
   const indent = source[line - 1].match(/^\s*/)[0];
-  const blank = assigned
+  const blank = edit.blank ?? (assigned
     ? assigned + " = ...  # ここに式を書く"
-    : needsOutput ? "print(...)  # 括弧の中に表示したい値を書く" : "...  # ここに処理を書く";
+    : needsOutput ? "print(...)  # 括弧の中に表示したい値を書く" : "...  # ここに処理を書く");
   const starter = [...source.slice(0, line - 1), indent + blank, ...source.slice(last)].join("\n");
   const useInputs = inputs ? "この行で使う入力・設定は " + inputs + " です。" : "";
   const operation = functionName || label;

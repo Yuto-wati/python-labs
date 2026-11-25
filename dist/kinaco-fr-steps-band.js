@@ -37,6 +37,40 @@ assert crosses_threshold(27.0, np.inf, 28.0) is False
 assert crosses_threshold(32.0, 32.0, 32.0) is False`
   });
 
+kinacoLesson(kinacoFr, "fr-step-band-positions", "Fr｜境界の行と列を別々に取り出す",
+  "行番号と列番号を同じ順で残し、対応する場所を選ぶ",
+  "<p><strong>先に使う知識</strong> <a href='index.html?lesson=kinaco-fr-step-band-crossing'>塩分の境界を真偽値で表す方法</a>と<a href='index.html?lesson=kinaco-shape'>行と列で位置を表す方法</a>です。境界を記録した <code>boundary</code> が <code>[[False, True], [True, False]]</code> なら、位置 <code>[0, 1]</code> と <code>[1, 0]</code> が <code>True</code> です。</p>",
+  "<p><code>rows, columns = np.nonzero(boundary)</code> は、行番号の並び <code>[0, 1]</code> と、列番号の並び <code>[1, 0]</code> を順に返します。先頭どうしを合わせると <code>[0, 1]</code>、2番目どうしは <code>[1, 0]</code> です。<code>flux[rows, columns]</code> はこの2か所を読むので、<code>flux = [[2., 4.], [8., 16.]]</code> なら <code>[4.0, 8.0]</code> です。帯を上や下に広げるときは行番号だけを変え、同じ列の番号を保ちます。</p>",
+  "boundary_positions(boundary) で、True の位置の行番号と列番号を順に返してください。[[False, False, True], [True, False, True]] では、行が [0, 1, 1]、列が [2, 0, 2] です。",
+  "np.nonzero に boundary を渡します。1番目の戻り値が行番号、2番目が対応する列番号です。", {
+    fixture: "import numpy as np\n",
+    example: `boundary = np.array([[False, True], [True, False]])
+flux = np.array([[2., 4.], [8., 16.]])
+rows, columns = np.nonzero(boundary)
+print(rows.tolist())
+print(columns.tolist())
+print(flux[rows, columns].tolist())`,
+    starter: `def boundary_positions(boundary):
+    pass
+
+boundary = np.array([[False, False, True], [True, False, True]])`,
+    solution: `def boundary_positions(boundary):
+    return np.nonzero(boundary)
+
+boundary = np.array([[False, False, True], [True, False, True]])
+rows, columns = boundary_positions(boundary)
+print(rows.tolist())
+print(columns.tolist())`,
+    checks: `boundary = np.array([[False, False, True], [True, False, True]])
+rows, columns = boundary_positions(boundary)
+assert rows.tolist() == [0, 1, 1]
+assert columns.tolist() == [2, 0, 2]
+rows, columns = boundary_positions(np.array([[True], [False], [True]]))
+assert rows.tolist() == [0, 2] and columns.tolist() == [0, 0]
+rows, columns = boundary_positions(np.zeros((2, 2), dtype=bool))
+assert rows.tolist() == columns.tolist() == [], "境界がなければ番号もありません"`
+  });
+
 kinacoLesson(kinacoFr, "fr-step-band-width", "Fr｜境界の上下から指定した行を選ぶ", "境界の行を中心に、配列の中にある上下の行を得る",
   '<p><strong>先に使う知識</strong> <a href="index.html?lesson=fundamentals-iteration">rangeと繰り返し</a>、<a href="index.html?lesson=fundamentals-indexing">0から始まる行番号</a>。<a href="index.html?lesson=kinaco-fr-step-band-crossing">境界の判定</a>は済んでいるものとして、その行番号を受け取ります。</p><p>この解析の幅は行の数です。境界が行0で幅1なら、境界の行0とその前後の行−1・1が候補です。行の数を <code>n_rows</code> とすると、選べるのは0以上、<code>n_rows</code> より小さい番号です。たとえば3行なら行0・1・2が実在します。</p>',
   "<table><thead><tr><th>例題のコード</th><th>この入力で起きること</th></tr></thead><tbody><tr><td><code>range(row - width, row + width + 1)</code></td><td>境界の行が0、幅が1なので <code>range(-1, 2)</code> になります。2に達する手前で止まるので、候補は−1・0・1です。</td></tr><tr><td><code>0 &lt;= candidate &lt; n_rows</code></td><td><code>n_rows</code> は3です。−1だけが0未満なので飛ばし、0と1だけを追加します。</td></tr><tr><td><code>print(selected)</code></td><td><code>[0, 1]</code> が表示されます。Pythonで負の添字を使うと末尾を指せるため、今回の目的では範囲を先に明示して選びます。</td></tr></tbody></table>",

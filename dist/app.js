@@ -6,12 +6,13 @@ const fundamentalsIds = [
   "sorting", "exceptions", "imports", "files", "contexts", "indexing", "project"
 ];
 const foundationSteps = [...foundationValueSteps, ...foundationControlSteps, ...foundationCollectionSteps,
-  ...foundationFunctionSteps, ...foundationObjectSteps, ...foundationSelectionSteps];
+  ...foundationFunctionSteps, ...foundationObjectSteps, ...foundationSelectionSteps, ...foundationCapstoneSteps];
 const foundationEntries = [...objectFoundations, ...foundationSteps];
 const foundationData = [...fundamentals, ...foundationEntries.map(lesson => lesson.data)];
 const newIds = new Map([
   ...fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]),
-  ...foundationEntries.map(({data, id}) => [data, id])
+  ...foundationEntries.map(({data, id}) => [data, id]),
+  ...analysisBridgeSteps.map(({data, id}) => [data, id])
 ]);
 const guidedPractice = new Map([
   ["execution", "3", "7"],
@@ -30,17 +31,32 @@ const guidedPractice = new Map([
   ["attributes", "記録した値 5\n更新した地点 6\n別の地点 12", "8\n10\n10\n17"],
   ["methods", "10\n10\n19\n8", "10\n21\n8\n17"],
   ["comprehensions", "{7: '007', 20: '020'}", "0010\n003"],
-  ["sorting", "['long.S.001', 'QA.2', 'S.10']", "['S.1', 'S.2', 'S.10']"]
+  ["sorting", "['long.S.001', 'QA.2', 'S.10']", "['S.1', 'S.2', 'S.10']"],
+  ["module-basics", "6.0\n3.141592653589793", "7.0\n3.141592653589793"],
+  ["expression-rules", "30\nTrue False\n32\n河口 Reading\nint\n__main__", "True\n21\n18\nint\nReading"],
+  ["exceptions", "ValueError invalid literal for int() with base 10: '河口'", "欠測\n[17, 0]"],
+  ["imports", "delta_z\n2", "2\n10"],
+  ["api-map", "元の名前 summary.txt\n新しい名前 summary.csv\n元の名前の文字数 11", "data.txt\ndata.csv\n8"],
+  ["files", "True 集計開始", "有効点数: 2"],
+  ["contexts", "True", "True\nFalse\n沿岸"],
+  ["project", "8 A.008 B.008", "7 S.007 V.007"]
 ].map(([id, exampleOutput, expected]) => ["fundamentals-" + id, {guided: true, exampleOutput, expected}]));
-for (const {id, exampleOutput, expected} of foundationSteps) {
+for (const {id, exampleOutput, expected} of [...foundationSteps, ...analysisBridgeSteps]) {
   guidedPractice.set(id, {guided: true, exampleOutput, expected});
 }
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const kinacoEntries = new Map(kinacoChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const referenceLessons = new Map(referenceEntries.map(entry => [entry.data, entry]));
+function exerciseOutcomeText(outcome) {
+  if (!outcome) return;
+  const figures = outcome.figures ? "図が " + outcome.figures + " 枚表示されます。" : "";
+  const folder = outcome.stdout.includes("（一時フォルダ）") ? "一時フォルダの名前は実行ごとに変わります。" : "";
+  return [outcome.stdout, figures, folder].filter(Boolean).join("\n");
+}
 const chapters = [
   {name: "基礎文法編", lessons: foundationData, collapsible: true},
+  {name: "配列の前提練習", lessons: analysisBridgeSteps.map(lesson => lesson.data), collapsible: true},
   ...kinacoChapters.map(chapter => ({
     name: chapter.name,
     lessons: chapter.entries.map(entry => entry.data),
@@ -60,16 +76,28 @@ const chapters = [
   }))
 ];
 const lessons = chapters.flatMap((group, chapter) =>
-  group.lessons.map(data => ({
-    chapter, group: group.name, data,
-    id: legacyIds.get(data) ?? newIds.get(data) ?? kinacoEntries.get(data)?.id ?? referenceLessons.get(data)?.id ?? tutorialEntries.get(data)?.id ?? callPractice.get(data).id,
-    files: tutorialEntries.get(data)?.files ?? [],
-    fixture: kinacoEntries.get(data)?.fixture ?? referenceLessons.get(data)?.fixture ?? (callPractice.get(data)?.fixture ? callPracticeFixture : ""),
-    reference: referenceLessons.get(data)?.referenceAnchor,
-    expected: guidedPractice.get(newIds.get(data))?.expected ?? referenceLessons.get(data)?.expected,
-    training: guidedPractice.get(newIds.get(data)) ?? kinacoEntries.get(data),
-    processing: Boolean(tutorialEntries.has(data) || kinacoEntries.get(data)?.project)
-  })));
+  group.lessons.map(data => {
+    const tutorial = tutorialEntries.get(data);
+    const notebookCall = callPractice.get(data);
+    const reference = referenceLessons.get(data);
+    const kinaco = kinacoEntries.get(data);
+    const authoredId = newIds.get(data);
+    const guided = guidedPractice.get(authoredId);
+    const outcome = courseExerciseOutcomes[legacyIds.get(data) ?? notebookCall?.id];
+    return {
+      chapter, group: group.name, data,
+      id: legacyIds.get(data) ?? authoredId ?? kinaco?.id ?? reference?.id ?? tutorial?.id ?? notebookCall.id,
+      files: tutorial?.files ?? [],
+      fixture: kinaco?.fixture ?? reference?.fixture ?? (notebookCall?.fixture ? callPracticeFixture : ""),
+      reference: reference?.referenceAnchor,
+      expected: guided?.expected ?? reference?.expected ?? tutorial?.expected ?? exerciseOutcomeText(outcome),
+      expectedKind: tutorial?.expectedKind ?? (outcome ? "description" : undefined),
+      expectedOutput: tutorial?.expectedOutput ?? outcome?.stdout,
+      expectedFigures: outcome?.figures,
+      training: guided ?? kinaco,
+      processing: Boolean(tutorial || kinaco?.project)
+    };
+  }));
 const baseLessonCount = lessons.length;
 const lessonPositions = new Map(lessons.map((lesson, index) => [lesson.id, index]));
 

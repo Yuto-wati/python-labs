@@ -14,6 +14,7 @@ const frLearningPaths = [
     steps: [
       ["stamp-match", "ファイル名が最後まで一致するか"],
       ["surface-layer", "zの位置で表層を選ぶ"],
+      ["surface-bytes", "格子数と1点のバイト数からファイルの長さを求める"],
       ["wet-missing", "海域のうち値が欠けた場所を選ぶ"]
     ]
   },
@@ -31,7 +32,8 @@ const frLearningPaths = [
     steps: [
       ["contour-crossing", "2点の間で値が32になる位置"],
       ["contour-level", "線を描ける範囲に32が入る条件"],
-      ["contour-case-grid", "ケースごとの座標を同じ図に渡す"]
+      ["contour-case-grid", "ケースごとの座標を同じ図に渡す"],
+      ["contour-connected", "欠測の間に実際に線が引けたかを調べる"]
     ]
   },
   {
@@ -52,7 +54,8 @@ const frLearningPaths = [
       ["fraction", "2点の間でどこまで進んだかを割合で表す"],
       ["interpolate", "割合から途中の拡散係数を求める"],
       ["flux-sign", "塩分が移る向きと量を求める"],
-      ["pair-wet", "上下両方が水の場所だけを選ぶ"]
+      ["pair-wet", "上下両方が水の場所だけを選ぶ"],
+      ["interval-rows", "鉛直方向の距離を各行のすべての列に使う"]
     ]
   },
   {
@@ -69,6 +72,7 @@ const frLearningPaths = [
     id: "interface-band", title: "32 psu境界の上下を集計する",
     steps: [
       ["band-crossing", "塩分が32をまたぐ場所を判定する"],
+      ["band-positions", "水平方向の列を保って境界の行番号を取り出す"],
       ["band-width", "境界の上下で選ぶ行の範囲"],
       ["band-union", "重なる行を一度だけ数える"],
       ["band-signed-sum", "選んだ値を符号つきで足す"],

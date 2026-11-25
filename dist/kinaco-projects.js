@@ -244,39 +244,58 @@ function kinacoProjectSolution(kind) {
 const kinacoCheckArtifacts = `import csv
 from PIL import Image
 
-def check_field(folder, stamps, expected_shape, scale, layout, gif=False):
-    assert (folder / "summary.csv").is_file(), f"{folder}: summary.csvがありません"
-    with (folder / "summary.csv").open(encoding="utf-8", newline="") as file:
-        rows = list(csv.DictReader(file))
-    assert [row["stamp"] for row in rows] == list(stamps), "CSVの時刻と並びを確認してください"
-    assert [int(row["step"]) for row in rows] == list(range(len(stamps))), "stepは選択後の順番です"
-    assert np.load(folder / "processed_times.npy", allow_pickle=False).tolist() == list(stamps)
+def project_file(folder, filename):
+    path = folder / filename
+    assert path.is_file(), f"{path}: このファイルを保存してください"
+    return path
+
+def check_field(folder, stamps, expected_shape, scale, layout, gif=False, fps=5):
+    with project_file(folder, "summary.csv").open(encoding="utf-8", newline="") as file:
+        table = csv.DictReader(file)
+        required = {"step", "stamp", "valid_count", "sample_mean", "min", "max"}
+        missing = required - set(table.fieldnames or [])
+        assert not missing, f"{folder}/summary.csv: 不足している列は {', '.join(sorted(missing))} です"
+        rows = list(table)
+    csv_stamps = [row["stamp"] for row in rows]
+    assert csv_stamps == list(stamps), f"{folder}/summary.csv: 時刻は {list(stamps)} の順です。現在は {csv_stamps} です"
+    csv_steps = [int(row["step"]) for row in rows]
+    assert csv_steps == list(range(len(stamps))), f"{folder}/summary.csv: step は選択後の順番を0から数えます"
+    processed = np.load(project_file(folder, "processed_times.npy"), allow_pickle=False).tolist()
+    assert processed == list(stamps), f"{folder}/processed_times.npy: CSVと同じ時刻ラベルを保存します"
     fields = []
     for stamp, row in zip(stamps, rows):
-        values = np.load(folder / f"{stamp}.npy", allow_pickle=False)
-        assert values.shape == expected_shape, f"{folder}: {values.shape} の軸を確認"
-        assert not np.isinf(values).any(), "無限大を欠測に変換してください"
+        path = project_file(folder, f"{stamp}.npy")
+        values = np.load(path, allow_pickle=False)
+        assert values.shape == expected_shape, f"{path}: 配列の形は {expected_shape} です。現在は {values.shape} です"
+        assert not np.isinf(values).any(), f"{path}: 無限大を NaN に変換してください"
         finite = values[np.isfinite(values)]
-        assert int(row["valid_count"]) == finite.size
+        assert int(row["valid_count"]) == finite.size, f"{folder}/summary.csv: 時刻{stamp}のNPYにある有限値は{finite.size}個です"
         for key, fn in (("sample_mean", np.mean), ("min", np.min), ("max", np.max)):
             expected = fn(finite) if finite.size else np.nan
-            assert np.isclose(float(row[key]), expected, equal_nan=True), f"CSVの{key}を元配列から検算"
-        with Image.open(folder / f"{stamp}.png") as image:
-            assert image.format == "PNG"
+            assert np.isclose(float(row[key]), expected, equal_nan=True), f"{folder}/summary.csv: 時刻{stamp}の{key}をNPYの有限値から計算します"
+        with Image.open(project_file(folder, f"{stamp}.png")) as image:
+            assert image.format == "PNG", f"{folder}/{stamp}.png: PNG形式で保存してください"
         fields.append(values)
-    assert (folder / "sample_mean_timeseries.png").is_file()
-    with np.load(folder / "coordinates.npz", allow_pickle=False) as data:
+    project_file(folder, "sample_mean_timeseries.png")
+    with np.load(project_file(folder, "coordinates.npz"), allow_pickle=False) as data:
+        assert {"horizontal", "vertical"}.issubset(data.files), f"{folder}/coordinates.npz: 座標のキーは horizontal と vertical です"
         x, y = data["horizontal"], data["vertical"]
-        assert (y.size, x.size) == expected_shape
-        assert np.all(np.diff(x) > 0) and np.all(np.diff(y) > 0)
-    metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-    assert metadata["scale"] == scale and metadata["layout"] == layout
-    assert metadata["raw_dtype"] == ">f4" and len(metadata["shape_3d"]) == 3
+        assert x.ndim == y.ndim == 1 and (y.size, x.size) == expected_shape, f"{folder}/coordinates.npz: 縦と横の座標は一次元で、NPYの軸の長さと一致します"
+        assert np.all(np.isfinite(x)) and np.all(np.isfinite(y)), f"{folder}/coordinates.npz: 座標には有限値を使います"
+        assert np.all(np.diff(x) > 0) and np.all(np.diff(y) > 0), f"{folder}/coordinates.npz: 座標は小さい値から順に並べます"
+    metadata = json.loads(project_file(folder, "metadata.json").read_text(encoding="utf-8"))
+    assert metadata.get("scale") == scale, f"{folder}/metadata.json: scale に {scale} を記録してください"
+    assert metadata.get("layout") == layout, f"{folder}/metadata.json: layout に {layout} を記録してください"
+    assert metadata.get("raw_dtype") == ">f4", f"{folder}/metadata.json: raw_dtype に >f4 を記録してください"
+    shape = metadata.get("shape_3d")
+    assert isinstance(shape, list) and len(shape) == 3, f"{folder}/metadata.json: shape_3d に [nz, ny, nx] を記録してください"
     if gif:
-        with Image.open(folder / "frames.gif") as image:
-            assert image.n_frames == len(stamps) and image.info["duration"] == 200
+        with Image.open(project_file(folder, "frames.gif")) as image:
+            assert image.n_frames == len(stamps), f"{folder}/frames.gif: 選択した時刻の数だけフレームを追加します"
+            expected_duration = int(100 / fps) * 10
+            assert image.info.get("duration") == expected_duration, f"{folder}/frames.gif: {fps} fps では1枚の間隔は {expected_duration} ミリ秒です"
     else:
-        assert not (folder / "frames.gif").exists()
+        assert not (folder / "frames.gif").exists(), f"{folder}: make_gif が False の場合は frames.gif を作りません"
     return fields, rows, x, y
 `;
 
@@ -284,8 +303,8 @@ const kinacoProjectChecks = {
   ssh: `shape = (4, 3, 5)
 case = make_case(Path("input"), offset=.07, stamps=("075", "005", "025"), shape=shape)
 out = Path("artifacts")
-analyze(case, out, shape, 2, 3, practice_run, selection=slice(0, 2))
-fields, _, x, y = check_field(out / "SSH/surface", ["005", "025"], (3, 5), "linear", "center", gif=True)
+analyze(case, out, shape, 2, 3, practice_run, selection=slice(0, 2), fps=4)
+fields, _, x, y = check_field(out / "SSH/surface", ["005", "025"], (3, 5), "linear", "center", gif=True, fps=4)
 assert np.allclose(x, [.5, 2, 4.5, 8, 12.5]) and np.allclose(y, [1.5, 4.5, 7.5]), "metricとセル中心を確認"
 assert np.isnan(fields[0][0, 0]), "TOPOMASKの表層を使って陸を除く"
 assert np.isclose(fields[0][1, 4], .21) and np.isclose(fields[1][1, 4], .41), "時刻・軸・符号を確認"

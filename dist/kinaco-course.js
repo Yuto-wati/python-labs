@@ -18,13 +18,18 @@ function kinacoLesson(chapter, id, title, objective, explanation, reasoning, exe
 
 const kinacoBasics = kinacoChapter("基礎の到達確認");
 kinacoLesson(kinacoBasics, "trace", "値を追いかけて関数を書く", "入力・途中の値・戻り値を言葉にする",
-  "関数は引数から値を受け取り、<code>return</code>で呼び出し元へ渡します。<code>print</code>は確認用です。最初はリストを2〜3個の値で手計算し、どの行で何が変わるかを予想します。",
-  "平均の分母を全件数にするか、有効件数にするかで意味が変わります。<code>None</code>を欠測とし、0や負の数は観測値として残します。<code>is None</code>で判定します。",
-  "report(values) を定義し、Noneを除いた件数と平均を (件数, 平均) で返す。空や全欠測なら (0, None)。最初に [0, None, -2] の結果を予想してください。",
-  "forで1件ずつ読み、Noneでないときだけ合計と件数を更新。件数が0の場合は割る前にreturnします。", {
-  example: `values = [0, None, -2]
-for index, value in enumerate(values):
-    print(index, value, value is None)`,
+  "<p>記録がない値を <code>None</code> で表します。<code>value is not None</code> は記録のある値で <code>True</code> になります。観測値が0や負の数でも記録があるので、合計と件数に入れます。</p><p>平均を出すには、合計を記録のある件数で割ります。たとえば記録が4と2なら <code>6 / 2</code> で <code>3.0</code> です。分母が0のときは割れないため、平均も <code>None</code> で表します。</p>",
+  "<p>見本では合計と件数を0から始めます。4を読むと合計4、件数1。次の <code>None</code> では両方の更新を飛ばし、2を読むと合計6、件数2です。最後に <code>(count, total)</code> を使い、件数と合計の2個を順番に並べたタプルとして表示します。練習では二つ目の値を平均にします。</p>",
+  "report(values) を定義し、Noneを除いた件数と平均を (件数, 平均) の形で返してください。空や全欠測なら (0, None) を返します。たとえば [0, None, -2] では、有効な2件の合計は -2 なので (2, -1.0) です。試しに print(report([0, None, -2])) と最終行に書くと戻り値を表示できます。判定では関数の戻り値を確かめます。",
+  "for の前で total と count を0にします。記録がある場合だけ両方を更新し、繰り返しが終わった後で件数を調べます。count が0なら先に (0, None) を返し、残りの場合に平均を計算します。", {
+  example: `values = [4, None, 2]
+count = 0
+total = 0
+for value in values:
+    if value is not None:
+        count = count + 1
+        total = total + value
+print((count, total))`,
   starter: `def report(values):
     count = 0
     total = 0
@@ -35,8 +40,8 @@ for index, value in enumerate(values):
     total = 0
     for value in values:
         if value is not None:
-            count += 1
-            total += value
+            count = count + 1
+            total = total + value
     if count == 0:
         return 0, None
     return count, total / count`,
@@ -505,6 +510,56 @@ assert empty["valid_count"] == 0 and all(np.isnan(empty[key]) for key in ("sampl
 });
 
 const kinacoProjects = kinacoChapter("白紙から書く5つの総合課題");
+const kinacoSnapshotCode = `def save_ssh_snapshot(case, out, shape, surface_index, stamp):
+    files = list_files(case, "SSH")
+    raw = read_view(files[stamp], "SSH", "surface", shape, 0, surface_index)
+    topomask = map_file(case / "TOPOMASK", shape, "i1")
+    values = mask_values(raw, topomask[surface_index])
+    out.mkdir(parents=True, exist_ok=True)
+    np.save(out / f"{stamp}.npy", values)
+    return summarize(values)`;
+
+kinacoLesson(kinacoAnalysis, "project-rehearsal", "一時刻のSSHを読み、保存した値を検算する", "既習の関数をつなぎ、保存前と読み戻し後の値を比べる",
+  "<p>総合課題の前に、格子の形を <code>(4, 3, 5)</code>、表層を <code>3</code>、時刻ラベルを <code>'005'</code> として1時刻だけ処理します。この練習では、これまでに書いた <code>list_files</code>、<code>read_view</code>、<code>map_file</code>、<code>mask_values</code>、<code>summarize</code> が使えます。</p>",
+  "<p><code>read_view</code> が返すSSHは <code>(3, 5)</code>、<code>map_file</code> が返すTOPOMASKは <code>(4, 3, 5)</code> です。表層 <code>topomask[3]</code> はSSHと同じ形になります。その表層で <code>[0, 0]</code> は陸で、水の値は14個です。保存した <code>005.npy</code> を読み戻して形、陸の <code>nan</code>、有効件数14を確認できます。</p>",
+  "save_ssh_snapshot(case, out, shape, surface_index, stamp) を書いてください。指定した時刻のSSHに、指定した層のTOPOMASKを当てます。out を作り、配列を out / f'{stamp}.npy' に保存し、その配列の集計辞書を返します。判定では表層が0の小さな格子を使い、配列の形が (2, 4)、有効件数が6になることを確かめます。",
+  "mask_values の直前で raw.shape と topomask[surface_index].shape を表示すると、配列の軸を確かめられます。保存する配列と summarize に渡す配列は同じです。", {
+  fixture: [kinacoCase, kinacoPython.files, kinacoPython.binary, kinacoPython.mask].join("\n\n"),
+  example: `shape = (4, 3, 5)
+case = make_case(Path("snapshot-input"), offset=.07, stamps=("075", "005"), shape=shape)
+stamp = "005"
+surface_index = 3
+files = list_files(case, "SSH")
+raw = read_view(files[stamp], "SSH", "surface", shape, 0, surface_index)
+topomask = map_file(case / "TOPOMASK", shape, "i1")
+values = mask_values(raw, topomask[surface_index])
+out = Path("snapshot-output")
+out.mkdir(exist_ok=True)
+path = out / f"{stamp}.npy"
+np.save(path, values)
+reopened = np.load(path, allow_pickle=False)
+print(reopened.shape)
+print(reopened[0, 0])
+print(summarize(reopened)["valid_count"])`,
+  starter: `def save_ssh_snapshot(case, out, shape, surface_index, stamp):
+    # 時刻のパスを取得し、SSHと指定した層のマスクを読む
+    # 同じ配列を保存し、集計辞書を返す
+    pass`,
+  solution: kinacoSnapshotCode,
+  checks: `shape = (3, 2, 4)
+case = make_case(Path("snapshot-check"), offset=-.04, stamps=("015", "004"), shape=shape)
+out = Path("saved")
+summary = save_ssh_snapshot(case, out, shape, 0, "015")
+path = out / "015.npy"
+assert path.is_file(), "out の下に指定時刻の 015.npy を作ります"
+saved = np.load(path, allow_pickle=False)
+assert saved.shape == (2, 4), "SSHとTOPOMASKの一層分の形は (ny, nx) です"
+assert np.isnan(saved[0, 1]) and np.isnan(saved[1, 0]), "TOPOMASKの層0で陸の2点を欠測にします"
+assert np.isclose(saved[1, 3], .17), "指定時刻015のSSHを読んでください"
+assert isinstance(summary, dict) and summary.get("valid_count") == 6, "保存した配列の有効件数6を集計辞書で返します"
+assert np.isclose(summary["sample_mean"], np.nanmean(saved)), "保存した値から平均を計算します"`
+});
+
 const kinacoProjectContracts = [
   ["ssh", "SSH｜海面変位の平面図", "SSHは二次元(ny, nx)です。TOPOMASKは三次元なので選択した表層を使います。格子中心と符号付きの値を保持し、色は線形で固定します。",
     "SSH/surface に平面図と時系列を作る。選択した時刻だけ処理し、表層マスクを当てて保存する。", ""],
@@ -521,19 +576,66 @@ const kinacoProjectContracts = [
     ", shear_min=1e-12"]
 ];
 
+const kinacoProjectExamples = {
+  ssh: {
+    inspect: `ssh = np.fromfile(case / "SSH" / "SSH.002", dtype=">f4").reshape(shape[1:])
+topomask = np.fromfile(case / "TOPOMASK", dtype="i1").reshape(shape)
+print(ssh.shape)
+print(topomask[3, 0, 0])
+print(round(float(ssh[2, 0]), 2))`,
+    checkpoint: "時刻002のSSHの形は (3, 4) です。表層3では、マスクの位置 [0, 0] が0なので、保存した配列のそこは NaN になります。位置 [2, 0] の値は −0.04 のままです。"
+  },
+  salinity: {
+    inspect: `salinity = np.fromfile(case / "S" / "S.002", dtype=">f4").reshape(shape)
+cross = salinity[:, :, 1]
+z = np.array([-7.5, -6., -3., -.5])
+column = cross[:, 1]
+print(np.round(column, 2))
+print(np.round(np.diff(column) / np.diff(z), 2))
+print((z[:-1] + z[1:]) / 2)`,
+    checkpoint: "時刻002の固定位置 x=1、y=1 では、下から塩分31.32、31.92、33.12、34.12です。勾配はどの区間も約0.4で、保存する勾配の鉛直座標は −6.75、−4.5、−1.75 です。"
+  },
+  turbulence: {
+    inspect: `tke = np.fromfile(case / "TKE" / "TKE.002", dtype=">f4").reshape(shape)
+cross = tke[:, :, 1]
+print(cross.shape)
+print(round(float(cross[1, 0]), 8))
+print(round(float(cross[1, 1]), 8))
+print(round(float(cross[2, 2]), 8))`,
+    checkpoint: "時刻002のTKEの断面には、0、−0.0001、0.000302 が含まれます。NPYとCSVの集計では水域の有限値をすべて使います。対数色のPNGを作るときだけ0と負の値を除きます。"
+  },
+  velocity: {
+    inspect: `v = np.fromfile(case / "V" / "V.002", dtype=">f4").reshape(shape)
+plane = v[1:3, 1, 0:2]
+area = np.array([[2., 4.], [4., 8.]])
+print(np.round(plane, 2))
+print(area.sum())
+print(round(float((plane * area).sum()), 2))`,
+    checkpoint: "時刻002、y=1 の中心相当面で z の範囲が (1, 3)、x が (0, 2) の場合、4点すべてが水域です。固定面積の合計は18 m²、符号付きの参考流量は約6.36 m³/s、平均Vは約6.36 ÷ 18 m/s です。",
+    trialArgs: ", mouth=(1, (1, 3), (0, 2), 'center_like', .5, 2.)"
+  },
+  ri: {
+    inspect: `b = np.fromfile(case / "BFREQ2" / "BFREQ2.002", dtype=">f4").reshape(shape)
+s = np.fromfile(case / "SFREQ2" / "SFREQ2.002", dtype=">f4").reshape(shape)
+print(round(float(b[1, 0, 1] / s[1, 0, 1]), 2))
+print(round(float(s[1, 1, 1]), 2))
+print(round(float(b[2, 2, 1] / s[2, 2, 1]), 2))`,
+    checkpoint: "時刻002の x=1 断面では、位置 [1, 0] のRiは約−0.2、[2, 2] は約0.3です。[1, 1] のシアは負なので、保存するRiでは NaN にします。"
+  }
+};
+
 for (const [kind, title, explanation, exercise, args] of kinacoProjectContracts) {
   const fixture = kinacoCase;
-  const exampleVariable = {ssh: "SSH", salinity: "S", turbulence: "TKE", velocity: "V", ri: "BFREQ2"}[kind];
+  const {inspect, checkpoint, trialArgs = ""} = kinacoProjectExamples[kind];
   kinacoLesson(kinacoProjects, kind, title, "入力仕様を読み、解析と保存を最初からつなぐ",
-    explanation,
-    "機能を分けて小さく動かします。ファイル探索 → 格子とマスク → 1時刻の配列 → 計算 → 図 → 保存 → 複数時刻の順です。模擬データを手計算し、「課題仕様」の保存名と照合してください。",
-    exercise + " エディタで analyze(...) を定義し、「判定する」で別設定の模擬データを実行します。",
-    "最初は1時刻のNPYを正しく作ります。次にCSVと座標を読み戻し、最後にPNG・GIFと時系列を追加。共通処理は自分で関数に分けて再利用できます。", {
+    "<p>" + explanation + "</p><p>" + checkpoint + "</p>",
+    "<p>例題で時刻002の生データを読み、上の値を確かめます。<a href=\"index.html?lesson=kinaco-project-rehearsal\">一時刻の保存練習</a>で使った読み方で、まずマスク付きのNPYを1個作ります。同じ配列からCSVの統計を出し、座標の長さと配列の縦・横を照合してから図を追加します。</p><p>実行を試すには、関数を定義した後で例題と同じ <code>case</code> を作り、<code>analyze(case, Path('trial'), (4, 3, 4), 1, 3, practice_run, selection=slice(0, 1), make_gif=False" + trialArgs + ")</code> を呼びます。時刻002の値を確かめてから、2時刻とGIFを試せます。</p>",
+    exercise + " analyze(...) を定義し、「課題仕様」にある成果物を保存してください。「判定する」で別設定の模擬データを使います。",
+    "判定で最初に示されたフォルダとファイルを確認します。配列の値で止まったら、指定時刻・選んだ層・マスク前後の値を順に表示します。CSVの集計で止まったら、同じ時刻のNPYを読み戻して有効件数と平均を確かめます。", {
     fixture, project: true,
-    example: `case = make_case(Path("example"))
-for path in sorted((case / "${exampleVariable}").iterdir()):
-    print(path.name, path.stat().st_size, "bytes")
-print(practice_run(case / "RUNINFO"))`,
+    example: `shape = (4, 3, 4)
+case = make_case(Path("example"), shape=shape)
+${inspect}`,
     starter: kinacoProjectSignature + args + "):\n    # 入力検証、格子、フレーム生成、保存の順に実装する\n    pass",
     solution: kinacoProjectSolution(kind),
     checks: kinacoCheckArtifacts + "\n" + kinacoProjectChecks[kind]

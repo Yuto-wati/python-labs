@@ -9,18 +9,73 @@ const tutorialChapters = [
   {id:"pde", name:"偏微分方程式への入門", pages:[["#第6回-数値シミュレーションの基礎-2","原典の予告"]]}
 ].map(chapter => ({...chapter, entries:[]}));
 
+const tutorialPracticeOutcomes = {
+  environment: "1行目は Python の世代番号の 3。2行目は現在の作業フォルダーです。Python Labでは通常 /home/pyodide と表示されます。",
+  arithmetic: "1行目は 3.0、2行目は 12.0。どちらも / を使ったので float の値です。",
+  "list-range": "[8, 16, 24]。元のリストには 4、8、12、16、20、24、28 が入ります。",
+  "series-loop": "91 720。1回目は平方和1、積1。2回目は平方和5、積2です。",
+  logic: "[2, 3, 5, 7, 11, 13]。is_prime(1) は False、is_prime(2) は True、is_prime(9) は False。",
+  "functions-scope": "273.15 50.0。convert(0) は 273.15 K、convert(10, unit='F') は 50.0 °F。別の入力では convert(100, unit='F') が 212.0 です。",
+  "scope-mutations": "2 2。二つの increment() は外の counter を更新し、step(0) の値は返した数を受け取るときに使えます。",
+  "math-drills": "e の近似は順に約 2.594、2.705、2.717。20項目までの部分和は約 0.669、比較する log(2) は約 0.693。",
+  "function-drills": "(0, 6) [2, 2, 2, 3, 3]。1 の素因数は空のリストです。",
+  "load-plot": "横軸は0からの日番号、縦軸は風速 (m/s)。青い破線が1本表示され、wind.png を作ります。",
+  "scatter-time": "左は夏と冬の凡例がある散布図、右は風速の件数を示すヒストグラム。模擬データで夏92点、冬90点です。",
+  hourly: "夏と冬をそれぞれ1段に置いた図。各段に1時間値と日平均の2本があります。用意したデータの日平均は夏50点、冬59点です。",
+  preprocessing: "1月1日と1月2日の平均が両方 21.0。daily_air.csv の数値は上から 21.00、21.00 です。",
+  "csv-controls": "時刻 [0. 1.]、気温 [17.5 18. ]。空白の有無は NumPy の表示設定によって変わります。",
+  "merge-twinx": "01:00 に気温19・風速5、02:00 に気温21・風速8。図は左軸が気温、右軸が風速で、aligned.csv は共通の時刻2件です。",
+  "numpy-math": "[-0.76159416  0.  0.76159416] の近く。中央は0で、丸め誤差を許した比較で np.tanh(x) と一致します。",
+  vector: "どちらの方法でも41点。x=0 に当たる真ん中の値は 1.0 で、配列全体が一致します。",
+  "array-curves": "縦横の尺度が同じ x-y 平面に曲線が1本。t=0 の点は (1, 0) です。",
+  "stats-mask": "用意した乱数では286件。平均約50.82、分散約307.51、中央値52.0。選んだ値は20を含めてよく、80は除きます。",
+  binary: "obs.npz の中に wind と air が1件ずつあり、読み直した各配列が元の値と一致します。風速は [4.5, 5.0, 7.2] です。",
+  "heat-flux": "模擬データで日数の割合は約0.126、海からの放出量の割合は約0.237。原典データでは約0.323と0.547です。",
+  "season-correlation": "夏と冬の2行に、相関と正味量 (MJ/m²)。模擬データの正味量はどちらも負です。原典では夏が約−3.86、冬が約−296.93 MJ/m²。",
+  "linear-algebra": "切片約1.95、傾き約3.05。観測値から予測値を引いた残差は [0.05, -0.10, 0.05] です。",
+  "fft-random": "ピーク周波数は 8.0 Hz。逆変換した128点は、丸め誤差の範囲で乱数を加えた元の128点と一致します。",
+  "sort-interpolate": "深さ −1、2.5、7.5、11 m の順で [nan 19. 17. nan]。中央2点の単位は °C です。",
+  "sinc-missing": "sinc の最初の値は1。有効点数、平均、合計、最小、最大の順に 2 3.0 6.0 2.0 4.0。",
+  "heat-contribution": "横軸の日数割合が0から1の曲線と、45度の破線。模擬データでは閾値0 m/sで (0, 0)、20 m/sで (1, 1) です。",
+  axes: "時間平均の地図は (3, 4)、経度平均の時系列断面は (2, 3)、転置後は (3, 4, 2)。地図の左上は6です。",
+  broadcast: "Z の形は (41, 81)。等値線図では x が横軸、y が縦軸で、原点の値は1です。",
+  netcdf: "SST変数の軸は ('time', 'latitude', 'longitude')、ファイルの単位は K。最初は2007年1月1日。形は模擬データで (36, 11, 16)、原典で (180, 161, 241) です。",
+  "sst-map": "2007年1月と7月の図が横に並び、水温 (°C) の共通のカラーバーが1本です。",
+  climatology: "2008年3月の偏差図。色は0を中心に正負対称で、偏差配列の形は sst と同じです。",
+  hovmoller: "経度が横軸、日付が縦軸の図が2枚。模擬データでは北緯32.0度と28.0度が選ばれ、各断面の形は (36, 16) です。",
+  "inertial-model": "コリオリ係数は約 7.79×10⁻⁵ s⁻¹、周期は約22.4時間。時系列は0〜24時間で、初めは u=1、v=0 m/s です。",
+  recurrence: "図に近似の u・v と解析解の u・v の4本。各線は0秒から86400秒までの145点です。",
+  "energy-error": "1200、600、300秒の順に終点誤差は約0.369、0.170、0.082 m/s。終点の運動エネルギーは約0.936、0.685、0.585 J/kg。",
+  implicit: "台形法の終点誤差は順に約0.00490、0.00123、0.000307 m/s。600秒刻みの図では、台形法のエネルギーは0.5 J/kgを保ち、後退法は下がります。",
+  "runge-kutta": "誤差比は中点法で約4、RK4で約16。二つの方法とも600秒刻みの誤差の方が小さくなります。",
+  "advection-diffusion": "初期と0.60秒後の2本の線。後の山は右へ移り、幅が広がり、高さが下がります。波形の値の総和は丸め誤差の範囲で同じです。"
+};
+
+const tutorialExactOutputs = {
+  arithmetic: "3.0\n12.0",
+  "list-range": "[8, 16, 24]",
+  "series-loop": "91 720",
+  logic: "[2, 3, 5, 7, 11, 13]",
+  "functions-scope": "273.15 50.0",
+  "scope-mutations": "2 2",
+  "function-drills": "(0, 6) [2, 2, 2, 3, 3]",
+  vector: "1.0",
+  "fft-random": "8.0"
+};
+
 function tutorialLesson(chapterIndex, id, title, objective, explanation, syntax, task, hint, setup, example, answer, files = []) {
   const chapter = tutorialChapters[chapterIndex];
   const compose = body => [setup.trim(), body.trim()].filter(Boolean).join("\n\n");
   const data = [title, title, chapter.name, objective, explanation, syntax,
-    task, hint, compose(example), compose("# " + task), compose(answer)];
-  chapter.entries.push({id:"tutorial-" + id, data, files});
+    task, hint, compose(example), compose("# ここから自分のコードを書きます。\n# " + task), compose(answer)];
+  chapter.entries.push({id:"tutorial-" + id, data, files, expected: tutorialPracticeOutcomes[id],
+    expectedKind: "description", expectedOutput: tutorialExactOutputs[id]});
 }
 
 tutorialLesson(0, "environment", "Python環境とJupyterLab", "実行しているPythonを確かめる",
   "アプリ内にはブラウザ用のPythonがあります。PCで原典と同じように作業するなら、Minicondaで環境を作成し、JupyterLabと解析ライブラリを入れます。ターミナルで環境を有効にしてから <code>jupyter lab</code> を実行します。",
   "ターミナルで <code>conda create -n ocean -c conda-forge python jupyterlab numpy matplotlib netcdf4 scipy</code>、続けて <code>conda activate ocean</code>。Jupyterのセルは実行順に状態が変わるため、カーネルを再起動して上から実行すると依存関係を確認できます。",
-  "sys.version_info.major と Path.cwd() を表示してください。", "sys と pathlib は標準ライブラリです。",
+  "sys.version_info.major と Path.cwd() を別々の行に表示してください。", "sys.version_info.major は数字の属性です。Path.cwd は作業フォルダーを調べる処理なので、丸括弧を続けます。",
   "import sys\nfrom pathlib import Path",
   "print(sys.version.split()[0])", "print(sys.version_info.major)\nprint(Path.cwd())");
 
@@ -39,15 +94,15 @@ tutorialLesson(1, "list-range", "リスト・スライス・range", "範囲を�
   "items = list(range(4, 29, 4))\nprint(items[1::2])\nassert items[1::2] == [8, 16, 24]");
 
 tutorialLesson(1, "series-loop", "forで級数と階乗を計算", "ループで集計を更新する",
-  "for文は、range、リスト、文字列などから順に値を取り出します。足すなら初期値を0に、掛けるなら1にします。字下げの範囲が繰り返されます。",
-  "<code>total += term</code>、<code>product *= term</code> を使い、更新過程を小さな入力で検算します。",
+  "for文は、range、リスト、文字列などから順に値を取り出します。平方和は各数を二乗して足した値、階乗は1からその数まで全部掛けた値です。<code>k**2</code> は <code>k*k</code> と同じ値になります。",
+  "合計は0から始めて <code>total += k**2</code>、積は1から始めて <code>product *= k</code> で更新します。たとえば k が1、2の順に来ると、合計は1から5へ、積は1から2へ進みます。",
   "1から6の平方和と6の階乗を1つのループで求めましょう。", "平方和は91、階乗は720です。",
   "n = 6", "total = 0\nfor k in range(1, n + 1):\n    total += 1 / k\nprint(total)",
   "total, product = 0, 1\nfor k in range(1, n + 1):\n    total += k**2\n    product *= k\nprint(total, product)\nassert (total, product) == (91, 720)");
 
 tutorialLesson(1, "logic", "条件分岐・約数・素数", "条件ごとに処理を選ぶ",
   "<code>==</code>、<code>!=</code>、<code>&lt;</code> などで真偽値を作り、<code>and</code>、<code>or</code>、<code>not</code> で組み合わせます。<code>if/elif/else</code> は最初に成り立った枝だけを実行します。",
-  "<code>n % k == 0</code> は割り切れる条件です。関数の中で <code>return</code> すると、その時点で処理を終えられます。",
+  "素数は2以上の整数で、1と自分自身だけで割り切れます。<code>n % k == 0</code> が成り立ったとき、関数は <code>return False</code> でその場で終わります。<code>True</code> を返す行は、途中で割り切れる数が見つからず、forを最後まで終えたときに実行します。",
   "1を素数から除外し、2以上の整数について素数を判定する関数を書いて、1〜15から素数を列挙しましょう。",
   "2から n の直前までを調べ、割り切れたら False を返します。",
   "", "n = 12\nfor k in range(1, n + 1):\n    if n % k == 0:\n        print(k)",
@@ -56,7 +111,7 @@ tutorialLesson(1, "logic", "条件分岐・約数・素数", "条件ごとに処
 tutorialLesson(1, "functions-scope", "関数の引数・戻り値・スコープ", "同じ計算を別の入力で使う",
   "引数が0個でも複数でも関数にできます。既定値は定義時に指定します。<code>return</code> なしで処理を終えると <code>None</code> が返ります。",
   "同名の変数でも通常は関数内の代入が外側には影響しません。<code>global x</code> はモジュールの名前を指定しますが、計算結果を <code>return</code> で返すと、呼び出す側で使い道を決められます。",
-  "摂氏を受け取り、既定でケルビン、unit='F' なら華氏を返す関数を作りましょう。", "ケルビンは c+273.15、華氏は 9*c/5+32 です。",
+  "摂氏を表す c を受け取る convert(c, unit='K') を作りましょう。単位を省略した convert(0) と、華氏を指定した convert(10, unit='F') の結果を同じ行に表示します。", "ケルビンは c+273.15、華氏は 9*c/5+32 です。unit の値を if で確かめて、該当する式の値を返します。",
   "offset = 273.15", "def kelvin(c, offset=273.15):\n    return c + offset\n\ndef show():\n    offset = 0\n    print(offset)\n\nshow()\nprint(offset, kelvin(0), kelvin(0, offset=100))",
   "def convert(c, unit='K'):\n    if unit == 'K':\n        return c + 273.15\n    if unit == 'F':\n        return 9*c/5+32\n    raise ValueError('K か F を指定してください')\n\nprint(convert(0), convert(10, unit='F'))\nassert convert(10, unit='F') == 50");
 
@@ -77,19 +132,23 @@ if any(present) and not all(present):
     raise ValueError("日別の気温・SST・風速の3ファイルを揃えてください")
 
 def read_daily(name, fallback):
-    return np.loadtxt(daily_paths[name], delimiter=",") if all(present) else np.asarray(fallback)
+    if all(present):
+        return np.loadtxt(daily_paths[name], delimiter=",", ndmin=1)
+    return np.asarray(fallback)
 
 day = np.arange(365)
 season = np.sin(2*np.pi*(day-110)/365)
 air = read_daily("airt", 17+7*season)
 sst = read_daily("sst", 19+6*season)
 wind = read_daily("wind", 6-2*season+np.cos(day*0.7))
+if air.ndim != 1 or air.size == 0 or air.shape != sst.shape or air.shape != wind.shape:
+    raise ValueError("日別の気温・SST・風速は、同じ行数の1列のデータを用意してください")
 t = np.arange(air.size)
 `;
 
 tutorialLesson(2, "load-plot", "CSVを読み込んで折れ線を描く", "手入力とnp.loadtxtを使い分ける",
-  "観測列が少なければリストを用意し、長い時系列は <code>np.loadtxt(path, delimiter=',')</code> で読みます。原典のKEOファイルは1行1観測です。横軸の1日目を0とし、列の長さが揃うかを確かめます。",
-  "<code>plt.figure(figsize=(幅, 高さ))</code>、<code>plt.plot(x, y, 'o-')</code>、<code>plt.xlabel()</code>、<code>plt.ylabel()</code>、<code>plt.xlim()</code>、<code>plt.ylim()</code>、<code>plt.tick_params()</code>、<code>plt.savefig()</code>。凡例は <code>plt.legend()</code> で表示します。",
+  "原典のKEOファイルは1行1観測です。準備コードで気温、水温、風速を同じ日順に読み、同じ長さの日番号 <code>t</code> を作ります。たとえば風速が <code>[4.5, 6.0]</code> なら、対応する日番号は <code>[0, 1]</code> で、図には (0, 4.5) と (1, 6.0) を結ぶ線が出ます。",
+  "<code>plt.plot(t, wind, '--', color='tab:blue')</code> の3番目は破線を表し、<code>color</code> が線の色を決めます。作った図に <code>plt.xlabel()</code> と <code>plt.ylabel()</code> で軸名を付けたあと、<code>plt.savefig()</code> にファイル名を渡して保存します。",
   "風速を青い破線で描き、日と m/s の軸ラベルを付け、PNGに保存しましょう。",
   "plt.plot(t, wind, '--', color='tab:blue') を組み合わせます。",
   dailyData, "plt.plot(t, air, label='Air')\nplt.plot(t, sst, label='SST')\nplt.xlabel('Day of year (zero-based)')\nplt.ylabel('Temperature (°C)')\nplt.xlim(0, 364)\nplt.ylim(0, 32)\nplt.legend()",
@@ -98,7 +157,7 @@ tutorialLesson(2, "load-plot", "CSVを読み込んで折れ線を描く", "手�
 
 tutorialLesson(2, "scatter-time", "季節別の散布図・ヒストグラム・日時", "気温と水温の関係を季節で比較する",
   "散布図は同じ時刻の2変数を対にします。夏と冬を色分けすると、年間の相関が季節差から生じる場合を見分けやすくなります。ヒストグラムでは値の分布を確認できます。",
-  "<code>datetime(2019, 1, 1, tzinfo=timezone.utc) + timedelta(days=n)</code> で暦日に変換。<code>ax.scatter(x,y)</code>、<code>ax.hist(x,bins=10)</code>、<code>ax.legend()</code> を使います。",
+  "準備済みの <code>months</code> は各観測日の月です。たとえば <code>[6, 10, 12]</code> から <code>np.isin(months, [6, 7, 8])</code> を作ると <code>[True, False, False]</code>。同じマスクを気温と水温の両方に使うと、同じ日付の観測が対になります。<code>ax.hist(wind)</code> は風速を区間に分け、それぞれの区間に入る件数を数えます。",
   "6〜8月と12・1・2月を色分けした気温対SSTの散布図と、風速のヒストグラムを並べましょう。",
   "datetime の month を配列にして、np.isin(months, [6,7,8]) で夏を選びます。",
   dailyData + `
@@ -116,34 +175,37 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 
+folder = Path("tutorial_input")
+use_observations = any(folder.glob("KEO*hourly.csv"))
+
 def hourly(season, base):
-    t = np.arange(24*62)
+    days = 50 if season == "2018JAhourly" else 59
+    t = np.arange(24*days)
     cycle = np.cos(2*np.pi*(t-15)/24)
     data = [base+cycle, base+0.7+0.25*cycle, 7+1.5*np.cos(t/66)]
-    paths = [Path("tutorial_input") / f"KEO{name}_{season}.csv"
-             for name in ("airt", "sst", "wind")]
-    present = [path.is_file() for path in paths]
-    if any(present) and not all(present):
-        raise ValueError("同じ季節の気温・SST・風速の3ファイルを揃えてください")
-    if all(present):
-        data = [np.loadtxt(path, delimiter=",") for path in paths]
-    if len({arr.size for arr in data}) != 1:
-        raise ValueError("同じ季節の3ファイルを揃えてください")
+    if use_observations:
+        paths = [folder / f"KEO{name}_{season}.csv" for name in ("airt", "sst", "wind")]
+        if not all(path.is_file() for path in paths):
+            raise ValueError(f"{season} の気温・SST・風速の3ファイルを選択してください")
+        data = [np.loadtxt(path, delimiter=",", ndmin=1) for path in paths]
+    shape = data[0].shape
+    if len(shape) != 1 or not data[0].size or any(arr.shape != shape for arr in data):
+        raise ValueError(f"{season} の気温・SST・風速には、同じ行数の1列のデータが必要です")
     return data
 `;
 tutorialLesson(2, "hourly", "夏・冬の1時間データと日平均", "観測間隔で見え方が変わる",
   "1時間ごとの観測は、日平均で消える日周期や短いイベントを表します。原典の夏は2018年7・8月、冬は2019年1・2月の各ファイルを使います。",
-  "<code>reshape(-1, 24)</code> で連続する24時間を1行にまとめ、<code>mean(axis=1)</code> で日平均を取ります。日付に欠けがあるデータは先に時間軸を揃えます。",
+  "<code>reshape(-1, 24)</code> で連続する24時間を1行にまとめ、<code>mean(axis=1)</code> でその行の平均を取ります。1時間値が48個なら結果の形は (2, 24) で、日平均が2個できます。末尾に24個未満残った分は日平均から外します。行が欠けていたら、集計前に1時間ごとの時刻を揃えます。",
   "夏・冬それぞれの海面水温を、1時間値と日平均で比較する図を作りましょう。",
-  "日平均の横軸は、各24時間区間の中央に置けます。",
+  "日平均の横軸は各24時間区間の中央の0.5日目、1.5日目の順です。原典で夏と冬を比べるときは、両季節のファイルを合計6件選びます。",
   hourlyData,
   "air, sst, wind = hourly('2018JAhourly', 25)\nplt.plot(np.arange(sst.size)/24, sst)\nplt.xlabel('Day')\nplt.ylabel('Hourly SST (°C)')",
-  "fig, axes = plt.subplots(2, 1, figsize=(7, 5), layout='constrained')\nfor ax, season, base in zip(axes, ['2018JAhourly', '2019JFhourly'], [25, 16]):\n    air, sst, wind = hourly(season, base)\n    hourly_sst = sst[:sst.size//24*24]\n    daily = hourly_sst.reshape(-1, 24).mean(axis=1)\n    ax.plot(np.arange(hourly_sst.size)/24, hourly_sst, alpha=.6, label='Hourly')\n    ax.plot(np.arange(daily.size)+.5, daily, label='Daily mean')\n    ax.set(title=season, xlabel='Day', ylabel='SST (°C)')\n    ax.legend()",
+  "fig, axes = plt.subplots(2, 1, figsize=(7, 5), layout='constrained')\nfor ax, season, base in zip(axes, ['2018JAhourly', '2019JFhourly'], [25, 16]):\n    air, sst, wind = hourly(season, base)\n    whole_hours = (sst.size // 24) * 24\n    whole_days = sst[:whole_hours].reshape(-1, 24)\n    daily = whole_days.mean(axis=1)\n    ax.plot(np.arange(sst.size)/24, sst, alpha=.6, label='Hourly')\n    ax.plot(np.arange(daily.size)+.5, daily, label='Daily mean')\n    ax.set(title=season, xlabel='Day', ylabel='SST (°C)')\n    ax.legend()",
   hourlyFiles);
 
 tutorialLesson(2, "preprocessing", "観測ファイルの前処理", "固定幅テキストと欠測記号を扱う",
   "元の観測ファイルは、列幅、日時、欠測を表す値がデータ製品ごとに異なります。固定幅のファイルは <code>pd.read_fwf()</code> で取り込み、欠測記号をNaNに変えてから時刻を揃えます。",
-  "<code>pd.to_datetime()</code>、<code>set_index()</code>、<code>replace()</code>、<code>resample('D').mean()</code>、<code>np.savetxt()</code> が使えます。時刻が偶数・奇数でずれている列などは先に整列します。",
+  "準備コードには日時を行の目印にした表 <code>df</code> があります。<code>replace(999.9, np.nan)</code> は欠測記号をNaNに変えます。<code>resample('D')</code> で同じ日付の行をまとめ、<code>mean()</code> で有効な値の平均を計算します。1月2日は21.0だけが平均に使われます。",
   "模擬の気温列で999.9を欠測に変換し、日平均をCSVに出力しましょう。",
   "2日目は1つだけ有効なので日平均は21になります。",
   `from io import StringIO
@@ -224,22 +286,22 @@ def heat_flux(air, sst, wind):
 `;
 tutorialLesson(3, "heat-flux", "顕熱フラックス・時間積分・寄与率", "条件付きの積分を単位つきで計算する",
   "簡単なバルク式 H = ρ cₚ Cₕ U (Tair − Tsfc) で顕熱フラックスを計算します。原典と同じく観測風を4 mから10 mへ換算し、下向きを正とします。一定間隔の観測では、フラックス W/m² に時間間隔（秒）を掛けて足すと J/m² になります。",
-  "<code>np.isfinite()</code> で有効データを選びます。強風日の『熱放出への寄与』を計算するときは H が負の日の放出量 −H を使います。符号付きの正味熱量を分母にする定義とは区別します。",
+  "<code>np.isfinite()</code> で有効データを選びます。日数割合の分母は有効日数です。放出量割合の分母は H が負の日に海が放出した熱の量の合計です。例えば <code>H = [-10, 4, -2]</code> で1日目だけが強風なら、日数割合は1/3、放出量割合は10/(10+2)となります。",
   "風速8 m/s以上の日数の割合と、それらの日が海からの熱放出に占める割合を計算しましょう。",
   "有効日のうち H<0 の放出量を合計し、強風かつ H<0 の放出量をその値で割ります。",
   dailyData + fluxFormula,
   "H = heat_flux(air, sst, wind)\nvalid = np.isfinite(H)\nprint('Net (MJ/m²):', H[valid].sum()*86400/1e6)\nplt.plot(t, H)\nplt.axhline(0, color='gray')\nplt.ylabel('Sensible heat flux (W/m²)')",
-  "H = heat_flux(air, sst, wind)\nvalid = np.isfinite(H)\nstrong = valid & (wind >= 8)\nrelease = valid & (H < 0)\ntotal_release = -H[release].sum()\nprint('Fraction of days:', strong.sum()/valid.sum())\nprint('Fraction of release:', -H[strong & release].sum()/total_release if total_release > 0 else np.nan)",
+  "H = heat_flux(air, sst, wind)\nvalid = np.isfinite(H) & np.isfinite(wind)\nvalid_days = valid.sum()\nif valid_days == 0:\n    raise ValueError('気温・水温・風速がそろう有効日がありません')\nstrong = valid & (wind >= 8)\nrelease = valid & (H < 0)\ntotal_release = -H[release].sum()\nfraction = -H[strong & release].sum()/total_release if total_release > 0 else np.nan\nprint('Fraction of days:', strong.sum()/valid_days)\nprint('Fraction of release:', fraction)",
   dailyFiles);
 
 tutorialLesson(3, "season-correlation", "季節別の相関と時間積算", "気温差・風速・顕熱を同じ時刻で比較する",
   "相関は同時刻の2列から求めます。また、日ごとの解析と1時間ごとの解析では積分の時間幅を変えます。相関だけでは因果関係を判定できません。",
-  "<code>np.corrcoef(x[mask], y[mask])[0, 1]</code> はPearson相関です。数が足りないときや片方が定数のときは定義できません。",
+  "<code>np.corrcoef(x[mask], y[mask])</code> は、行と列が x、y の順の2×2配列を返します。x と y の相関は行0、列1です。対になる観測が2件未満、または片方の値がすべて同じ場合は、相関を NaN で表します。正味量は1時間ごとの有効なフラックスを足し、3600を掛けてから 10⁶ で割ると MJ/m² になります。",
   "夏と冬の1時間値について、水温−気温と風速の相関、顕熱の正味積算量をそれぞれ表示しましょう。",
-  "1時間は3600秒です。気温・SST・風速すべてが有限な時刻だけを使います。",
+  "気温・SST・風速すべてが有限な時刻だけを使います。観測で比較するときは、夏と冬のファイルを合計6件選びます。",
   hourlyData + fluxFormula,
   "air, sst, wind = hourly('2018JAhourly', 25)\nvalid = np.isfinite(air) & np.isfinite(sst) & np.isfinite(wind)\nprint(np.corrcoef((sst-air)[valid], wind[valid]))",
-  "for name, base in [('2018JAhourly', 25), ('2019JFhourly', 16)]:\n    air, sst, wind = hourly(name, base)\n    difference = sst-air\n    flux = heat_flux(air, sst, wind)\n    valid = np.isfinite(difference) & np.isfinite(wind)\n    x, y = difference[valid], wind[valid]\n    r = np.corrcoef(x, y)[0, 1] if len(x) >= 2 and np.ptp(x) and np.ptp(y) else np.nan\n    print(name, 'r =', r, 'net MJ/m² =', flux[valid].sum()*3600/1e6)",
+  "for name, base in [('2018JAhourly', 25), ('2019JFhourly', 16)]:\n    air, sst, wind = hourly(name, base)\n    difference = sst-air\n    flux = heat_flux(air, sst, wind)\n    valid = np.isfinite(difference) & np.isfinite(wind) & np.isfinite(flux)\n    x, y = difference[valid], wind[valid]\n    r = np.corrcoef(x, y)[0, 1] if len(x) >= 2 and np.ptp(x) > 0 and np.ptp(y) > 0 else np.nan\n    net = flux[valid].sum()*3600/1e6 if valid.any() else np.nan\n    print(name, 'r =', r, 'net MJ/m² =', net)",
   hourlyFiles);
 
 tutorialLesson(3, "linear-algebra", "内積・連立方程式・最小二乗・固有値", "行列の式を関数に落とし込む",
@@ -262,12 +324,12 @@ tutorialLesson(3, "fft-random", "乱数生成と離散フーリエ変換", "周�
 
 tutorialLesson(3, "sort-interpolate", "検索・並べ替え・線形内挿", "観測点の間の値を推定する",
   "<code>np.sort()</code> は値を並べ替え、<code>argmax()/argmin()</code> は極値の添字、<code>argwhere(condition)</code> は条件に合う添字の組を返します。",
-  "<code>np.interp(x, xp, fp)</code> は昇順の観測位置 xp と値 fp から x での線形内挿を行います。範囲外は <code>left/right</code> で指定できます。",
-  "0 mと10 mの水温から2.5 mと7.5 mの値を内挿し、範囲外をNaNにしましょう。",
+  "<code>np.interp(x, xp, fp)</code> は昇順の観測位置 xp と値 fp から x での線形内挿を行います。0 mから10 mへ水温が4°C下がると仮定すると、2.5 mは距離の1/4なので1°C下がります。範囲外の結果は <code>left</code> と <code>right</code> で指定できます。",
+  "深さ −1、2.5、7.5、11 m の推定値をこの順で表示しましょう。0 mと10 mの観測点の間は線形内挿し、観測範囲外は NaN にします。",
   "観測位置 [0,10]、水温 [20,16] の場合、2.5 mは19°Cです。",
   "import numpy as np\ndepth = np.array([0., 10.])\ntemp = np.array([20., 16.])",
   "a = np.array([5, 2, 8, 1])\nprint(np.sort(a), np.argmax(a), np.argmin(a), np.argwhere(a>=5).ravel())",
-  "estimate = np.interp([-1., 2.5, 7.5, 11.], depth, temp, left=np.nan, right=np.nan)\nprint(estimate)\nassert np.allclose(estimate[1:3], [19, 17])");
+  "estimate = np.interp([-1., 2.5, 7.5, 11.], depth, temp, left=np.nan, right=np.nan)\nprint(estimate)\nassert np.allclose(estimate, [np.nan, 19, 17, np.nan], equal_nan=True)");
 
 tutorialLesson(4, "axes", "多次元配列のshape・転置・軸集計", "どの次元を残すか確かめる",
   "<code>a.ndim</code> は次元数、<code>a.shape</code> は軸ごとの長さ、<code>a.size</code> は総要素数です。添字に整数を使うとその軸は消え、スライスで選ぶと軸が残ります。",

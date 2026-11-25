@@ -60,7 +60,7 @@ let activeMemberSearchIndex;
 const memberSearchMaps = new WeakMap();
 
 function loadLessonMembers() {
-  lessonMemberRequest ??= loadDictionaryJson("lesson-members.json?v=6").catch(error => {
+  lessonMemberRequest ??= loadDictionaryJson("lesson-members.json?v=7").catch(error => {
     lessonMemberRequest = undefined;
     throw error;
   });

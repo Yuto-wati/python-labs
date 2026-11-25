@@ -231,6 +231,36 @@ assert select_surface_layer((4, 8, 2), layer=0) == 0
 assert select_surface_layer((4, 8, 2), layer=2) == 2`
   });
 
+kinacoLesson(kinacoFr, "fr-step-surface-bytes", "格子数から保存ファイルの長さを確かめる",
+  "鉛直層・縦・横の点の総数に、1点が使うバイト数を掛ける",
+  "<p><strong>先に使う知識</strong> <a href='index.html?lesson=kinaco-shape'>格子の形と配列の軸</a>。1層に縦2行・横3列の格子が2層あると、点の総数は <code>2 × 2 × 3 = 12</code> です。表面だけをあとで読む場合も、保存された塩分ファイルには全12点が入ります。バイトはファイルの中で使う記録量の単位です。</p>",
+  "<p><code>np.dtype('&gt;f4').itemsize</code> は4を返します。<code>&gt;</code> は1点の中で大きい桁のバイトから並べる、<code>f4</code> は小数を扱う4バイトの型です。<code>np.dtype('i1').itemsize</code> は1を返します。<code>i1</code> は1バイトの整数です。同じ12点でも、塩分のファイルは <code>12 × 4 = 48</code> バイト、TOPOMASKは <code>12 × 1 = 12</code> バイトです。<code>np.prod(shape_zyx)</code> は、鉛直層・縦・横の3つの点数を掛け合わせます。</p>",
+  "expected_bytes(shape_zyx, dtype) を書いてください。(3, 4, 5) の格子を '>f4' で保存するなら240バイト、'i1' なら60バイトです。両方を順番に表示してください。",
+  "np.prod(shape_zyx) で点の総数、np.dtype(dtype).itemsize で1点のバイト数を得ます。2つを掛け、int で普通のPythonの整数にします。", {
+    fixture: "import numpy as np\n",
+    example: `shape_zyx = (2, 2, 3)
+point_count = np.prod(shape_zyx)
+salt_bytes = np.dtype(">f4").itemsize
+mask_bytes = np.dtype("i1").itemsize
+print(point_count)
+print(point_count * salt_bytes)
+print(point_count * mask_bytes)`,
+    starter: `def expected_bytes(shape_zyx, dtype):
+    pass
+
+print(expected_bytes((3, 4, 5), ">f4"))
+print(expected_bytes((3, 4, 5), "i1"))`,
+    solution: `def expected_bytes(shape_zyx, dtype):
+    point_count = int(np.prod(shape_zyx))
+    return point_count * np.dtype(dtype).itemsize
+
+print(expected_bytes((3, 4, 5), ">f4"))
+print(expected_bytes((3, 4, 5), "i1"))`,
+    checks: `assert expected_bytes((3, 4, 5), ">f4") == 240
+assert expected_bytes((3, 4, 5), "i1") == 60
+assert expected_bytes((1, 2, 7), ">f4") == 56, "あとで表層を選ぶ場合も、保存した全点を数えます"`
+  });
+
 kinacoLesson(kinacoFr, "fr-step-wet-missing", "海域の欠測だけに印をつける", "海域かどうかと値が欠けたかどうかを、同じ位置ごとに重ねて判定する",
   "<p>先に使う知識は、NumPyの真偽値の配列と、<code>np.isfinite</code> で値が有限か確かめることです。<a href=\"index.html?lesson=kinaco-mask\">海域マスクと有限値</a></p><p><strong>欠測</strong>は、海域なのに解析に使う値を得られなかった場所です。例題には塩分を並べた <code>surface = [NaN, NaN, 0.0]</code> と、海域を <code>True</code> で記した <code>wet = [False, True, True]</code> が入ります。1番目と2番目の塩分はどちらも <code>NaN</code> です。海域の印を見ると、1番目は陸、2番目は海域と判断できます。</p>",
   "<p><strong>今回の決まり</strong>　<code>np.isfinite(surface)</code> は <code>[False, False, True]</code> です。<code>~</code> で位置ごとに反転すると <code>[True, True, False]</code> になります。それを <code>wet</code> と <code>&amp;</code> で合わせると、両方が <code>True</code> の位置だけが残ります。</p><p>1番目は <code>False &amp; True</code> で <code>False</code>、2番目は <code>True &amp; True</code> で <code>True</code>、3番目は <code>True &amp; False</code> で <code>False</code> です。出力は <code>[False, True, False]</code>。海域の欠測は真ん中の1点です。</p>",

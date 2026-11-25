@@ -1,5 +1,5 @@
 kinacoLesson(kinacoFr, "fr-step-dz", "鉛直フラックス①｜上下の高さの差を測る", "上の高さから下の高さを引き、中心間の距離を m で求める",
-  '<p>今日は、上下に並ぶ二つの点の距離を求めます。必要なのは<a href="index.html?lesson=fundamentals-numbers">負の数と引き算</a>です。</p><p>高さ <code>z</code> の <code>0.0</code> m は海面です。下の層の中心が <code>-7.0</code> m なら海面より7 m下、上の層の中心が <code>-3.0</code> m なら海面より3 m下です。底の方から海面へ動くと、高さは <code>-7.0</code> から <code>-3.0</code> へ増えます。</p>',
+  '<p>今日は、上下に並ぶ二つの点の距離を求めます。先に使う決まりは、<a href="index.html?lesson=analysis-adjacent-difference">後ろの値から手前の値を引く</a>ことです。</p><p>高さ <code>z</code> の <code>0.0</code> m は海面です。下の層の中心が <code>-7.0</code> m なら海面より7 m下、上の層の中心が <code>-3.0</code> m なら海面より3 m下です。底の方から海面へ動くと、高さは <code>-7.0</code> から <code>-3.0</code> へ増えます。</p>',
   '<p><code>upper_z - lower_z</code> には、上の中心 <code>-3.0</code> と下の中心 <code>-7.0</code> が入ります。<code>-3.0 - (-7.0)</code> は <code>-3.0 + 7.0</code> なので <code>4.0</code>。水深7 mの点から水深3 mの点までは上へ4 mです。引く順番は毎回「上から下」です。</p>',
   "height_gap(lower_z, upper_z) を完成させてください。下の中心 -9.0 m と上の中心 -4.0 m をこの順に渡します。求めた距離を返し、出力欄に 5.0 と表示してください。入力は下の中心より上の中心が高い場合です。",
   "lower_z に -9.0、upper_z に -4.0 が入ります。-4.0 から -9.0 を引いてください。", {
@@ -21,7 +21,7 @@ assert height_gap(-3.0, -1.0) == 2.0`
 });
 
 kinacoLesson(kinacoFr, "fr-step-gradient", "鉛直フラックス②｜1 mあたりの塩分の変化を求める", "塩分の差を距離で割り、変化の向きと大きさを一つの数で表す",
-  '<p>前の<a href="index.html?lesson=kinaco-fr-step-dz">高さの差を測るレッスン</a>で求めた距離を使います。塩分は水の塩辛さを示す数で、ここでは単位を psu と表します。塩分が28から32へ増えたなら、上の32から下の28を引いた差は <code>4.0</code> psu です。</p><p>その差が4 mの間で起きたら、1 mあたりの変化は <a href="index.html?lesson=fundamentals-numbers">割り算 <code>4.0 / 4.0</code></a> で <code>1.0</code> psu/m です。1 mあたりの変化を「勾配」と呼びます。値が正なら上ほど塩分が高く、負なら上ほど低いという意味です。</p>',
+  '<p>前の<a href="index.html?lesson=kinaco-fr-step-dz">高さの差を測るレッスン</a>で求めた距離を使います。塩分は水の塩辛さを示す数で、ここでは単位を psu と表します。塩分が28から32へ増えたなら、上の32から下の28を引いた差は <code>4.0</code> psu です。</p><p>その差が4 mの間で起きたら、1 mあたりの変化は割り算 <code>4.0 / 4.0</code> で <code>1.0</code> psu/m です。<code>/</code> の左が塩分の変化、右がその変化が起きた距離です。1 mあたりの変化を「勾配」と呼びます。値が正なら上ほど塩分が高く、負なら上ほど低いという意味です。</p>',
   '<p>見本の <code>change = -2.0</code> は、上の塩分30から下の塩分32を引いた結果です。<code>distance = 2.0</code> はその間の距離です。<code>change / distance</code> で <code>-2.0 / 2.0</code> を計算し、表示は <code>-1.0</code> です。上へ1 m進むごとに塩分が平均1 psu下がったという意味です。</p>',
   "change_per_meter(change, distance) を完成させてください。上へ3.0 m進む間に塩分が6.0 psu減ったので、塩分の変化 -6.0 と距離 3.0 を渡します。1 mあたりの変化を返し、-2.0 と表示してください。距離は0より大きいものを使います。",
   "-6.0 は既に求めた塩分の差です。change を distance で割ります。", {
@@ -147,7 +147,7 @@ assert vertical_flux(3.0, 0.0) == 0.0`
 
 kinacoLesson(kinacoFr, "fr-step-pair-wet", "鉛直フラックス⑦｜上下が両方とも水域かを調べる", "二つの層の水域表示を見て、間のフラックスを計算できる水域か判断する",
   '<p><a href="index.html?lesson=kinaco-mask">水域マスク</a>は、調べる場所が水なら <code>True</code>、陸なら <code>False</code> を入れた目印です。フラックスの計算には上下二つの層の値が必要なので、水域の条件は「両方の層が水」です。どちらか一方が陸ならこの条件を満たさず、総合演習では間のフラックスを欠測として扱います。</p>',
-  '<p><code>lower_wet and upper_wet</code> の左が <code>True</code>、右が <code>False</code> なら、両方が水という条件を満たさず <code>False</code> と表示されます。左右とも <code>True</code> のときだけ <code>True</code> になります。使う文法は<a href="index.html?lesson=fundamentals-conditions">条件を組み合わせる <code>and</code></a> です。ここで受け取る値は <code>True</code> または <code>False</code> です。</p>',
+  '<p><code>lower_wet and upper_wet</code> の左が <code>True</code>、右が <code>False</code> なら、両方が水という条件を満たさず <code>False</code> と表示されます。左右とも <code>True</code> のときだけ <code>True</code> になります。ここで受け取る値は <code>True</code> または <code>False</code> を1個ずつです。<a href="index.html?lesson=kinaco-mask">配列のマスク</a>で同じ判断を各位置にする場合は、二つの配列を <code>&amp;</code> でつなぎます。</p>',
   "pair_is_wet(lower_wet, upper_wet) を完成させてください。1回目の pair_is_wet(False, True) では、下が陸で上が水なので False を返します。2回目の pair_is_wet(True, True) では、上下が水なので True を返します。出力の1行目は False、2行目は True です。",
   "「下も水であり、上も水である」を lower_wet and upper_wet と書きます。", {
   example: `lower_wet = True
@@ -170,3 +170,36 @@ assert pair_is_wet(True, False) is False
 assert pair_is_wet(True, True) is True
 assert pair_is_wet(False, False) is False`
 });
+
+kinacoLesson(kinacoFr, "fr-step-interval-rows", "鉛直フラックス｜行ごとの距離をすべての列に使う",
+  "距離の形を (行数, 1) にして、各行を対応する距離で割る",
+  "<p><strong>先に使う知識</strong> <a href='index.html?lesson=kinaco-shape'>断面の配列の形</a>と<a href='index.html?lesson=kinaco-fr-step-gradient'>塩分の差を距離で割る理由</a>です。今度は断面に横の列が2本あります。<code>changes = [[4., 12.], [-2., 4.]]</code> において、1行目の値は上下の中心の間隔4 m、2行目の値は別の上下間隔2 mに対応します。</p>",
+  "<p><code>distance = [4., 2.]</code> の形は <code>(2,)</code> です。<code>distance[:, None]</code> と書くと、<code>:</code> がすべての距離を残し、<code>None</code> が列の軸を付けて <code>[[4.], [2.]]</code>、形 <code>(2, 1)</code> にします。この列を使うと最初の行の2つを両方4で割り、次の行の2つを両方2で割って <code>[[1.0, 3.0], [-1.0, 2.0]]</code> を得ます。<code>changes / distance</code> と書くと、幅2の列に順番に4と2が当たり、形は同じでも結果が変わります。</p>",
+  "divide_interval_rows(changes, distance) を完成させてください。changes に [[6., -3., 9.], [8., 0., -4.]]、distance に [3., 2.] を渡すと、[[2.0, -1.0, 3.0], [4.0, 0.0, -2.0]] を返します。",
+  "距離は行の数だけ並びます。distance[:, None] で縦一列にしてから changes を割り、その配列を返します。", {
+    fixture: "import numpy as np\n",
+    example: `changes = np.array([[4., 12.], [-2., 4.]])
+distance = np.array([4., 2.])
+distance_column = distance[:, None]
+print(distance_column.tolist())
+print((changes / distance_column).tolist())`,
+    starter: `def divide_interval_rows(changes, distance):
+    pass
+
+changes = np.array([[6., -3., 9.], [8., 0., -4.]])
+distance = np.array([3., 2.])`,
+    solution: `def divide_interval_rows(changes, distance):
+    return changes / distance[:, None]
+
+changes = np.array([[6., -3., 9.], [8., 0., -4.]])
+distance = np.array([3., 2.])
+print(divide_interval_rows(changes, distance).tolist())`,
+    checks: `changes = np.array([[6., -3., 9.], [8., 0., -4.]])
+assert np.array_equal(divide_interval_rows(changes, np.array([3., 2.])),
+                      [[2., -1., 3.], [4., 0., -2.]])
+changes = np.array([[8., 12.], [4., -6.]])
+assert np.array_equal(divide_interval_rows(changes, np.array([4., 2.])),
+                      [[2., 3.], [2., -3.]]), "形が正方形でも距離を列でなく行に対応させます"
+assert np.array_equal(divide_interval_rows(np.array([[6.], [3.]]), np.array([3., 1.])),
+                      [[2.], [3.]])`
+  });

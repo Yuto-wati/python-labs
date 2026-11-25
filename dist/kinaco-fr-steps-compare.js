@@ -216,3 +216,46 @@ assert recorded == [
     ([20, 24], [-2, 0], test_salt, [32], ["red"]),
 ], "各ケースから渡された座標と塩分を、同じ ax に渡します"`
 });
+
+kinacoLesson(kinacoFr, "fr-step-contour-connected", "Fr｜欠測の間に実際に等塩分線が引けたかを調べる",
+  "32をまたぐ最小値・最大値は候補の条件。線があるかは描画結果の座標で確認する",
+  "<p><strong>先に使う知識</strong> <a href='index.html?lesson=kinaco-fr-step-contour-level'>指定塩分が範囲に入るか</a>、<a href='index.html?lesson=kinaco-fr-step-contour-case-grid'>ケースの座標で線を描く</a>。<code>[[30., 34.], [30., 34.]]</code> なら水の点がつながっているので、32の位置を上下につないだ線を描けます。<code>[[30., NaN], [NaN, 34.]]</code> も最小30・最大34ですが、有効な点は斜めの2点だけです。間に欠測があるので線の座標を作れません。</p>",
+  "<p><code>ax.contour(...)</code> が返す結果の <code>allsegs</code> には、指定した塩分ごとに線の座標が入ります。<code>levels=[32]</code> だけ指定したときは <code>allsegs[0]</code> を使います。そこにある <code>segment</code> は、1つのつながった線を作る点の並びです。<code>len(segment) &gt; 1</code> で点が2個以上かを確かめ、<code>np.any(segment[1:] != segment[0])</code> で先頭と違う座標が1か所でもあるかを調べます。両方を満たすものが1つでもあれば <code>True</code> です。</p>",
+  "has_drawn_line(result) を書いてください。levels=[32] で描画した結果 result について、長さがある線が少なくとも1本なら True、それ以外は False を返してください。用意された2つの塩分配列では、つながっている方が True、斜めの2点しかない方が False になります。",
+  "result.allsegs[0] から線の候補を1本ずつ取り出します。点が2個以上あり、最初の点と違う点があればすぐに True を返します。どの候補も条件を満たさないときは False です。", {
+    fixture: `import numpy as np
+import matplotlib.pyplot as plt
+
+solid = [[28., 36.], [28., 36.]]
+gaps = [[28., np.nan], [np.nan, 36.]]`,
+    example: `fig, (left, right) = plt.subplots(1, 2)
+solid_result = left.contour([0, 2], [0, 1], solid, levels=[32.])
+gaps_result = right.contour([0, 2], [0, 1], np.ma.masked_invalid(gaps), levels=[32.])
+for result in (solid_result, gaps_result):
+    has_line = any(len(segment) > 1 and np.any(segment[1:] != segment[0])
+                   for segment in result.allsegs[0])
+    print(has_line)`,
+    starter: `def has_drawn_line(result):
+    pass
+
+fig, (left, right) = plt.subplots(1, 2)
+solid_result = left.contour([0, 2], [0, 1], solid, levels=[32.])
+gaps_result = right.contour([0, 2], [0, 1], np.ma.masked_invalid(gaps), levels=[32.])
+print(has_drawn_line(solid_result))
+print(has_drawn_line(gaps_result))`,
+    solution: `def has_drawn_line(result):
+    for segment in result.allsegs[0]:
+        if len(segment) > 1 and np.any(segment[1:] != segment[0]):
+            return True
+    return False
+
+fig, (left, right) = plt.subplots(1, 2)
+solid_result = left.contour([0, 2], [0, 1], solid, levels=[32.])
+gaps_result = right.contour([0, 2], [0, 1], np.ma.masked_invalid(gaps), levels=[32.])
+print(has_drawn_line(solid_result))
+print(has_drawn_line(gaps_result))`,
+    checks: `fig, ax = plt.subplots()
+assert has_drawn_line(ax.contour([0, 2], [0, 4], [[30., 35.], [31., 35.]], levels=[32.])) is True
+missing = np.ma.masked_invalid([[30., np.nan], [np.nan, 35.]])
+assert has_drawn_line(ax.contour([0, 2], [0, 4], missing, levels=[32.])) is False`
+  });

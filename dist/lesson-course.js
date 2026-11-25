@@ -1,28 +1,31 @@
 const foundationReview = [0, 1, 2, "kinaco-trace", "kinaco-debug"];
-const languageAndFiles = ["reference-1", "reference-2", "reference-3", "reference-4", "reference-5", 19, 20];
-const plotsAndOutput = ["reference-7", "reference-8", "reference-9", "reference-10", 12, 16];
-const scientificPractice = [6, 7, 8, 9, 10, 11, 13, 14, 15, 17, 18];
+const languageAndFiles = ["reference-0", "reference-1", "reference-2", 19, "reference-3", "reference-4", "reference-5"];
+const arrayCourseOrder = [4, "reference-6", "analysis-axis-reduction"];
+const plotsAndOutput = ["reference-7", 12, "reference-8", "reference-9", 16, "reference-10"];
+const scientificPractice = [6, 7, 8, 9, 10, "fundamentals-indexing", 20, 11, "analysis-adjacent-difference", "analysis-column-broadcast", 13, 14, 15, 17, 18];
 const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "kinaco-grid", "kinaco-mask",
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
-  "kinaco-gif", "kinaco-stream"];
+  "kinaco-gif", "kinaco-stream", "kinaco-project-rehearsal"];
 const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "numpy", "matplotlib", "imageio", "kinaco"];
 const foundationOrder = ["execution", "names", "objects", "numbers", "rebind-name", "add-values",
   "strings", "list-item", "sequences", "compare-values", "conditions", "else-branch", "equal-values", "iteration", "loop-total",
-  "append-item", "references", "mapping", "dict-store", "functions", "return-value", "positional-arguments",
+  "append-item", "references", "mapping", "dict-store", "dict-membership", "dict-key-loop", "functions", "return-value", "positional-arguments",
   "local-names", "keyword-arguments", "function-call", "class-instances", "read-attribute", "self-target",
   "classes", "attributes", "methods", "digit-text", "integer-text", "list-comprehension", "filter-comprehension",
-  "comprehensions", "split-label", "last-item", "sorting", "exceptions", "module-basics", "expression-rules",
-  "imports", "api-map", "files", "contexts"];
+  "comprehensions", "split-label", "last-item", "sort-numbers", "assert-result", "sorting", "module-basics", "expression-rules",
+  "exceptions", "raise-error", "finally-block", "from-import", "text-template", "imports", "api-map",
+  "write-text-file", "read-text-file", "files", "test-none", "choose-value", "contexts", "exit-stack", "ascii-text"];
+const stageOrders = {3: languageAndFiles, 6: arrayCourseOrder, 8: plotsAndOutput, 9: scientificPractice};
 
 function baseLessonStage(lesson) {
   const {id, group} = lesson;
-  if (id === "fundamentals-indexing") return 5;
+  if (id === "fundamentals-indexing") return 9;
   if (id === "fundamentals-project") return 1;
   if (typeof id === "string" && id.startsWith("fundamentals-")) return 0;
   if (foundationReview.includes(id)) return 2;
   if (languageAndFiles.includes(id) || /^(?:Python組み込みと文字列|Path・JSON・CSV)$/.test(group)) return 3;
   if (id === 3) return 4;
-  if (id === 4 || id === "reference-6" || /^NumPyの/.test(group)) return 6;
+  if (arrayCourseOrder.includes(id) || /^NumPyの/.test(group)) return 6;
   if (id === 5 || group === "Matplotlibと描画") return 7;
   if (plotsAndOutput.includes(id) || group === "GIFと実験設定") return 8;
   if (scientificPractice.includes(id)) return 9;
@@ -40,7 +43,10 @@ function buildLessonCourse(courseLessons, apiEntries = []) {
       if (stage === 0) return foundationOrder.indexOf(String(left.id).slice(13)) -
         foundationOrder.indexOf(String(right.id).slice(13));
       if (stage === 11) return frResearchOrder.indexOf(left.id) - frResearchOrder.indexOf(right.id);
-      return 0;
+      const order = stageOrders[stage];
+      if (!order) return 0;
+      const position = lesson => order.includes(lesson.id) ? order.indexOf(lesson.id) : order.length;
+      return position(left) - position(right);
     });
   const processing = courseLessons.filter(lesson => lesson.processing)
     .sort((left, right) => Number(Boolean(left.training?.project)) - Number(Boolean(right.training?.project)));
