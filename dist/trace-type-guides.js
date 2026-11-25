@@ -8,6 +8,9 @@ print(next(pending))
 print(next(pending, '終了'))`;
 
 const traceTypeGuides = new Map(Object.entries({
+  Run: ["KINACOの実験設定を読む値", "演習の模擬版では、実験設定の代わりに x・y・z 方向の格子幅を 2、3、1 に固定しています。",
+    "class Run:\n    def __init__(self, path):\n        self.delta_x, self.delta_y, self.delta_z = 2, 3, 1\n\nrun = Run('RUNINFO')\nprint(getattr(run, 'delta_x'))",
+    "Run の丸括弧に文字列 'RUNINFO' を渡します。この模擬版で run が持つ delta_x は 2 なので、getattr が整数 2 を返し、出力欄に 2 と表示されます。"],
   generator: ["ジェネレーター", "次を求められるたびに、途中から処理を再開して値を1つ渡します。", generatorTypeExample,
     "pending = depths() は、どこまで進んだかを覚えるための値を作ります。処理の中身は最初の next(pending) で動き、最初の yield で 10 を渡して止まります。2回目は続きから 20 を渡します。3回目には値が尽き、ここでは指定した '終了' が返ります。代わりの値を省略すると StopIteration が発生します。同じ pending をもう一度使っても10には戻らず、depths() と呼び直すと最初から進められます。"],
   Generator: ["NumPyの乱数を作る道具", "指定した範囲から値を選ぶなど、乱数を使う計算を行います。", "import numpy as np\nrng = np.random.default_rng(42)\nrng.integers(0, 10, size=3).tolist()", "整数0以上10未満から3個選び、この設定では [0, 7, 6] を得ます。42は乱数の並びを再現するための初期値です。"],

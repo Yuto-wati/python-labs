@@ -182,7 +182,7 @@ class LessonReader(ast.NodeVisitor):
                     return symbol("numpy.ndarray")
                 if name.startswith("numpy.polynomial.") and not caller.instance and name.rsplit(".", 1)[-1][:1].isupper():
                     return symbol(name)
-                if name.startswith(("matplotlib.colors.", "matplotlib.ticker.", "builtins.")) and name.rsplit(".", 1)[-1][:1].isupper():
+                if not caller.instance and name.startswith(("matplotlib.colors.", "matplotlib.ticker.", "builtins.")) and name.rsplit(".", 1)[-1][:1].isupper():
                     return symbol(name)
         if isinstance(expression, ast.Constant):
             if expression.value is Ellipsis:

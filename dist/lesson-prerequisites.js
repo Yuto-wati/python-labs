@@ -144,6 +144,8 @@ const prerequisiteLibraries = {
 };
 
 const prerequisiteMethods = {
+  compressed: "マスク付き配列から、無効の印がある要素を除きます。残る値を元の順に並べた1次元のNumPy配列を返します。",
+  get_xlabel: "図の横軸に付けた名前を文字列で返します。set_xlabel('Distance [m]') を使った軸なら 'Distance [m]' が返ります。",
   get_title: "描画した枠のタイトルを、文字列で読み取ります。",
   get_frame_on: "描画枠の外枠を描く設定になっているなら True を返します。",
   get_positions: "箱ひげ図などの目盛りを配置するときに使われる位置を読み取ります。対象の機能により座標の形が変わります。",
@@ -408,6 +410,7 @@ const prerequisiteApi = {
   "builtins.print": "括弧に入れた値を、エディタの出力欄に表示します。文字を表示するときは引用符で囲みます。計算式を渡すと、先に計算してから結果を表示します。たとえば print(2 + 3) では 5 が表示されます。",
   "builtins.dict.pop": "指定したキーの値を返し、辞書からその項目を削除します。キーがない場合に使う値を第2引数に指定できます。",
   "builtins.list.pop": "指定した位置の値を取り出してリストから削除します。位置を省くと最後の要素を取り出します。",
+  "builtins.list.insert": "第1引数に位置、第2引数に入れたい値を渡します。たとえば sys.path.insert(0, module_path) は、モジュールを探す場所の一覧の先頭に module_path を加えます。元の項目は一つ後ろへずれます。",
   "builtins.list.remove": "指定した値に初めて一致する要素をリストから削除します。見つからなければ ValueError です。",
   "builtins.float.fromhex": "16進表記の文字列を、小数を扱える float に変換します。float.fromhex('0x1.8p+1') の結果は 3.0 です。",
   "builtins.int.from_bytes": "1バイトずつ並んだデータをまとめて整数として読みます。byteorder はどちらの端に大きな桁を置いたか、signed は負の値を扱うかを指定します。",
@@ -431,6 +434,7 @@ const prerequisiteApi = {
   "math.exp": "自然対数の底 e を、入力した数だけ累乗した結果を返します。math.exp(0) は 1.0 です。",
   "math.log": "指定した値の対数を返します。第2引数を省くと底 e、base に相当する値を渡すとその底を使います。",
   "importlib.metadata.version": "パッケージ名を文字列で指定し、現在インストールされている配布物のバージョンを文字列で取得します。",
+  "importlib.metadata.PackageNotFoundError": "version('名前') などで指定したパッケージが見つからなかったときに出るエラーです。except PackageNotFoundError に、その名前を未導入として記録する処理を書けます。",
   "importlib.import_module": "モジュール名を文字列で受け取り、そのモジュールを読み込んで返します。使うモジュール名が実行中に決まるときに使えます。",
   "inspect.signature": "関数などを渡し、引数の名前、順序、省略したときの値を調べます。普通の関数を呼んだ結果とは別の情報です。",
   "inspect.isclass": "渡した値自体がクラスかどうかを True または False で返します。クラス名で作った個々の値は通常 False です。",
@@ -843,7 +847,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   if (index) activeMemberSearchIndex = index;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=5").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=6").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

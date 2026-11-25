@@ -83,6 +83,15 @@ for (const name of ["builtins.list.sort", "builtins.str.split", "builtins.list.a
 console.log(withRules.size + " rule tables, including " + detailedEntries.length + " detailed guides, passed");
 
 const baseLessons = run("lessons");
+const referenceExercises = baseLessons.filter(lesson => /^reference-\d+$/.test(lesson.id));
+assert.equal(referenceExercises.length, 12);
+assert.equal(new Set(referenceExercises.map(lesson => lesson.data[6])).size, referenceExercises.length);
+for (const lesson of referenceExercises) {
+  const [, , , , , , task, hint, example, starter, solution] = lesson.data;
+  assert.ok(task && hint && starter && solution && lesson.expected, lesson.id);
+  assert.equal(new Set([example, starter, solution]).size, 3, lesson.id);
+}
+assert.deepEqual(Array.from(baseLessons.find(lesson => lesson.id === "reference-inspect").data.slice(6, 8)), ["", ""]);
 for (const lesson of baseLessons) {
   env.lesson = lesson;
   env.panel = new Element("section");
@@ -141,14 +150,15 @@ for (const lesson of apiLessons) {
   assert.match(goal, /[ぁ-んァ-ヶ一-龠]/u, lesson.id);
   assert.doesNotMatch([example, starter, solution].join("\n"), /import inspect|inspect\.signature/, lesson.id);
   if (!lesson.apiPractice) {
-    assert.equal(example, "", lesson.id);
+    assert.equal(example, lesson.apiExample?.example ?? "", lesson.id);
+    assert.ok(!task && !starter && !solution, lesson.id);
     continue;
   }
   practiceCount++;
   assert.ok(example && starter && solution && lesson.apiPractice.expected, lesson.id);
   assert.match(task, /[ぁ-んァ-ヶ一-龠]/u, lesson.id);
   assert.ok(env.prerequisites.lessons[lesson.id]?.length, lesson.id);
-  assert.doesNotMatch(task, /引数と戻り値を調べ、最小の入力/, lesson.id);
+  assert.doesNotMatch(task, /引数と戻り値を調べ、最小の入力|見本と同じ操作|見本と同じ効果|見本の入力を使って/, lesson.id);
 }
 const arccosh = apiLessons.find(lesson => lesson.id === "api:numpy.arccosh");
 assert.match(arccosh.data[8], /np\.arccosh\(values\)/);

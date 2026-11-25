@@ -543,26 +543,20 @@ function beginnerPracticeInstructions(lesson, exampleRows, starterRows, checkRow
   const edit = starterRows.find(row => /^\s*pass\b/.test(row.clean));
   const starter = lesson.data[9]?.trim();
   if (lesson.reference) {
-    return [
-      preview ? `${preview.line}行目の print で、括弧の中の値がどう表示されるかを予想して実行します。` :
-        "見本を実行して、表示される値や生成されるデータを確認します。",
-      "エディタで入力や設定を一つ選び、その値を変えた場合に出力のどこが変わるかを考えます。",
-      "編集したコードを実行して、元の結果と比べます。違いを説明できたら、同じ機能を自分で短く書いて試します。"
-    ];
+    return lesson.expected ? ["「練習用コードを開く」で入力と作業箇所を確認します。書き終えたら「実行」を押し、出力を「完成したら確認する結果」と照らし合わせます。"] : [];
   }
   if (lesson.training) {
     return [
       preview ? `見本を実行する前に、${preview.line}行目の print の括弧に何が入るか予想します。` : "見本を上から読み、最初に用意する入力と、最後に確認する値やファイルを言葉にします。",
       edit ? `「補助つき」の ${edit.line}行目にある pass は何もしない指示です。その位置から、周りと同じ字下げで必要な処理を書きます。` : "「補助つき」で入力や関数の枠を確認し、練習問題で求められた処理を追加します。",
-      assertion ? "「判定する」で、用意された入力に対して戻り値や出力が条件どおりか確かめます。失敗したら、エラーが出る前の値を表示して比べます。" : "入力を一つ変えて、出力のどこがどう変わるかを予想してから再実行します。"
+      "「判定する」で、用意されたケースに対して戻り値や出力が条件どおりか確かめます。"
     ];
   }
   return [
     preview ? `まず見本の ${preview.line}行目で画面に出る値を予想してから「実行」を押します。` :
       "まず見本を実行して、出力欄の文字、グラフ、エラー表示のうち何が現れるかを確かめます。",
-    starter ? (edit ? `「練習用コードを使う」で ${edit.line}行目の pass の位置を開き、必要な処理を書きます。行頭の空白を周囲にそろえます。` :
-      "「練習用コードを使う」で出発点を開き、問題で指示された箇所を書きます。値を一つ変えたら、その時点で実行して変化を確認します。") :
-      "見本の値を一つだけ変え、元の結果と並べて比べます。",
+    ...(starter ? [edit ? `「練習用コードを開く」で ${edit.line}行目の pass の位置を開き、必要な処理を書きます。行頭の空白を周囲にそろえます。` :
+      "「練習用コードを開く」で出発点を開き、問題で指定された処理を書きます。"] : []),
     assertion ? "解答中の assert は、成り立ってほしい条件を表します。条件が偽なら、使った入力と計算途中の値を調べます。" :
       "完成したら、出力の値、並び順、単位や形のうち、問題で求められたものを確認します。"
   ];
@@ -590,10 +584,12 @@ function renderBeginnerCode(panel, lesson) {
       ["値を変えて試す", guide[3]]
     ]));
   }
-  const steps = dictionaryElement("ol");
-  steps.append(...beginnerPracticeInstructions(lesson, examples, starters, checks)
-    .map(value => dictionaryElement("li", value)));
-  section.append(steps);
+  const instructions = beginnerPracticeInstructions(lesson, examples, starters, checks);
+  if (instructions.length) {
+    const steps = dictionaryElement("ol");
+    steps.append(...instructions.map(value => dictionaryElement("li", value)));
+    section.append(steps);
+  }
 
   if (fixture || lesson.files?.length) {
     const setup = dictionaryDetails("実行前に準備しているもの");

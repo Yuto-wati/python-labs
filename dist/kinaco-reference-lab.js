@@ -163,18 +163,20 @@ function createApiLesson(name, kind) {
   const note = japaneseLessonNotes[name];
   const guide = getBeginnerGuide(name);
   const direct = findApiCallExercise(name);
-  const practice = getApiLessonPractice(name, kind, guide, note, direct);
-  const purpose = practice?.purpose || guide?.purpose || note?.purpose;
+  const sample = getApiLessonPractice(name, kind, guide, note, direct);
+  const practice = sample?.task ? sample : undefined;
+  const purpose = sample?.purpose || guide?.purpose || note?.purpose;
   return {
     id: "api:" + name,
     apiLesson: {name, type: kind},
     apiPractice: practice,
-    fixture: practice?.fixture || "",
+    apiExample: practice ? undefined : sample,
+    fixture: sample?.fixture || "",
     data: [
-      name, name, type, practice?.goal || purpose || name + " の目的と書き方を理解する",
+      name, name, type, sample?.goal || purpose || name + " の目的と書き方を理解する",
       apiKindExplanations[kind] || "",
-      practice?.intro || (kinaco ? "登録したKINACOソースに含まれる項目です。" : ""),
-      practice?.task || "", practice?.hint || "", practice?.example || "",
+      sample?.intro || (kinaco ? "登録したKINACOソースに含まれる項目です。" : ""),
+      practice?.task || "", practice?.hint || "", sample?.example || "",
       practice?.starter || "", practice?.solution || ""
     ]
   };
@@ -185,25 +187,24 @@ const inspectionData = [
   "手元で使えるシグネチャや説明を確認する",
   "辞書から選んだ項目を、ブラウザのPythonで調べます。",
   "ライブラリの版によって、利用できる項目や引数が異なります。実行結果で、このブラウザにその名前があるかを確かめます。",
-  "実行して使い方を読み、コード内の name を同じライブラリの別のAPIへ変更してください。",
-  "別のライブラリを調べるときは、そのライブラリの import も追加してください。",
-  apiInspectionSource("pathlib.Path"), apiInspectionSource("pathlib.Path"), apiInspectionSource("pathlib.Path")
+  "", "", apiInspectionSource("pathlib.Path"), "", ""
 ];
 
+const referencePractices = {...referencePracticeBasics, ...referencePracticeFiles, ...referencePracticeAnalysis};
 const referenceEntries = referenceChapters.map((heading, id) => {
   const title = id ? heading.replace(/^\d+\. /, "") : "Pythonとパッケージのバージョン";
   const source = referenceSource(id);
+  const practice = referencePractices[id];
   return {
-    id: "reference-" + id, fixture: referenceFixtures[id] ?? "", referenceAnchor: "reference-" + id,
+    id: "reference-" + id, fixture: referenceFixtures[id] ?? "", referenceAnchor: "reference-" + id, expected: practice?.expected,
     data: [
       title, title, "Pythonの使い方", "書き方を小さな例で試す",
       "このページの解説を読み、見本が受け取る値を確認してからエディタで実行します。",
       id === 11 ? "この演習の kinaco.py は説明用の模擬モジュールです。実環境では使用中のモジュールで確認してください。"
         : id === 10 ? "見本が使うPillowのGIF処理では、duration に1フレーム当たりのミリ秒を渡します。旧GIF-PILを指定する場合は秒です。"
         : "見本に必要なファイルや配列は、練習用に用意しています。",
-      "入力値や設定を1つ変え、実行結果がどう変わるか確認してください。",
-      "変える前の出力を予想し、Pythonの結果と比べてください。",
-      source, source, source
+      practice?.task ?? "", practice?.hint ?? "",
+      source, practice?.starter ?? "", practice?.solution ?? ""
     ]
   };
 });

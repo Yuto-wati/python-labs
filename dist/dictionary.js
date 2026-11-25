@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=3`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=4`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -662,13 +662,13 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   const authored = japaneseLessonNotes[name];
   const authoredGuide = getBeginnerGuide(name);
   const behavior = dictionaryBehaviorGuides[name];
-  const practice = lesson.apiPractice;
-  const guide = practice ? {
+  const sample = lesson.apiPractice ?? lesson.apiExample;
+  const guide = sample ? {
     ...authoredGuide,
-    purpose: practice.purpose || authoredGuide?.purpose,
-    inputs: practice.inputs ?? authoredGuide?.inputs,
-    result: practice.result || authoredGuide?.result,
-    example: practice.example
+    purpose: sample.purpose || authoredGuide?.purpose,
+    inputs: sample.inputs ?? authoredGuide?.inputs,
+    result: sample.result || authoredGuide?.result,
+    example: sample.example
   } : authoredGuide && {...authoredGuide, example: undefined};
   const title = dictionaryElement("h3", "使い方");
   const category = type || runtime?.[0];
@@ -690,7 +690,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   panel.append(details);
   const note = {name, runtime, authored, category, behavior, notes: searchIndex?.notes};
   appendApiDocs(details, note, guide, dictionarySupplement[name]);
-  if (practice) {
+  if (sample) {
     if (name === "contextlib.ExitStack" || name === "contextlib.ExitStack.callback") {
       const registration = dictionaryDetails("登録した2件が実行される順番を確認する");
       registration.open = true;

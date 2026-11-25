@@ -41,6 +41,7 @@ const lessons = chapters.flatMap((group, chapter) =>
     files: tutorialEntries.get(data)?.files ?? [],
     fixture: kinacoEntries.get(data)?.fixture ?? referenceLessons.get(data)?.fixture ?? (callPractice.get(data)?.fixture ? callPracticeFixture : ""),
     reference: referenceLessons.get(data)?.referenceAnchor,
+    expected: referenceLessons.get(data)?.expected,
     training: kinacoEntries.get(data),
     processing: Boolean(tutorialEntries.has(data) || kinacoEntries.get(data)?.project)
   })));
@@ -557,7 +558,7 @@ function select(index, scroll = true) {
   if (!lesson.apiLesson) $("explanation").innerHTML = [first, second].filter(Boolean).map(text => `<div class="lesson-intro">${text}</div>`).join("");
   $("exercise").textContent = exercise;
   $("practice-text").textContent = exercise;
-  const expected = lesson.apiPractice?.expected;
+  const expected = lesson.apiPractice?.expected ?? lesson.expected;
   for (const id of ["exercise-expected", "practice-expected"]) {
     $(id).textContent = expected ? "完成したら確認する結果\n" + expected : "";
     $(id).hidden = !expected;
@@ -568,11 +569,11 @@ function select(index, scroll = true) {
   $("hint-box").open = false;
   $("hint-box").hidden = !hint;
   const exercisePanel = $("lesson-exercise");
-  exercisePanel.hidden = Boolean(lesson.apiLesson && !lesson.apiPractice);
-  $("legacy-practice").hidden = Boolean(lesson.training || lesson.reference);
+  exercisePanel.hidden = !exercise?.trim();
+  $("legacy-practice").hidden = Boolean(lesson.training);
   $("solution").hidden = !data[10];
   $("starter").hidden = !data[9];
-  $("api-example").hidden = !lesson.apiPractice;
+  $("api-example").hidden = !lesson.apiPractice && !(lesson.reference && expected);
   renderApiLessonPractice($("api-worked"), lesson);
   renderLessonNotes(lesson);
   $("training-actions").hidden = !lesson.training;

@@ -20,14 +20,14 @@ function existingApiPractice(name, guide, note, direct) {
   const label = name.replace(/^builtins\./, "");
   const goal = guide?.goal || guide?.purpose || note?.purpose || label + " を使い、見本と同じ結果を得る";
   const fixture = !guide?.example && !note?.example && direct?.fixture ? callPracticeFixture : "";
-  if (!plan?.edit) {
-    const task = direct?.data[6] || (expected && "見本の入力を使って " + label + " の処理を書き、下の結果と一致させてください。");
-    if (!task) return;
+  if (!plan?.edit || !expected) {
+    if (!expected) return;
+    if (example !== direct?.data[8] || !direct.data[6] || !direct.data[9] || !direct.data[10]) {
+      return {goal, intro: guide?.setup || "", example, fixture, output: plan?.output || "", observation: guide?.result || expected};
+    }
     return {
-      goal, intro: guide?.setup || "", task, expected, example, fixture,
-      hint: direct?.data[7] || "見本で最初に作った値と、処理を呼び出す行を探します。",
-      starter: direct?.data[9] || "# 見本と同じ入力を用意し、処理を呼び出すコードを書きます。\n",
-      solution: direct?.data[10] || example
+      goal, intro: guide?.setup || "", task: direct.data[6], expected, example, fixture,
+      hint: direct.data[7], starter: direct.data[9], solution: direct.data[10]
     };
   }
   const {line, last, functionName, inputs, assigned, needsOutput} = plan.edit;
@@ -38,10 +38,12 @@ function existingApiPractice(name, guide, note, direct) {
     ? assigned + " = ...  # ここに式を書く"
     : needsOutput ? "print(...)  # 括弧の中に表示したい値を書く" : "...  # ここに処理を書く";
   const starter = [...source.slice(0, line - 1), indent + blank, ...source.slice(last)].join("\n");
-  const invoke = functionName ? functionName + (needsOutput ? " で得た値を表示" : " を使って処理") : "見本と同じ操作を実行";
   const useInputs = inputs ? "この行で使う入力・設定は " + inputs + " です。" : "";
-  const write = assigned ? assigned + " に結果を入れてください。" : needsOutput ? "結果を出力欄に表示してください。" : "見本と同じ効果を起こしてください。";
-  const task = useInputs + "練習用コードの " + position + " の ... を埋め、" + invoke + "します。" + write;
+  const operation = functionName || label;
+  const write = assigned ? operation + " を使う式を書き、結果を " + assigned + " に入れてください。"
+    : needsOutput ? operation + " について求めた値を print の括弧に書き、下に示した結果を表示してください。"
+      : operation + " を使う処理を書き、実行後に下に示した結果を確認してください。";
+  const task = useInputs + "練習用コードの" + position + "にある ... を置き換えます。" + write;
   return {
     goal, intro: guide?.setup || "", task, example, starter, solution: example,
     expected, fixture, hint: "見本の " + position + " に処理の形が出ています。" + (assigned ? "「=」の右側で計算します。" : ""),
@@ -59,17 +61,17 @@ function renderApiLessonPractice(panel, lesson) {
   panel.replaceChildren();
   panel.hidden = !lesson.apiLesson;
   if (panel.hidden) return;
-  const practice = lesson.apiPractice;
-  if (!practice) {
+  const sample = lesson.apiPractice ?? lesson.apiExample;
+  if (!sample) {
     panel.append(dictionaryElement("p", "この項目は下の「使い方」で、目的、入力、得られる値を確認できます。ブラウザで動かす練習例は準備中です。"));
     return;
   }
   const example = dictionaryDetails("見本のコードと結果");
   example.open = true;
-  example.append(dictionaryCode(practice.example));
-  if (practice.output) example.append(dictionaryElement("h4", "出力例"), dictionaryCode(practice.output));
-  if (practice.observation || practice.expected && !practice.output) {
-    example.append(dictionaryElement("p", practice.observation || practice.expected));
+  example.append(dictionaryCode(sample.example));
+  if (sample.output) example.append(dictionaryElement("h4", "出力例"), dictionaryCode(sample.output));
+  if (sample.observation || sample.expected && !sample.output) {
+    example.append(dictionaryElement("p", sample.observation || sample.expected));
   }
   panel.append(example);
 }
