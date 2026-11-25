@@ -555,6 +555,7 @@ function select(index, scroll = true) {
   $("mobile-title").textContent = title;
   $("subtitle").textContent = subtitle;
   $("objective").textContent = objective;
+  renderFrLearningPath($("fr-learning-path"), lesson.id);
   renderGrammarConcept($("grammar-concept"), lesson.id);
   if (!lesson.apiLesson) $("explanation").innerHTML = [first, second].filter(Boolean).map(text => `<div class="lesson-intro">${text}</div>`).join("");
   $("exercise").textContent = exercise;

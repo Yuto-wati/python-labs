@@ -138,6 +138,12 @@ button{-webkit-tap-highlight-color:transparent}
 .kinaco-guide li + li{margin-top:8px}
 .kinaco-guide code{font-family:var(--mono);overflow-wrap:anywhere}
 .kinaco-guide pre{background:#f5f1ff;padding:14px;white-space:pre-wrap}
+.kinaco-guide #fr-learning-overview section{background:#f7f7fb}
+.kinaco-guide #fr-learning-overview h3{margin-top:0;line-height:1.45}
+#fr-learning-path{margin:12px 0 18px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+#fr-learning-path p{margin:0 0 4px;font-weight:700}
+.fr-learning-links{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
+.fr-learning-links a{font-size:13px;color:#4e35b1;line-height:1.5;padding:5px 0;text-underline-offset:3px}
 .kinaco-projects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .kinaco-projects article{background:#f5f1ff;border:1px solid #eee6ff;border-radius:9px;padding:0 13px 12px}
 .kinaco-projects h3,.kinaco-projects p{margin:0}

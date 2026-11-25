@@ -4,13 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KINACO解析の学習ガイド — Python Lab</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=31">
+<script src="fr-learning-path.js" defer></script>
 </head>
 <body>
 <main class="kinaco-guide">
   <a href="index.html">Python Labへ戻る</a>
   <h1>KINACO解析を白紙から書く</h1>
   <p>Pythonを初めて触るところから、SSH・塩分・乱流・流速・Richardsonの5本を、入力仕様と数式を読んで自分で組み立てるまでのコースです。</p>
+  <section id="teaching-policy">
+    <h2>教材のルール</h2>
+    <ol>
+      <li><strong>初めて学ぶことは1レッスンに1つ。</strong> 分析の知識、Pythonの文法や道具、値の選び方や計算手順は、初めて出てくるものごとに分けます。すでに使えるとよい知識は先に書き、対応する説明へ移動できるようにします。</li>
+      <li><strong>実行する前に、何が起きるかを追う。</strong> 共通のルールを示してから小さな例を読みます。引数に入る値、途中の計算、返る値、画面に表示される値を順番に確かめます。</li>
+      <li><strong>目的が決まった課題を解く。</strong> 何をどう書き、どの入力でどんな結果にするかを示します。小レッスンが終わったら、そこで覚えた手順をまとめ演習でつなぎます。</li>
+    </ol>
+    <p>たとえば、高さが <code>-7.0 m</code> と <code>-3.0 m</code> なら、まず <code>-3.0 - (-7.0) = 4.0</code> という距離だけを学びます。高さ1 mあたりに塩分がいくつ変わるかは、<code>4.0</code> を出せるようになってから次のレッスンで扱います。<a href="index.html?lesson=kinaco-fr-step-dz">高さの差を求める小レッスン</a></p>
+  </section>
   <section>
     <h2>学習の順番</h2>
     <ol>
@@ -36,24 +46,18 @@
   </section>
   <section id="fr-research">
     <h2>Fr系列の実解析演習</h2>
-    <p>最新の <code>Fr.ipynb</code>、鉛直塩分フラックスのノートブック、共通モジュールで使う処理を、小さな模擬データで再現します。各課題で、渡す値、途中の計算、画面に出る結果を確認できます。<a href="https://github.com/Yuto-wati/river-plume-research/tree/55c99fb88ec162ff85c16bf76d0ff46b9d511e79/experiments/Fr/analysis">参照した解析コード</a></p>
-    <h3>1. 解析の入力をそろえる</h3>
-    <ol>
-      <li><a href="index.html?lesson=kinaco-fr-case-config">Frフォルダとケースの選び方</a>。明示指定、環境変数、現在地から見つかる実験フォルダ、TOMLに書いた既定値を優先順に調べます。</li>
-      <li><a href="index.html?lesson=kinaco-fr-surface-api">表層塩分と海域マスクを読み込む</a>。0 psuの海域、値が欠けた海域、陸を区別します。</li>
-    </ol>
-    <h3>2. 別々の実験を同じ条件で比べる</h3>
-    <ol>
-      <li><a href="index.html?lesson=kinaco-fr-align-cases">複数ケースの時刻をそろえる</a>。全ケースにある時刻だけを選ぶ方法と、時刻が完全に一致することを確かめる方法を試します。</li>
-      <li><a href="index.html?lesson=kinaco-fr-compare-contours">ケースごとの座標で32 psu等値線を重ねる</a>。それぞれの格子と海域を使って、塩分が32 psuになる場所を比べます。</li>
-      <li><a href="index.html?lesson=kinaco-fr-mouth-options">河口流量とフルード数の設定を選ぶ</a>。流量の符号を追い、平均の取り方でフルード数がどう変わるかを計算します。</li>
-    </ol>
-    <h3>3. 鉛直塩分フラックスを計算して集計する</h3>
-    <ol>
-      <li><a href="index.html?lesson=kinaco-fr-vertical-flux">層の間で鉛直塩分フラックスを計算する</a>。不等間隔の格子で、塩分の勾配と拡散係数を同じ高さにそろえます。</li>
-      <li><a href="index.html?lesson=kinaco-fr-saved-flux">保存済みフラックスの時刻と座標を照合する</a>。記録にある共通時刻と、座標が一致する断面を選びます。</li>
-      <li><a href="index.html?lesson=kinaco-fr-interface-band">32 psuをまたぐ層の上下を集計する</a>。上下に指定した幅のデータを選び、重なる場所や欠測を扱います。</li>
-    </ol>
+    <p><code>Fr.ipynb</code>、鉛直塩分フラックスのノートブック、共通モジュールで使う処理を、小さな模擬データで再現します。各テーマの最初から順に進むと一度に1つの操作や判断を練習でき、最後にまとめ演習でつなぎます。<a href="https://github.com/Yuto-wati/river-plume-research/tree/55c99fb88ec162ff85c16bf76d0ff46b9d511e79/experiments/Fr/analysis">参照した解析コード</a></p>
+    <div id="fr-learning-overview">
+      <div id="fr-learning-topics" class="fr-learning-links" aria-label="Fr演習のテーマ"></div>
+      <section id="fr-case-config"></section>
+      <section id="fr-surface-api"></section>
+      <section id="fr-align-cases"></section>
+      <section id="fr-compare-contours"></section>
+      <section id="fr-mouth-options"></section>
+      <section id="fr-vertical-flux"></section>
+      <section id="fr-saved-flux"></section>
+      <section id="fr-interface-band"></section>
+    </div>
     <p><code>ENTRAINMENT.ipynb</code> にも出てくる流速・乱流・リチャードソン数・塩分境界は、上の5本とこのFr演習で順に学べます。</p>
   </section>
   <section id="spec">

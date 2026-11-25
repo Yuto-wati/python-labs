@@ -36,7 +36,7 @@ class Element {
 
 const env = createContext({
   URLSearchParams,
-  document: {createElement: tag => new Element(tag)},
+  document: {createElement: tag => new Element(tag), getElementById: () => null},
   localStorage: {getItem: () => null},
   fetch: async url => {
     const path = url.split("?")[0];
@@ -120,6 +120,19 @@ assert.ok(courseIds.indexOf("fundamentals-module-basics") < courseIds.indexOf("f
 assert.ok(courseIds.indexOf(3) < courseIds.indexOf("fundamentals-indexing"));
 assert.ok(courseIds.indexOf("api:matplotlib.colors.LogNorm") < courseIds.indexOf("api:matplotlib.colors.LogNorm.autoscale_None"));
 assert.ok(processingIds.indexOf("tutorial-advection-diffusion") < processingIds.indexOf("kinaco-ssh"));
+const frPaths = run("frLearningPaths");
+const frLessonIds = frPaths.flatMap(path => Array.from(path.lessons, ([id]) => id));
+assert.equal(new Set(frLessonIds).size, frLessonIds.length);
+assert.deepEqual(Array.from(courseIds.filter(id => String(id).startsWith("kinaco-fr-"))), Array.from(frLessonIds));
+for (const path of frPaths) {
+  assert.ok(path.steps.length > 1, path.id);
+  assert.equal(path.lessons.at(-1)[0], "kinaco-fr-" + path.id);
+  for (const [id] of path.lessons.slice(0, -1)) {
+    const lesson = baseLessons.find(item => item.id === id);
+    assert.ok(lesson?.training?.checks && lesson.data[6] && lesson.data[9], id);
+    assert.match(lesson.data.slice(4, 6).join(" "), /href=["']index\.html\?lesson=/, id);
+  }
+}
 assert.equal(env.origins.study.get("api:builtins.print"), "fundamentals-execution");
 assert.equal(env.origins.study.get("syntax:assign"), "fundamentals-names");
 assert.equal(env.origins.study.get("syntax:for"), "fundamentals-iteration");

@@ -4,21 +4,22 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 <link rel="stylesheet" href="grammar-concepts.css?v=2">
 <script src="lessons.js?v=3" defer></script><script src="fundamentals.js?v=5" defer></script><script src="expression-rules.js" defer></script><script src="object-foundations.js?v=2" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=2" defer></script>
 <script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js?v=2" defer></script>
 <script src="kinaco-fr-io.js" defer></script><script src="kinaco-fr-compare.js" defer></script><script src="kinaco-fr-flux.js" defer></script><script src="kinaco-fr-workflow.js" defer></script>
+<script src="kinaco-fr-steps-io.js" defer></script><script src="kinaco-fr-steps-compare.js" defer></script><script src="kinaco-fr-steps-flux.js" defer></script><script src="kinaco-fr-steps-band.js" defer></script><script src="kinaco-fr-steps-workflow.js" defer></script>
 <script src="kinaco-reference-examples.js" defer></script>
 <script src="reference-practice-basics.js" defer></script><script src="reference-practice-files.js" defer></script><script src="reference-practice-analysis.js" defer></script>
 <script src="kinaco-reference-lab.js?v=8" defer></script>
 <script src="lesson-notes.js" defer></script><script src="dictionary-guides.js?v=5" defer></script><script src="dictionary-words.js?v=2" defer></script><script src="dictionary-behavior.js" defer></script><script src="trace-type-guides.js?v=5" defer></script>
 <script src="beginner-standard.js" defer></script><script src="beginner-platform.js" defer></script><script src="beginner-numeric.js" defer></script><script src="beginner-transforms.js" defer></script><script src="beginner-api.js" defer></script><script src="beginner-code.js?v=3" defer></script><script src="concrete-context-lessons.js" defer></script>
-<script src="dictionary.js?v=15" defer></script><script src="lesson-search.js?v=8" defer></script>
+<script src="dictionary.js?v=16" defer></script><script src="lesson-search.js?v=8" defer></script>
 <script src="api-practice-plans.js" defer></script><script src="api-practice-numeric.js" defer></script><script src="api-practice-standard.js" defer></script><script src="api-practice-extended.js" defer></script><script src="api-practice-arrays.js" defer></script><script src="api-practice-values.js" defer></script><script src="api-practice.js?v=3" defer></script>
-<script src="lesson-course.js?v=4" defer></script><script src="lesson-prerequisites.js?v=10" defer></script><script src="lesson-members.js?v=3" defer></script><script src="error-guide.js" defer></script>
+<script src="fr-learning-path.js" defer></script><script src="lesson-course.js?v=5" defer></script><script src="lesson-prerequisites.js?v=11" defer></script><script src="lesson-members.js?v=4" defer></script><script src="error-guide.js" defer></script>
 <script src="grammar-concepts-values.js" defer></script><script src="grammar-concepts-blocks.js?v=2" defer></script><script src="grammar-concepts.js?v=3" defer></script>
-<script src="python-grammar.js" defer></script><script src="python-editor-language.js" defer></script><script src="python-editor.js?v=2" defer></script><script src="app.js?v=26" defer></script>
+<script src="python-grammar.js" defer></script><script src="python-editor-language.js" defer></script><script src="python-editor.js?v=2" defer></script><script src="app.js?v=27" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
@@ -37,7 +38,7 @@
     </div>
   </form>
   <nav id="nav" aria-label="レッスン"></nav>
-  <details class="side-bottom catalog-resources"><summary>学習ガイド・設定</summary><a href="kinaco-guide.html">KINACO解析の学習ガイド</a><a href="kinaco-guide.html#fr-research">Fr系列の実解析演習</a><a href="api-inventory.html?library=kinaco">KINACOのソースからレッスンを追加</a><a href="third-party-licenses.txt">出典とライセンス</a></details>
+  <details class="side-bottom catalog-resources"><summary>学習ガイド・設定</summary><a href="kinaco-guide.html">KINACO解析の学習ガイド</a><a href="kinaco-guide.html#fr-research">Fr系列の小レッスン</a><a href="kinaco-guide.html#teaching-policy">教材のルール</a><a href="api-inventory.html?library=kinaco">KINACOのソースからレッスンを追加</a><a href="third-party-licenses.txt">出典とライセンス</a></details>
 </aside>
 <div id="menu-backdrop" hidden></div>
 <main>
@@ -51,6 +52,7 @@
       <section class="lesson" id="lesson-panel" aria-label="解説と練習問題">
         <div class="section-label"><span>▤</span> 解説</div>
         <h2 id="objective"></h2>
+        <section id="fr-learning-path" aria-label="このテーマの学習順" hidden></section>
         <section class="grammar-concept" id="grammar-concept" aria-label="文法の共通ルール" hidden></section>
         <div id="explanation"></div>
         <section id="lesson-prerequisites" aria-label="コードを読む前に" hidden></section>

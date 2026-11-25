@@ -6,7 +6,9 @@ import {createContext, runInContext} from "node:vm";
 
 const context = createContext();
 for (const file of ["kinaco-model.js", "kinaco-projects.js", "kinaco-course.js",
-  "kinaco-fr-io.js", "kinaco-fr-compare.js", "kinaco-fr-flux.js", "kinaco-fr-workflow.js"]) {
+  "kinaco-fr-io.js", "kinaco-fr-compare.js", "kinaco-fr-flux.js", "kinaco-fr-workflow.js",
+  "kinaco-fr-steps-io.js", "kinaco-fr-steps-compare.js", "kinaco-fr-steps-flux.js",
+  "kinaco-fr-steps-band.js", "kinaco-fr-steps-workflow.js"]) {
   runInContext(readFileSync(new URL("../dist/" + file, import.meta.url), "utf8"), context, {filename: file});
 }
 const lessons = runInContext("kinacoChapters.flatMap(chapter => chapter.entries)", context);

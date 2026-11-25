@@ -5,9 +5,6 @@ const scientificPractice = [6, 7, 8, 9, 10, 11, 13, 14, 15, 17, 18];
 const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "kinaco-grid", "kinaco-mask",
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream"];
-const frResearchOrder = ["kinaco-fr-case-config", "kinaco-fr-surface-api", "kinaco-fr-align-cases",
-  "kinaco-fr-compare-contours", "kinaco-fr-mouth-options", "kinaco-fr-vertical-flux",
-  "kinaco-fr-saved-flux", "kinaco-fr-interface-band"];
 const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "numpy", "matplotlib", "imageio", "kinaco"];
 const foundationOrder = ["execution", "names", "objects", "numbers", "strings", "sequences", "conditions", "iteration",
   "references", "mapping", "functions", "function-call", "classes", "attributes", "methods",

@@ -1,0 +1,146 @@
+const frLearningPaths = [
+  {
+    id: "case-config", title: "Frフォルダと実験ケースを選ぶ",
+    steps: [
+      ["path-priority", "明示した場所と環境変数の優先順"],
+      ["configured-path", "相対パスの出発点"],
+      ["parent-search", "現在地から近い親へ"],
+      ["toml-value", "TOMLから値を1つ読む"],
+      ["case-number", "フォルダ名からケース番号を選ぶ"]
+    ]
+  },
+  {
+    id: "surface-api", title: "表層塩分と海域マスクを読み込む",
+    steps: [
+      ["stamp-match", "ファイル名が最後まで一致するか"],
+      ["surface-layer", "zの位置で表層を選ぶ"],
+      ["wet-missing", "海域のうち値が欠けた場所を選ぶ"]
+    ]
+  },
+  {
+    id: "align-cases", title: "複数ケースの時刻をそろえる",
+    steps: [
+      ["match-stamp", "順番に頼らず、同じ時刻名で対応づける"],
+      ["same-times", "全時刻が一致するかを確かめる"],
+      ["common-times", "すべてのケースに共通する時刻を選ぶ"],
+      ["slice-common", "共通時刻を求めたあとに範囲を選ぶ"]
+    ]
+  },
+  {
+    id: "compare-contours", title: "ケースごとの格子で32 psu等値線を重ねる",
+    steps: [
+      ["contour-crossing", "2点の間で値が32になる位置"],
+      ["contour-level", "線を描ける範囲に32が入る条件"],
+      ["contour-case-grid", "ケースごとの座標を同じ図に渡す"]
+    ]
+  },
+  {
+    id: "mouth-options", title: "河口流量とフルード数の設定を選ぶ",
+    steps: [
+      ["cell-average", "区画を同じ重さで平均する"],
+      ["mean-option", "指定された平均値を選ぶ"],
+      ["froude-number", "2つの速さからフルード数を求める"],
+      ["froude-if-configured", "設定があるときだけ結果に欄を加える"]
+    ]
+  },
+  {
+    id: "vertical-flux", title: "鉛直塩分フラックスを計算する",
+    steps: [
+      ["dz", "隣り合う層の高さの差"],
+      ["gradient", "高さ1 mあたりに塩分が変わる量"],
+      ["midpoint", "2つの層のちょうど中間の高さ"],
+      ["fraction", "2点の間でどこまで進んだかを割合で表す"],
+      ["interpolate", "割合から途中の拡散係数を求める"],
+      ["flux-sign", "塩分が移る向きと量を求める"],
+      ["pair-wet", "上下両方が水の場所だけを選ぶ"]
+    ]
+  },
+  {
+    id: "saved-flux", title: "保存済みフラックスの時刻と座標を照合する",
+    steps: [
+      ["recorded-stamps", "処理の記録にない古い時刻を外す"],
+      ["flux-file-name", "断面番号と時刻からファイル名を組み立てる"],
+      ["section-id", "保存側と今回の断面番号を比べる"],
+      ["coordinate-shape", "高さを比べる前に配列の形を調べる"],
+      ["coordinate-close", "許せる誤差で高さを照合する"]
+    ]
+  },
+  {
+    id: "interface-band", title: "32 psu境界の上下を集計する",
+    steps: [
+      ["band-crossing", "塩分が32をまたぐ場所を判定する"],
+      ["band-width", "境界の上下で選ぶ行の範囲"],
+      ["band-union", "重なる行を一度だけ数える"],
+      ["band-signed-sum", "選んだ値を符号つきで足す"],
+      ["band-missing", "選んだ場所に欠測がある列を見分ける"],
+      ["band-empty", "境界なしと、足した結果が0の列を区別する"]
+    ]
+  }
+];
+
+const frPathsByLesson = new Map();
+for (const path of frLearningPaths) {
+  path.lessons = path.steps.map(([id, title]) => ["kinaco-fr-step-" + id, title]);
+  path.lessons.push(["kinaco-fr-" + path.id, "まとめ演習｜" + path.title]);
+  for (const [index, [id]] of path.lessons.entries()) frPathsByLesson.set(id, {path, index});
+}
+const frResearchOrder = [...frPathsByLesson.keys()];
+
+function frLessonLink(id, title) {
+  const link = document.createElement("a");
+  link.href = "index.html?lesson=" + id;
+  link.textContent = title;
+  return link;
+}
+
+function renderFrLearningPath(container, lessonId) {
+  container.replaceChildren();
+  const current = frPathsByLesson.get(lessonId);
+  container.hidden = !current;
+  if (!current) return;
+  const {path, index} = current;
+  const stage = document.createElement("p");
+  stage.textContent = index < path.steps.length
+    ? `小レッスン ${index + 1}／${path.steps.length}　${path.title}`
+    : "まとめ演習｜小レッスンで練習した処理をつなぎます";
+  const nav = document.createElement("div");
+  nav.className = "fr-learning-links";
+  const overview = document.createElement("a");
+  overview.href = "kinaco-guide.html#fr-" + path.id;
+  overview.textContent = "このテーマの小レッスン一覧";
+  nav.append(overview);
+  if (index > 0) {
+    const [previousId, previousTitle] = path.lessons[index - 1];
+    nav.append(frLessonLink(previousId, "前へ｜" + previousTitle));
+  }
+  if (index + 1 < path.lessons.length) {
+    const [nextId, nextTitle] = path.lessons[index + 1];
+    nav.append(frLessonLink(nextId, "次へ｜" + nextTitle));
+  }
+  container.append(stage, nav);
+}
+
+function renderFrLearningOverview(container) {
+  const topics = container.querySelector("#fr-learning-topics");
+  for (const path of frLearningPaths) {
+    const section = container.querySelector("#fr-" + path.id);
+    const topic = document.createElement("a");
+    topic.href = "#" + section.id;
+    topic.textContent = path.title;
+    topics.append(topic);
+    const title = document.createElement("h3");
+    title.textContent = path.title;
+    const list = document.createElement("ol");
+    for (const lesson of path.lessons) {
+      const item = document.createElement("li");
+      item.append(frLessonLink(...lesson));
+      list.append(item);
+    }
+    section.append(title, list);
+  }
+}
+
+if (typeof document !== "undefined") {
+  const frOverview = document.getElementById("fr-learning-overview");
+  if (frOverview) renderFrLearningOverview(frOverview);
+}
