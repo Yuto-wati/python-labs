@@ -2,15 +2,15 @@ const objectFoundations = [
   {
     id: "fundamentals-objects",
     data: [
-      "オブジェクトと型", "Pythonが扱う値を見分ける",
-      "数字の12と文字の「12」が、どんな値かを確かめます。", "値・名前・型を区別する",
-      "<p>オブジェクトは、Pythonが扱うひとつの値です。例えば、整数の <code>12</code>、文字列の <code>'12'</code>、リストの <code>[12, 15]</code> は、それぞれオブジェクトです。<code>distance = 12</code> と書くと、<code>distance</code> という名前を使って、値の <code>12</code> を取り出せます。</p><p>型は、その値がどんな種類で、どんな操作に使えるかを表します。<code>type(distance)</code> の括弧に調べる値を入れると、その型が得られます。<code>&lt;class 'int'&gt;</code> の <code>int</code> は整数、<code>&lt;class 'str'&gt;</code> の <code>str</code> は文字列です。ここでの <code>class</code> は型を表す言葉です。後のレッスンで自分でも型を作ります。</p>",
-      "<p>見本の <code>distance + 3</code> は数の足し算なので15です。<code>label + '3'</code> は文字列同士をつなぐので、12の後ろに3をつないだ <code>123</code> という文字列になります。<code>print()</code> は文字列の引用符を表示しません。見た目だけで型が分からないときは <code>type()</code> で確かめましょう。<code>print('整数の型', type(distance))</code> のようにカンマで値を区切ると、左から順に空白を挟んで表示されます。</p>",
-      "整数の7を meter に、文字列の '7' を label に代入します。meter に整数2を足した結果、label に文字列 '2' をつないだ結果、meter と label の型の順に、4行で表示してください。実行前に、1行目は9、2行目は72、3行目は int、4行目は str になる理由を考えましょう。",
-      "文字列として使う値を、半角の引用符で囲みます。型は print(type(meter)) の形で表示できます。",
-      "distance = 12\nlabel = '12'\n\nprint('整数の型', type(distance))\nprint('文字列の型', type(label))\nprint('12 に 3 を足す', distance + 3)\nprint('12 に文字の 3 をつなぐ', label + '3')",
-      "meter = 7\nlabel = '7'\n\n# 計算結果と元の値の型を、指定された順に4行で表示する",
-      "meter = 7\nlabel = '7'\n\nprint(meter + 2)\nprint(label + '2')\nprint(type(meter))\nprint(type(label))"
+      "値の型・type()", "数字の12と文字の「12」を見分ける",
+      "type() で、この値が数か文字かを確かめます。", "type(調べたい値) の結果を表示する",
+      "<p>前のレッスンでは、値に名前を付けてから <code>print()</code> で表示しました。今回は、その値がどんな種類かを調べます。Pythonでは値の種類を<strong>型</strong>と呼びます。<code>12</code> は数の12です。<code>'12'</code> は数字の文字が2個並んだ値です。このような文字の並びを<strong>文字列</strong>と呼びます。コードで文字列を書くときは、半角の <code>'</code> を最初と最後に1個ずつ置きます。</p>",
+      "<p><code>type()</code> の括弧には、種類を知りたい値を1個入れます。見本の <code>number</code> に入っているのは、引用符を付けずに書いた数の <code>12</code> です。<code>number_kind = type(number)</code> で調べた結果を <code>number_kind</code> に入れ、<code>print(number_kind)</code> で表示すると <code>&lt;class 'int'&gt;</code> と出ます。<code>int</code> は整数の型です。同じ操作を <code>label</code> の文字列 <code>'12'</code> に行うと、表示は <code>&lt;class 'str'&gt;</code> です。<code>str</code> は文字列の型です。<code>&lt;class …&gt;</code> は画面に出る型の表示です。</p>",
+      "補助コードには数の7を入れた number と、文字列の '7' を入れた label があります。type() で number の型を調べて number_kind に入れ、label の型を調べて label_kind に入れてください。両方をこの順で別々に表示します。出力は1行目が <class 'int'>、2行目が <class 'str'> です。",
+      "例題と同じように、number_kind = type(number) と label_kind = type(label) を書きます。次の2行は print(number_kind) と print(label_kind) です。",
+      "number = 12\nlabel = '12'\nnumber_kind = type(number)\nlabel_kind = type(label)\nprint(number_kind)\nprint(label_kind)",
+      "number = 7\nlabel = '7'\n",
+      "number = 7\nlabel = '7'\nnumber_kind = type(number)\nlabel_kind = type(label)\nprint(number_kind)\nprint(label_kind)"
     ]
   },
   {

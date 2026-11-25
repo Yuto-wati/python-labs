@@ -10,6 +10,19 @@ const newIds = new Map([
   ...fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]),
   ...objectFoundations.map(({data, id}) => [data, id])
 ]);
+const guidedPractice = new Map([
+  ["execution", "3", "7"],
+  ["names", "3", "8"],
+  ["objects", "<class 'int'>\n<class 'str'>", "<class 'int'>\n<class 'str'>"],
+  ["numbers", "7.0", "8.0"],
+  ["strings", "RIVER", "PLUME"],
+  ["sequences", "[14, 22]", "[10, 20]"],
+  ["conditions", "浅い\n記録終了", "記録終了"],
+  ["iteration", "2\n6\n表示終了", "5\n8\n12\n表示終了"],
+  ["references", "[2, 5]\n[2, 5, 9]", "[0, 10]\n[0, 10, 20]"],
+  ["mapping", "S.020", "V.010\nV.020"],
+  ["functions", "6", "8\n11"]
+].map(([id, exampleOutput, expected]) => ["fundamentals-" + id, {guided: true, exampleOutput, expected}]));
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const kinacoEntries = new Map(kinacoChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
@@ -41,8 +54,8 @@ const lessons = chapters.flatMap((group, chapter) =>
     files: tutorialEntries.get(data)?.files ?? [],
     fixture: kinacoEntries.get(data)?.fixture ?? referenceLessons.get(data)?.fixture ?? (callPractice.get(data)?.fixture ? callPracticeFixture : ""),
     reference: referenceLessons.get(data)?.referenceAnchor,
-    expected: referenceLessons.get(data)?.expected,
-    training: kinacoEntries.get(data),
+    expected: guidedPractice.get(newIds.get(data))?.expected ?? referenceLessons.get(data)?.expected,
+    training: guidedPractice.get(newIds.get(data)) ?? kinacoEntries.get(data),
     processing: Boolean(tutorialEntries.has(data) || kinacoEntries.get(data)?.project)
   })));
 const baseLessonCount = lessons.length;
@@ -75,7 +88,7 @@ if (validApiLessonName(activeApi)) {
 const requestedId = requestedLesson === "api-lesson" && validApiLessonName(activeApi) ? "api:" + activeApi : requestedLesson;
 const requestedIndex = lessons.findIndex(lesson => lesson.id === requestedId);
 let selected = requestedIndex >= 0 ? requestedIndex : Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
-const kinacoLessons = lessons.filter(lesson => lesson.training);
+const kinacoLessons = lessons.filter(lesson => lesson.training?.checks);
 if (requestedIndex >= 0 && requestedLesson !== "api-lesson") history.replaceState(null, "", location.pathname);
 let worker;
 let active = null;
@@ -335,7 +348,13 @@ function save() {
 }
 
 function practiceState(lesson = lessons[selected]) {
-  return state.kinaco[lesson.id] ??= {mode: "example", drafts: {}};
+  const current = state.kinaco[lesson.id];
+  if (current) return current;
+  const previousDraft = lesson.training?.guided ? lessonDraft(lesson) : undefined;
+  return state.kinaco[lesson.id] = {
+    mode: "example",
+    drafts: previousDraft === undefined ? {} : {starter: previousDraft}
+  };
 }
 
 function trainingSource(lesson, mode) {
@@ -345,8 +364,10 @@ function trainingSource(lesson, mode) {
 function renderTraining() {
   const lesson = lessons[selected];
   const {mode, passed} = practiceState(lesson);
-  const labels = {example: "例題", starter: "補助つき", blank: "白紙", solution: "解答例"};
+  const guided = lesson.training.guided;
+  const labels = {example: guided ? "見本" : "例題", starter: guided ? "練習用コード" : "補助つき", blank: "白紙", solution: "解答例"};
   $("training-mode").textContent = labels[mode];
+  $("training-status").hidden = Boolean(guided);
   $("training-status").textContent = passed === "blank" ? "白紙モードで判定通過"
     : passed === "starter" ? "補助つきで判定通過" : "未判定";
   $("check").disabled = Boolean(active);
@@ -360,7 +381,10 @@ function switchTraining(mode) {
   const practice = practiceState(lesson);
   practice.mode = mode;
   setCode(practice.drafts[mode] ?? trainingSource(lesson, mode));
-  $("practice-reminder").hidden = !["starter", "blank"].includes(mode);
+  const practicing = ["starter", "blank"].includes(mode);
+  $("practice-reminder").hidden = !practicing;
+  $("practice-reminder").open = Boolean(lesson.training.guided && practicing);
+  if (lesson.training.guided) $("guided-result").hidden = true;
   save();
   renderTraining();
   if (compactLayout.matches) showPane("code", {reveal: true});
@@ -378,7 +402,7 @@ function renderNav() {
   renderLessonMatches(completed);
   renderCourseNavigation();
   const current = lessons[selected];
-  const training = Boolean(current.training);
+  const training = Boolean(current.training?.checks);
   const projects = kinacoLessons.filter(lesson => lesson.training.project && state.kinaco[lesson.id]?.passed === "blank").length;
   $("count").textContent = training ? `判定 ${passed.length}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5`
     : `${completed.size}件完了`;
@@ -403,6 +427,7 @@ function currentRunStatus() {
 
 function clearOutput(message = "実行すると、ここに結果が表示されます。") {
   output.textContent = "";
+  $("guided-result").hidden = true;
   setRunStatus(message);
   const assessment = $("assessment-result");
   assessment.hidden = true;
@@ -533,6 +558,27 @@ function renderLessonNotes(lesson) {
   renderDictionary($("inline-api"), lesson, searchIndex);
 }
 
+function renderGuidedPractice(lesson) {
+  const guided = Boolean(lesson.training?.guided);
+  $("guided-example").hidden = !guided;
+  $("guided-example-code").textContent = guided ? lesson.data[8] : "";
+  $("guided-example-output").textContent = guided ? lesson.training.exampleOutput : "";
+  $("guided-result-expected").textContent = guided ? lesson.expected : "";
+  $("training-example").hidden = guided;
+  $("training-starter").textContent = guided ? "練習用コードを開く" : "補助つき";
+  $("training-blank").hidden = guided;
+  $("check").hidden = guided;
+  const button = $("toggle-lesson-reference");
+  button.hidden = !guided;
+  button.textContent = "文法の見取り図・用語辞書を見る";
+  button.setAttribute("aria-expanded", "false");
+  const content = $("lesson-reference-content");
+  const concept = $("grammar-concept");
+  if (guided) content.prepend(concept);
+  else $("explanation").before(concept);
+  content.hidden = guided;
+}
+
 function select(index, scroll = true) {
   selected = index;
   const lesson = lessons[index];
@@ -581,10 +627,12 @@ function select(index, scroll = true) {
   $("training-actions").hidden = !lesson.training;
   $("training-toolbar").hidden = !lesson.training;
   $("project-spec").hidden = !lesson.training?.project;
+  renderGuidedPractice(lesson);
   if (lesson.training) {
     const practice = practiceState(lesson);
     setCode(practice.drafts[practice.mode] ?? trainingSource(lesson, practice.mode));
     $("practice-reminder").hidden = !["starter", "blank"].includes(practice.mode);
+    $("practice-reminder").open = Boolean(lesson.training.guided && !$("practice-reminder").hidden);
     renderTraining();
   } else {
     setCode(lessonDraft(lesson) ?? lessonSample(lesson));
@@ -600,6 +648,9 @@ function finish(message, completed = false) {
   clearTimeout(timer);
   if (active?.lesson === selected) {
     setRunStatus(message);
+    const showPracticeResult = completed && lessons[selected].training?.guided &&
+      active.mode === "starter" && practiceState().mode === "starter";
+    $("guided-result").hidden = !showPracticeResult;
     if (active.variableRevision === variableRevision) {
       showVariableTypes(completed ? active.variables : undefined, completed
         ? "変数の型を取得できませんでした。" : "実行が完了すると、変数の型を確認できます。");
@@ -893,8 +944,24 @@ $("starter").onclick = () => openExercise(9);
 $("solution").onclick = () => openExercise(10);
 $("api-example").onclick = () => openExercise(8);
 $("clear").onclick = () => clearOutput(currentRunStatus());
+$("toggle-lesson-reference").onclick = event => {
+  const content = $("lesson-reference-content");
+  content.hidden = !content.hidden;
+  event.currentTarget.textContent = content.hidden ? "文法の見取り図・用語辞書を見る" : "文法の見取り図・用語辞書を閉じる";
+  event.currentTarget.setAttribute("aria-expanded", String(!content.hidden));
+};
 $("previous").onclick = () => adjacentCatalogEntry(-1);
 $("next").onclick = () => adjacentCatalogEntry(1);
+$("guided-retry").onclick = () => {
+  if (compactLayout.matches) showPane("code", {reveal: true});
+  code.focus();
+};
+$("guided-next").onclick = () => {
+  const id = lessons[selected].id;
+  if (!state.done.includes(id)) state.done.push(id);
+  save();
+  adjacentCatalogEntry(1);
+};
 $("home").onclick = $("course-start").onclick = () => {
   lessonQuery.value = "";
   $("lesson-library").value = $("lesson-kind").value = "";

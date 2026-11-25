@@ -198,6 +198,16 @@ for (const lesson of [...baseLessons, ...apiLessons]) {
   const answer = lesson.data[10];
   if (answer && answer !== example) assert.ok(recordedValues(lesson, answer, lesson.training?.checks), lesson.id + " answer");
 }
+const guidedLessons = baseLessons.filter(lesson => lesson.training?.guided);
+assert.equal(guidedLessons.length, 11);
+assert.ok(courseIds.slice(0, guidedLessons.length).every(id => guidedLessons.some(lesson => lesson.id === id)));
+for (const lesson of guidedLessons) {
+  for (const [slot, expected] of [[8, lesson.training.exampleOutput], [10, lesson.expected]]) {
+    const events = Object.values(recordedValues(lesson, lesson.data[slot])).flat();
+    const printed = events.filter(([action]) => action === "出力欄に表示される文字").map(([, text]) => text);
+    assert.equal(printed.join("\n"), expected, lesson.id + " displayed output");
+  }
+}
 env.typeTrace = [
   ["関数から返る値", "generator 型の値"],
   ["乱数を作る値", "Generator 型の値"],

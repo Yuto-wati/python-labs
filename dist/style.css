@@ -144,6 +144,15 @@ button{-webkit-tap-highlight-color:transparent}
 #fr-learning-path p{margin:0 0 4px;font-weight:700}
 .fr-learning-links{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center}
 .fr-learning-links a{font-size:13px;color:#4e35b1;line-height:1.5;padding:5px 0;text-underline-offset:3px}
+#toggle-lesson-reference,#guided-example button,#guided-result button{min-height:44px}
+#guided-example{margin:16px 0}
+#guided-example h3{font-size:1rem}
+#guided-example pre,#guided-result pre{margin:8px 0 12px;padding:10px 12px;border-radius:6px;font:14px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#guided-example pre{background:#f5f1ff;color:var(--ink)}
+#guided-result{padding:12px 15px 15px;border-top:1px solid #3b354e}
+#guided-result p{margin:0;color:#ddd4f5;font-size:.875rem}
+#guided-result pre{background:#26213b;color:#f1ebff}
+#guided-result>div{display:flex;flex-wrap:wrap;gap:8px}
 .kinaco-projects{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .kinaco-projects article{background:#f5f1ff;border:1px solid #eee6ff;border-radius:9px;padding:0 13px 12px}
 .kinaco-projects h3,.kinaco-projects p{margin:0}
