@@ -104,6 +104,112 @@ _pack_artifacts()
   }
 }
 
+function sendVariables(scope) {
+  try {
+    const collect = runtime.runPython(String.raw`
+import itertools as _variables_itertools
+import json as _variables_json
+import sys as _variables_sys
+
+def _collect_variables(namespace):
+    scalars = {id(cls): cls.__name__ for cls in (bool, int, float, complex, str, bytes, type(None))}
+    containers = {id(cls): cls.__name__ for cls in (list, tuple, dict, set, frozenset)}
+    internal = {"__name__", "__builtins__", "__doc__", "__package__", "__spec__", "__loader__",
+                "_python_lab_matplotlib"}
+    numpy = _variables_sys.modules.get("numpy")
+    array_module = _variables_sys.modules.get("array")
+    array_type = array_module.array if array_module is not None else None
+    type_name = type.__dict__["__name__"]
+    type_module = type.__dict__["__module__"]
+
+    def scalar_preview(value):
+        cls = type(value)
+        if cls is int and value.bit_length() > 384:
+            return f"整数（{value.bit_length()} ビット）"
+        if cls is str or cls is bytes:
+            return repr(value[:40]) + ("…" if len(value) > 40 else "")
+        if id(cls) in scalars:
+            return repr(value)
+        return "…"
+
+    def container_preview(value, kind):
+        if kind == "dict":
+            first = _variables_itertools.islice(value.items(), 4)
+            parts = [scalar_preview(key) + ": " + scalar_preview(item) for key, item in first]
+        else:
+            parts = [scalar_preview(item) for item in _variables_itertools.islice(value, 4)]
+        if len(value) > 4:
+            parts.append("…")
+        body = ", ".join(parts)
+        if kind == "list":
+            return "[" + body + "]"
+        if kind == "tuple":
+            return "(" + body + ("," if len(value) == 1 else "") + ")"
+        if kind == "dict":
+            return "{" + body + "}"
+        if kind == "set":
+            return "{" + body + "}" if parts else "set()"
+        return "frozenset({" + body + "})" if parts else "frozenset()"
+
+    def numpy_type(cls):
+        name = type_name.__get__(cls)
+        module = type_module.__get__(cls)
+        return module + "." + name if type(module) is str and module != "__main__" else name
+
+    def dtype_label(dtype):
+        return dtype.str if dtype.byteorder not in ("=", "|") else dtype.name
+
+    rows = []
+    for name, value in namespace.items():
+        if type(name) is not str or name in internal or not name.isidentifier():
+            continue
+        cls = type(value)
+        scalar = scalars.get(id(cls))
+        container = containers.get(id(cls))
+        if scalar:
+            row = {"type": scalar, "preview": scalar_preview(value)}
+        elif container:
+            row = {"type": container, "preview": container_preview(value, container), "length": len(value)}
+        elif cls is array_type:
+            row = {"type": "array.array", "typecode": value.typecode,
+                   "preview": container_preview(value, "list"), "length": len(value)}
+        elif numpy is not None and issubclass(cls, numpy.ndarray):
+            # Read metadata from the base descriptors without invoking subclass properties.
+            dtype = numpy.ndarray.dtype.__get__(value, cls)
+            row = {"type": numpy_type(cls), "dtype": dtype_label(dtype),
+                   "shape": numpy.ndarray.shape.__get__(value, cls),
+                   "size": numpy.ndarray.size.__get__(value, cls)}
+        elif numpy is not None and issubclass(cls, numpy.generic):
+            dtype = numpy.generic.dtype.__get__(value, cls)
+            row = {"type": numpy_type(cls), "dtype": dtype_label(dtype)}
+            if dtype.kind in "biufc":
+                preview = scalar_preview(numpy.generic.item(value))
+                if preview != "…":
+                    row["preview"] = preview
+        else:
+            continue
+        if len(rows) == 60:
+            return _variables_json.dumps({"rows": rows, "truncated": True})
+        row["name"] = name if len(name) <= 120 else name[:119] + "…"
+        if "preview" in row and len(row["preview"]) > 200:
+            row["preview"] = row["preview"][:199] + "…"
+        rows.append(row)
+    return _variables_json.dumps({"rows": rows, "truncated": False})
+
+_collect_variables
+`);
+    let variables;
+    try {
+      variables = JSON.parse(collect(scope));
+    } finally {
+      collect.destroy();
+    }
+    postMessage({type: "variables", ...variables});
+  } catch {
+    postMessage({type: "variables", unavailable: true});
+  }
+}
+
 self.onmessage = async ({data}) => {
   let scope;
   let workdir;
@@ -146,6 +252,7 @@ if "_python_lab_matplotlib" in globals() or "matplotlib" in _sys.modules:
     }
     phase = "code";
     await runtime.runPythonAsync(data.code, {globals: scope, filename: pythonSourceFiles.code});
+    if (data.inspectVariables) sendVariables(scope);
     if (data.checks) {
       phase = "checks";
       await runtime.runPythonAsync(data.checks, {globals: scope, filename: pythonSourceFiles.checks});

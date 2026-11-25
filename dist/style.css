@@ -116,6 +116,17 @@ button{-webkit-tap-highlight-color:transparent}
 #run-status,#assessment-result{margin:12px 15px;font-size:.875rem;line-height:1.6;overflow-wrap:anywhere}
 #run-status{color:#d7ceef}
 #assessment-result{padding:8px 10px;border-radius:6px;background:#283d35;color:#d9f6e4}
+#variable-inspector{border-top:1px solid #3b354e;background:#232036;color:#eeeafc;font-size:.875rem}
+#variable-summary{min-height:44px;padding:0 15px;align-content:center;cursor:pointer;font-weight:700;color:#e3d7ff}
+#variable-status{margin:0;padding:0 15px 12px;color:#cec2e4;line-height:1.65}
+#variable-types{margin:0;padding:0 15px 12px}
+#variable-types>div{display:grid;grid-template-columns:minmax(0,25%) minmax(0,1fr);gap:6px 10px;border-top:1px solid #3b354e;padding:8px 0;overflow-wrap:anywhere}
+#variable-types dt{font-weight:700;color:#f4efff}
+#variable-types dd{display:grid;gap:3px;margin:0;line-height:1.6}
+#variable-types code{font-family:var(--mono);white-space:pre-wrap}
+#variable-types dd code{color:#e2d2ff}
+.variable-preview{color:#d1c7e4}
+@media(max-width:420px){#variable-types>div{grid-template-columns:minmax(0,1fr);gap:3px}}
 #download-results{display:inline-block;color:#d2c3ff;font-size:.875rem;font-weight:700;margin:0 15px 13px}
 #download-results[hidden]{display:none}
 

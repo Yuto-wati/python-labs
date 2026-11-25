@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 <link rel="stylesheet" href="grammar-concepts.css?v=2">
 <script src="lessons.js?v=3" defer></script><script src="fundamentals.js?v=5" defer></script><script src="expression-rules.js" defer></script><script src="object-foundations.js?v=2" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=2" defer></script>
 <script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script>
@@ -15,7 +15,7 @@
 <script src="api-practice-plans.js" defer></script><script src="api-practice-numeric.js" defer></script><script src="api-practice-standard.js" defer></script><script src="api-practice-extended.js" defer></script><script src="api-practice-arrays.js" defer></script><script src="api-practice-values.js" defer></script><script src="api-practice.js?v=2" defer></script>
 <script src="lesson-course.js?v=3" defer></script><script src="lesson-prerequisites.js?v=8" defer></script><script src="lesson-members.js" defer></script><script src="error-guide.js" defer></script>
 <script src="grammar-concepts-values.js" defer></script><script src="grammar-concepts-blocks.js?v=2" defer></script><script src="grammar-concepts.js?v=3" defer></script>
-<script src="python-grammar.js" defer></script><script src="python-editor-language.js" defer></script><script src="python-editor.js?v=2" defer></script><script src="app.js?v=23" defer></script>
+<script src="python-grammar.js" defer></script><script src="python-editor-language.js" defer></script><script src="python-editor.js?v=2" defer></script><script src="app.js?v=24" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
@@ -104,6 +104,11 @@
             </div>
           </div>
         </div>
+        <details id="variable-inspector">
+          <summary id="variable-summary">変数の型</summary>
+          <p id="variable-status" role="status">コードを実行すると、変数の型をここで確認できます。</p>
+          <dl id="variable-types" hidden></dl>
+        </details>
         <div class="output" id="result-panel" role="region" aria-label="実行結果">
           <div class="output-head"><span>&gt;_ 出力</span><button id="clear">クリア</button></div>
           <section id="execution-error" aria-labelledby="execution-error-title" hidden>

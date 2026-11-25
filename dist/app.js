@@ -81,6 +81,7 @@ let active = null;
 let timer;
 let artifactUrl;
 const code = $("code");
+let variableRevision = 0;
 const pythonEditor = createPythonEditor(code, $("code-paint"), $("code-suggestions"), $("suggest-code"));
 const output = $("output");
 const run = $("run");
@@ -255,6 +256,7 @@ fileInput.onchange = () => {
   const invalidName = files.some(file => !expected.includes(file.name));
   const invalidSize = files.reduce((size, file) => size + file.size, 0) > 32 * 1024 * 1024;
   if (invalidName || invalidSize) fileInput.value = "";
+  invalidateVariableTypes();
   $("tutorial-file-status").textContent = invalidName
     ? "一覧にあるファイル名と同じファイルを選んでください。"
     : invalidSize ? "合計32 MB以下のファイルを選んでください。"
@@ -414,8 +416,70 @@ function clearOutput(message = "実行すると、ここに結果が表示され
   $("download-results").removeAttribute("href");
 }
 
+const variableTypeNames = {
+  int: "整数", float: "小数を扱える数", complex: "複素数", bool: "真偽値",
+  str: "文字列", bytes: "バイト列", NoneType: "値がないことを表す None",
+  list: "リスト", tuple: "タプル", dict: "辞書", set: "集合", frozenset: "内容を変更できない集合",
+  "array.array": "同じ種類の値を並べる配列",
+  "numpy.ndarray": "NumPy配列", "numpy.memmap": "ファイルと結び付いたNumPy配列"
+};
+
+function variableRow({name, type, dtype, typecode, shape, size, length, preview}) {
+  const row = dictionaryElement("div");
+  const label = dictionaryElement("dt");
+  label.append(dictionaryElement("code", name));
+  const detail = dictionaryElement("dd");
+  const kind = dictionaryElement("span", "型 ");
+  kind.append(dictionaryElement("code", type));
+  if (Object.hasOwn(variableTypeNames, type)) kind.append("（" + variableTypeNames[type] + "）");
+  detail.append(kind);
+  if (dtype) {
+    const elementType = dictionaryElement("span", shape ? "要素の型 dtype " : "数値の型 dtype ");
+    elementType.append(dictionaryElement("code", dtype));
+    detail.append(elementType);
+  }
+  if (typecode) {
+    const elementType = dictionaryElement("span", "要素の型を表す記号 typecode ");
+    elementType.append(dictionaryElement("code", typecode));
+    detail.append(elementType);
+  }
+  if (shape) {
+    const tuple = "(" + shape.join(", ") + (shape.length === 1 ? "," : "") + ")";
+    const dimensions = shape.length === 2 ? shape[0] + "行 × " + shape[1] + "列" : shape.length + "次元";
+    const outline = dictionaryElement("span", "形 shape ");
+    outline.append(dictionaryElement("code", tuple), "（" + dimensions + "）");
+    detail.append(outline);
+  }
+  const count = size ?? length;
+  if (count !== undefined) detail.append(dictionaryElement("span", "要素数 " + count));
+  if (preview !== undefined) {
+    const value = dictionaryElement("span", "値 ", "variable-preview");
+    value.append(dictionaryElement("code", preview));
+    detail.append(value);
+  }
+  row.append(label, detail);
+  return row;
+}
+
+function showVariableTypes(snapshot, fallback = "コードを実行すると、変数の型をここで確認できます。") {
+  const rows = snapshot?.rows ?? [];
+  const list = $("variable-types");
+  $("variable-summary").textContent = rows.length ? `変数の型（${rows.length}件）` : "変数の型";
+  $("variable-status").textContent = rows.length
+    ? "実行直後の変数です。値が長い場合は一部を表示します。" + (snapshot.truncated ? "最初の " + rows.length + " 件を表示しています。" : "")
+    : snapshot?.rows ? "このコードの実行後に、表示対象の変数はありません。" : fallback;
+  list.replaceChildren(...rows.map(variableRow));
+  list.hidden = !rows.length;
+}
+
+function invalidateVariableTypes() {
+  variableRevision++;
+  showVariableTypes();
+}
+
 function setCode(value) {
   code.value = value;
+  invalidateVariableTypes();
   code.scrollTop = 0;
   code.scrollLeft = 0;
   pythonEditor.reset(lessons[selected].fixture);
@@ -529,9 +593,15 @@ function select(index, scroll = true) {
   showPane("lesson", {reset: scroll});
 }
 
-function finish(message) {
+function finish(message, completed = false) {
   clearTimeout(timer);
-  if (active?.lesson === selected) setRunStatus(message);
+  if (active?.lesson === selected) {
+    setRunStatus(message);
+    if (active.variableRevision === variableRevision) {
+      showVariableTypes(completed ? active.variables : undefined, completed
+        ? "変数の型を取得できませんでした。" : "実行が完了すると、変数の型を確認できます。");
+    }
+  }
   active = null;
   setRunLabel(false);
 }
@@ -580,12 +650,16 @@ function finishError(text, problem) {
 }
 
 function startWorker() {
-  const instance = new Worker("python-worker.js?v=6");
+  const instance = new Worker("python-worker.js?v=7");
   instance.onmessage = ({data}) => {
     if (worker !== instance || !active) return;
     if (data.type === "ready") {
       active.ready = true;
       if (active.lesson === selected) setRunStatus(currentRunStatus());
+      return;
+    }
+    if (data.type === "variables") {
+      active.variables = data;
       return;
     }
     if (data.type === "done") {
@@ -608,7 +682,7 @@ function startWorker() {
           assessment.hidden = false;
         }
       }
-      finish(message);
+      finish(message, true);
       return;
     }
     if (data.type === "error") {
@@ -651,10 +725,14 @@ async function execute(check = false) {
   const lesson = lessons[selected];
   const source = code.value;
   const checks = check ? lesson.training?.checks ?? "" : "";
-  const execution = {lesson: selected, check: Boolean(checks), source, mode: lesson.training ? practiceState(lesson).mode : null};
+  const execution = {
+    lesson: selected, check: Boolean(checks), source, variableRevision,
+    mode: lesson.training ? practiceState(lesson).mode : null
+  };
   const fixture = lesson.fixture;
   const selectedFiles = [...fileInput.files];
   active = execution;
+  showVariableTypes(undefined, "コードの実行後に変数の型を表示します。");
   clearOutput(worker ? currentRunStatus() : "Python を準備中です。初回は少し時間がかかります。");
   setRunLabel(true);
   if (compactLayout.matches) {
@@ -671,6 +749,7 @@ async function execute(check = false) {
     worker ??= startWorker();
     worker.postMessage({
       code: source, fixture, files, isolated: Boolean(lesson.training || lesson.reference || lesson.apiLesson),
+      inspectVariables: true,
       checks,
       artifacts: execution.check && Boolean(lesson.training.project)
     }, files.map(file => file.bytes));
@@ -690,6 +769,7 @@ for (const button of document.querySelectorAll("[data-training-mode]")) {
 }
 code.addEventListener("input", () => {
   const lesson = lessons[selected];
+  invalidateVariableTypes();
   if (lesson.training) {
     const practice = practiceState(lesson);
     practice.drafts[practice.mode] = code.value;
