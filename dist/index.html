@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 <link rel="stylesheet" href="grammar-concepts.css?v=2">
 <script src="lessons.js?v=3" defer></script><script src="fundamentals.js?v=5" defer></script><script src="expression-rules.js" defer></script><script src="object-foundations.js?v=2" defer></script><script src="call-practice.js" defer></script><script src="tutorial.js?v=2" defer></script>
 <script src="kinaco-model.js" defer></script><script src="kinaco-projects.js" defer></script><script src="kinaco-course.js" defer></script>
@@ -15,7 +15,7 @@
 <script src="api-practice-plans.js" defer></script><script src="api-practice-numeric.js" defer></script><script src="api-practice-standard.js" defer></script><script src="api-practice-extended.js" defer></script><script src="api-practice-arrays.js" defer></script><script src="api-practice-values.js" defer></script><script src="api-practice.js?v=2" defer></script>
 <script src="lesson-course.js?v=3" defer></script><script src="lesson-prerequisites.js?v=8" defer></script><script src="lesson-members.js" defer></script><script src="error-guide.js" defer></script>
 <script src="grammar-concepts-values.js" defer></script><script src="grammar-concepts-blocks.js?v=2" defer></script><script src="grammar-concepts.js?v=3" defer></script>
-<script src="python-grammar.js" defer></script><script src="python-editor-language.js" defer></script><script src="python-editor.js?v=2" defer></script><script src="app.js?v=22" defer></script>
+<script src="python-grammar.js" defer></script><script src="python-editor-language.js" defer></script><script src="python-editor.js?v=2" defer></script><script src="app.js?v=23" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
@@ -75,7 +75,7 @@
           <details id="practice-reminder" hidden><summary>課題を確認する</summary><p id="practice-text"></p><p id="practice-expected" class="exercise-expected" hidden></p></details>
           <div id="training-toolbar" hidden>
             <span id="training-mode"></span><span id="training-status" role="status"></span>
-            <button id="check" class="primary">判定する</button>
+            <button id="check" class="secondary" type="button">判定する</button>
           </div>
           <details id="tutorial-files" hidden>
             <summary>原典の観測データを使う</summary>
@@ -127,6 +127,8 @@
             </details>
           </section>
           <pre id="output" aria-live="polite"></pre>
+          <p id="run-status" role="status" hidden></p>
+          <p id="assessment-result" role="status" hidden></p>
           <a id="download-results" hidden>検算用の成果物を保存（ZIP）</a>
           <div id="plots"></div>
         </div>

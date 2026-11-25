@@ -285,8 +285,7 @@ function showPane(pane, {reset = false, reveal = false} = {}) {
 function setRunLabel(running) {
   run.textContent = running ? "停止" : "実行";
   mobileRun.textContent = running ? "停止"
-    : document.body.dataset.pane === "lesson" ? "コードを開く"
-    : lessons[selected].training ? "判定する" : "実行";
+    : document.body.dataset.pane === "lesson" ? "コードを開く" : "実行";
   $("check").disabled = running;
 }
 
@@ -296,7 +295,7 @@ for (const button of paneButtons) {
 mobileRun.onclick = () => {
   if (active) execute();
   else if (document.body.dataset.pane === "lesson") showPane("code");
-  else execute(Boolean(lessons[selected].training));
+  else execute();
 };
 
 function setMenu(open, restoreFocus = false) {
@@ -388,8 +387,22 @@ function renderNav() {
   $("complete").setAttribute("aria-pressed", String(state.done.includes(lessons[selected].id)));
 }
 
+function setRunStatus(message = "") {
+  const status = $("run-status");
+  status.textContent = message;
+  status.hidden = !message;
+}
+
+function currentRunStatus() {
+  if (active?.lesson === selected) return active.check ? "判定中…" : "実行中…";
+}
+
 function clearOutput(message = "実行すると、ここに結果が表示されます。") {
-  output.textContent = message;
+  output.textContent = "";
+  setRunStatus(message);
+  const assessment = $("assessment-result");
+  assessment.hidden = true;
+  assessment.textContent = "";
   $("execution-error").hidden = true;
   $("execution-error-reason").textContent = "";
   $("execution-error-raw").textContent = "";
@@ -511,17 +524,14 @@ function select(index, scroll = true) {
   }
   renderTutorialFiles(lessons[index].files);
   setMenu(false);
-  clearOutput(active?.lesson === selected ? "実行中…" : undefined);
+  clearOutput(currentRunStatus());
   renderNav();
   showPane("lesson", {reset: scroll});
 }
 
 function finish(message) {
   clearTimeout(timer);
-  if (active?.lesson === selected && message) {
-    if (output.textContent === "実行中…" || output.textContent.startsWith("Python を準備")) output.textContent = "";
-    output.textContent += (output.textContent ? "\n" : "") + message;
-  }
+  if (active?.lesson === selected) setRunStatus(message);
   active = null;
   setRunLabel(false);
 }
@@ -530,7 +540,6 @@ function finishError(text, problem) {
   if (active?.lesson === selected) {
     const source = active.source;
     const guide = explainExecutionError(problem, source);
-    if (output.textContent === "実行中…" || output.textContent.startsWith("Python を準備")) output.textContent = "";
     const panel = $("execution-error");
     const context = $("execution-error-context");
     context.textContent = [guide.phase, guide.type].filter(Boolean).join(" · ");
@@ -576,23 +585,27 @@ function startWorker() {
     if (worker !== instance || !active) return;
     if (data.type === "ready") {
       active.ready = true;
-      if (active.lesson === selected) output.textContent = "実行中…";
+      if (active.lesson === selected) setRunStatus(currentRunStatus());
       return;
     }
     if (data.type === "done") {
       const displayed = active.lesson === selected;
-      let message = displayed && output.textContent === "実行中…" && !$("plots").children.length
+      const message = displayed && !output.textContent && !$("plots").children.length && $("download-results").hidden
         ? "実行が完了しました。表示には print() を使えます。" : "";
       if (active.check) {
-        if (active.mode === "starter" || active.mode === "blank") {
+        const practiceMode = active.mode === "starter" || active.mode === "blank";
+        if (practiceMode) {
           const practice = practiceState(lessons[active.lesson]);
           if (practice.passed !== "blank") practice.passed = active.mode;
           save();
           if (displayed) renderTraining();
           renderNav();
-          message = "判定通過。用意したケースをすべて通りました。";
-        } else {
-          message = "判定通過。学習進捗は補助つき・白紙モードの判定で記録されます。";
+        }
+        if (displayed) {
+          const assessment = $("assessment-result");
+          assessment.textContent = practiceMode ? "判定通過。用意したケースをすべて通りました。"
+            : "判定通過。学習進捗は補助つき・白紙モードの判定で記録されます。";
+          assessment.hidden = false;
         }
       }
       finish(message);
@@ -603,7 +616,6 @@ function startWorker() {
       return;
     }
     if (active.lesson !== selected) return;
-    if (output.textContent === "実行中…") output.textContent = "";
     if (data.type === "plot") {
       const image = document.createElement("img");
       image.alt = "Python が生成したグラフ";
@@ -615,7 +627,7 @@ function startWorker() {
       link.href = artifactUrl;
       link.download = `${lessons[selected].id}-results.zip`;
       link.hidden = false;
-    } else if (output.textContent.length < 30000) {
+    } else if ((data.type === "stdout" || data.type === "stderr") && output.textContent.length < 30000) {
       output.textContent += data.text.slice(0, 30000 - output.textContent.length) + "\n";
       output.scrollTop = output.scrollHeight;
     }
@@ -638,11 +650,12 @@ async function execute(check = false) {
   }
   const lesson = lessons[selected];
   const source = code.value;
-  const execution = {lesson: selected, check, source, mode: lesson.training ? practiceState(lesson).mode : null};
+  const checks = check ? lesson.training?.checks ?? "" : "";
+  const execution = {lesson: selected, check: Boolean(checks), source, mode: lesson.training ? practiceState(lesson).mode : null};
   const fixture = lesson.fixture;
   const selectedFiles = [...fileInput.files];
   active = execution;
-  clearOutput(worker ? "実行中…" : "Python を準備中です。初回は少し時間がかかります。");
+  clearOutput(worker ? currentRunStatus() : "Python を準備中です。初回は少し時間がかかります。");
   setRunLabel(true);
   if (compactLayout.matches) {
     code.blur();
@@ -658,8 +671,8 @@ async function execute(check = false) {
     worker ??= startWorker();
     worker.postMessage({
       code: source, fixture, files, isolated: Boolean(lesson.training || lesson.reference || lesson.apiLesson),
-      checks: check ? lesson.training.checks : "",
-      artifacts: check && Boolean(lesson.training.project)
+      checks,
+      artifacts: execution.check && Boolean(lesson.training.project)
     }, files.map(file => file.bytes));
     timer = setTimeout(() => {
       worker?.terminate();
@@ -796,7 +809,7 @@ function openExercise(sourceIndex) {
 $("starter").onclick = () => openExercise(9);
 $("solution").onclick = () => openExercise(10);
 $("api-example").onclick = () => openExercise(8);
-$("clear").onclick = () => clearOutput(active?.lesson === selected ? "実行中…" : undefined);
+$("clear").onclick = () => clearOutput(currentRunStatus());
 $("previous").onclick = () => adjacentCatalogEntry(-1);
 $("next").onclick = () => adjacentCatalogEntry(1);
 $("home").onclick = $("course-start").onclick = () => {

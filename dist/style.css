@@ -63,8 +63,7 @@ button{-webkit-tap-highlight-color:transparent}
   body:not([data-pane="lesson"]) footer,
   body[data-pane="code"] .output,
   body[data-pane="result"] #code-panel,
-  body.keyboard-open .mobile-bar,
-  body:not(.keyboard-open) #training-toolbar #check{display:none}
+  body.keyboard-open .mobile-bar{display:none}
   body.keyboard-open .editor-input-tools{position:sticky;top:var(--compact-header);z-index:1}
   body.keyboard-open #code-panel{--editor-controls-space:218px}
   body.keyboard-open .code-area{height:clamp(115px,calc(var(--keyboard-viewport, 60svh) - var(--editor-controls-space)),460px)}
@@ -111,6 +110,12 @@ button{-webkit-tap-highlight-color:transparent}
 #training-mode{font-weight:700}
 #training-status{color:#d9cff5}
 #training-toolbar button{margin-left:auto;font-size:.875rem}
+#training-toolbar #check{background:#302b47;border-color:#635681;color:#f2ecff}
+#training-toolbar #check:disabled{opacity:.6;cursor:default}
+#output:empty{padding-block:0}
+#run-status,#assessment-result{margin:12px 15px;font-size:.875rem;line-height:1.6;overflow-wrap:anywhere}
+#run-status{color:#d7ceef}
+#assessment-result{padding:8px 10px;border-radius:6px;background:#283d35;color:#d9f6e4}
 #download-results{display:inline-block;color:#d2c3ff;font-size:.875rem;font-weight:700;margin:0 15px 13px}
 #download-results[hidden]{display:none}
 
