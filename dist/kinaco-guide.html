@@ -19,6 +19,7 @@
       <li><a href="index.html?lesson=kinaco-stamps">入力・配列・格子</a>でファイル名から時刻を選び、バイト数・shape・dtypeを検査し、格子中心と水域を求める。</li>
       <li><a href="index.html?lesson=kinaco-gradient">計算・描画・保存</a>で値を手計算し、Pythonの結果を照合する。数値保存と色の変換を使い分ける。</li>
       <li><a href="index.html?lesson=kinaco-ssh">5つの総合課題</a>はSSHから始め、手元の実験を想定した条件変更まで行う。</li>
+      <li><a href="#fr-research">Fr系列の実解析演習</a>では、複数の実験結果を比較し、保存した塩分フラックスから境界付近の値を集計する。</li>
     </ol>
     <p>各演習は「例題」で出力を予想して実行し、「補助つき」で穴を埋め、「白紙で書く」で組み直します。「判定する」は別の入力で答えを比較します。解答例を閲覧しても各モードの下書きは保存されます。後日、例題を閉じた状態で式・軸・例外処理を説明しながら再実装してください。</p>
   </section>
@@ -32,6 +33,28 @@
       <article><h3><a href="index.html?lesson=kinaco-ri">Richardson</a></h3><p>BFREQ2とSFREQ2の同期、マスク付き除算、Riの符号と割合、0.25の参考線</p><p><strong>判定で確認</strong> 時刻不一致、ゼロ・負のシア、有限なRiの点数を分母にする割合</p></article>
     </div>
     <p>共通処理は、時刻ラベル、<code>np.memmap</code>、RUNINFOとMETRIC、中心／面／index、TOPOMASK、有限値の要約、FigureとAxes、色と目盛り、CSV・JSON・NPY・NPZ・PNG・GIF、時系列、writerの後片付けです。</p>
+  </section>
+  <section id="fr-research">
+    <h2>Fr系列の実解析演習</h2>
+    <p>最新の <code>Fr.ipynb</code>、鉛直塩分フラックスのノートブック、共通モジュールで使う処理を、小さな模擬データで再現します。各課題で、渡す値、途中の計算、画面に出る結果を確認できます。<a href="https://github.com/Yuto-wati/river-plume-research/tree/55c99fb88ec162ff85c16bf76d0ff46b9d511e79/experiments/Fr/analysis">参照した解析コード</a></p>
+    <h3>1. 解析の入力をそろえる</h3>
+    <ol>
+      <li><a href="index.html?lesson=kinaco-fr-case-config">Frフォルダとケースの選び方</a>。明示指定、環境変数、現在地から見つかる実験フォルダ、TOMLに書いた既定値を優先順に調べます。</li>
+      <li><a href="index.html?lesson=kinaco-fr-surface-api">表層塩分と海域マスクを読み込む</a>。0 psuの海域、値が欠けた海域、陸を区別します。</li>
+    </ol>
+    <h3>2. 別々の実験を同じ条件で比べる</h3>
+    <ol>
+      <li><a href="index.html?lesson=kinaco-fr-align-cases">複数ケースの時刻をそろえる</a>。全ケースにある時刻だけを選ぶ方法と、時刻が完全に一致することを確かめる方法を試します。</li>
+      <li><a href="index.html?lesson=kinaco-fr-compare-contours">ケースごとの座標で32 psu等値線を重ねる</a>。それぞれの格子と海域を使って、塩分が32 psuになる場所を比べます。</li>
+      <li><a href="index.html?lesson=kinaco-fr-mouth-options">河口流量とフルード数の設定を選ぶ</a>。流量の符号を追い、平均の取り方でフルード数がどう変わるかを計算します。</li>
+    </ol>
+    <h3>3. 鉛直塩分フラックスを計算して集計する</h3>
+    <ol>
+      <li><a href="index.html?lesson=kinaco-fr-vertical-flux">層の間で鉛直塩分フラックスを計算する</a>。不等間隔の格子で、塩分の勾配と拡散係数を同じ高さにそろえます。</li>
+      <li><a href="index.html?lesson=kinaco-fr-saved-flux">保存済みフラックスの時刻と座標を照合する</a>。記録にある共通時刻と、座標が一致する断面を選びます。</li>
+      <li><a href="index.html?lesson=kinaco-fr-interface-band">32 psuをまたぐ層の上下を集計する</a>。上下に指定した幅のデータを選び、重なる場所や欠測を扱います。</li>
+    </ol>
+    <p><code>ENTRAINMENT.ipynb</code> にも出てくる流速・乱流・リチャードソン数・塩分境界は、上の5本とこのFr演習で順に学べます。</p>
   </section>
   <section id="spec">
     <h2>総合課題の共通仕様</h2>

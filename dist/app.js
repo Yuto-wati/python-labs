@@ -91,6 +91,7 @@ const lessonQuery = $("lesson-search");
 const chapterSearchEntries = lessons.slice(0, baseLessonCount).map(({id, group, data, processing}) => {
   const words = data.slice(1, 8).join(" ").replace(/<[^>]+>/g, " ");
   const library = /^fundamentals-/.test(id) ? "Python基礎"
+    : String(id).startsWith("kinaco-fr-") ? "KINACO"
     : /NumPy|配列/.test(group + " " + data[0]) ? "NumPy"
     : /Matplotlib|描画・可視化/.test(group + " " + data[0]) ? "Matplotlib"
     : /KINACO|入力・配列・格子|計算・描画・保存/.test(group + " " + data[0]) ? "KINACO"

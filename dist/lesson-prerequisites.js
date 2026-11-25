@@ -100,6 +100,8 @@ const prerequisiteSyntax = {
 };
 
 const prerequisiteLibraries = {
+  tomllib: "TOMLという形式の設定を読み取るPython標準のモジュールです。たとえば [fr] の下に root = \"shared/Fr\" と書くと、読み取った辞書の config['fr']['root'] が文字列 'shared/Fr' になります。",
+  re: "文字列が指定した形に当てはまるかを調べるPython標準のモジュールです。たとえば S.000_010 のように数字が3桁ずつ並ぶファイル名を選べます。",
   numpy: "数値を並べた配列を作り、まとめて計算する道具です。配列にどの値が何個並ぶかと、各要素の型を確認します。",
   "numpy.ma": "欠測や無効な位置を別の印で管理できる NumPy の部分です。マスクの True が無効な位置です。",
   "numpy.lib": "NumPy のファイル形式や配列操作に関する補助機能を集めた部分です。",
@@ -144,6 +146,7 @@ const prerequisiteLibraries = {
 };
 
 const prerequisiteMethods = {
+  contour: "描画枠に、指定された値と等しくなる位置をつないだ線を描きます。ax.contour([0, 2], [0, 1], [[30, 34], [30, 34]], levels=[32]) では、両方の行で30と34の真ん中が32なので、横座標1に縦の線ができます。戻り値は描いた線などの設定を持つオブジェクトです。",
   compressed: "マスク付き配列から、無効の印がある要素を除きます。残る値を元の順に並べた1次元のNumPy配列を返します。",
   get_xlabel: "図の横軸に付けた名前を文字列で返します。set_xlabel('Distance [m]') を使った軸なら 'Distance [m]' が返ります。",
   get_title: "描画した枠のタイトルを、文字列で読み取ります。",
@@ -405,6 +408,9 @@ const prerequisiteAttributes = {
 };
 
 const prerequisiteApi = {
+  "tomllib.load": "バイナリ読み取り用に open('rb') したファイルを渡し、TOMLの設定を辞書として読み取ります。[fr] の下に root = \"shared/Fr\" とあると、返る辞書は {'fr': {'root': 'shared/Fr'}} です。読み取れないTOMLでは TOMLDecodeError が出ます。",
+  "re.fullmatch": "第1引数に文字列の形、第2引数に調べる文字列を渡します。re.fullmatch(r'S[.][0-9]{3}', 'S.010') は一致した箇所の情報を返します。'S.010.bak' に置き換えると、末尾まで一致しないので None が返ります。",
+  "builtins.set.intersection": "ドットの左の集合にも、括弧に入れたすべての集合にもある値だけを集め、新しい集合を返します。{'002', '010'}.intersection({'001', '010'}, {'010', '011'}) なら {'010'} が返ります。",
   "builtins.open": "括弧の最初に渡した場所のファイルを開きます。後ろの指定で、読むために開くか、書くために開くかを選びます。",
   "pathlib.Path.open": "ドットの左側にある Path が指す場所のファイルを開きます。括弧の中で、読むために開くか、書くために開くかを指定できます。",
   "builtins.print": "括弧に入れた値を、エディタの出力欄に表示します。文字を表示するときは引用符で囲みます。計算式を渡すと、先に計算してから結果を表示します。たとえば print(2 + 3) では 5 が表示されます。",
@@ -847,7 +853,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   if (index) activeMemberSearchIndex = index;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=6").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=7").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

@@ -539,3 +539,5 @@ print(practice_run(case / "RUNINFO"))`,
     checks: kinacoCheckArtifacts + "\n" + kinacoProjectChecks[kind]
   });
 }
+
+const kinacoFr = kinacoChapter("KINACO Fr系列の実解析｜ケース比較と塩分フラックス");

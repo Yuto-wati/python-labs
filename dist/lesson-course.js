@@ -5,6 +5,9 @@ const scientificPractice = [6, 7, 8, 9, 10, 11, 13, 14, 15, 17, 18];
 const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "kinaco-grid", "kinaco-mask",
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream"];
+const frResearchOrder = ["kinaco-fr-case-config", "kinaco-fr-surface-api", "kinaco-fr-align-cases",
+  "kinaco-fr-compare-contours", "kinaco-fr-mouth-options", "kinaco-fr-vertical-flux",
+  "kinaco-fr-saved-flux", "kinaco-fr-interface-band"];
 const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "numpy", "matplotlib", "imageio", "kinaco"];
 const foundationOrder = ["execution", "names", "objects", "numbers", "strings", "sequences", "conditions", "iteration",
   "references", "mapping", "functions", "function-call", "classes", "attributes", "methods",
@@ -23,7 +26,8 @@ function baseLessonStage(lesson) {
   if (plotsAndOutput.includes(id) || group === "GIFと実験設定") return 8;
   if (scientificPractice.includes(id)) return 9;
   if (analysisPreparation.includes(id) || group === "ノートブックで定義した関数" || id === "reference-11") return 10;
-  return 11;
+  if (frResearchOrder.includes(id)) return 11;
+  return 12;
 }
 
 function buildLessonCourse(courseLessons, apiEntries = []) {
@@ -31,8 +35,11 @@ function buildLessonCourse(courseLessons, apiEntries = []) {
     .sort((left, right) => {
       const stage = baseLessonStage(left);
       const difference = stage - baseLessonStage(right);
-      return difference || (stage === 0 ? foundationOrder.indexOf(String(left.id).slice(13)) -
-        foundationOrder.indexOf(String(right.id).slice(13)) : 0);
+      if (difference) return difference;
+      if (stage === 0) return foundationOrder.indexOf(String(left.id).slice(13)) -
+        foundationOrder.indexOf(String(right.id).slice(13));
+      if (stage === 11) return frResearchOrder.indexOf(left.id) - frResearchOrder.indexOf(right.id);
+      return 0;
     });
   const processing = courseLessons.filter(lesson => lesson.processing)
     .sort((left, right) => Number(Boolean(left.training?.project)) - Number(Boolean(right.training?.project)));
