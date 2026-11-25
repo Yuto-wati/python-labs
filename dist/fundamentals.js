@@ -26,11 +26,11 @@ const fundamentals = [
     "float() に文字列を1つ渡し、小数を扱える数を得ます。", "float(文字列) が返した数を表示する",
     "<p>前のレッスンでは、<code>'12'</code> のように引用符で囲った値は文字列だと学びました。このような数字の文字列を、計算に使える値にする方法の一つが <code>float()</code> です。<code>float</code> は、<code>7.0</code> や <code>0.5</code> のように小数を扱える数の型の名前です。</p>",
     "<p>見本では <code>number_text</code> に文字列の <code>'7'</code> が入っています。<code>float(number_text)</code> の括弧に入るのはその <code>'7'</code> です。<code>float()</code> はこの文字の並びを数として読み、数の <code>7.0</code> を返します。その結果を <code>number</code> に入れ、<code>print(number)</code> で <code>7.0</code> と表示します。小数点の付いた文字列 <code>'0.5'</code> を渡した場合は、数の <code>0.5</code> が返ります。</p>",
-    "number_text に入っている文字列 '8' を float() に渡してください。返された数を number に入れ、次の行で print(number) を実行します。出力は 8.0 です。",
-    "number = float(number_text) と書き、次の行で print(number) を呼びます。number_text の左右に引用符を付けず、すでにある名前として使います。",
+    "number_text に入っている文字列 '2.5' を float() に渡し、返った数を number に入れてください。number と、前に習った type() で調べた number の型をこの順で表示します。1行目は 2.5、2行目は <class 'float'> です。'2.5' をそのまま表示した場合も1行目は 2.5 ですが、型は <class 'str'> になります。",
+    "number = float(number_text) と書きます。表示の2行目のために type(number) で調べた型に名前を付けてから、print() にその名前を渡します。",
     "number_text = '7'\nnumber = float(number_text)\nprint(number)",
-    "number_text = '8'\n",
-    "number_text = '8'\nnumber = float(number_text)\nprint(number)"
+    "number_text = '2.5'\n",
+    "number_text = '2.5'\nnumber = float(number_text)\nkind = type(number)\nprint(number)\nprint(kind)"
   ],
   [
     "文字列の大文字化・str.upper()", "文字列を大文字にして表示する",
@@ -58,12 +58,12 @@ const fundamentals = [
     "辞書のキーで値を読む", "時刻を指定してファイル名を読む",
     "辞書の中から、指定した時刻のファイル名を取り出します。", "対応する値を辞書から1つ取り出す",
     "<p>観測の記録には、たとえば「時刻20のデータは <code>S.020</code> というファイルにある」という対応があります。この対応を <code>20: 'S.020'</code> と書き、複数あるときはカンマで区切って全体を <code>{ }</code> で囲むと辞書になります。コロンの左が探す手がかりの「キー」、右がそのキーに対応する「値」です。辞書を読むときは <code>辞書の名前[キー]</code> と書きます。</p>",
-    "<p><code>filename = files[20]</code> は、<code>files</code> にあるキー20と対応する文字列 <code>'S.020'</code> を取り出し、<code>filename</code> に入れます。リストの角括弧は左から数えた位置を指定します。辞書の角括弧は登録されたキーを指定するので、見本の20は「20番目」ではなく「時刻20」です。最後の <code>print(filename)</code> の括弧に文字列 <code>'S.020'</code> が渡るので、出力欄に <code>S.020</code> と表示されます。</p><p>関連する使い方は <a href=\"index.html?lesson=api-lesson&amp;api=builtins.dict.get\">キーが見つからないときの読み方</a>、<a href=\"index.html?lesson=kinaco-fr-align-cases\">複数の実験で共通する時刻を選ぶ</a> から学べます。</p>",
-    "用意された辞書 files から、時刻10に対応する値を first に、時刻20に対応する値を second に入れてください。first、second を別々の行に表示します。出力は1行目が「V.010」、2行目が「V.020」です。",
-    "時刻10を指定するには files[10] と書きます。角括弧に書くのは辞書に登録された時刻です。",
-    "files = {0: 'S.000', 20: 'S.020'}\nfilename = files[20]\nprint(filename)",
-    "files = {20: 'V.020', 10: 'V.010'}\n",
-    "files = {20: 'V.020', 10: 'V.010'}\nfirst = files[10]\nsecond = files[20]\nprint(first)\nprint(second)"
+    "<p><code>filename = files[time]</code> は、まず <code>time</code> の中の整数20を読みます。次に <code>files</code> からキー20に対応する文字列 <code>'S.020'</code> を取り出して <code>filename</code> に入れます。リストの角括弧は左から数えた位置を指定します。辞書の角括弧に今回入る20は、登録された時刻のキーです。最後の <code>print(filename)</code> では出力欄に <code>S.020</code> と表示します。</p><p>関連する使い方は <a href=\"index.html?lesson=api-lesson&amp;api=builtins.dict.get\">キーが見つからないときの読み方</a>、<a href=\"index.html?lesson=kinaco-fr-align-cases\">複数の実験で共通する時刻を選ぶ</a> から学べます。</p>",
+    "files から、用意した変数 time に入っている時刻のファイル名を取り出し、1行表示します。そのあと time を20に更新し、同じ書き方で取り出して表示してください。出力は1行目が V.010、2行目が V.020 です。",
+    "files[time] の角括弧にある time を先に読み、そこで見つかった整数をキーとして使います。引用符を付けると、文字列の 'time' という別のキーを探します。",
+    "files = {0: 'S.000', 20: 'S.020'}\ntime = 20\nfilename = files[time]\nprint(filename)",
+    "files = {20: 'V.020', 10: 'V.010'}\ntime = 10\n",
+    "files = {20: 'V.020', 10: 'V.010'}\ntime = 10\nfilename = files[time]\nprint(filename)\ntime = 20\nfilename = files[time]\nprint(filename)"
   ],
   [
     "リストのコピー", "元のリストを残して、別のリストを作る",
@@ -79,13 +79,13 @@ const fundamentals = [
   [
     "ifで条件に合うときだけ実行する", "条件が成り立つときだけ知らせる",
     "条件の値を先に読み、字下げした行を実行するか決めます。", "ifの内側と外側でどの行が動くかを確かめる",
-    "<p>見本の <code>is_shallow</code> は、水深が浅いかを示す名前です。<code>True</code> は「はい、浅い」、<code>False</code> は「いいえ、浅くない」を表す値です。先頭を大文字で書き、引用符は付けません。</p><p><code>if is_shallow:</code> と書くと、<code>is_shallow</code> に入っている値を先に読みます。行末のコロン <code>:</code> の後で改行し、<code>True</code> のときにすることを半角スペース4個分、右へ書きます。このまとまりを <code>if</code> の「本体」と呼びます。</p>",
-    "<p>見本では <code>is_shallow</code> が <code>True</code> なので、本体の <code>print('浅い')</code> が動きます。次の <code>print('記録終了')</code> は字下げを戻して書いたので、本体の外です。条件にかかわらず最後に動きます。出力は「浅い」「記録終了」の2行です。<code>False</code> なら、本体を飛ばして「記録終了」だけが表示されます。</p><p>条件によって別の処理も選ぶときは <a href=\"grammar-index.html#blocks-syntax\">if・elif・elseの書き方</a> を参照できます。</p>",
-    "is_shallow が True のときだけ「浅い」と表示する if を書いてください。次の行で字下げを戻し、いつでも「記録終了」と表示します。用意された is_shallow = False では「記録終了」の1行です。True を入れたときは「浅い」「記録終了」の2行になることも確認できます。",
-    "見出しは if is_shallow: です。「浅い」の print だけ一段右へ書き、「記録終了」の print は見出しと同じ位置まで戻します。",
-    "is_shallow = True\nif is_shallow:\n    print('浅い')\nprint('記録終了')",
-    "is_shallow = False\n",
-    "is_shallow = False\nif is_shallow:\n    print('浅い')\nprint('記録終了')"
+    "<p>前のレッスンで <code>depth &gt;= 5</code> は、水深が5以上のときに <code>True</code>、5より小さいときに <code>False</code> を返すと学びました。見本の <code>ready</code> にはこの比較の結果を入れます。</p><p><code>if ready:</code> と書くと、<code>ready</code> の値を読み、<code>True</code> のときだけ内側を実行します。コロン <code>:</code> の後で改行し、内側の行を半角スペース4個分右へ書きます。</p>",
+    "<p>見本の水深は5なので、<code>5 &gt;= 5</code> の結果は <code>True</code>。内側の <code>print('基準に到達')</code> が動きます。次の <code>print('記録終了')</code> は字下げを戻しているので、比較の結果にかかわらず動きます。水深4なら比較は <code>False</code> で、出力は「記録終了」だけです。</p>",
+    "用意された depth が 7 以上のときだけ「基準に到達」と表示し、いつでも最後に「記録終了」と表示するコードを書きます。まず比較の結果を ready に入れてください。depth が 6 の場合は「記録終了」の1行、境目の 7 の場合は「基準に到達」「記録終了」の2行です。",
+    "ready = depth >= 7 で比較します。if ready: より下で「基準に到達」の print だけを一段右へ書き、「記録終了」の print は左に戻します。",
+    "depth = 5\nready = depth >= 5\nif ready:\n    print('基準に到達')\nprint('記録終了')",
+    "depth = 6\n",
+    "depth = 6\nready = depth >= 7\nif ready:\n    print('基準に到達')\nprint('記録終了')"
   ],
   [
     "forでリストの値を1個ずつ使う", "時刻を一件ずつ表示する",
@@ -102,7 +102,7 @@ const fundamentals = [
     "defで一つの計算をまとめる", "一つの計算を関数にして使う",
     "入力を1個受け取り、計算した値を返す関数を作ります。", "足し算を一度だけ書き、違う入力で同じ計算を使う",
     "<p>よく使う処理に名前を付けて呼べるようにしたものが関数です。<code>def add_two(depth):</code> は、関数の名前を <code>add_two</code>、渡された値を受け取る名前を <code>depth</code> にします。コロンの後で改行し、関数を呼ぶたびに行う処理を一段右に書きます。この内側の行は、定義した時点では計算しません。</p>",
-    "<p>見本の <code>answer = add_two(4)</code> では括弧に入れた4が <code>depth</code> に入ります。字下げした <code>return depth + 2</code> で <code>4 + 2</code> を計算し、<code>return</code> がその答え6を呼んだ場所へ渡します。その6が <code>answer</code> に入り、最後に <code>print(answer)</code> の括弧へ渡すことで出力欄に <code>6</code> と表示されます。</p><p>入力を名前で指定する方法や、省略時の値の決め方は <a href=\"index.html?lesson=fundamentals-function-call\">次の関数レッスン</a> で扱います。</p>",
+    "<p>見本の <code>answer = add_two(4)</code> では括弧に入れた4が <code>depth</code> に入ります。字下げした <code>return depth + 2</code> で <code>4 + 2</code> を計算し、<code>return</code> がその答え6を呼んだ場所へ渡します。その6が <code>answer</code> に入り、最後に <code>print(answer)</code> の括弧へ渡すことで出力欄に <code>6</code> と表示されます。</p><p>関連するレッスンには <a href=\"index.html?lesson=fundamentals-return-value\">戻り値の使い方</a>、<a href=\"index.html?lesson=fundamentals-keyword-arguments\">入力を名前で指定する方法</a>、<a href=\"index.html?lesson=fundamentals-function-call\">省略時の値の決め方</a> があります。</p>",
     "最初の空いている2行に、受け取った整数に3を足して返す add_three(depth) を定義してください。あらかじめ用意した後半のコードが、5と8を渡して順に呼びます。出力は1行目が「8」、2行目が「11」です。",
     "1行目は def add_three(depth): です。2行目を半角スペース4個分だけ右にずらし、depth + 3 の結果を return で返します。",
     "def add_two(depth):\n    return depth + 2\n\nanswer = add_two(4)\nprint(answer)",
@@ -113,24 +113,24 @@ const fundamentals = [
 
 fundamentals.push(
   [
-    "内包表記とジェネレーター", "条件で選んで集計する",
-    "ループで書ける処理を、リストや辞書を作る式にまとめましょう。", "作る式と順次取り出す式",
-    "<code>[v * 2 for v in values if v &gt; 0]</code> は、各値を確認してから条件を満たす値だけを変換します。<code>{v: v * 2 for v in values}</code> はキーと値から辞書を作ります。",
-    "<code>g = (c.isdigit() for c in '019')</code> は、文字が数字かどうかを1つずつ調べるためのジェネレーターを作ります。<code>next(g)</code> を1回呼ぶと、最初の文字 <code>'0'</code> に対する <code>True</code> を返し、続きの位置を覚えます。2回目は <code>'1'</code>、3回目は <code>'9'</code> に対する <code>True</code> です。見本の <code>all(c.isdigit() for c in '019')</code> では、<code>all()</code> が次の結果を順に求め、3つとも真だったので <code>True</code> を返します。<code>'x19'</code> なら、最初の <code>'x'</code> で <code>False</code> が出た時点で結論が決まります。",
-    "空でない数字だけの時刻文字列を選び、整数をキー、元の文字列を値にした辞書を作りましょう。",
-    "空文字を先に除き、all() で各文字が半角数字か調べます。",
-    "values = [3, -2, 5]\nprint([v * 2 for v in values if v > 0])\nprint({v: v * 2 for v in values})\nprint(all(c.isdigit() for c in '019'))",
-    "stamps = ['007', '', 'x10', '020']\n# 有効な時刻を辞書にする",
-    "stamps = ['007', '', 'x10', '020']\ntimes = {int(s): s for s in stamps if s and all(c in '0123456789' for c in s)}\nprint(times)\nassert times == {7: '007', 20: '020'}"
+    "辞書の内包表記", "時刻の数と元の文字列を対応させる",
+    "すでに選んだラベルごとに、辞書のキーと値を1組作ります。", "{キー: 値 for 名前 in リスト} で辞書を作る",
+    "<p>リストの内包表記では <code>[値 for stamp in valid]</code> の形で、<code>valid</code> から読み出したラベルを使いました。辞書を作るときは外側を <code>{ }</code> にして、最初の部分を <code>キー: 値</code> にします。見本の <code>{int(stamp): stamp for stamp in valid}</code> では、整数にした時刻が検索用のキーで、元のラベルは文字列のまま値になります。</p>",
+    "<p>見本の2行目は、半角の数字だけを使うデータから <code>'007'</code> と <code>'020'</code> を残す、前のレッスンの条件つきリストです。<code>''</code> や <code>'x10'</code> は <code>.isdigit()</code> が <code>False</code> なので、このあと <code>int()</code> には渡りません。3行目では、最初に <code>stamp='007'</code> から <code>7: '007'</code>、次に <code>stamp='020'</code> から <code>20: '020'</code> ができます。あとで <code>times[7]</code> を読むと整数の7から文字列 <code>'007'</code> が見つかります。</p><p>値を1個ずつ次の処理に渡す形は <a href=\"index.html?lesson=kinaco-stream\">ジェネレーターのレッスン</a> で扱います。</p>",
+    "用意した stamps から空のラベル、文字が混ざったラベル、小数のラベルを外します。このデータで数字に使われるのは半角の 0〜9 です。残ったラベルについて、整数をキー、元の文字列を値にした辞書 times を内包表記で作ります。時刻10と時刻3をこの順で探して表示してください。出力は 0010、003 の2行です。",
+    "先に .isdigit() が真になるラベルのリストを作ります。そのリストを辞書の内包表記の for の右側に置き、コロンの左で int() を使います。",
+    "stamps = ['007', '', 'x10', '020']\nvalid = [stamp for stamp in stamps if stamp.isdigit()]\ntimes = {int(stamp): stamp for stamp in valid}\nprint(times)",
+    "stamps = ['d6', '', '003', '0010', '4.5']\n",
+    "stamps = ['d6', '', '003', '0010', '4.5']\nvalid = [stamp for stamp in stamps if stamp.isdigit()]\ntimes = {int(stamp): stamp for stamp in valid}\nprint(times[10])\nprint(times[3])"
   ],
   [
     "並べ替えと関数を渡す", "時刻の順序を数値で揃える",
     "文字としての順番と、数字としての順番の違いを見ましょう。", "sorted の key と反復可能な値",
-    "<code>sorted()</code> は反復可能な値から新しいリストを作ります。文字列は文字の順番で比較されます。<code>sorted(stamps, key=int)</code> は各文字列の整数値を比較の基準にします。",
-    "<code>key=int</code> では関数自体を渡します。呼び出し結果を渡す <code>key=int(...)</code> とは働きが違います。<code>list()</code> で <code>range()</code> などの要素をリストにできます。",
-    "ファイル名を末尾の時刻番号で昇順に並べましょう。",
-    "def で名前から数字を取り出す関数を作り、key に渡します。",
-    "stamps = ['10', '2', '1']\nprint(sorted(stamps))\nprint(sorted(stamps, key=int))\nprint(list(range(3)))",
+    "<p><code>sorted(names, key=step)</code> は、リスト <code>names</code> の各項目を、1個ずつ <code>step</code> に渡して比較用の数を受け取ります。<code>key=step</code> の <code>step</code> に丸括弧を付けるとその場で1回呼び出すことになるので、ここでは名前だけを書いて処理を渡します。</p>",
+    "<p>見本では、末尾の時刻を読む前のレッスンの書き方を <code>step</code> にまとめました。<code>step('QA.2')</code> は、<code>split('.')</code> の結果 <code>['QA', '2']</code> から末尾の <code>'2'</code> を取り出し、<code>int('2')</code> の <code>2</code> を返します。同じように <code>'S.10'</code> から10、<code>'long.S.001'</code> から1。数は1、2、10の順なので、ファイル名は <code>['long.S.001', 'QA.2', 'S.10']</code> の順で並びます。</p>",
+    "names のファイル名を、末尾のピリオドの後の時刻を使って数が小さい順に並べてください。step(name) を定義し、sorted() の key に渡します。出力は ['S.1', 'S.2', 'S.10'] です。区切りの前が長い 'long.S.001' も同じ決まりで時刻1を返すようにします。",
+    "step は 1 個のファイル名を受け取り、末尾の部品を整数で返します。sorted() には step に丸括弧を付けずに渡します。",
+    "names = ['S.10', 'QA.2', 'long.S.001']\ndef step(name):\n    parts = name.split('.')\n    stamp = parts[-1]\n    return int(stamp)\n\nordered = sorted(names, key=step)\nprint(ordered)",
     "names = ['S.10', 'S.2', 'S.1']\n# 末尾の時刻で並べる",
     "names = ['S.10', 'S.2', 'S.1']\ndef step(name):\n    return int(name.split('.')[-1])\n\nordered = sorted(names, key=step)\nprint(ordered)\nassert ordered == ['S.1', 'S.2', 'S.10']"
   ],

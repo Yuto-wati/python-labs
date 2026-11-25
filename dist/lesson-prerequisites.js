@@ -146,6 +146,7 @@ const prerequisiteLibraries = {
 };
 
 const prerequisiteMethods = {
+  measure: "観測地点の見本で使うメソッドです。pier.measure() では、ドットの左の pier が対象として渡り、その地点の depth が 3 なら整数の 3 が返ります。丸括弧の中には値を渡しません。表示するには結果を print() に渡します。",
   contour: "描画枠に、指定された値と等しくなる位置をつないだ線を描きます。ax.contour([0, 2], [0, 1], [[30, 34], [30, 34]], levels=[32]) では、両方の行で30と34の真ん中が32なので、横座標1に縦の線ができます。戻り値は描いた線などの設定を持つオブジェクトです。",
   compressed: "マスク付き配列から、無効の印がある要素を除きます。残る値を元の順に並べた1次元のNumPy配列を返します。",
   get_xlabel: "図の横軸に付けた名前を文字列で返します。set_xlabel('Distance [m]') を使った軸なら 'Distance [m]' が返ります。",
@@ -853,7 +854,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   if (index) activeMemberSearchIndex = index;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=9").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=10").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

@@ -6,9 +6,13 @@ const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream"];
 const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "numpy", "matplotlib", "imageio", "kinaco"];
-const foundationOrder = ["execution", "names", "objects", "numbers", "strings", "sequences", "conditions", "iteration",
-  "references", "mapping", "functions", "function-call", "classes", "attributes", "methods",
-  "comprehensions", "sorting", "exceptions", "module-basics", "expression-rules", "imports", "api-map", "files", "contexts"];
+const foundationOrder = ["execution", "names", "objects", "numbers", "rebind-name", "add-values",
+  "strings", "list-item", "sequences", "compare-values", "conditions", "else-branch", "equal-values", "iteration", "loop-total",
+  "append-item", "references", "mapping", "dict-store", "functions", "return-value", "positional-arguments",
+  "local-names", "keyword-arguments", "function-call", "class-instances", "read-attribute", "self-target",
+  "classes", "attributes", "methods", "digit-text", "integer-text", "list-comprehension", "filter-comprehension",
+  "comprehensions", "split-label", "last-item", "sorting", "exceptions", "module-basics", "expression-rules",
+  "imports", "api-map", "files", "contexts"];
 
 function baseLessonStage(lesson) {
   const {id, group} = lesson;

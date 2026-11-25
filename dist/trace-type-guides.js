@@ -8,6 +8,8 @@ print(next(pending))
 print(next(pending, '終了'))`;
 
 const traceTypeGuides = new Map(Object.entries({
+  Boat: ["演習で作った調査船の値", "Boat に船の名前を渡して作ります。作った船はそれぞれ name という項目に自分の名前を持ちます。", "class Boat:\n    def __init__(self, name):\n        self.name = name\n\nboat = Boat('調査船')\nprint(boat.name)", "Boat に '調査船' を渡して作った値が boat です。boat.name を読むと '調査船' が返るので、調査船 と表示されます。"],
+  Buoy: ["演習で作った水上の目印の値", "Buoy に目印の名前を渡して作ります。作った目印はそれぞれ name という項目に自分の名前を持ちます。", "class Buoy:\n    def __init__(self, name):\n        self.name = name\n\nbuoy = Buoy('湾の目印')\nprint(buoy.name)", "Buoy に '湾の目印' を渡して作った値が buoy です。buoy.name を読むと '湾の目印' が返るので、湾の目印 と表示されます。"],
   Run: ["KINACOの実験設定を読む値", "演習の模擬版では、実験設定の代わりに x・y・z 方向の格子幅を 2、3、1 に固定しています。",
     "class Run:\n    def __init__(self, path):\n        self.delta_x, self.delta_y, self.delta_z = 2, 3, 1\n\nrun = Run('RUNINFO')\nprint(getattr(run, 'delta_x'))",
     "Run の丸括弧に文字列 'RUNINFO' を渡します。この模擬版で run が持つ delta_x は 2 なので、getattr が整数 2 を返し、出力欄に 2 と表示されます。"],

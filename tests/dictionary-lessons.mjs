@@ -117,6 +117,20 @@ assert.ok(courseIds.indexOf("fundamentals-attributes") < courseIds.indexOf("fund
 assert.ok(courseIds.indexOf("fundamentals-module-basics") < courseIds.indexOf("fundamentals-expression-rules"));
 assert.ok(courseIds.indexOf("fundamentals-expression-rules") < courseIds.indexOf("fundamentals-imports"));
 assert.ok(courseIds.indexOf("fundamentals-module-basics") < courseIds.indexOf("fundamentals-api-map"));
+for (const [before, after] of [
+  ["names", "rebind-name"], ["rebind-name", "loop-total"], ["add-values", "loop-total"],
+  ["list-item", "sequences"], ["compare-values", "conditions"], ["conditions", "else-branch"], ["else-branch", "equal-values"],
+  ["iteration", "loop-total"], ["append-item", "references"], ["mapping", "dict-store"],
+  ["functions", "return-value"], ["positional-arguments", "keyword-arguments"],
+  ["local-names", "function-call"], ["keyword-arguments", "function-call"],
+  ["class-instances", "read-attribute"], ["read-attribute", "self-target"], ["self-target", "classes"],
+  ["digit-text", "comprehensions"], ["integer-text", "comprehensions"], ["dict-store", "comprehensions"],
+  ["list-comprehension", "filter-comprehension"], ["filter-comprehension", "comprehensions"],
+  ["split-label", "last-item"], ["last-item", "sorting"]
+]) {
+  const first = courseIds.indexOf("fundamentals-" + before);
+  assert.ok(first >= 0 && first < courseIds.indexOf("fundamentals-" + after), before + " → " + after);
+}
 assert.ok(courseIds.indexOf(3) < courseIds.indexOf("fundamentals-indexing"));
 assert.ok(courseIds.indexOf("api:matplotlib.colors.LogNorm") < courseIds.indexOf("api:matplotlib.colors.LogNorm.autoscale_None"));
 assert.ok(processingIds.indexOf("tutorial-advection-diffusion") < processingIds.indexOf("kinaco-ssh"));
@@ -199,13 +213,14 @@ for (const lesson of [...baseLessons, ...apiLessons]) {
   if (answer && answer !== example) assert.ok(recordedValues(lesson, answer, lesson.training?.checks), lesson.id + " answer");
 }
 const guidedLessons = baseLessons.filter(lesson => lesson.training?.guided);
-assert.equal(guidedLessons.length, 11);
+assert.equal(guidedLessons.length, 39);
 assert.ok(courseIds.slice(0, guidedLessons.length).every(id => guidedLessons.some(lesson => lesson.id === id)));
 for (const lesson of guidedLessons) {
   for (const [slot, expected] of [[8, lesson.training.exampleOutput], [10, lesson.expected]]) {
     const events = Object.values(recordedValues(lesson, lesson.data[slot])).flat();
     const printed = events.filter(([action]) => action === "出力欄に表示される文字").map(([, text]) => text);
-    assert.equal(printed.join("\n"), expected, lesson.id + " displayed output");
+    // Recorded events are grouped by source line, even when a function runs twice.
+    assert.deepEqual(printed.sort(), expected.split("\n").sort(), lesson.id + " displayed values");
   }
 }
 env.typeTrace = [

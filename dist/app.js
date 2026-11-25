@@ -5,24 +5,36 @@ const fundamentalsIds = [
   "references", "conditions", "iteration", "functions", "comprehensions",
   "sorting", "exceptions", "imports", "files", "contexts", "indexing", "project"
 ];
-const foundationData = [...fundamentals, ...objectFoundations.map(lesson => lesson.data)];
+const foundationSteps = [...foundationValueSteps, ...foundationControlSteps, ...foundationCollectionSteps,
+  ...foundationFunctionSteps, ...foundationObjectSteps, ...foundationSelectionSteps];
+const foundationEntries = [...objectFoundations, ...foundationSteps];
+const foundationData = [...fundamentals, ...foundationEntries.map(lesson => lesson.data)];
 const newIds = new Map([
   ...fundamentals.map((data, index) => [data, "fundamentals-" + fundamentalsIds[index]]),
-  ...objectFoundations.map(({data, id}) => [data, id])
+  ...foundationEntries.map(({data, id}) => [data, id])
 ]);
 const guidedPractice = new Map([
   ["execution", "3", "7"],
   ["names", "3", "8"],
   ["objects", "<class 'int'>\n<class 'str'>", "<class 'int'>\n<class 'str'>"],
-  ["numbers", "7.0", "8.0"],
+  ["numbers", "7.0", "2.5\n<class 'float'>"],
   ["strings", "RIVER", "PLUME"],
   ["sequences", "[14, 22]", "[10, 20]"],
-  ["conditions", "浅い\n記録終了", "記録終了"],
+  ["conditions", "基準に到達\n記録終了", "記録終了"],
   ["iteration", "2\n6\n表示終了", "5\n8\n12\n表示終了"],
   ["references", "[2, 5]\n[2, 5, 9]", "[0, 10]\n[0, 10, 20]"],
   ["mapping", "S.020", "V.010\nV.020"],
-  ["functions", "6", "8\n11"]
+  ["functions", "6", "8\n11"],
+  ["function-call", "15\n12", "6\n9\n9"],
+  ["classes", "18\n30", "4\n12"],
+  ["attributes", "記録した値 5\n更新した地点 6\n別の地点 12", "8\n10\n10\n17"],
+  ["methods", "10\n10\n19\n8", "10\n21\n8\n17"],
+  ["comprehensions", "{7: '007', 20: '020'}", "0010\n003"],
+  ["sorting", "['long.S.001', 'QA.2', 'S.10']", "['S.1', 'S.2', 'S.10']"]
 ].map(([id, exampleOutput, expected]) => ["fundamentals-" + id, {guided: true, exampleOutput, expected}]));
+for (const {id, exampleOutput, expected} of foundationSteps) {
+  guidedPractice.set(id, {guided: true, exampleOutput, expected});
+}
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const kinacoEntries = new Map(kinacoChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));

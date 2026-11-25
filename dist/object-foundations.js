@@ -5,7 +5,7 @@ const objectFoundations = [
       "値の型・type()", "数字の12と文字の「12」を見分ける",
       "type() で、この値が数か文字かを確かめます。", "type(調べたい値) の結果を表示する",
       "<p>前のレッスンでは、値に名前を付けてから <code>print()</code> で表示しました。今回は、その値がどんな種類かを調べます。Pythonでは値の種類を<strong>型</strong>と呼びます。<code>12</code> は数の12です。<code>'12'</code> は数字の文字が2個並んだ値です。このような文字の並びを<strong>文字列</strong>と呼びます。コードで文字列を書くときは、半角の <code>'</code> を最初と最後に1個ずつ置きます。</p>",
-      "<p><code>type()</code> の括弧には、種類を知りたい値を1個入れます。見本の <code>number</code> に入っているのは、引用符を付けずに書いた数の <code>12</code> です。<code>number_kind = type(number)</code> で調べた結果を <code>number_kind</code> に入れ、<code>print(number_kind)</code> で表示すると <code>&lt;class 'int'&gt;</code> と出ます。<code>int</code> は整数の型です。同じ操作を <code>label</code> の文字列 <code>'12'</code> に行うと、表示は <code>&lt;class 'str'&gt;</code> です。<code>str</code> は文字列の型です。<code>&lt;class …&gt;</code> は画面に出る型の表示です。</p>",
+      "<p><code>type()</code> の括弧には、種類を知りたい値を1個入れます。見本の <code>number</code> に入っているのは、引用符を付けずに書いた数の <code>12</code> です。<code>number_kind = type(number)</code> で調べた結果を <code>number_kind</code> に入れ、<code>print(number_kind)</code> で表示すると <code>&lt;class 'int'&gt;</code> と出ます。<code>int</code> は整数の型です。同じ操作を <code>label</code> の文字列 <code>'12'</code> に行うと、表示は <code>&lt;class 'str'&gt;</code> です。<code>str</code> は文字列の型です。</p><p><code>print(label)</code> と書くと、文字列の中身の <code>12</code> だけが表示されます。引用符はコードで文字列の範囲を指定する記号なので、外側の引用符は出力には現れません。<code>print(number)</code> も見た目は <code>12</code> です。この違いを確かめるのが <code>type()</code> です。</p>",
       "補助コードには数の7を入れた number と、文字列の '7' を入れた label があります。type() で number の型を調べて number_kind に入れ、label の型を調べて label_kind に入れてください。両方をこの順で別々に表示します。出力は1行目が <class 'int'>、2行目が <class 'str'> です。",
       "例題と同じように、number_kind = type(number) と label_kind = type(label) を書きます。次の2行は print(number_kind) と print(label_kind) です。",
       "number = 12\nlabel = '12'\nnumber_kind = type(number)\nlabel_kind = type(label)\nprint(number_kind)\nprint(label_kind)",
@@ -16,29 +16,29 @@ const objectFoundations = [
   {
     id: "fundamentals-function-call",
     data: [
-      "関数・引数・戻り値", "関数に渡した値と結果を追う",
-      "水深に補正値を足し、結果を受け取って使います。", "入力、既定値、戻り値、表示を区別する",
-      "<p>関数は、名前で呼び出せるひとまとまりの処理です。見本の <code>def add_offset(depth, offset=0):</code> では、水深を受け取る名前を <code>depth</code>、足す補正値を受け取る名前を <code>offset</code> と決めています。<code>offset=0</code> は、この入力を省略したときに0を使うという設定です。</p><p><code>add_offset(12, offset=3)</code> のように呼ぶと、12と3を関数へ渡します。渡す値を引数と呼びます。先頭の12は定義の先頭の <code>depth</code> に入り、<code>offset=3</code> の3は指定した名前の <code>offset</code> に入ります。<code>return depth + offset</code> は、足し算の結果を関数を呼んだ場所へ返します。この値が戻り値です。</p>",
-      "<p>見本の <code>original = add_offset(measured)</code> では、水深12と既定の補正値0から12が返ります。<code>corrected = add_offset(measured, offset=3)</code> には15が入ります。この時点では結果は変数に入っただけです。続く <code>print()</code> が、変数に入った値を出力欄へ表示します。元の <code>measured</code> の12は変わりません。</p><p>呼び出し側の <code>offset=3</code> は今回だけの指定です。次の呼び出しで省略すると、定義で決めた0が使われます。</p>",
-      "観測した水深20に対し、補正なし、補正値2、補正値−4で add_offset() を3回呼びます。戻り値をそれぞれ original、deeper、shallower に受け取ります。3つの戻り値と元の measured を順に表示し、20、22、16、20になることを確認してください。",
-      "補正なしの呼び出しは add_offset(measured) です。水深から4を引くときは引数を offset=-4 とします。",
-      "def add_offset(depth, offset=0):\n    return depth + offset\n\nmeasured = 12\noriginal = add_offset(measured)\ncorrected = add_offset(measured, offset=3)\n\nprint('補正なし', original)\nprint('補正値3', corrected)\nprint('入力した水深', measured)",
-      "def add_offset(depth, offset=0):\n    return depth + offset\n\nmeasured = 20\n\n# 3回呼び出し、戻り値をそれぞれ変数に入れる\n# 3つの戻り値と元の水深を順に表示する",
-      "def add_offset(depth, offset=0):\n    return depth + offset\n\nmeasured = 20\noriginal = add_offset(measured)\ndeeper = add_offset(measured, offset=2)\nshallower = add_offset(measured, offset=-4)\n\nprint(original)\nprint(deeper)\nprint(shallower)\nprint(measured)"
+      "関数の既定値", "引数が省かれたときの値を決める",
+      "呼ぶたびに、指定した値があるかを確認します。", "定義の中に既定値を書き、省略時に使う",
+      "<p><code>def add_offset(depth, offset=0):</code> の <code>offset=0</code> は、呼ぶときに補正値が省かれた場合に0を使うという設定です。この用意された値を<strong>既定値（きていち）</strong>と呼びます。<code>depth</code> には既定値を書いていないので、水深は毎回渡します。</p>",
+      "<p>見本の1回目 <code>add_offset(12, offset=3)</code> では <code>depth=12</code>、<code>offset=3</code> で、<code>12 + 3</code> の結果15が返ります。続く <code>add_offset(12)</code> では補正値が省かれたので、<code>offset=0</code> です。<code>12 + 0</code> の結果12が返ります。1回目に渡した3は、2回目の設定には引き継がれません。</p>",
+      "add_offset の定義を完成させ、補正値の既定値を 2 にしてください。実行末尾のコードは、水深4で補正値を省く、水深4に補正値5を指定する、水深7でまた省く、の順で呼びます。出力は 6、9、9 の3行です。",
+      "def の丸括弧に depth と offset=2 を置きます。呼ぶ側に offset=5 が書いてあるときだけ5を使います。",
+      "def add_offset(depth, offset=0):\n    return depth + offset\n\nchanged = add_offset(12, offset=3)\noriginal = add_offset(12)\nprint(changed)\nprint(original)",
+      "\n\nfirst = add_offset(4)\nsecond = add_offset(4, offset=5)\nthird = add_offset(7)\nprint(first)\nprint(second)\nprint(third)",
+      "def add_offset(depth, offset=2):\n    return depth + offset\n\nfirst = add_offset(4)\nsecond = add_offset(4, offset=5)\nthird = add_offset(7)\nprint(first)\nprint(second)\nprint(third)"
     ]
   },
   {
     id: "fundamentals-classes",
     data: [
-      "クラスとインスタンス", "同じ型から観測地点を作る",
-      "地点名と水深をひとまとまりにし、二つの地点の値を作ります。", "クラスの定義と、クラスに属する値を区別する",
-      "<p>クラスは、同じ種類のオブジェクトがどんな値や処理を持つかを決める定義です。見本では <code>class Station:</code> の次に字下げした行が、観測地点という型の定義です。<code>int</code> や <code>str</code> はPythonに用意されているクラスで、<code>Station</code> は今回自分で作るクラスです。</p><p><code>Station('河口', 18)</code> と呼ぶと、新しい観測地点オブジェクトが作られます。特定のクラスから作ったオブジェクトを、そのクラスのインスタンスと呼びます。<code>station = Station('河口', 18)</code> では、返ったインスタンスを <code>station</code> という名前で使えます。</p>",
-      "<p>インスタンスを作るとき、Pythonは最初の値を設定するために <code>__init__</code> という名前を探します。これはPythonが決めた名前なので、左右の下線を2本ずつ含めて書きます。<code>init</code> という名前で定義した場合は通常のメソッドになり、作った直後の初期化には使われません。<code>self</code> には作られた地点が自動で渡されるので、<code>Station(...)</code> の括弧には地点名と水深を渡します。<code>self.name = name</code> と <code>self.depth = depth</code> は、受け取った値をその地点の <code>name</code> と <code>depth</code> に保存しています。オブジェクトが名前で持つ値を属性と呼び、ここでは <code>station.depth</code> の形で読み取ります。</p><p>見本は二つの地点を作ります。型はどちらも <code>Station</code> で、値は「河口 18」と「湾口 30」です。同じクラスに属する別々のインスタンスなので、それぞれ異なる水深を持てます。</p>",
-      "用意された Station を使い、「防波堤」では水深4、「沿岸」では水深12のオブジェクトを作り、pier と coast に保存します。各地点の名前と水深を1行ずつ表示してください。最後に type(pier) == type(coast) を表示し、同じクラスに属するかを確認します。出力は順に「防波堤 4」「沿岸 12」「True」です。",
-      "新しい値を作るときは Station('防波堤', 4) と書きます。pier.name と pier.depth は括弧を付けずに読み取ります。",
-      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\nstation = Station('河口', 18)\nother = Station('湾口', 30)\n\nprint(station.name, station.depth)\nprint(other.name, other.depth)\nprint(type(station) == type(other))",
-      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\n# 防波堤の pier と沿岸の coast を作る\n# 地点名と水深、二つの型が等しいかを表示する",
-      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\npier = Station('防波堤', 4)\ncoast = Station('沿岸', 12)\n\nprint(pier.name, pier.depth)\nprint(coast.name, coast.depth)\nprint(type(pier) == type(coast))"
+      "クラスで最初の値を設定する", "作った観測地点に初めの水深を記録する",
+      "クラスを呼んで地点を作るたびに、その地点に値を入れます。", "__init__ で作った直後の地点に記録する",
+      "<p>前のレッスンでは <code>self</code> に処理の相手となる地点が入ることを確認しました。<code>Station(18)</code> で新しい地点ができると、Pythonはその地点を <code>self</code>、括弧で渡した <code>18</code> を <code>depth</code> に入れて <code>__init__</code> を呼びます。<code>__init__</code> はPythonが探す決まった名前で、左右に下線を2本ずつ書きます。</p>",
+      "<p><code>self.depth = depth</code> の右の <code>depth</code> は、この1回に受け取った数です。見本の1回目では18を取り出し、左の <code>self.depth</code>、つまり作った地点の水深の項目に入れます。あとで <code>pier.depth</code> を読むと18です。2回目の <code>Station(30)</code> では別の地点の水深に30が入り、<code>pier</code> の水深は18のままです。</p>",
+      "Station を完成させます。用意された def __init__ の内側にある pass は、今は何もしないという仮の目印です。その1行を、水深の引数 depth を新しい地点の depth 属性へ記録する行に置き換えてください。用意した2つの呼び出しで、それぞれ4と12が表示されます。",
+      "def の行よりさらに半角スペース4個分右に書きます。= の右が今回の深さ depth、左が作られる地点の水深 self.depth です。",
+      "class Station:\n    def __init__(self, depth):\n        self.depth = depth\n\npier = Station(18)\ncoast = Station(30)\nprint(pier.depth)\nprint(coast.depth)",
+      "class Station:\n    def __init__(self, depth):\n        pass\n\npier = Station(4)\ncoast = Station(12)\nprint(pier.depth)\nprint(coast.depth)",
+      "class Station:\n    def __init__(self, depth):\n        self.depth = depth\n\npier = Station(4)\ncoast = Station(12)\nprint(pier.depth)\nprint(coast.depth)"
     ]
   },
   {
@@ -48,11 +48,11 @@ const objectFoundations = [
       "ドットの左に置く名前で、読み書きの対象を指定します。", "属性への代入と変数への代入を区別する",
       "<p>属性は、オブジェクトが名前を付けて持つ値です。<code>pier.depth</code> と書くと、ドットの左にある <code>pier</code> が指す地点から、右の <code>depth</code> という属性を取り出せます。水深を読むときは、属性名の後ろに括弧を付けずに書きます。</p><p><code>old_depth = pier.depth</code> は、水深を読み取って、その値を <code>old_depth</code> に記録します。<code>pier.depth = 6</code> は、地点が持つ水深を新しい値に変えます。このStationの <code>depth</code> は書き換え可能です。ほかのクラスには、読み取りだけに使える属性もあります。</p>",
       "<p>見本の最初の地点では水深5を <code>old_depth</code> に記録し、その後に <code>pier.depth</code> を6へ更新します。出力は「記録した値 5」「更新した地点 6」「別の地点 12」です。<code>old_depth</code> は読み取ったときの整数5を覚えています。<code>coast</code> は別に作った地点なので、<code>pier.depth</code> へ代入しても、その水深は変わりません。</p>",
-      "防波堤の水深が8から10へ訂正されたことにします。訂正前の pier.depth を before に記録してから、pier.depth に10を代入してください。before、訂正後の pier.depth、沿岸の coast.depth を順に表示して、8、10、17になることを確認します。",
-      "記録は before = pier.depth、訂正は pier.depth = 10 です。順番を入れ替えると before に訂正後の値が入ります。",
+      "防波堤の水深が8から10へ訂正されたことにします。用意された record と pier は、同じ防波堤の地点を指しています。変更前の pier.depth を before に記録し、record の水深を10に変更してください。before、record.depth、pier.depth、coast.depth を順に表示します。出力は8、10、10、17です。",
+      "最初に before = pier.depth で数を記録します。record.depth = 10 が変更するのは、record と pier が共に指す地点です。沿岸の coast は別に作った地点です。",
       "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\npier = Station('防波堤', 5)\ncoast = Station('沿岸', 12)\nold_depth = pier.depth\npier.depth = 6\n\nprint('記録した値', old_depth)\nprint('更新した地点', pier.depth)\nprint('別の地点', coast.depth)",
-      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\n\n# 現在の水深を記録し、防波堤だけ訂正して3つの値を表示する",
-      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\nbefore = pier.depth\npier.depth = 10\n\nprint(before)\nprint(pier.depth)\nprint(coast.depth)"
+      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\nrecord = pier\n",
+      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\nrecord = pier\nbefore = pier.depth\nrecord.depth = 10\n\nprint(before)\nprint(record.depth)\nprint(pier.depth)\nprint(coast.depth)"
     ]
   },
   {
@@ -62,11 +62,11 @@ const objectFoundations = [
       "ドットの左を変えると、同じ処理が別の地点に対して働きます。", "関数の呼び出しとインスタンスのメソッドを対応付ける",
       "<p>メソッドは、クラスに定義され、そのクラスのオブジェクトなどを対象にして呼び出せる処理です。<code>offset_depth</code> は <code>class Station:</code> の内側で <code>def</code> を使って定義しています。<code>pier.offset_depth(2)</code> と書くと、Pythonがドットの左の <code>pier</code> を <code>self</code> に、括弧の中の2を <code>offset</code> に渡します。</p><p>見本には、クラスの外で定義する関数 <code>add_offset(depth, offset)</code> もあります。<code>add_offset(pier.depth, 2)</code> では、自分で水深と補正値を両方渡します。<code>pier.offset_depth(2)</code> では、メソッドの中の <code>self.depth</code> が <code>pier</code> の水深を読み取るので、呼び出し側は補正値を渡せば計算できます。</p>",
       "<p>見本の水深は、防波堤が8、沿岸が17です。最初の3行の出力は <code>10</code>、<code>10</code>、<code>19</code> です。1行目と2行目は計算の対象が同じ防波堤です。3行目はドットの左が沿岸なので、17に2を足します。どちらの呼び出しでも計算結果を返すだけなので、最後に表示する防波堤の元の水深は8です。</p><p><code>pier.depth</code> は属性から値を読み、<code>pier.offset_depth(2)</code> はメソッドを実行します。メソッドの中で属性に代入すれば、対象の値を変更するメソッドも作れます。</p>",
-      "防波堤の水深8と沿岸の水深17に、両方とも補正値−3を適用します。pier.offset_depth(...) と coast.offset_depth(...) の戻り値を一つずつ表示して、5と14になることを確認してください。その後、両地点の元の depth を1行で表示して「8 17」と確かめます。",
-      "同じ補正値でも、ドットの左の対象によって使用する水深が変わります。補正値には -3 を使います。",
+      "防波堤 pier の水深8には補正値2を、沿岸 coast の水深17には補正値4を渡してください。各地点の offset_depth() が返した補正後の水深を順に表示し、そのあと各地点の元の水深を順に表示します。出力は 10、21、8、17 の4行です。",
+      "防波堤ではドットの左が pier、括弧の中は2です。元の水深を読むときは .depth を使います。",
       "def add_offset(depth, offset):\n    return depth + offset\n\nclass Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\n    def offset_depth(self, offset):\n        return self.depth + offset\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\n\nprint(add_offset(pier.depth, 2))\nprint(pier.offset_depth(2))\nprint(coast.offset_depth(2))\nprint(pier.depth)",
-      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\n    def offset_depth(self, offset):\n        return self.depth + offset\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\n\n# 両地点で補正値 -3 を渡して結果を表示する\n# 両地点の元の水深を1行に表示する",
-      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\n    def offset_depth(self, offset):\n        return self.depth + offset\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\n\nprint(pier.offset_depth(-3))\nprint(coast.offset_depth(-3))\nprint(pier.depth, coast.depth)"
+      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\n    def offset_depth(self, offset):\n        return self.depth + offset\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\n",
+      "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n\n    def offset_depth(self, offset):\n        return self.depth + offset\n\npier = Station('防波堤', 8)\ncoast = Station('沿岸', 17)\n\nprint(pier.offset_depth(2))\nprint(coast.offset_depth(4))\nprint(pier.depth)\nprint(coast.depth)"
     ]
   },
   {
@@ -75,12 +75,12 @@ const objectFoundations = [
       "モジュールとimport", "数学のモジュールから道具を取り出す",
       "mathに入っている関数と値を、ドットの後ろに名前を書いて使います。", "モジュールを読み込み、その中の関数と値を使う",
       "<p>モジュールは、関数、クラス、値などをまとめた単位です。再利用するために配布されたまとまりをライブラリと呼び、複数のモジュールを含むことがあります。<code>math</code> はPythonに含まれている数学用のモジュールです。<code>import math</code> を実行すると、このコードで <code>math</code> が使えるようになります。</p><p><code>math.sqrt(36)</code> はモジュールから <code>sqrt</code> を選び、引数36を渡して関数を呼び出します。<code>sqrt()</code> は、二乗すると入力と同じになる0以上の数を返します。<code>math.pi</code> はモジュールが持っている円周率の値です。<code>pi</code> の後ろは括弧なしで、値を読み取ります。</p>",
-      "<p>見本は最初に <code>math.sqrt(36)</code> で6.0を求め、その後 <code>import math as m</code> で同じモジュールを <code>m</code> という別名でも使えるようにしています。<code>m.sqrt(36)</code> も6.0です。最後の <code>m.pi</code> は3.14159から始まる数を表示します。ドットの左はモジュール名または別名で、右はモジュールが持っている名前です。</p>",
-      "mathをmという別名で使い、49の平方根と、円周率の値を順に表示してください。平方根の出力が7.0になることを確認しましょう。そのあと49を81に変更し、どの行が9.0に変わり、どの行が変わらないか確かめます。",
-      "読み込みは import math as m、平方根は m.sqrt(49)、円周率は m.pi です。",
-      "import math\nimport math as m\n\nprint('math で呼ぶ', math.sqrt(36))\nprint('m で呼ぶ', m.sqrt(36))\nprint('円周率', m.pi)",
-      "import math as m\n\n# 49の平方根を表示する\n# 円周率の値を表示する",
-      "import math as m\n\nprint(m.sqrt(49))\nprint(m.pi)"
+      "<p>見本は <code>import math as m</code> の1回だけです。この行でコードに加わる名前は <code>m</code> です。<code>m.sqrt(36)</code> は36を渡すので6.0が返ります。このコードで <code>math.sqrt(36)</code> と書くと、左の <code>math</code> を読み取れず <code>NameError</code> が出ます。円周率を読み取る <code>m.pi</code> の右には丸括弧を付けません。</p>",
+      "mathを tools という名前で使えるようにしてください。tools から49の平方根を求めて表示し、次に円周率を読み取って表示します。期待する出力は1行目が 7.0、2行目が 3.141592653589793 です。",
+      "import math as tools の後は、関数や値を使うドットの左にも tools と書きます。",
+      "import math as m\n\nprint(m.sqrt(36))\nprint(m.pi)",
+      "size = 49\n",
+      "size = 49\nimport math as tools\n\nprint(tools.sqrt(size))\nprint(tools.pi)"
     ]
   },
   {
