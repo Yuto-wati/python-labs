@@ -90,7 +90,7 @@ const lessons = chapters.flatMap((group, chapter) =>
       files: tutorial?.files ?? [],
       fixture: kinaco?.fixture ?? reference?.fixture ?? (notebookCall?.fixture ? callPracticeFixture : ""),
       reference: reference?.referenceAnchor,
-      expected: guided?.expected ?? reference?.expected ?? tutorial?.expected ?? exerciseOutcomeText(outcome),
+      expected: guided?.expected ?? kinaco?.expected ?? reference?.expected ?? tutorial?.expected ?? exerciseOutcomeText(outcome),
       expectedKind: tutorial?.expectedKind ?? (outcome ? "description" : undefined),
       expectedOutput: tutorial?.expectedOutput ?? outcome?.stdout,
       expectedFigures: outcome?.figures,

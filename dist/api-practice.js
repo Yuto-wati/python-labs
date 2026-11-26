@@ -57,10 +57,12 @@ function getApiLessonPractice(name, kind, guide, note, direct) {
     getExtendedApiPractice(name, kind) ?? getArrayApiPractice(name, kind) ??
     getValueApiPractice(name) ?? existingApiPractice(name, guide, note, direct);
   if (existing?.task) return existing;
-  const added = coverageSysPractices[name] ?? coverageArrayPractices[name] ?? coverageNumpyPractices[name] ??
+  const added = frAnalysisPracticeEntries[name] ?? coverageSysPractices[name] ?? coverageArrayPractices[name] ?? coverageNumpyPractices[name] ??
     coverageStandardPractices[name] ?? coveragePlotPractices[name] ?? coverageObjectPractices[name];
   return added ? {...added, expectedOutput: added.outputSuffix ? undefined : added.expected} : existing;
 }
+
+const frAnalysisPracticeEntries = {...frAnalysisCorePractices, ...frPillowPractices, ...frAnalysisStandardPractices, ...frAnalysisPlotPractices};
 
 function renderApiLessonPractice(panel, lesson) {
   panel.replaceChildren();

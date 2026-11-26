@@ -664,6 +664,41 @@ const prerequisiteIntroductions = {
   "syntax:from-import": "fundamentals-from-import"
 };
 
+const frApiPrerequisiteExplanations = {
+  "library:importlib.resources": ["importlib.resources", "インストールしたパッケージに同梱されたファイルを探す道具です。ここでは files('plume') から設定ファイル fr_defaults.toml を選びます。"],
+  "library:os": ["os", "Pythonを動かす環境の設定などを読む道具です。ここでは os.environ から Fr のフォルダを指定する文字列を読みます。"],
+  "api:unittest.mock.patch.dict": ["patch.dict()", "辞書の内容を with の中だけ変更します。たとえば環境設定に 'PLUME_FR_DIR' を追加し、外に出ると元の内容に戻せます。"],
+  "api:os.environ": ["os.environ", "Pythonの起動環境が持つ設定を、名前と文字列の組で読み書きできる値です。この教材は練習用に指定した名前だけを読みます。"],
+  "method:group": ["group()", "正規表現が見つけた文字のうち、指定した部分を取り出します。r'(\\d+)' の括弧は1番なので、group(1) は見つけた数字部分を文字で返します。"],
+  "library:numpy.typing": ["numpy.typing", "NumPy配列の型を関数の名前の横に書く道具が入っています。from numpy.typing import NDArray と書くと、NDArray を使えます。"],
+  "attribute:__annotations__": ["__annotations__", "関数に添えた型の説明を、名前と型の辞書で読みます。def f(wet: bool) と書くと、f.__annotations__['wet'] は bool です。"],
+  "api:PIL.Image.new": ["Image.new()", "たとえば Image.new('RGB', (3, 2), 'red') は、横3、縦2のすべての画素が赤い画像を作ります。"],
+  "method:new": ["Image.new()", "Pillowの画像を作るとき、最初に色の種類、次に横と縦の画素数の組、次に塗る色を渡します。"],
+  "api:PIL.Image.Image.format": ["format", "Pillowがファイルをどの形式で開いたかを文字列で読みます。PNGファイルを開くと 'PNG' です。"],
+  "attribute:format": ["format", "画像では、開いたファイルの形式を表す属性です。PNGを開いた source.format は 'PNG' です。"],
+  "api:PIL.Image.Image.mode": ["mode", "Pillow画像が1画素をどのように表すかを読みます。'RGBA' は赤・緑・青・透明度を含む4成分です。"],
+  "attribute:mode": ["mode", "画像の mode は1画素の色の持ち方です。'RGB' なら赤・緑・青の3成分です。"],
+  "api:PIL.Image.Image.getpixel": ["getpixel()", "横の位置と縦の位置を組にして渡し、その1点の色を返します。赤いRGB画像の左上を getpixel((0, 0)) で読むと (255, 0, 0) です。"],
+  "method:getpixel": ["getpixel()", "Pillowの画像から画素を1つ読みます。左上は (横0, 縦0) です。返る色はRGBなら赤・緑・青の3つの値です。"],
+  "method:save": ["save()", "Pillow画像の save('sample.png') は画像をPNGファイルに書きます。GIFの場合、append_images で最初の画像の後ろに加えるコマも指定できます。"],
+  "api:matplotlib.colors.to_hex": ["to_hex()", "色を、赤・緑・青の量が2文字ずつ並んだ色番号に変えます。to_hex('lightgray') は '#d3d3d3' です。"],
+  "api:matplotlib.colors.ListedColormap.N": ["N", "ListedColormap が持つ色の個数です。灰色と青のリストを渡したとき、N は2です。"],
+  "attribute:N": ["N", "色の表がいくつの色を持つかを整数で読みます。この例の ListedColormap(['lightgray', 'deepskyblue']).N は2です。"],
+  "library:matplotlib.patches": ["matplotlib.patches", "四角や円などの形を図に足す機能をまとめたモジュールです。Patch で作った色の見本は凡例にも渡せます。"],
+  "method:get_label": ["get_label()", "線や色の見本に付けた名前を読みます。label='水域' を渡して作った見本からは '水域' が返ります。"],
+  "method:get_facecolor": ["get_facecolor()", "形の内側を塗る色を、赤・緑・青・透明度の値で読みます。たとえば不透明な赤は (1.0, 0.0, 0.0, 1.0) です。"],
+  "method:get_linewidth": ["get_linewidth()", "線の太さをポイント単位の数で読みます。linewidth=2 と指定した線なら2.0です。"],
+  "api:matplotlib.axis.YAxis.get_zorder": ["get_zorder()", "縦の軸やその目盛りを重ねて描く順番の番号を読みます。大きい番号のものは手前に来ます。"],
+  "method:get_zorder": ["get_zorder()", "図の中で手前と奥を決める番号を読みます。同じ図では番号が大きいものが手前です。"],
+  "method:bar": ["bar()", "横位置と高さを順に渡して棒を描きます。ax.bar([0, 1], [2, 5]) は横0に高さ2、横1に高さ5の棒を置きます。"],
+  "method:grid": ["grid()", "目盛りに合わせた補助線を表示します。ax.grid(True, axis='y') は縦軸の目盛りから左右に伸びる横線を表示します。"],
+  "attribute:yaxis": ["yaxis", "図の縦軸について目盛りの位置と文字を管理する値です。ax.yaxis からその値を読みます。"],
+  "method:set_axisbelow": ["set_axisbelow()", "棒や線と補助線を重ねる順番を指定します。True なら目盛りと補助線が棒や線の後ろに来ます。"],
+  "api:matplotlib.axis.YAxis.set_major_locator": ["set_major_locator()", "縦軸の主な目盛りをどこに置くか、位置を決める道具を登録します。FixedLocator([1, 4]) を渡せば位置は1と4です。"],
+  "api:matplotlib.axis.YAxis.get_majorticklocs": ["get_majorticklocs()", "現在の縦軸で主な目盛りを置く位置を数の並びとして読みます。1と4を登録したら [1, 4] です。"],
+  "api:matplotlib.axis.YAxis.get_major_formatter": ["get_major_formatter()", "縦軸の目盛りの数値を表示用の文字に変える道具を取り出します。道具に1.5を渡して、そのとき何と表示されるか確かめられます。"]
+};
+
 function lessonPrerequisiteRows(data, lesson) {
   return data.lessons[lesson.id] ?? [];
 }
@@ -737,7 +772,7 @@ function appendApiPreparationLessons(panel, lesson, byName) {
 function prerequisiteExplanation(key, index) {
   if (isNameAttribute(key)) return prerequisiteNameAttribute;
   if (key === "special:__name__") return prerequisiteModuleName;
-  const explicit = coverageStandardPrerequisiteExplanations[key] ?? coverageAnalysisPrerequisiteExplanations[key];
+  const explicit = frApiPrerequisiteExplanations[key] ?? coverageStandardPrerequisiteExplanations[key] ?? coverageAnalysisPrerequisiteExplanations[key];
   if (explicit) return explicit;
   const separator = key.indexOf(":");
   const kind = key.slice(0, separator);
@@ -919,7 +954,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   if (index) activeMemberSearchIndex = index;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=12").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=13").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

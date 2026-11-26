@@ -1,5 +1,5 @@
 const lessonApiKinds = {f: "function", m: "method", c: "class", o: "callable"};
-const lessonApiLabels = {builtins: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", kinaco: "KINACO"};
+const lessonApiLabels = {builtins: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", PIL: "Pillow", kinaco: "KINACO"};
 
 function lessonApiLibrary(name) {
   const root = name.split(".")[0];
@@ -32,9 +32,11 @@ function apiSearchEntry(name, kind, note, japanese = "") {
   const guide = getBeginnerGuide(name);
   const behavior = dictionaryBehaviorGuides[name];
   const reviewed = coverageApiExplanations[name];
+  const sourcePractice = frAnalysisPracticeEntries[name];
   const raw = behavior?.summary ?? guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ??
     beginnerJapanese(japanese || note?.[1], name);
   const words = [reviewed?.purpose, reviewed?.result, ...(reviewed?.inputs?.flat() ?? []),
+    sourcePractice?.purpose, ...(sourcePractice?.inputs?.flat() ?? []),
     ...(guide ? [...guide.inputs.flat(), guide.result, ...guide.variants] : []), ...(behavior?.rules.flat() ?? [])].join(" ");
   const title = name.replace(/^builtins\./, "");
   return searchEntry(title, library, [descriptors[kind], aliases, raw, words].join(" "),
@@ -77,6 +79,10 @@ async function loadLessonIndex() {
     ["matplotlib.backends.backend_agg.FigureCanvasAgg.buffer_rgba", "method"]
   ]) {
     if (!entries.has(name)) entries.set(name, apiSearchEntry(name, kind));
+  }
+  for (const [name, {kind}] of Object.entries(frAnalysisPracticeEntries)) {
+    notes[name] ??= [kind, frAnalysisPracticeEntries[name].purpose];
+    entries.set(name, apiSearchEntry(name, kind, notes[name]));
   }
   let kinaco = [];
   try { kinaco = JSON.parse(localStorage.getItem("python-lab-kinaco-index") ?? "[]"); } catch {}

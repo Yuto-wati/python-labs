@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=10`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=11`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -501,9 +501,9 @@ const dictionaryForms = {
   "builtins.max": ["max(iterable, *, key=None, default=...)", "max(a, b, *more, key=None)"]
 };
 
-function appendApiExampleWalkthrough(panel, guide, preview) {
+function appendApiExampleWalkthrough(panel, guide, preview, fixture) {
   if (!guide?.example) return;
-  appendWalkthrough(panel, "見本を1行ずつ読む（実際の入力と結果）", guide.example, {preview, open: true});
+  appendWalkthrough(panel, "見本を1行ずつ読む（実際の入力と結果）", guide.example, {preview, fixture, open: true});
   if (preview?.cases?.length) {
     panel.append(dictionaryElement("h4", "引数を変えたらどうなるか"),
       dictionaryTable(["書くコード", "結果と理由"], codeRows(preview.cases), "dictionary-cases"));
@@ -700,9 +700,9 @@ function renderApiDictionary(panel, lesson, searchIndex) {
       registration.append(dictionaryCode(source), dictionaryElement("p", result));
       panel.append(registration);
     }
-    appendApiExampleWalkthrough(panel, guide, guide.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined);
+    appendApiExampleWalkthrough(panel, guide, guide.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined, lesson.fixture);
     const solution = lesson.data[10];
-    if (solution && solution !== guide.example) appendWalkthrough(panel, "練習の解答を1行ずつ読む（実際の入力と結果）", solution);
+    if (solution && solution !== guide.example) appendWalkthrough(panel, "練習の解答を1行ずつ読む（実際の入力と結果）", solution, {fixture: lesson.fixture});
   }
   const noDescription = runtimePurpose || commonMemberNotes[name.split(".").at(-1)] ||
     "この項目の具体的な用途は確認できていません。利用できる呼び出し書式と、値を確かめる手順を下に示します。";

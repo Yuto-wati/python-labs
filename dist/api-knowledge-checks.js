@@ -16,6 +16,7 @@ const apiDomainFoundation = {
   numpy: [3, "NumPyの配列を作り、要素と配列の形を読む"],
   matplotlib: [5, "図全体と、その中にデータを描く領域を用意する"],
   imageio: ["reference-10", "画像をフレームの並びとして扱う"],
+  PIL: ["reference-10", "画像をフレームの並びとして扱う"],
   kinaco: ["reference-11", "解析で使う補助モジュールにデータを渡す"]
 };
 

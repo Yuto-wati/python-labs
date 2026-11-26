@@ -6,7 +6,8 @@ const scientificPractice = [6, 7, 8, 9, 10, "fundamentals-indexing", 20, 11, "an
 const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "kinaco-grid", "kinaco-mask",
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream", "kinaco-project-rehearsal"];
-const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "numpy", "matplotlib", "imageio", "kinaco"];
+const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "os", "re", "math", "warnings",
+  "tomllib", "importlib", "numpy", "matplotlib", "imageio", "PIL", "kinaco"];
 const foundationOrder = ["execution", "names", "objects", "numbers", "rebind-name", "add-values",
   "strings", "list-item", "sequences", "compare-values", "conditions", "else-branch", "equal-values", "iteration", "loop-total",
   "append-item", "references", "mapping", "dict-store", "dict-membership", "dict-key-loop", "functions", "return-value", "positional-arguments",

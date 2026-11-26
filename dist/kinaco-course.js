@@ -7,10 +7,10 @@ function kinacoChapter(name) {
 }
 
 function kinacoLesson(chapter, id, title, objective, explanation, reasoning, exercise, hint, {
-  example, starter, solution, checks, fixture = "", project = false
+  example, starter, solution, checks, fixture = "", project = false, expected
 }) {
   chapter.push({
-    id: "kinaco-" + id, fixture, checks, project,
+    id: "kinaco-" + id, fixture, checks, project, expected,
     data: [title, title, "KINACO解析を自分で書く", objective,
       explanation, reasoning, exercise, hint, example, starter, solution]
   });

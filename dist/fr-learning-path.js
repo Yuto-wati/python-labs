@@ -33,7 +33,8 @@ const frLearningPaths = [
       ["contour-crossing", "2点の間で値が32になる位置"],
       ["contour-level", "線を描ける範囲に32が入る条件"],
       ["contour-case-grid", "ケースごとの座標を同じ図に渡す"],
-      ["contour-connected", "欠測の間に実際に線が引けたかを調べる"]
+      ["contour-connected", "欠測の間に実際に線が引けたかを調べる"],
+      ["contour-corner-mask", "欠測を含む四角を塗りつぶしから除く"]
     ]
   },
   {
@@ -69,7 +70,7 @@ const frLearningPaths = [
     ]
   },
   {
-    id: "interface-band", title: "32 psu境界の上下を集計する",
+    id: "interface-band", title: "比較用｜旧方式で層の間の塩分境界を集計する",
     steps: [
       ["band-crossing", "塩分が32をまたぐ場所を判定する"],
       ["band-positions", "水平方向の列を保って境界の行番号を取り出す"],
@@ -78,6 +79,16 @@ const frLearningPaths = [
       ["band-signed-sum", "選んだ値を符号つきで足す"],
       ["band-missing", "選んだ場所に欠測がある列を見分ける"],
       ["band-empty", "境界なしと、足した結果が0の列を区別する"]
+    ]
+  },
+  {
+    id: "interface-nearest", title: "最新版｜32 psuに最も近い水域セルの上下を集計する",
+    steps: [
+      ["nearest-water-range", "有限な水域塩分の範囲に32が入るか確かめる"],
+      ["nearest-salt-distance", "塩分の32との差を絶対値で比べる"],
+      ["nearest-column-cell", "範囲が合う列から、最も近いセルを一つ選ぶ"],
+      ["nearest-flux-height", "層の中間にあるフラックスの位置を高さで選ぶ"],
+      ["nearest-log-limits", "ケース間で同じ対数グラフの目盛りを使う"]
     ]
   }
 ];

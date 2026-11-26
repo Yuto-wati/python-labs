@@ -173,6 +173,11 @@ for (const rows of Object.values(env.prerequisites.lessons)) {
 console.log(env.prerequisites.terms.length + " code concepts and the study sequence passed");
 
 const apiLessons = run("index.entries.map(({name, kind}) => createApiLesson(name, kind))");
+for (const [name, practice] of run("Object.entries(frAnalysisPracticeEntries)")) {
+  const lesson = apiLessons.find(lesson => lesson.apiLesson.name === name);
+  assert.ok(lesson?.apiPractice, name + " has a searchable exercise");
+  assert.equal(lesson.data[10], practice.solution, name + " uses the research exercise");
+}
 let practiceCount = 0;
 for (const lesson of apiLessons) {
   const [, , , goal, , , task, , example, starter, solution] = lesson.data;
