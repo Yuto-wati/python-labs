@@ -8,6 +8,8 @@ print(next(pending))
 print(next(pending, '終了'))`;
 
 const traceTypeGuides = new Map(Object.entries({
+  ...coveragePlotTypeGuides,
+  ...coverageRandomTypeGuides,
   excel: ["列をカンマで区切るCSV設定", "csv.excel() で作る設定には、列を分ける文字や、値を囲う引用符の決まりが入っています。", "import csv\nsettings = csv.excel()\nprint(repr(settings.delimiter))\nprint(next(csv.reader(['A,3'], dialect=settings)))", "区切り文字は ',' です。'A,3' をカンマで分け、文字列のリスト ['A', '3'] が得られます。"],
   excel_tab: ["列をタブで区切るCSV設定", "csv.excel_tab() は、カンマの代わりにタブを列の境目として使う設定です。", "import csv\nsettings = csv.excel_tab()\nprint(repr(settings.delimiter))\nprint(next(csv.reader(['A\\t3'], dialect=settings)))", "区切り文字は '\\t' です。A と 3 の間のタブで行が分かれ、['A', '3'] が得られます。"],
   Zero: ["SymPyで正確に扱う0", "数式を扱うSymPyで値がちょうど0になるときの数です。", "from sympy import Integer\nremaining = Integer(4) - Integer(4)\nprint(remaining)", "同じ整数同士を引くので、結果はちょうど0です。出力欄には 0 と表示されます。"],

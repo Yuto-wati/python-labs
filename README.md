@@ -16,6 +16,8 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 
 `node tests/course-exercises.mjs /path/to/pyodide.mjs all` でアプリのPythonワーカーを使って全演習の解答を実行できます。ブラウザと同じ Pyodide 0.27.7 を使います。明記した出力や図の枚数、判定ケース、総合課題のZIPを確認します。
 
+`node tests/dictionary-lessons.mjs` では、全項目の前提へのリンク、読み方の練習、見本と解答の途中の値を確認します。教材のコードを変更したときは `python tools/build-lesson-prerequisites.py`、`python tools/build-lesson-walkthroughs.py`、`node tools/build-lesson-values.mjs /path/to/pyodide.mjs` で画面が使うデータを更新します。
+
 `dist/kinaco-api.json` は、添付リファレンスの付録から公式API名とリンクを抽出した索引です。更新時は `node tools/build-api-index.mjs <リファレンス.md>` で再生成します。
 
 日本語解説は `dist/kinaco-reference.html` にあります。資料の本文とコード例を更新するときは `node tools/build-kinaco-reference.mjs <リファレンス.md>` を実行します。

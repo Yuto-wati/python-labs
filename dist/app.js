@@ -120,13 +120,14 @@ const requestedLesson = params.get("lesson");
 const api = params.get("api");
 if (requestedLesson === "reference-inspect" && api && api.length <= 160 &&
     /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(api)) state.referenceApi = api;
+else if (requestedLesson === "reference-inspect") delete state.referenceApi;
 const savedApi = typeof state.selected === "string" && state.selected.startsWith("api:") ? state.selected.slice(4) : "";
 const activeApi = requestedLesson === "api-lesson" ? api : requestedLesson === null ? savedApi : "";
 if (validApiLessonName(activeApi)) {
   openApiPosition(activeApi, requestedLesson === "api-lesson" ? params.get("kind") : state.apiLessonKind);
 }
 const requestedId = requestedLesson === "api-lesson" && validApiLessonName(activeApi) ? "api:" + activeApi : requestedLesson;
-const requestedIndex = lessons.findIndex(lesson => lesson.id === requestedId);
+const requestedIndex = lessons.findIndex(lesson => String(lesson.id) === requestedId);
 let selected = requestedIndex >= 0 ? requestedIndex : Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
 const kinacoLessons = lessons.filter(lesson => lesson.training?.checks);
 if (requestedIndex >= 0 && requestedLesson !== "api-lesson") history.replaceState(null, "", location.pathname);
@@ -663,6 +664,7 @@ function select(index, scroll = true) {
   $("starter").hidden = !data[9];
   $("api-example").hidden = !lesson.apiPractice && !(lesson.reference && expected);
   renderApiLessonPractice($("api-worked"), lesson);
+  renderApiKnowledgeCheck($("api-knowledge-check"), lesson);
   renderLessonNotes(lesson);
   $("training-actions").hidden = !lesson.training;
   $("training-toolbar").hidden = !lesson.training;

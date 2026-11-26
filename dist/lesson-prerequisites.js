@@ -562,6 +562,9 @@ const prerequisiteCharArrayMembers = new Set([
 
 function prerequisiteCanonicalName(name) {
   if (name.startsWith("csv.csvreader.dialect.")) return name.replace("csv.csvreader.dialect.", "csv.Dialect.");
+  if (name === "numpy.ndarray.flat.coords") return "numpy.flatiter.coords";
+  const operation = name.match(/^numpy\.(?:add|multiply|sin|modf|divide|matmul)\.(\w+)$/);
+  if (operation) return "numpy.ufunc." + operation[1];
   return prerequisiteApiAliases[name] ?? name;
 }
 
@@ -646,6 +649,20 @@ const expressionRuleTopics = new Set(["syntax:call", "syntax:dot", "syntax:def",
 let prerequisiteRequest;
 let prerequisiteRender = 0;
 const prerequisiteOrigins = new WeakMap();
+const prerequisiteIntroductions = {
+  "api:builtins.print": "fundamentals-execution",
+  "syntax:assign": "fundamentals-names",
+  "syntax:str": "fundamentals-strings",
+  "syntax:float": "fundamentals-numbers",
+  "syntax:list": "fundamentals-list-item",
+  "syntax:dict": "fundamentals-mapping",
+  "syntax:if": "fundamentals-conditions",
+  "syntax:for": "fundamentals-iteration",
+  "syntax:return": "fundamentals-return-value",
+  "syntax:call": "fundamentals-function-call",
+  "syntax:dot": "fundamentals-read-attribute",
+  "syntax:from-import": "fundamentals-from-import"
+};
 
 function lessonPrerequisiteRows(data, lesson) {
   return data.lessons[lesson.id] ?? [];
@@ -668,8 +685,8 @@ function buildPrerequisiteOrigins(data, course) {
   const study = new Map();
   const processing = new Map();
   const register = (origins, lesson) => {
-    const referenced = lessonPrerequisiteRows(data, lesson).map(([term]) => prerequisiteIdentity(data.terms[term]));
-    if (lesson.name) referenced.push(prerequisiteIdentity("api:" + lesson.name));
+    const referenced = lessonPrerequisiteRows(data, lesson).filter(([, spot]) => spot < 10_000)
+      .map(([term]) => prerequisiteIdentity(data.terms[term]));
     for (const key of referenced) {
       if (!origins.has(key)) origins.set(key, lesson.id);
     }
@@ -679,12 +696,49 @@ function buildPrerequisiteOrigins(data, course) {
     if (!lesson.name) register(processing, lesson);
   }
   for (const lesson of course.processing) register(processing, lesson);
-  return {study, processing};
+  const studyPositions = new Map(course.study.map(({id}, position) => [id, position]));
+  const processingPositions = new Map([...course.study.filter(({name}) => !name), ...course.processing]
+    .map(({id}, position) => [id, position]));
+  const byName = new Map(course.study.filter(({name}) => name).map(entry => [entry.name, entry]));
+  return {study, processing, studyPositions, processingPositions, byName};
+}
+
+function previousPrerequisiteLesson(key, id, origins, positions) {
+  const identity = prerequisiteIdentity(key);
+  const first = origins.get(identity);
+  const position = positions.get(id);
+  return [prerequisiteIntroductions[identity], first].find(candidate => positions.get(candidate) < position);
+}
+
+function prerequisiteLessonHref(id, entry) {
+  return entry ? "index.html?" + new URLSearchParams({lesson: "api-lesson", api: entry.name, kind: entry.kind}) :
+    "index.html?lesson=" + encodeURIComponent(id);
+}
+
+function appendApiPreparationLessons(panel, lesson, byName) {
+  if (!lesson.apiLesson) return;
+  const {name, type} = lesson.apiLesson;
+  const links = apiPreparationLessons(name, type, byName);
+  if (!links.length) return;
+  const details = dictionaryDetails("この項目を読む前に知っておくこと");
+  details.open = true;
+  const list = dictionaryElement("ul");
+  for (const [id, label, entry] of links) {
+    const link = dictionaryElement("a", label);
+    link.href = prerequisiteLessonHref(id, entry);
+    const item = dictionaryElement("li");
+    item.append(link);
+    list.append(item);
+  }
+  details.append(list);
+  panel.append(details);
 }
 
 function prerequisiteExplanation(key, index) {
   if (isNameAttribute(key)) return prerequisiteNameAttribute;
   if (key === "special:__name__") return prerequisiteModuleName;
+  const explicit = coverageStandardPrerequisiteExplanations[key] ?? coverageAnalysisPrerequisiteExplanations[key];
+  if (explicit) return explicit;
   const separator = key.indexOf(":");
   const kind = key.slice(0, separator);
   const name = key.slice(separator + 1);
@@ -709,16 +763,17 @@ function prerequisiteExplanation(key, index) {
   const member = canonical.split(".").at(-1);
   const alternate = canonical.replace(/^matplotlib\.(axes\.Axes|figure\.Figure)\./, matched => "matplotlib.pyplot." + matched.split(".").at(-2) + ".");
   const guide = getBeginnerGuide(canonical) ?? getBeginnerGuide(alternate);
+  const reviewed = coverageApiExplanations[canonical];
+  if (reviewed) return [name.replace(/^builtins\./, ""), reviewed.purpose + (reviewed.result ? " " + reviewed.result : "")];
   const notes = index?.notes?.[canonical] ?? index?.notes?.[alternate];
   const local = japaneseLessonNotes[canonical] ?? japaneseLessonNotes[alternate];
   const raw = index?.localized?.[canonical] ?? index?.localized?.[alternate] ??
     dictionarySupplement[canonical]?.[1]?.split("\n\n")[0] ?? notes?.[1];
   const manual = prerequisiteApi[name] ?? prerequisiteApi[canonical];
   const shared = [prerequisiteAttributes[member], prerequisiteMethods[member], prerequisiteSpecial[member]].find(Boolean);
-  const example = !manual && !local?.purpose && !guide?.purpose && (
-    getNumericApiPractice(canonical) ?? getStandardApiPractice(canonical) ?? getArrayApiPractice(canonical) ??
-    getExtendedApiPractice(canonical) ?? getValueApiPractice(canonical)
-  );
+  const kindInIndex = index?.notes?.[canonical]?.[0] ?? index?.notes?.[name]?.[0];
+  const example = !manual && !local?.purpose && !guide?.purpose &&
+    getApiLessonPractice(canonical, kindInIndex, guide, local, undefined);
   const description = manual || local?.purpose || guide?.purpose || example?.purpose || beginnerJapanese(raw, canonical) || shared;
   if (!description) return;
   const detail = !manual && guide?.result && guide.result !== description ? description + " " + guide.result : description;
@@ -827,15 +882,21 @@ function appendPrerequisiteContext(detail, key, spot, lesson, sources) {
   if (open) void fill();
 }
 
-function renderPrerequisiteList(target, rows, lesson, sources) {
+function renderPrerequisiteList(target, rows, lesson, sources, byName) {
   const list = dictionaryElement("dl", undefined, "prerequisite-list");
-  for (const {key, spot, explanation} of rows) {
+  for (const {key, spot, explanation, first} of rows) {
     const [label, meaning, sample, examples] = explanation;
     const term = dictionaryElement("dt");
     term.append(dictionaryElement("code", label),
       dictionaryElement("span", prerequisiteModes[Math.floor(spot / 10_000)] + " " + spot % 10_000 + "行目", "prerequisite-location"));
     const detail = dictionaryElement("dd");
     detail.append(dictionaryElement("p", meaning));
+    if (first !== undefined) {
+      const link = dictionaryElement("a", "前の例題で確かめる");
+      const entry = typeof first === "string" && first.startsWith("api:") ? byName.get(first.slice(4)) : undefined;
+      link.href = prerequisiteLessonHref(first, entry);
+      detail.append(link);
+    }
     if (sample) detail.append(dictionaryCode(sample));
     appendPrerequisiteContext(detail, key, spot, lesson, sources);
     if (examples) {
@@ -858,7 +919,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   if (index) activeMemberSearchIndex = index;
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=11").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=12").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });
@@ -866,20 +927,23 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   Promise.all([prerequisiteRequest, memberData]).then(([data, inventory]) => {
     if (request !== prerequisiteRender) return;
     if (!prerequisiteOrigins.has(course)) prerequisiteOrigins.set(course, buildPrerequisiteOrigins(data, course));
-    const origins = prerequisiteOrigins.get(course)[lesson.processing ? "processing" : "study"];
+    const map = prerequisiteOrigins.get(course);
+    const origins = lesson.processing ? map.processing : map.study;
+    const positions = lesson.processing ? map.processingPositions : map.studyPositions;
     const current = [];
     const previous = [];
     for (const [term, spot] of lessonPrerequisiteRows(data, lesson)) {
       const key = data.terms[term];
       const explanation = prerequisiteExplanation(key, index);
       if (!explanation) continue;
-      const first = origins.get(prerequisiteIdentity(key));
-      (!first || first === lesson.id || key.startsWith("local:") ? current : previous).push({key, spot, explanation});
+      const first = key.startsWith("local:") ? undefined : previousPrerequisiteLesson(key, lesson.id, origins, positions);
+      (first === undefined ? current : previous).push({key, spot, explanation, first});
     }
     panel.replaceChildren();
+    appendApiPreparationLessons(panel, lesson, map.byName);
     if (inventory) {
       const members = dictionaryElement("section", undefined, "member-inventory");
-      renderMemberInventory(members, inventory, inventory.lessons[lesson.id] ?? [], index, lesson.name);
+      renderMemberInventory(members, inventory, inventory.lessons[lesson.id] ?? [], index, lesson.apiLesson?.name ?? lesson.name);
       if (members.children.length) panel.append(members);
     } else {
       panel.append(dictionaryElement("p", "機能の一覧を読み込めませんでした。"));
@@ -895,14 +959,14 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
     }
     const sources = lesson.data.slice(8, 11).map(source => ({source, lines: source?.split("\n") ?? []}));
     if (current.length) {
-      const details = dictionaryDetails("このレッスンで初めて使うもの（" + current.length + "件）");
+      const details = dictionaryDetails("このレッスンで確認するもの（" + current.length + "件）");
       details.open = true;
-      renderPrerequisiteList(details, current, lesson, sources);
+      renderPrerequisiteList(details, current, lesson, sources, map.byName);
       panel.append(details);
     }
     if (previous.length) {
-      const details = dictionaryDetails("前のレッスンで出てきたもの（" + previous.length + "件）");
-      renderPrerequisiteList(details, previous, lesson, sources);
+      const details = dictionaryDetails("前の例題で読み直せるもの（" + previous.length + "件）");
+      renderPrerequisiteList(details, previous, lesson, sources, map.byName);
       panel.append(details);
     }
   }).catch(() => {

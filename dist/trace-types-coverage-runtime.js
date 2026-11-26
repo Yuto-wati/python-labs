@@ -1,0 +1,76 @@
+const coverageRuntimeTypeGuides = {
+  busdaycalendar: ["営業日を決めるカレンダー", "曜日の規則と休日を覚えます。元日を holidays に渡すと、平日でも、その日は営業日から外れます。", "import numpy as np\ncalendar = np.busdaycalendar(holidays=['2025-01-01'])\nprint(np.is_busday('2025-01-01', busdaycal=calendar))", "False"],
+  Arrayterator: ["配列を小分けにして順番に渡す道具", "buf_size=2 で値を2個ずつ取り出せるようにします。5個の配列なら、最後に1個だけが残ります。", "import numpy as np\nblocks = np.lib.Arrayterator(np.array([1, 2, 3, 4, 5]), buf_size=2)\nprint([part.tolist() for part in blocks])", "[[1, 2], [3, 4], [5]]"],
+  NumpyVersion: ["NumPyの版の前後を比べられる値", "版は各区切りを数として比べます。1.10.0 は二つ目の数字が10なので 1.9.0 より新しい版です。", "from numpy.lib import NumpyVersion\nprint(NumpyVersion('1.10.0') > NumpyVersion('1.9.0'))", "True"],
+  DataSource: ["ファイルを開く位置を管理するNumPyの道具", "フォルダを一つ渡すと、そこにある 'reading.txt' を名前で確認できます。", "import numpy as np\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\nwith TemporaryDirectory() as folder:\n    path = Path(folder) / 'reading.txt'\n    path.write_text('10', encoding='utf-8')\n    data = np.lib.npyio.DataSource(folder)\n    print(data.exists(str(path)))", "True"],
+  ZipFile: ["ZIPに複数の名前とデータを入れる道具", "writestr の最初の文字列をZIP内の名前にして、2つ目の文字列を保存します。namelist で名前だけ読めます。", "from io import BytesIO\nfrom zipfile import ZipFile\nwith ZipFile(BytesIO(), 'w') as archive:\n    archive.writestr('reading.txt', '10')\n    print(archive.namelist())", "['reading.txt']"],
+  BufferedWriter: ["ファイルへバイト列を書く道具", "wb で開いた値へ write(b'10') と書くと、数字に見える2バイトを送り、受け付けたバイト数2を返します。", "from tempfile import TemporaryDirectory\nfrom pathlib import Path\nwith TemporaryDirectory() as folder:\n    with open(Path(folder) / 'reading.bin', 'wb') as file:\n        print(file.write(b'10'))", "2"],
+  KeysView: ["名前と値の対応表から、名前だけを順に読む値", ".npz で作った値の keys() は、配列に付けた名前を順に取り出せます。この例では対応表から KeysView を作り、名前 x と z を取り出します。", "from collections.abc import KeysView\nprint(list(KeysView({'x': 10, 'z': 20})))", "['x', 'z']"],
+  ItemsView: ["対応表から名前と値を組にして順に読む値", "items() で得た値を取り出すと、名前 x と数10をひと組として受け取れます。", "from collections.abc import ItemsView\nprint(list(ItemsView({'x': 10, 'z': 20})))", "[('x', 10), ('z', 20)]"],
+  ValuesView: ["対応表の値だけを順に読む値", "values() で得た値からは、対応表に入れた10と20を順に読めます。", "from collections.abc import ValuesView\nprint(list(ValuesView({'x': 10, 'z': 20})))", "[10, 20]"],
+  StringDType: ["要素ごとに長さが違う文字列を入れるための設定", "np.dtypes.StringDType() を dtype に渡すと、'海' と3文字の '北の湾' を同じ配列に入れられます。", "import numpy as np\nwords = np.array(['海', '北の湾'], dtype=np.dtypes.StringDType())\nprint(words.tolist())", "['海', '北の湾']"],
+  async_generator_asend: ["非同期ジェネレーターから、次の一つを待つための値", "待つ値を作る場面では、まだ出力は出ません。await すると最初の yield に進み、7が得られます。", "import asyncio\nasync def readings():\n    yield 7\nasync def first():\n    return await readings().__anext__()\nprint(asyncio.run(first()))", "7"],
+  anext_awaitable: ["値を待ち、終わっていたら指定した値を渡す道具", "anext の2番目に '終了' を渡すと、値が残っていないとき await した結果が '終了' になります。", "import asyncio\nasync def readings():\n    for value in []:\n        yield value\nasync def first():\n    return await anext(readings(), '終了')\nprint(asyncio.run(first()))", "終了"],
+  Signature: ["関数の入力欄を名前と順番で調べる値", "signature(sorted) は並べ替えを実行せず、並べ替えの関数が受け取る名前を調べます。", "from inspect import signature\nprint(list(signature(sorted).parameters))", "['iterable', 'key', 'reverse']"],
+  Parameter: ["関数の入力欄1つの情報", "各入力欄には名前があり、値を省略できる場合は既定値もあります。sorted の reverse は省略すると False です。", "from inspect import signature\nprint(signature(sorted).parameters['reverse'].default)", "False"],
+  WarningMessage: ["警告1件の種類と文を保持する値", "警告『浅すぎます』を記録し、message から文を読みます。", "import warnings\nwith warnings.catch_warnings(record=True) as received:\n    warnings.simplefilter('always')\n    warnings.warn('浅すぎます')\nprint(str(received[0].message))", "浅すぎます"],
+  catch_warnings: ["警告の扱いを一時的に変える道具", "with の中で警告を書き出さず記録します。ブロックを出ると、警告の設定が元に戻ります。", "import warnings\nwith warnings.catch_warnings(record=True) as logs:\n    warnings.simplefilter('always')\n    warnings.warn('測定値を確認')\nprint(len(logs))", "1"],
+  redirect_stdout: ["print が書き込む先を一時的に変える道具", "StringIOへ向けると print('海') の文字がメモリーに入り、後で getvalue() で読めます。", "import contextlib, io\nbuffer = io.StringIO()\nwith contextlib.redirect_stdout(buffer):\n    print('海')\nprint(repr(buffer.getvalue()))", "'海\\n'"],
+  GenericAlias: ["入れ物に入れる値の型を添えた表記", "list[int] は「要素を整数と想定するリスト」と示す表記です。__origin__に大元のlist、__args__に中身のintがあります。", "hint = list[int]\nprint(hint.__origin__.__name__, hint.__args__[0].__name__)", "list int"],
+  NotImplementedType: ["この型の組み合わせでは操作できないことを示す値", "int.__add__(3, '4') は3と文字列 '4' の足し算を整数側で扱えないので、特別な値 NotImplemented を返します。", "print(int.__add__(3, '4') is NotImplemented)", "True"],
+  dict_keyiterator: ["辞書のキーだけを順に取り出す値", "iter に辞書を渡すとキーの順番を覚えた値が得られます。next を1回呼ぶと、最初に登録した 'x' が出ます。", "cursor = iter({'x': 10, 'y': 20})\nprint(next(cursor))", "x"],
+  ProxyType: ["他の値へ読み取りを取り次ぐ代理", "weakref.proxy で、元の値を所有せずアクセスできます。元の値が使える間、proxy.depth はその値の depth を読みます。", "import weakref\nclass Point:\n    depth = 10\npoint = Point()\nproxy = weakref.proxy(point)\nprint(proxy.depth)", "10"],
+  _patch: ["テスト中だけ属性を置き換える道具", "with の内側では depth を7に置き換え、外に出ると元の3に戻します。", "from types import SimpleNamespace\nfrom unittest.mock import patch\npoint = SimpleNamespace(depth=3)\nwith patch.object(point, 'depth', 7):\n    print(point.depth)\nprint(point.depth)", "7\n3"],
+  frame: ["実行中の関数や行の情報", "関数 inside の中で sys._getframe() を呼ぶと、その関数の実行場所を調べられます。", "import sys\ndef inside():\n    return sys._getframe().f_code.co_name\nprint(inside())", "inside"],
+  hash_info: ["ハッシュ値を作る規則のまとまり", "ハッシュ値は辞書などが値を探すための整数です。このブラウザでは width が32なので、その整数を32ビットで持ちます。", "import sys\nprint(sys.hash_info.width)", "32"],
+  int_info: ["整数の内部の持ち方を示す情報", "Pythonは一度に持ち切れない大きな整数を小分けにします。bits_per_digit で一部分が表すビット数が分かります。", "import sys\nprint(sys.int_info.bits_per_digit)", "30"],
+  thread_info: ["処理を並行に進める仕組みの情報", "このPythonが使うスレッドの仕組みは、thread_info.name に文字列で入っています。", "import sys\nprint(isinstance(sys.thread_info.name, str))", "True"],
+  _emscripten_info: ["ブラウザ向けPythonの変換に使った道具の情報", "emscripten_version には版を表す数字が3つ並びます。len でその個数を確認できます。", "import sys\nprint(len(sys._emscripten_info.emscripten_version))", "3"],
+  asyncgen_hooks: ["非同期ジェネレーターが始まるときと片付くときの処理の組", "firstiter は最初に値を取り出すときの処理です。登録を外すと、情報を読み直したときにその欄は None になります。", "import sys\noriginal = sys.get_asyncgen_hooks()\ntry:\n    sys.set_asyncgen_hooks(firstiter=None)\n    print(sys.get_asyncgen_hooks().firstiter is None)\nfinally:\n    sys.set_asyncgen_hooks(*original)", "True"],
+  zipimporter: ["ZIPの中からPythonファイルを探して読む道具", "find_spec('sample') で、圧縮ファイル内にある sample.py の読み込み情報を取得できます。", "from tempfile import TemporaryDirectory\nfrom pathlib import Path\nfrom zipfile import ZipFile\nfrom zipimport import zipimporter\nwith TemporaryDirectory() as folder:\n    path = str(Path(folder) / 'data.zip')\n    with ZipFile(path, 'w') as archive:\n        archive.writestr('sample.py', 'depth = 10')\n    print(zipimporter(path).find_spec('sample').name)", "sample"],
+  FileFinder: ["フォルダ1個からPythonファイルを探す道具", "find_spec('reading') は指定したフォルダにある reading.py を探し、読み込み情報を返します。", "from importlib.machinery import FileFinder, SourceFileLoader\nfrom tempfile import TemporaryDirectory\nfrom pathlib import Path\nwith TemporaryDirectory() as folder:\n    (Path(folder) / 'reading.py').write_text('depth = 10', encoding='utf-8')\n    finder = FileFinder(folder, (SourceFileLoader, ['.py']))\n    print(finder.find_spec('reading').name)", "reading"],
+  JsFinder: ["PyodideでJavaScriptの名前を読み込み先として探す道具", "sys.meta_path は import が尋ねる検索先の並びです。このアプリにはJavaScriptとPythonをつなぐ検索先が登録されています。", "import sys\nprint(any(type(finder).__name__ == 'JsFinder' for finder in sys.meta_path))", "True"],
+  _SixMetaPathImporter: ["six の移動済みモジュール名を見つける検索担当", "six.moves はPython 2と3で違っていた名前をそろえるために、sixが提供する名前です。", "from six.moves import range\nprint(list(range(3)))", "[0, 1, 2]"],
+  mmap: ["ファイルの内容をメモリーのように読める値", "memmapが持つ base は実データをつなぐ道具です。長さ2で uint8 の配列なら、最初の2バイトに触れられます。", "import numpy as np\nfrom tempfile import TemporaryDirectory\nfrom pathlib import Path\nwith TemporaryDirectory() as folder:\n    data = np.memmap(Path(folder) / 'items.bin', dtype='uint8', mode='w+', shape=(2,))\n    data[:] = [4, 9]\n    print(data.base[0], data.base[1])", "4 9"],
+  PyCapsule: ["Pythonと外部のライブラリが内部情報を受け渡す包み", "NumPy配列で __dlpack__() を呼ぶとDLPack形式で渡すための包みができます。通常は配列の値を print や添字で読みます。", "import numpy as np\nprint(type(np.array([1, 2]).__dlpack__()).__name__)", "PyCapsule"],
+  _ctypes: ["NumPy配列をC言語側へ渡すための情報", "a.ctypes.shape は配列の各方向の長さをC言語に向いた形で保ちます。tupleにするとPythonで長さが読めます。", "import numpy as np\nprint(tuple(np.zeros((2, 3)).ctypes.shape))", "(2, 3)"],
+  c_long_Array_1: ["C言語用の整数が1個並んだ配列", "元のNumPy配列が横に4個の要素を持つ一次元なら、ctypes.shape は長さ4だけを持ちます。", "import numpy as np\nprint(tuple(np.zeros(4).ctypes.shape))", "(4,)"],
+  c_long_Array_2: ["C言語用の整数が2個並んだ配列", "NumPy配列が2行3列なら、ctypes.shape の2個の値は行数2と列数3です。", "import numpy as np\nprint(tuple(np.zeros((2, 3)).ctypes.shape))", "(2, 3)"],
+  _DTypeMeta: ["NumPyの保存形式の型をまとめる仕組み", "np.dtype('int32') を作ると、各整数を4バイトで保存する設定が得られます。数値を計算する配列とは別の値です。", "import numpy as np\nprint(np.dtype('int32').itemsize)", "4"],
+  clongdouble: ["実部と虚部を長い小数型で保存した複素数", "3+2j の実部は3、虚部は2です。使える精度は実行環境で変わります。", "import numpy as np\nz = np.clongdouble(3 + 2j)\nprint(float(z.real), float(z.imag))", "3.0 2.0"],
+  longdouble: ["環境で選ばれた長い小数型の数", "np.longdouble('2.5') に2を掛けると5になります。この型がfloatより多くの桁を扱えるかは環境によります。", "import numpy as np\nprint(float(np.longdouble('2.5') * 2))", "5.0"],
+  lock: ["処理が一度に一か所だけ入れるための鍵", "with の中で鍵を確保すると locked() が True になります。外では鍵が解放され False になります。", "from threading import Lock\nkey = Lock()\nwith key:\n    print(key.locked())\nprint(key.locked())", "True\nFalse"],
+  _ArrayFunctionDispatcher: ["入力する配列の種類に応じて処理を選ぶNumPyの関数", "たとえば np.triu は普通のNumPy配列を渡すと、対角線より左下の数を0にします。", "import numpy as np\nprint(np.triu(np.array([[1, 2], [3, 4]])).tolist())", "[[1, 2], [0, 4]]"],
+  mr_class: ["欠測を保ったまま値を行方向に連結する道具", "np.ma.mr_ の角括弧に欠測を含む配列を渡すと、欠測だった位置を True として保ちます。", "import numpy as np\na = np.ma.array([1, 2], mask=[False, True])\nprint(np.ma.mr_[a, [3]].mask.tolist())", "[False, True, False]"],
+  CClass: ["1列ずつ横に並べるNumPyの道具", "np.c_ の角括弧に2個のリストを渡すと、それぞれが列になります。", "import numpy as np\nprint(np.c_[[1, 2], [4, 5]].tolist())", "[[1, 4], [2, 5]]"],
+  Reader: ["画像や動画を順に読むImageIOの道具", "get_reader で開いた画像から get_data(0) で最初の画像を取り出せます。", "from tempfile import TemporaryDirectory\nfrom pathlib import Path\nimport imageio.v2 as iio\nimport numpy as np\nwith TemporaryDirectory() as folder:\n    path = Path(folder) / 'point.png'\n    iio.imwrite(path, np.array([[10, 20]], dtype='uint8'))\n    with iio.get_reader(path) as reader:\n        print(reader.get_data(0).tolist())", "[[10, 20]]"],
+  Writer: ["画像や動画を書き込むImageIOの道具", "get_writer で作り、append_data で画像を一枚追加します。with の外では保存処理が終わっています。", "from tempfile import TemporaryDirectory\nfrom pathlib import Path\nimport imageio.v2 as iio\nimport numpy as np\nwith TemporaryDirectory() as folder:\n    path = Path(folder) / 'point.png'\n    with iio.get_writer(path) as writer:\n        writer.append_data(np.array([[10, 20]], dtype='uint8'))\n    print(iio.imread(path).tolist())", "[[10, 20]]"],
+  coroutine: ["async def で作った関数が返す実行待ちの値", "async def で定義した measure() を呼ぶと、その処理を実行できる値が得られます。asyncio.run に渡すと、最後に返す値が得られます。", "import asyncio\nasync def measure():\n    return 5\nprint(asyncio.run(measure()))", "5"],
+  async_generator: ["次の値が準備できるまで待ちながら順に取り出す値", "async def の内側で yield を使うと、呼び出した結果が非同期ジェネレーターになります。anext で次の値が準備できるまで await します。", "import asyncio\nasync def readings():\n    yield 7\nasync def first():\n    return await anext(readings())\nprint(asyncio.run(first()))", "7"]
+};
+
+for (const [name, code, label, bytes] of [
+  ["Complex128DType", "complex128", "実部と虚部に8バイトずつ使う複素数", 16],
+  ["Complex64DType", "complex64", "実部と虚部に4バイトずつ使う複素数", 8],
+  ["Float16DType", "float16", "2バイトで表す小数", 2],
+  ["IntDType", "intc", "C言語と同じ標準幅で表す整数", 4],
+  ["Int64DType", "int64", "正負の整数", 8],
+  ["UInt16DType", "uint16", "0以上の整数", 2],
+  ["UInt32DType", "uint32", "0以上の整数", 4],
+  ["UInt64DType", "uint64", "0以上の整数", 8],
+  ["UIntDType", "uint", "このブラウザの標準幅で表す0以上の整数", 4],
+  ["BoolDType", "bool", "True または False", 1],
+  ["BytesDType", "S3", "最大3バイトのバイト列", 3],
+  ["StrDType", "U4", "最大4文字のUnicode文字列", 16],
+  ["DateTime64DType", "datetime64[D]", "日を単位にした日付", 8],
+  ["TimeDelta64DType", "timedelta64[D]", "日を単位にした時間差", 8]
+]) {
+  coverageRuntimeTypeGuides[name] = [label + "を配列に入れる設定",
+    "np.dtype の括弧に '" + code + "' を渡します。この設定で要素1個を保存するためのバイト数は " + bytes + " です。",
+    "import numpy as np\nprint(np.dtype('" + code + "').itemsize)", String(bytes)];
+}
+
+coverageRuntimeTypeGuides.LongDoubleDType = ["長い小数型を配列に入れる設定", "dtype に longdouble を渡すと、この環境で長い小数用に選ばれた形式を使います。", "import numpy as np\na = np.array([2.5], dtype=np.longdouble)\nprint(float(a[0]))", "2.5"];
+coverageRuntimeTypeGuides.CLongDoubleDType = ["長い複素数型を配列に入れる設定", "複素数の実部と虚部をそれぞれ長い小数型で保持します。実部は .real、虚部は .imag で読めます。", "import numpy as np\na = np.array([2 + 3j], dtype=np.clongdouble)\nprint(float(a[0].real), float(a[0].imag))", "2.0 3.0"];
+
+for (const [type, guide] of Object.entries(coverageRuntimeTypeGuides)) traceTypeGuides.set(type, guide);

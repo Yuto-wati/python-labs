@@ -165,12 +165,15 @@ function createApiLesson(name, kind) {
   const direct = findApiCallExercise(name);
   const sample = getApiLessonPractice(name, kind, guide, note, direct);
   const practice = sample?.task ? sample : undefined;
-  const purpose = sample?.purpose || guide?.purpose || note?.purpose;
+  const purpose = coverageApiExplanations[name]?.purpose || sample?.purpose || guide?.purpose || note?.purpose;
   return {
     id: "api:" + name,
     apiLesson: {name, type: kind},
     apiPractice: practice,
     apiExample: practice ? undefined : sample,
+    knowledgeCheck: practice ? undefined : apiKnowledgeCheck(name, kind),
+    expectedOutput: practice?.expectedOutput,
+    outputSuffix: practice?.outputSuffix,
     fixture: sample?.fixture || "",
     data: [
       name, name, type, sample?.goal || purpose || name + " の目的と書き方を理解する",
@@ -182,12 +185,23 @@ function createApiLesson(name, kind) {
   };
 }
 
+const inspectionExample = `from inspect import signature
+
+details = signature(sorted)
+print(list(details.parameters))`;
+const inspectionStarter = `import json
+from inspect import signature
+
+details = ...  # json.dump の書式を調べる
+print(list(details.parameters)[:3])`;
 const inspectionData = [
   "APIを実行環境で調べる", "APIを実行環境で調べる", "Python APIリファレンス",
   "手元で使えるシグネチャや説明を確認する",
-  "辞書から選んだ項目を、ブラウザのPythonで調べます。",
-  "ライブラリの版によって、利用できる項目や引数が異なります。実行結果で、このブラウザにその名前があるかを確かめます。",
-  "", "", apiInspectionSource("pathlib.Path"), "", ""
+  "signature に sorted という関数を渡すと、sorted がどの名前で入力を受け取るかを表す値が返ります。details.parameters から入力の名前を読み、list で順番に並べると ['iterable', 'key', 'reverse'] と表示されます。",
+  "`sorted` の後ろに丸括弧を付けずに渡すので、ここでは並べ替えは起きません。辞書から特定の項目を開くと、その項目が実行環境にあるかも調べられます。",
+  "…を置き換え、json.dump に渡せる最初の3つの引数の名前を表示してください。json.dump は値をJSONとしてファイルに書き込む関数です。ここでは入力欄の名前だけを調べます。",
+  "signature の丸括弧に json.dump を、その後ろに丸括弧を足さずに渡します。[:3] が名前のリストから先頭3つを取り出します。",
+  inspectionExample, inspectionStarter, inspectionStarter.replace("...  # json.dump の書式を調べる", "signature(json.dump)")
 ];
 
 const referencePractices = {...referencePracticeBasics, ...referencePracticeFiles, ...referencePracticeAnalysis};
@@ -208,4 +222,5 @@ const referenceEntries = referenceChapters.map((heading, id) => {
     ]
   };
 });
-referenceEntries.push({id: "reference-inspect", fixture: "", referenceAnchor: "appendix", data: inspectionData});
+referenceEntries.push({id: "reference-inspect", fixture: "", referenceAnchor: "appendix", data: inspectionData,
+  expected: "['obj', 'fp', 'skipkeys']"});

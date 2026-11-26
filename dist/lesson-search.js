@@ -31,9 +31,11 @@ function apiSearchEntry(name, kind, note, japanese = "") {
   const library = lessonApiLibrary(name);
   const guide = getBeginnerGuide(name);
   const behavior = dictionaryBehaviorGuides[name];
+  const reviewed = coverageApiExplanations[name];
   const raw = behavior?.summary ?? guide?.purpose ?? dictionarySupplement[name]?.[1] ?? japaneseLessonNotes[name]?.purpose ??
     beginnerJapanese(japanese || note?.[1], name);
-  const words = [...(guide ? [...guide.inputs.flat(), guide.result, ...guide.variants] : []), ...(behavior?.rules.flat() ?? [])].join(" ");
+  const words = [reviewed?.purpose, reviewed?.result, ...(reviewed?.inputs?.flat() ?? []),
+    ...(guide ? [...guide.inputs.flat(), guide.result, ...guide.variants] : []), ...(behavior?.rules.flat() ?? [])].join(" ");
   const title = name.replace(/^builtins\./, "");
   return searchEntry(title, library, [descriptors[kind], aliases, raw, words].join(" "),
     {name, kind, library, documented: true, id: "api:" + name});

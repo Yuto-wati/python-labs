@@ -19,6 +19,7 @@ class Element {
   append(...items) { this.children.push(...items); }
   prepend(...items) { this.children.unshift(...items); }
   replaceChildren(...items) { this.children = items; }
+  setAttribute(name, value) { this[name] = value; }
   addEventListener(event, callback) { this.events[event] = callback; }
   removeEventListener(event, callback) { if (this.events[event] === callback) delete this.events[event]; }
 
@@ -91,7 +92,8 @@ for (const lesson of referenceExercises) {
   assert.ok(task && hint && starter && solution && lesson.expected, lesson.id);
   assert.equal(new Set([example, starter, solution]).size, 3, lesson.id);
 }
-assert.deepEqual(Array.from(baseLessons.find(lesson => lesson.id === "reference-inspect").data.slice(6, 8)), ["", ""]);
+const inspectLesson = baseLessons.find(lesson => lesson.id === "reference-inspect");
+assert.ok(inspectLesson.data.slice(6).every(Boolean) && inspectLesson.expected);
 for (const lesson of baseLessons) {
   env.lesson = lesson;
   env.panel = new Element("section");
@@ -176,9 +178,26 @@ for (const lesson of apiLessons) {
   const [, , , goal, , , task, , example, starter, solution] = lesson.data;
   assert.match(goal, /[ぁ-んァ-ヶ一-龠]/u, lesson.id);
   assert.doesNotMatch([example, starter, solution].join("\n"), /import inspect|inspect\.signature/, lesson.id);
+  env.lesson = lesson;
+  const links = run("apiPreparationLessons(lesson.apiLesson.name, lesson.apiLesson.type, origins.byName)");
+  assert.ok(links.length, lesson.id);
+  for (const [destination] of links) {
+    assert.ok(courseIds.indexOf(destination) >= 0 && courseIds.indexOf(destination) < courseIds.indexOf(lesson.id), lesson.id + " → " + destination);
+  }
   if (!lesson.apiPractice) {
     assert.equal(example, lesson.apiExample?.example ?? "", lesson.id);
     assert.ok(!task && !starter && !solution, lesson.id);
+    const check = lesson.knowledgeCheck;
+    assert.ok(check?.answer && check.binding && check.feedback && check.prompt, lesson.id);
+    assert.equal(new Set([check.answer, ...check.alternatives]).size, 3, lesson.id);
+    env.panel = new Element("section");
+    run("renderApiKnowledgeCheck(panel, lesson)");
+    const choices = env.panel.children.find(element => element.className === "knowledge-choices");
+    assert.equal(choices?.children.length, 3, lesson.id);
+    choices.children.find(choice => choice.textContent !== check.answer).events.click();
+    assert.match(env.panel.children.at(-1).textContent, /^正解は「/);
+    choices.children.find(choice => choice.textContent === check.answer).events.click();
+    assert.match(env.panel.children.at(-1).textContent, /^正解です。/);
     continue;
   }
   practiceCount++;
@@ -192,13 +211,13 @@ assert.match(arccosh.data[8], /np\.arccosh\(values\)/);
 assert.match(arccosh.data[9], /\[1\.0, 3\.0\]/);
 assert.match(arccosh.apiPractice.output, /1\.316958/);
 assert.match(arccosh.apiPractice.expected, /1\.762747/);
-assert.ok(practiceCount > 1400);
+assert.ok(practiceCount > 2150);
 const starterFor = name => apiLessons.find(lesson => lesson.id === "api:" + name).data[9];
 assert.match(starterFor("numpy.argmin"), /print\(np\.argmax\(a, axis=1\)\)\nprint\(\.\.\.\)/);
 assert.match(starterFor("builtins.any"), /^print\(all\(\[True, False\]\), \.\.\.\)/);
 assert.match(starterFor("numpy.ndarray.__iadd__"), /\n\.\.\.  # ここに処理を書く\nprint\(values\)/);
 assert.match(starterFor("numpy.polynomial.chebyshev.Chebyshev.__call__"), /series = Series\(coefficients\)\nresult = \.\.\./);
-console.log(practiceCount + " concrete API practices passed");
+console.log(practiceCount + " concrete API exercises and " + (apiLessons.length - practiceCount) + " API reading exercises passed");
 
 const traceKeys = new Set();
 function recordedValues(lesson, source, checks) {

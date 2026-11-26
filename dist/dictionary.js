@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=9`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=10`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -603,7 +603,7 @@ function appendApiDocs(panel, note, guide, record) {
   if (!note.behavior) {
     const ruleRows = [
       ...(guide?.variants ?? []).map(value => ["入力・指定で変わる点", value]),
-      ...overview.map(value => beginnerJapanese(value, note.name)).filter(value => value && value !== guide?.purpose)
+      ...(note.reviewed ? overview.slice(1) : overview).map(value => beginnerJapanese(value, note.name)).filter(value => value && value !== guide?.purpose)
         .map(value => ["処理の仕組み", value]),
       ...context.map(value => beginnerJapanese(value, note.name)).filter(Boolean)
         .map(value => ["実行条件・補足", value])
@@ -660,14 +660,15 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   const {name, type} = lesson.apiLesson;
   const runtime = searchIndex?.notes[name] ?? supplementalLessonNotes[name];
   const authored = japaneseLessonNotes[name];
-  const authoredGuide = getBeginnerGuide(name);
+  const reviewed = coverageApiExplanations[name];
+  const authoredGuide = reviewed ? {...getBeginnerGuide(name), ...reviewed} : getBeginnerGuide(name);
   const behavior = dictionaryBehaviorGuides[name];
   const sample = lesson.apiPractice ?? lesson.apiExample;
   const guide = sample ? {
     ...authoredGuide,
-    purpose: sample.purpose || authoredGuide?.purpose,
-    inputs: sample.inputs ?? authoredGuide?.inputs,
-    result: sample.result || authoredGuide?.result,
+    purpose: reviewed?.purpose || sample.purpose || authoredGuide?.purpose,
+    inputs: reviewed?.inputs ?? sample.inputs ?? authoredGuide?.inputs,
+    result: reviewed?.result || sample.result || authoredGuide?.result,
     example: sample.example
   } : authoredGuide && {...authoredGuide, example: undefined};
   const title = dictionaryElement("h3", "使い方");
@@ -678,7 +679,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   const domain = beginnerDomain(name);
   const fallback = dictionaryElement("p", authoredPurpose ?? "日本語の説明を読み込み中です。");
   panel.append(title, dictionaryTable(["項目", "説明"], [
-    ["何をするか", fallback], ["書く前の準備", apiPreparation(name, category, searchIndex?.notes)]
+    ["何をするか", fallback], ["書く前の準備", reviewed?.setup || apiPreparation(name, category, searchIndex?.notes)]
   ]));
   if (domain) {
     const background = dictionaryDetails("はじめて使うときに知っておくこと");
@@ -688,7 +689,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   if (behavior) appendBehaviorGuide(panel, behavior);
   const details = dictionaryElement("div");
   panel.append(details);
-  const note = {name, runtime, authored, category, behavior, notes: searchIndex?.notes};
+  const note = {name, runtime, authored, category, behavior, reviewed, notes: searchIndex?.notes};
   appendApiDocs(details, note, guide, dictionarySupplement[name]);
   if (sample) {
     if (name === "contextlib.ExitStack" || name === "contextlib.ExitStack.callback") {

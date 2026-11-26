@@ -53,9 +53,13 @@ function existingApiPractice(name, guide, note, direct) {
 }
 
 function getApiLessonPractice(name, kind, guide, note, direct) {
-  return getNumericApiPractice(name, kind) ?? getStandardApiPractice(name, kind) ??
+  const existing = getNumericApiPractice(name, kind) ?? getStandardApiPractice(name, kind) ??
     getExtendedApiPractice(name, kind) ?? getArrayApiPractice(name, kind) ??
     getValueApiPractice(name) ?? existingApiPractice(name, guide, note, direct);
+  if (existing?.task) return existing;
+  const added = coverageSysPractices[name] ?? coverageArrayPractices[name] ?? coverageNumpyPractices[name] ??
+    coverageStandardPractices[name] ?? coveragePlotPractices[name] ?? coverageObjectPractices[name];
+  return added ? {...added, expectedOutput: added.outputSuffix ? undefined : added.expected} : existing;
 }
 
 function renderApiLessonPractice(panel, lesson) {
@@ -64,7 +68,7 @@ function renderApiLessonPractice(panel, lesson) {
   if (panel.hidden) return;
   const sample = lesson.apiPractice ?? lesson.apiExample;
   if (!sample) {
-    panel.append(dictionaryElement("p", "この項目は下の「使い方」で、目的、入力、得られる値を確認できます。ブラウザで動かす練習例は準備中です。"));
+    panel.hidden = true;
     return;
   }
   const example = dictionaryDetails("見本のコードと結果");

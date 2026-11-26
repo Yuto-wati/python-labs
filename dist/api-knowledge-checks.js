@@ -1,0 +1,123 @@
+const apiFoundationLessons = {
+  function: [["function-call", "丸括弧で処理を実行し、結果を受け取る"]],
+  method: [["methods", "操作の相手をドットの左に置く"], ["function-call", "丸括弧の中で入力を渡す"]],
+  class: [["class-instances", "型の名前と、その型から作った一つの値を区別する"]],
+  attribute: [["read-attribute", "ドットの右に読み取りたい名前を書く"]],
+  module: [["module-basics", "関連する機能をまとめたモジュールを読み込む"]],
+  callable: [["function-call", "名前を読む操作と、丸括弧で実行する操作を区別する"]]
+};
+
+const apiDomainFoundation = {
+  pathlib: ["fundamentals-files", "パスで対象のファイルやフォルダを指定する"],
+  contextlib: ["fundamentals-contexts", "処理の範囲を決め、抜けるときに後片付けする"],
+  json: [19, "Pythonの値とJSONの文字列を行き来する"],
+  csv: ["reference-5", "行と列を持つ表をファイルから読み書きする"],
+  sys: ["reference-0", "実行中のPythonの版や環境を調べる"],
+  numpy: [3, "NumPyの配列を作り、要素と配列の形を読む"],
+  matplotlib: [5, "図全体と、その中にデータを描く領域を用意する"],
+  imageio: ["reference-10", "画像をフレームの並びとして扱う"],
+  kinaco: ["reference-11", "解析で使う補助モジュールにデータを渡す"]
+};
+
+const apiRuntimeNotes = {
+  "pathlib.Path.from_uri": "このブラウザのPython 3.12では使えません。ファイルの場所が文字列で分かっている場合は Path('data.csv') でパスを作れます。",
+  "pathlib.PurePath.full_match": "このブラウザのPython 3.12では使えません。手元のPythonで試すときは、版と照合対象がパス全体かを確認します。",
+  "pathlib.PurePath.parser": "このブラウザのPython 3.12では使えません。パスの書式の違いは PurePosixPath と PureWindowsPath で確認できます。",
+  "pathlib.UnsupportedOperation": "このエラーの種類はPython 3.13で追加されました。たとえば使っている環境が対応しないファイル操作を呼んだときに使われます。",
+  "pathlib.Path.hardlink_to": "このブラウザではハードリンクを作る操作を使えません。ハードリンクは二つの名前を同じファイルのデータに結び付けます。",
+  "pathlib.Path.group": "このブラウザではファイルを管理するグループ名の問い合わせに対応していません。",
+  "pathlib.Path.owner": "このブラウザではファイルを所有するユーザー名の問い合わせに対応していません。",
+  "sys.dllhandle": "Windows版のPythonが持つ値です。このブラウザのWebAssembly版にはありません。",
+  "sys.winver": "Windows版のPythonが持つ値です。このブラウザのWebAssembly版にはありません。",
+  "sys.getandroidapilevel": "Android版のPythonで、AndroidのAPIレベルを数として取得します。このブラウザのWebAssembly版にはありません。",
+  "matplotlib.pyplot.ginput": "開いた図でクリックした場所を読み取ります。このアプリの図は画像として表示されるため、クリックした座標はPythonへ渡りません。",
+  "matplotlib.pyplot.waitforbuttonpress": "図を表示した窓で、キーを押すかクリックするまで待ちます。このアプリでは、その操作を受け取る窓が開きません。",
+  "matplotlib.pyplot.subplot_tool": "図の余白やグラフ間隔を画面で調整する機能です。使うには、図の窓を操作するツールバーが必要です。",
+  "matplotlib.pyplot.install_repl_displayhook": "一行ずつPythonに入力する環境で、コマンドを実行するたび図を更新する仕組みを登録します。このアプリではエディタのコードをまとめて実行します。",
+  "matplotlib.pyplot.uninstall_repl_displayhook": "一行ずつPythonに入力する環境で登録した図の自動更新を取り外します。このアプリではその更新を使わず、実行の後に図を画像で表示します。",
+  "matplotlib.pyplot.grouped_bar": "このアプリのMatplotlib 3.8.4ではこの名前を使えません。棒を並べるときは matplotlib.pyplot.bar に渡す横位置を系列ごとにずらせます。",
+  "matplotlib.pyplot.pie_label": "このアプリのMatplotlib 3.8.4ではこの名前を使えません。円グラフの名前を付けるには matplotlib.pyplot.pie に labels を渡します。",
+  "matplotlib.colors.Normalize.n_components": "このアプリのMatplotlib 3.8.4では Normalize のクラスや作成した値からこの属性を取得できません。色の範囲を確認する値は vmin と vmax です。"
+};
+for (const name of ["Path.copy", "Path.copy_into", "Path.info", "Path.move", "Path.move_into", "types.PathInfo", "types.PathInfo.exists", "types.PathInfo.is_dir", "types.PathInfo.is_file", "types.PathInfo.is_symlink"]) {
+  apiRuntimeNotes["pathlib." + name] = "この機能が加わったのはPython 3.14です。このブラウザはPython 3.12を使います。";
+}
+
+function apiPreparationLessons(name, kind, byName) {
+  const [root, ...parts] = name.split(".");
+  const links = (apiFoundationLessons[kind] ?? []).map(([id, label]) => ["fundamentals-" + id, label]);
+  if (root !== "builtins" && kind !== "module") links.push(["fundamentals-imports", "ライブラリを読み込み、使う名前を用意する"]);
+  if (apiDomainFoundation[root]) links.push(apiDomainFoundation[root]);
+  const owner = [root, ...parts.slice(0, -1)].join(".");
+  const parent = parts.length && byName?.get(owner);
+  if (parent && ["class", "module", "attribute"].includes(parent.kind)) {
+    links.push(["api:" + owner, owner + " が持つ値と操作を確かめる", parent]);
+  }
+  return links;
+}
+
+function apiKnowledgeCheck(name, kind) {
+  const parts = name.split(".");
+  const member = parts.at(-1);
+  const documentation = name.startsWith("numpy.class.");
+  const owner = documentation ? "自分で定義した配列の型" : parts.slice(0, -1).join(".");
+  const builtin = parts[0] === "builtins";
+  const qualified = name.replace(/^builtins\./, "");
+  const receiver = /(?:^[A-Z]|array$|^(broadcast|dtype|finfo|iinfo|flatiter|nditer|dict|str|tuple|list|ufunc|void|record)$)/.test(parts.at(-2) ?? "");
+  const target = kind === "method" || (kind === "attribute" && (receiver || documentation)) ? "value." + member : qualified;
+  const binding = target.startsWith("value.") ? "value は " + owner + " の機能を備えた値を指す名前とします。" :
+    builtin ? "Pythonの組み込みの名前は、読み込みをしなくても使えます。" :
+      "ドットでつながった名前のうち、左側に必要なモジュールを読み込んであるとします。";
+  const input = "必要な入力";
+  const call = target + "(" + input + ")";
+  const callHint = "「必要な入力」は書き方を示す目印です。実際のコードでは、この項目の書式で指定された値に置き換えます。引数が不要なら丸括弧の中は空にします。";
+  const invoke = "丸括弧の手前で「" + target + "」を取り出し、その処理へ丸括弧内の値を渡します。";
+  const retrieve = target + " と書くと、右端の名前に結び付いた値が得られます。";
+  const runtimeNote = documentation ? "numpy.class は、NumPyの資料で自分が定義する型を表す見出しです。コードではその型から作った値を使います。" : apiRuntimeNotes[name];
+  const response = (prompt, answer, feedback, ...alternatives) => ({binding, prompt, answer, feedback, alternatives, runtimeNote});
+  if (kind === "module") {
+    return response(name + " を読み込み、ファイルやライブラリの中にある機能を使う準備をする行はどれですか。",
+      "import " + name, "import の右側に読み込むモジュールの名前を書きます。たとえば import json の後で、json.dumps を選べます。",
+      name + "()", "print(" + JSON.stringify(name) + ")");
+  }
+  if (kind === "attribute") {
+    return response(name + " という属性を読み取り、得られた値を result に入れる行はどれですか。",
+      "result = " + target, retrieve + " = の左に result を書くと、その値に result という名前を付けられます。丸括弧を足すと、読み取った値をさらに呼び出す操作になります。",
+      "result = " + target + "()", "result = " + JSON.stringify(target));
+  }
+  if (kind === "class") {
+    return response(name + " という型そのものを別の名前 cls で指し、値の作成は後で行う行はどれですか。",
+      "cls = " + qualified, "型の名前の後に丸括弧を付けずに代入すると、cls には型そのものが入ります。その型で値を作れるか、どの値を渡すかは型ごとの書式で決まります。",
+      "cls = " + call, "cls = " + JSON.stringify(qualified));
+  }
+  return response(name + " の処理を今実行する書き方はどれですか。",
+    call, invoke + " " + callHint, target, JSON.stringify(target));
+}
+
+function renderApiKnowledgeCheck(panel, lesson) {
+  panel.replaceChildren();
+  const check = lesson.knowledgeCheck;
+  panel.hidden = !check;
+  if (!check) return;
+  const {name} = lesson.apiLesson;
+  const {binding, prompt, answer, feedback, alternatives, runtimeNote} = check;
+  const explanation = dictionaryElement("p");
+  explanation.setAttribute("role", "status");
+  const choices = [...alternatives];
+  const position = Array.from(name).reduce((total, letter) => total + letter.codePointAt(0), 0) % 3;
+  choices.splice(position, 0, answer);
+  const actions = dictionaryElement("div", undefined, "knowledge-choices");
+  for (const option of choices) {
+    const button = dictionaryElement("button", option, "secondary");
+    button.type = "button";
+    button.addEventListener("click", () => {
+      const correct = option === answer;
+      explanation.textContent = (correct ? "正解です。" : "正解は「" + answer + "」です。") + feedback;
+    });
+    actions.append(button);
+  }
+  panel.append(dictionaryElement("h3", "練習問題｜使う前の準備と書き方"),
+    dictionaryElement("p", "この問題は書き方を選びます。項目そのものをPythonで実行する問題は未収録です。"));
+  if (runtimeNote) panel.append(dictionaryElement("p", runtimeNote));
+  panel.append(dictionaryElement("p", binding), dictionaryElement("p", prompt), actions, explanation);
+}

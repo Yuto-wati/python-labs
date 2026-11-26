@@ -60,6 +60,7 @@ for (const lesson of exercises) {
   if (error) problem = error.text;
   else if (!completed) problem = "Missing completion event";
   else if (expected !== undefined && normalized(expected) !== normalizeTemporaryPaths(stdout)) problem = "Unexpected output";
+  else if (lesson.outputSuffix && stdout.split("\n").at(-1) !== lesson.outputSuffix) problem = "Unexpected final output line";
   else if (expectedFigures !== undefined && expectedFigures !== figures) problem = "Unexpected number of figures";
   else if (checks && training.project && !artifacts) problem = "Missing project artifacts";
   results.push({id, group, stdout, figures, artifacts, checked: Boolean(checks), expected, problem});

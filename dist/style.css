@@ -251,6 +251,8 @@ button{-webkit-tap-highlight-color:transparent}
 .prerequisite-list .dictionary-code{margin:5px 0;padding:5px 8px}
 .prerequisite-list dd .dictionary-fold{margin:4px 0 9px;border-top:0;padding-top:0}
 .prerequisite-list dd .dictionary-fold .dictionary-value-flow{margin:8px 0 12px}
+.knowledge-choices{display:grid;gap:.6rem;justify-items:start;margin:.8rem 0}
+.knowledge-choices button{font-family:var(--mono,monospace);max-width:100%;min-height:44px;overflow-wrap:anywhere;text-align:left;white-space:normal}
 #inline-api p{font-size:1rem;line-height:1.75;overflow-wrap:anywhere}
 .dictionary-fold{border-top:1px solid #e4dcee;margin-top:10px;padding-top:4px}
 .dictionary-fold summary{cursor:pointer;color:#5136ad;font-weight:700;font-size:1rem;align-content:center;min-height:44px}

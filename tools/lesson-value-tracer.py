@@ -16,7 +16,7 @@ import warnings
 FILENAME = '<python-lab value example>'
 CHECK_FILENAME = '<python-lab value checks>'
 RECORD = '_python_lab_record_value'
-PACKAGES = set('builtins contextlib csv datetime decimal functools imageio importlib inspect io json kinaco math matplotlib netCDF4 numpy pandas pathlib PIL re scipy sympy sys tempfile tomllib types warnings lesson_sea_sensor lesson_missing_sensor'.split())
+PACKAGES = set('asyncio builtins contextlib copy csv datetime decimal errno functools imageio importlib inspect io json kinaco logging math matplotlib netCDF4 numpy pandas pathlib pickle PIL re scipy stat sympy sys tempfile time tomllib types unittest warnings weakref lesson_sea_sensor lesson_missing_sensor'.split())
 MAX_EVENTS = 20
 
 

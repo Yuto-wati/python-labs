@@ -35,7 +35,11 @@ const shards = Array.from({length: 32}, () => ({}));
 const missed = [];
 let count = 0;
 for (const [key, {id, source, fixture, checks}] of sources) {
-  const [lines, error] = JSON.parse(traceExample(source, fixture, checks));
+  const args = [source, fixture, checks];
+  const recorded = args.some(text => text.includes("asyncio.run("))
+    ? await traceExample.callPromising(...args)
+    : traceExample(...args);
+  const [lines, error] = JSON.parse(recorded);
   if (error) missed.push([id, error]);
   else shards[key % shards.length][key] = lines;
   if (++count % 400 === 0) console.log(`${count}/${sources.size} snippets`);
