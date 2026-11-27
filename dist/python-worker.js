@@ -227,6 +227,11 @@ self.onmessage = async ({data}) => {
     copyInputFiles(data.files);
     runtime.setStdout({batched: text => postMessage({type: "stdout", text})});
     runtime.setStderr({batched: text => postMessage({type: "stderr", text})});
+    if (data.f90nml && !runtime.loadedPackages.f90nml) {
+      phase = "f90nml-package";
+      const wheel = new URL("vendor/f90nml-1.5.0-py2.py3-none-any.whl", self.location.href);
+      await runtime.loadPackage(wheel.href, {messageCallback() {}});
+    }
     phase = "packages";
     for (const source of [data.fixture, data.code, data.checks].filter(Boolean)) {
       await runtime.loadPackagesFromImports(source, {messageCallback() {}});

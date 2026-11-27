@@ -1,6 +1,6 @@
 import {readFileSync, writeFileSync} from "node:fs";
 import {resolve} from "node:path";
-import {pathToFileURL} from "node:url";
+import {fileURLToPath, pathToFileURL} from "node:url";
 import {createContext, runInContext} from "node:vm";
 import catalog from "../tools/lesson-catalog.cjs";
 
@@ -17,6 +17,7 @@ const runtime = await loadPyodide({
 await runtime.loadPackage(["numpy", "matplotlib", "imageio", "netcdf4", "scipy", "sympy", "pandas"], {
   messageCallback() {}
 });
+await runtime.loadPackage(fileURLToPath(new URL("../dist/vendor/f90nml-1.5.0-py2.py3-none-any.whl", import.meta.url)), {messageCallback() {}});
 
 const worker = {};
 let events = [];

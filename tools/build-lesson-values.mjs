@@ -1,6 +1,6 @@
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {resolve} from "node:path";
-import {pathToFileURL} from "node:url";
+import {fileURLToPath, pathToFileURL} from "node:url";
 import catalog from "./lesson-catalog.cjs";
 
 // Use the same Pyodide version as the browser's Python worker.
@@ -28,6 +28,7 @@ const python = await loadPyodide({
   env: {MPLBACKEND: "Agg"}
 });
 await python.loadPackage(["numpy", "matplotlib", "imageio", "netcdf4", "scipy", "sympy", "pandas"], {messageCallback() {}});
+await python.loadPackage(fileURLToPath(new URL("../dist/vendor/f90nml-1.5.0-py2.py3-none-any.whl", import.meta.url)), {messageCallback() {}});
 python.runPython(readFileSync(new URL("lesson-value-tracer.py", import.meta.url), "utf8"));
 python.runPython("import matplotlib; matplotlib.use('Agg'); import numpy");
 const traceExample = python.globals.get("trace_example");
