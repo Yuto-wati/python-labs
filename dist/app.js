@@ -188,7 +188,7 @@ function prepareLessonSearch() {
   });
 }
 
-function renderLessonMatches(completed) {
+function catalogMatches() {
   const phrase = lessonSearchText(lessonQuery.value.trim());
   const terms = phrase.split(/\s+/).filter(Boolean);
   const results = [];
@@ -201,12 +201,26 @@ function renderLessonMatches(completed) {
     if (rank >= 0 && matchesFilters(entry)) results.push({entry, rank});
   }
   if (phrase) results.sort((a, b) => a.rank - b.rank || a.entry.title.localeCompare(b.entry.title, "ja"));
+  return results;
+}
+
+function filtersActive() {
+  return catalogMode === "study" && Boolean($("lesson-library").value || $("lesson-kind").value || lessonQuery.value.trim());
+}
+
+function renderLessonMatches(completed, results = catalogMatches()) {
   const status = document.createElement("p");
   status.className = "lesson-search-status";
   status.setAttribute("role", "status");
   status.textContent = !searchIndex && catalogMode === "study" ? `${results.length}件 · 読み込み中…`
     : searchIndex?.partial && catalogMode === "study" ? `${results.length}件 · 一部の情報を取得できませんでした`
     : `${results.length.toLocaleString("ja")}件`;
+  const unfinished = filtersActive() && results.find(({entry}) => !completed.has(entry.id));
+  const nextUnfinished = document.createElement("button");
+  nextUnfinished.type = "button";
+  nextUnfinished.className = "secondary lesson-more";
+  nextUnfinished.textContent = "最初の未完了へ";
+  if (unfinished) nextUnfinished.onclick = () => openCatalogEntry(unfinished.entry);
   const buttons = results.slice(0, resultLimit).map(({entry}) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -246,12 +260,12 @@ function renderLessonMatches(completed) {
     more.onclick = () => {
       const firstNew = resultLimit;
       resultLimit += 36;
-      renderLessonMatches(completed);
+      renderLessonMatches(completed, results);
       $("nav").querySelectorAll(".lesson-search-result")[firstNew]?.focus();
     };
     buttons.push(more);
   }
-  $("nav").replaceChildren(status, ...buttons);
+  $("nav").replaceChildren(status, ...(unfinished ? [nextUnfinished] : []), ...buttons);
 }
 
 function openCatalogEntry(entry) {
@@ -262,25 +276,46 @@ function currentCourse() {
   return lessonCourse[lessons[selected].processing ? "processing" : "study"];
 }
 
-function renderCourseNavigation() {
-  const course = currentCourse();
+function navigationCourse(results) {
+  return filtersActive() ? (results ?? catalogMatches()).map(({entry}) => entry) : currentCourse();
+}
+
+function neighboringLesson(course, offset) {
+  const selectedId = lessons[selected].id;
+  const position = course.findIndex(entry => entry.id === selectedId);
+  if (position >= 0) return course[position + offset];
+  if (!filtersActive()) return;
+  const order = currentCourse();
+  const current = order.findIndex(entry => entry.id === selectedId);
+  if (current < 0) return offset === 1 ? course[0] : undefined;
+  const included = new Map(course.map(entry => [entry.id, entry]));
+  for (let i = current + offset; order[i]; i += offset) {
+    const target = included.get(order[i].id);
+    if (target) return target;
+  }
+}
+
+function renderCourseNavigation(course) {
   const lesson = lessons[selected];
-  const position = course.findIndex(entry => entry.id === lesson.id);
   const showButton = (id, target, label) => {
     const button = $(id);
     button.hidden = !target;
     button.setAttribute("aria-label", target ? label + " " + (target.title ?? target.data[1]) : label);
   };
-  showButton("previous", position > 0 && course[position - 1], "前のレッスン");
-  showButton("next", position >= 0 && course[position + 1], "次のレッスン");
+  showButton("previous", neighboringLesson(course, -1), "前のレッスン");
+  const next = neighboringLesson(course, 1);
+  showButton("next", next, "次のレッスン");
+  $("guided-next").textContent = next ? "出力が合ったので次へ" : "出力が合ったので完了";
+  const order = currentCourse();
+  const globalPosition = order.findIndex(entry => entry.id === lesson.id);
   const kind = lesson.processing ? "処理演習" : "レッスン";
-  $("chapter").textContent = position >= 0 ? kind + " " + (position + 1) + " / " + course.length : kind;
+  $("chapter").textContent = globalPosition >= 0 ? kind + " " + (globalPosition + 1) + " / " + order.length : kind;
 }
 
 function adjacentCatalogEntry(offset) {
-  const course = currentCourse();
-  const position = course.findIndex(entry => entry.id === lessons[selected].id);
-  if (position >= 0 && course[position + offset]) openCatalogEntry(course[position + offset]);
+  const target = neighboringLesson(navigationCourse(), offset);
+  if (target) openCatalogEntry(target);
+  return Boolean(target);
 }
 
 function switchCatalog(mode) {
@@ -462,17 +497,22 @@ function renderNav() {
   for (const button of document.querySelectorAll("[data-catalog]")) {
     button.setAttribute("aria-pressed", String(button.dataset.catalog === catalogMode));
   }
-  renderLessonMatches(completed);
-  renderCourseNavigation();
+  const results = catalogMatches();
+  renderLessonMatches(completed, results);
+  renderCourseNavigation(navigationCourse(results));
   const current = lessons[selected];
   const training = Boolean(current.training?.checks);
   const projects = kinacoLessons.filter(lesson => lesson.training.project && state.kinaco[lesson.id]?.passed === "blank").length;
-  $("count").textContent = training ? `判定 ${passed.length}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5`
+  const filtered = filtersActive();
+  const filteredDone = filtered ? results.filter(({entry}) => completed.has(entry.id)).length : 0;
+  const filterLabel = $("lesson-library").value || "絞り込み";
+  $("count").textContent = filtered ? `${filterLabel} ${filteredDone} / ${results.length}件完了`
+    : training ? `判定 ${passed.length}/${kinacoLessons.length} · 総合課題（白紙） ${projects}/5`
     : `${completed.size}件完了`;
-  $("progress").hidden = !training;
-  $("progress").max = kinacoLessons.length;
-  $("progress").value = passed.length;
-  $("progress").setAttribute("aria-label", training ? "KINACO演習の判定進捗" : "学習の進捗");
+  $("progress").hidden = filtered ? !results.length : !training;
+  $("progress").max = filtered ? Math.max(1, results.length) : kinacoLessons.length;
+  $("progress").value = filtered ? filteredDone : passed.length;
+  $("progress").setAttribute("aria-label", filtered ? filterLabel + "の学習進捗" : "KINACO演習の判定進捗");
   $("complete").hidden = training;
   $("complete").textContent = state.done.includes(lessons[selected].id) ? "✓ 完了済み" : "✓ 完了にする";
   $("complete").setAttribute("aria-pressed", String(state.done.includes(lessons[selected].id)));
@@ -631,7 +671,7 @@ function renderGuidedPractice(lesson) {
   $("check").hidden = !lesson.training?.checks;
   const button = $("toggle-lesson-reference");
   button.hidden = !guided;
-  button.textContent = "文法の見取り図・用語辞書を見る";
+  button.textContent = lesson.id === "fundamentals-execution" ? "操作の補足を見る" : "文法の見取り図・用語辞書を見る";
   button.setAttribute("aria-expanded", "false");
   const content = $("lesson-reference-content");
   const concept = $("grammar-concept");
@@ -663,8 +703,11 @@ function select(index, scroll = true) {
   $("objective").textContent = objective;
   renderFrLearningPath($("fr-learning-path"), lesson.id);
   renderGrammarConcept($("grammar-concept"), lesson.id);
+  if (lesson.id === "fundamentals-execution") $("grammar-concept").hidden = true;
   if (!lesson.apiLesson) $("explanation").innerHTML = [first, second].filter(Boolean).map(text => `<div class="lesson-intro">${text}</div>`).join("");
   $("exercise").textContent = exercise;
+  renderFoundationExerciseContext($("exercise-context"), lesson.id);
+  $("report-run-guide").hidden = lesson.id !== "kinaco-trace";
   $("practice-text").textContent = exercise;
   const expected = lesson.apiPractice?.expected ?? lesson.expected;
   for (const id of ["exercise-expected", "practice-expected"]) {
@@ -979,7 +1022,9 @@ $("clear").onclick = () => clearOutput(currentRunStatus());
 $("toggle-lesson-reference").onclick = event => {
   const content = $("lesson-reference-content");
   content.hidden = !content.hidden;
-  event.currentTarget.textContent = content.hidden ? "文法の見取り図・用語辞書を見る" : "文法の見取り図・用語辞書を閉じる";
+  const first = lessons[selected].id === "fundamentals-execution";
+  event.currentTarget.textContent = first ? (content.hidden ? "操作の補足を見る" : "操作の補足を閉じる")
+    : (content.hidden ? "文法の見取り図・用語辞書を見る" : "文法の見取り図・用語辞書を閉じる");
   event.currentTarget.setAttribute("aria-expanded", String(!content.hidden));
 };
 $("previous").onclick = () => adjacentCatalogEntry(-1);
@@ -992,7 +1037,10 @@ $("guided-next").onclick = () => {
   const id = lessons[selected].id;
   if (!state.done.includes(id)) state.done.push(id);
   save();
-  adjacentCatalogEntry(1);
+  if (!adjacentCatalogEntry(1)) {
+    renderNav();
+    showPane("lesson");
+  }
 };
 $("home").onclick = $("course-start").onclick = () => {
   lessonQuery.value = "";

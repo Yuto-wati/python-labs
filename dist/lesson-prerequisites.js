@@ -901,7 +901,7 @@ function appendPrerequisiteContext(detail, key, spot, lesson, sources) {
       if (file) {
         body.append(dictionaryFileSteps(key === "syntax:with" ? file.binding : file.steps));
         if (key === "syntax:with" && lesson.id === "fundamentals-files" && mode === 0) {
-          body.append(dictionaryElement("p", "次の行の file.write('集計開始') が、開いた demo_summary.txt に「集計開始」と書きます。with の範囲を出た後、5行目で読み直して True 集計開始 と表示します。"));
+          body.append(dictionaryElement("p", "次の行の file.write('集計開始') で「集計開始」と書きます。最初の with を出たら、5行目で同じファイルを 'r' で開き、6行目の file.read() で読みます。7行目で True 集計開始 と表示します。"));
         }
         return;
       }
@@ -952,9 +952,14 @@ function renderPrerequisiteList(target, rows, lesson, sources, byName) {
 function renderLessonPrerequisites(panel, lesson, course, index) {
   const request = ++prerequisiteRender;
   if (index) activeMemberSearchIndex = index;
+  if (lesson.id === "fundamentals-execution") {
+    panel.replaceChildren();
+    panel.hidden = true;
+    return;
+  }
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=13").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=14").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

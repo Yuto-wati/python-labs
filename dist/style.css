@@ -112,6 +112,7 @@ button{-webkit-tap-highlight-color:transparent}
 #training-toolbar button{margin-left:auto;font-size:.875rem}
 #training-toolbar #check{background:#302b47;border-color:#635681;color:#f2ecff}
 #training-toolbar #check:disabled{opacity:.6;cursor:default}
+.run-guide{margin:0;padding:10px 14px;color:#eeeafc;font-size:.875rem;line-height:1.6}
 #output:empty{padding-block:0}
 #run-status,#assessment-result{margin:12px 15px;font-size:.875rem;line-height:1.6;overflow-wrap:anywhere}
 #run-status{color:#d7ceef}

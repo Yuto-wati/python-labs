@@ -4,8 +4,8 @@ const fundamentals = [
     "Pythonに、画面へ数字を出す指示を1行で書きます。", "print の丸括弧に入れた数を表示する",
     "<p>Pythonは、書いた指示を読み取って実行する道具です。<code>print</code> の読み方は「プリント」。このアプリでは、「出力（しゅつりょく）」と書かれた場所に、数字などを表示する指示です。</p>",
     "<p><code>print(3)</code> は、英字5文字の <code>print</code>、左の丸括弧 <code>(</code>、表示したい数字 <code>3</code>、右の丸括弧 <code>)</code> の順です。「実行」を押すと、丸括弧の中にある <code>3</code> だけが出力欄に現れます。<code>print</code> や丸括弧は、Pythonに伝えるための記号なので出力欄には表示されません。</p>",
-    "「練習用コードを開く」を押してください。コード欄の print( ) の丸括弧の中に数字の 7 を入れます。「実行」を押し、出力に 7 が1行だけ出ることを確かめてください。",
-    "すでにある左の ( と右の ) の間を押し、半角の数字 7 を入れます。数字も括弧も、幅のせまい半角のものを使います。",
+    "「練習用コードを開く」を押してください。コード欄に半角で print(7) と書きます。用意された print( ) の空白は消しても残しても実行できます。「実行」を押し、出力に 7 が1行だけ出たら「出力が合ったので次へ」を押します。",
+    "左の ( と右の ) の間を押し、半角の数字 7 を入れます。エラーが表示されたら、全角の ７・（・）を使っていないか確かめ、半角の print(7) に直します。スマホでは記号ボタンの () と数字ボタンの 7 も使えます。",
     "print(3)",
     "print( )",
     "print(7)"
@@ -126,7 +126,7 @@ fundamentals.push(
   [
     "並べ替えと関数を渡す", "時刻の順序を数値で揃える",
     "文字としての順番と、数字としての順番の違いを見ましょう。", "sorted の key と反復可能な値",
-    "<p><code>sorted(names, key=step)</code> は、リスト <code>names</code> の各項目を、1個ずつ <code>step</code> に渡して比較用の数を受け取ります。<code>key=step</code> の <code>step</code> に丸括弧を付けるとその場で1回呼び出すことになるので、ここでは名前だけを書いて処理を渡します。</p>",
+    "<p><code>key=step</code> と <code>step('S.10')</code> を比べます。前者では処理を sorted に渡します。後者は実際の呼び出しで、<code>name</code> に <code>'S.10'</code> が入り、整数10が返ります。<code>sorted(names, key=step)</code> は、リスト <code>names</code> の各項目を、1個ずつ <code>step</code> に渡して比較用の数を受け取ります。<code>key=step</code> の <code>step</code> に丸括弧を付けるとその場で1回呼び出すことになるので、ここでは名前だけを書いて処理を渡します。</p>",
     "<p>見本では、末尾の時刻を読む前のレッスンの書き方を <code>step</code> にまとめました。<code>step('QA.2')</code> は、<code>split('.')</code> の結果 <code>['QA', '2']</code> から末尾の <code>'2'</code> を取り出し、<code>int('2')</code> の <code>2</code> を返します。同じように <code>'S.10'</code> から10、<code>'long.S.001'</code> から1。数は1、2、10の順なので、ファイル名は <code>['long.S.001', 'QA.2', 'S.10']</code> の順で並びます。</p>",
     "names のファイル名を、末尾のピリオドの後の時刻を使って数が小さい順に並べてください。step(name) を定義し、sorted() の key に渡します。出力は ['S.1', 'S.2', 'S.10'] です。区切りの前が長い 'long.S.001' も同じ決まりで時刻1を返すようにします。",
     "step は 1 個のファイル名を受け取り、末尾の部品を整数で返します。sorted() には step に丸括弧を付けずに渡します。",
@@ -160,10 +160,10 @@ fundamentals.push(
     "パスとファイルの開閉", "読み書きする場所を指定する",
     "作業フォルダ、ファイルのパス、開いたファイルを区別しましょう。", "Path と with as",
     "<code>path = Path('demo_summary.txt')</code> で、今の作業フォルダの中の <code>demo_summary.txt</code> の場所を <code>path</code> に入れます。次の <code>path.open('w', encoding='utf-8')</code> で、ファイルがなければ作ります。同名のファイルがあれば、開いた時点で中身は空になります。",
-    "<code>'w'</code> は書き込み用、<code>encoding='utf-8'</code> は日本語を含む文字を保存するための変換方法の指定です。開いたファイルは <code>as file</code> によって <code>file</code> という名前で使えます。字下げされた行で「集計開始」と書き、字下げを戻すとファイルが閉じます。最後に、ファイルがあることと読み戻した中身が <code>True 集計開始</code> と表示されます。",
+    "<code>'w'</code> は書き込み用、<code>encoding='utf-8'</code> は日本語を含む文字を保存するための変換方法の指定です。開いたファイルは <code>as file</code> によって <code>file</code> という名前で使えます。字下げされた行で「集計開始」と書き、字下げを戻すとファイルが閉じます。続けて二つ目の <code>with path.open('r', encoding='utf-8') as file:</code> で、同じ場所を読み込み用の <code>'r'</code> で開き直します。その内側で <code>text = file.read()</code> と書くと、丸括弧が空なので先頭から末尾まで読み、<code>text</code> に文字列 <code>'集計開始'</code> が入ります。二つ目の <code>with</code> を出てから、ファイルがあることと中身を <code>True 集計開始</code> と表示します。",
     "summary.txt に「有効点数: 2」をUTF-8で書き、読み直して表示しましょう。出力欄に「有効点数: 2」と1行表示できれば成功です。",
     "最初の with は 'w' で開き、字下げした行に file.write(...) を書きます。字下げを戻し、2つ目の with では 'r' で開いて file.read() の結果を text に入れます。",
-    "from pathlib import Path\npath = Path('demo_summary.txt')\nwith path.open('w', encoding='utf-8') as file:\n    file.write('集計開始')\nprint(path.is_file(), path.read_text(encoding='utf-8'))",
+    "from pathlib import Path\npath = Path('demo_summary.txt')\nwith path.open('w', encoding='utf-8') as file:\n    file.write('集計開始')\nwith path.open('r', encoding='utf-8') as file:\n    text = file.read()\nprint(path.is_file(), text)",
     "from pathlib import Path\npath = Path('summary.txt')\n# 書き込み、別の with で読み込む",
     "from pathlib import Path\npath = Path('summary.txt')\nwith path.open('w', encoding='utf-8') as file:\n    file.write('有効点数: 2')\nwith path.open('r', encoding='utf-8') as file:\n    text = file.read()\nprint(text)\nassert text == '有効点数: 2'"
   ],
@@ -171,7 +171,7 @@ fundamentals.push(
     "任意のファイルを開く", "設定に合わせてファイル出力を切り替える",
     "保存しない回も、同じ with の形で進めます。", "nullcontext によって書き込み先のない回を表す",
     "<code>with</code> に渡す値は、ブロックに入るときと出るときの処理を持つコンテキストマネージャーです。<code>nullcontext(None)</code> は入ったときに None を返し、終了時は何も行いません。",
-    "見本の write は False なので、<code>nullcontext(None)</code> が選ばれ、<code>as writer</code> が None を受け取ります。今はファイルを開く行を通らず、<code>writer is None</code> は True です。保存する回は <code>path.open('w')</code> から実際の書き込み先が渡ります。",
+    "<p>見本の <code>write = False</code> では <code>nullcontext(None)</code> を選びます。<code>writer</code> は <code>None</code>、<code>writer is not None</code> は <code>False</code> なので <code>writer.write</code> の行を飛ばします。出力は <code>True</code> です。</p><p><code>write = True</code> の回は <code>path.open('w')</code> を選びます。<code>writer</code> に開いたファイルが入り、<code>writer.write('result')</code> が動きます。出力は <code>False</code> です。どちらの回も <code>print</code> は <code>if</code> の外かつ <code>with</code> の内側にあり、必ず動きます。<code>with</code> を出ると、開いたファイルがある回だけそれを閉じます。</p>",
     "settings の False、True を順に使い、False の回はファイルを開かず、True の回だけ station.txt を開いて「沿岸」を書いてください。どちらの回も with の内側で writer is None を表示します。最後にファイルを読み直します。出力は True、False、沿岸 の3行です。",
     "for の内側で with を使います。保存しない回は nullcontext(None) を選び、writer が None なら write を行わないようにします。",
     "from contextlib import nullcontext\nfrom pathlib import Path\nwrite = False\npath = Path('optional.txt')\nwith (path.open('w') if write else nullcontext(None)) as writer:\n    if writer is not None:\n        writer.write('result')\n    print(writer is None)",
@@ -183,7 +183,7 @@ fundamentals.push(
     "解析ノートで頻出する角括弧と論理演算子を読み分けましょう。", "タプル添字・None・要素ごとの判定",
     "<code>field[:, 1, :]</code> では複数の添字をタプルとして配列に渡します。<code>line[:, None]</code> はNumPyでは軸を1つ増やします。通常のPythonリストにこうした多次元添字を渡すことはできません。",
     "<code>and</code> と <code>or</code> は条件の真偽を判定します。NumPy配列の要素ごとの判定には <code>(a &gt; 0) &amp; (a &lt; 2)</code>、いずれかには <code>|</code>、反転には <code>~</code> を使います。比較を括弧で囲みます。",
-    "配列から値が0以上2未満の要素を選び、対象外の要素も表示しましょう。",
+    "練習の line は [-1, 0, 1, 2] です。0以上かつ2未満の位置を表す mask を作り、print(line[mask], line[~mask]) で対象と対象外を1行に表示してください。NumPyの出力は [0 1] [-1  2] です。",
     "条件式を & でつなぎ、対象外は ~mask で選びます。",
     "import numpy as np\nline = np.array([0, 1, 2])\nprint(line.shape, line[:, None].shape)\nprint((line == 0) | (line == 2))",
     "import numpy as np\nline = np.array([-1, 0, 1, 2])\n# 対象の要素と対象外を表示する",
@@ -206,11 +206,9 @@ const fileLessonExampleNotes = {
   1: "pathlib は、ファイルやフォルダの場所を扱う機能を集めたモジュールです。from pathlib import Path で、その中から場所を作る Path という名前を使えるようにします。",
   2: "Path の括弧にファイル名の文字列 'demo_summary.txt' を渡します。名前だけを渡したので、Python が今作業しているフォルダの中の場所を表します。作った場所を path に入れます。この時点ではファイルはまだ開かれません。",
   4: "file は3行目で開いた demo_summary.txt を操作するための名前です。write に文字列 '集計開始' を渡すと、ファイルにその4文字を書きます。write は書いた文字数の 4 を返しますが、この例ではどの変数にも入れず、画面にも表示しません。",
-  5: [
-    "字下げが戻ったので、この行を始める前に with が書き込み用のファイルを閉じます。",
-    "path.is_file() が調べるのは、path の場所にファイルがあるかです。ここでは書いたファイルがあるので True が返ります。path.read_text(encoding='utf-8') は同じファイルを開き直し、書くときと同じ文字コードで中身の文字列 '集計開始' を読み、そのファイルも閉じます。",
-    "print は True と '集計開始' を空白で区切り、出力欄に True 集計開始 と1行表示します。引用符は入力する文字列の範囲を示す記号です。"
-  ]
+  5: "字下げを戻したので、最初の with が書き込み用のファイルを閉じます。同じ場所を 'r' で開き直し、読むための値を file に入れます。",
+  6: "file.read() の丸括弧を空にして、開いたばかりのファイルの先頭から末尾まで読みます。文字列 '集計開始' が返り、text に入ります。",
+  7: "字下げを戻したので、読み取り用のファイルも閉じています。path.is_file() は True、text は '集計開始' です。print がこの二つを空白で区切り、出力欄に True 集計開始 と1行表示します。"
 };
 
 const fileLessonSolutionNotes = {

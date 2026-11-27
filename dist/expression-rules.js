@@ -17,7 +17,7 @@ const expressionRulesSections = [
     rows: [
       ["reading", "最初のコードで Reading(30) から作った観測データです。水深30と地点名 '河口' を持ちます。名前を読むと、そのデータが得られます。"],
       ["'reading'", "r、e、a、d、i、n、g を並べた文字列です。引用符の内側は文字として読みます。"],
-      ["action = reading.offset", "右側で観測データに結び付いた補正の処理を取り出し、その処理を action に入れます。関数やメソッドも、このように値として変数に入れられます。"]
+      ["action = reading.offset", "水深30の reading に結び付いた処理が action に入ります。ここでの操作は受け渡しなので、補正はまだ計算されません。"]
     ]
   },
   {
@@ -38,7 +38,7 @@ const expressionRulesSections = [
     introduction: "式(引数) の形は、式で得た値に処理を実行させる形です。括弧で渡す値を引数と呼びます。関数、クラス、メソッドなど、呼べる種類の値があります。callable(値) で、Pythonがその値を呼び出せるかを調べられます。呼べる値でも、渡せる引数の種類や個数は処理ごとに決まっています。",
     rows: [
       ["reading.offset(2)", "まず reading.offset で処理を取り出し、次にその処理を整数2で呼びます。メソッドの中で self は水深30の reading、change は2です。足し算の結果は32です。"],
-      ["action(2)", "action に入れていた同じ処理を取り出して呼びます。メソッドが reading を覚えているため、これも32になります。"],
+      ["action = reading.offset\naction(2)", "1行目で処理を受け取り、2行目の丸括弧で初めて呼びます。水深30の reading が self、整数2が change に入り、30 + 2 の答え32が返ります。練習の水深18で action(3) なら、18 + 3 の答え21です。"],
       ["callable(reading.offset)\ncallable(reading.depth)", "前者は True、後者は False です。offset は呼べる処理で、depth から得られる値は整数30です。reading.depth() と書くと、30を呼ぼうとするため TypeError が出ます。"],
       ["reading.offset()", "丸括弧が空でも呼び出しは行います。この処理には change が必要なため、引数が足りず TypeError になります。"],
       ["Reading(30)", "ドットなしで Reading というクラスの値を取り出し、30を渡して呼びます。このクラスでは、新しい観測データができ、水深が30に設定されます。"],

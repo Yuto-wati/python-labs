@@ -177,16 +177,16 @@ const foundationCapstoneSteps = [
   },
   {
     id: "fundamentals-exit-stack",
-    exampleOutput: "False\nFalse\nTrue\nTrue",
+    exampleOutput: "False\nTrue\n湾",
     expected: "True\nTrue\n水面\n水底",
     data: [
       "複数の後始末を登録・ExitStack", "開いたファイルを一つの with で閉じる",
       "同じ with の終了時に閉じる対象を、開くたびに登録します。", "stack.enter_context() に開く処理を渡し、終了時にファイルを閉じる",
       "<p><code>with ExitStack() as stack:</code> は、内側で登録した後始末を、字下げの外へ出るときにまとめて行います。<code>stack.enter_context(path.open('w', encoding='utf-8'))</code> にファイルを開いた結果を渡すと、そのファイルが登録されて、書き込みに使う値が返ります。後から登録したものが先に閉じます。内側でエラーが起きても、登録済みのファイルは閉じます。</p>",
-      "<p>見本では <code>north</code> と <code>south</code> に書くためのファイルを順に登録します。<code>file.closed</code> はそのファイルが閉じているか調べる属性で、内側ではどちらも <code>False</code> です。字下げを戻すと <code>south</code>、<code>north</code> の順に閉じるので、外から属性を読むとどちらも <code>True</code> です。</p>",
+      "<table><thead><tr><th>見本の north.txt を追う</th><th>この時点で起こること</th></tr></thead><tbody><tr><td><code>stack.enter_context(north.open('w', encoding='utf-8'))</code></td><td>north.txt を開き、with を終えるときに閉じる対象として登録します。開いたファイルが <code>north_file</code> に入ります。</td></tr><tr><td><code>north_file.write('湾')</code></td><td>湾の1文字を書き、ファイルが開いているので次の <code>print(north_file.closed)</code> は False です。</td></tr><tr><td>字下げを戻して <code>print(north_file.closed)</code></td><td>with を出る際に登録したファイルを閉じます。この行では True と表示します。</td></tr><tr><td><code>print(north.read_text(encoding='utf-8'))</code></td><td>ファイルの場所 <code>north</code> を使って読み直し、湾と表示します。</td></tr></tbody></table><p>練習では、この登録を同じ stack に二度行います。受け取るファイルの名前を二つに分けると、それぞれに書き込めます。</p>",
       "surface と bottom を書き込み用に開き、一つの ExitStack に登録して、それぞれのファイルに「水面」と「水底」を書いてください。with の外で、ファイルが閉じていることと、UTF-8 で読み戻した内容を順に表示します。出力は True、True、水面、水底 の4行です。",
       "with の内側で、開くたびに enter_context() の戻り値を別々の名前に入れます。閉じたかどうかはその名前の .closed で、内容は元の Path の read_text() で確かめます。",
-      "from contextlib import ExitStack\nfrom pathlib import Path\n\nnorth = Path('north.txt')\nsouth = Path('south.txt')\nwith ExitStack() as stack:\n    north_file = stack.enter_context(north.open('w', encoding='utf-8'))\n    south_file = stack.enter_context(south.open('w', encoding='utf-8'))\n    print(north_file.closed)\n    print(south_file.closed)\nprint(north_file.closed)\nprint(south_file.closed)",
+      "from contextlib import ExitStack\nfrom pathlib import Path\n\nnorth = Path('north.txt')\nwith ExitStack() as stack:\n    north_file = stack.enter_context(north.open('w', encoding='utf-8'))\n    north_file.write('湾')\n    print(north_file.closed)\nprint(north_file.closed)\nprint(north.read_text(encoding='utf-8'))",
       "from contextlib import ExitStack\nfrom pathlib import Path\n\nsurface = Path('surface.txt')\nbottom = Path('bottom.txt')\n",
       "from contextlib import ExitStack\nfrom pathlib import Path\n\nsurface = Path('surface.txt')\nbottom = Path('bottom.txt')\nwith ExitStack() as stack:\n    surface_file = stack.enter_context(surface.open('w', encoding='utf-8'))\n    bottom_file = stack.enter_context(bottom.open('w', encoding='utf-8'))\n    surface_file.write('水面')\n    bottom_file.write('水底')\nprint(surface_file.closed)\nprint(bottom_file.closed)\nprint(surface.read_text(encoding='utf-8'))\nprint(bottom.read_text(encoding='utf-8'))"
     ]

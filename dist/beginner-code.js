@@ -1,9 +1,9 @@
 const beginnerFundamentals = {
   execution: [
     "Pythonに初めて指示を出す",
-    "コード欄に print('開始') と書きます。print は表示する機能、括弧の中の '開始' は渡す内容です。引用符は文字列の端を示す記号なので、画面には表示されません。",
-    "見本を上から追うと「開始」、6、「終了」の3行が出ます。2 + 3 の行も5を計算しますが、表示する指示がないため、出力欄に5は出ません。",
-    "print(2 * 3) の行で * を + に変え、真ん中の表示が5に変わるか確かめます。先頭と末尾の表示で実行順も確認できます。"
+    "「見本をコード欄で開く」を押すと print(3) の1行が入ります。",
+    "「実行」を押すと、丸括弧の中の数字 3 が出力に1行表示されます。",
+    "「練習用コードを開く」を押し、半角で print(7) と書きます。「実行」で出力が 7 の1行になったら「出力が合ったので次へ」を押します。"
   ],
   names: [
     "名前を使って値を取り出す",
@@ -113,7 +113,7 @@ const beginnerKinaco = {
   trace: [
     "リストの各要素を見て、数えられる観測値を集めます",
     "report(values) の values は、呼び出すときに渡した値の列を受け取る名前です。各 value を None と比較します。None は値が欠けている印です。0 と負の値はどちらも足します。",
-    "report([0, None, -2]) なら、集めた値は 0 と -2 です。合計 -2 を有効な 2 件で割り、(2, -1.0) を返します。戻り値の左側が件数、右側が平均です。",
+    "見本の (2, 6) は（件数, 合計）です。練習の report([0, None, -2]) では合計 -2 を2件で割るので、返す（件数, 平均）は (2, -1.0) です。",
     "report([None]) は (0, None)、report([0]) は (1, 0.0) と予想して実行します。件数が 0 のときに割り算へ進まないか確認します。"
   ],
   debug: [
@@ -542,6 +542,14 @@ function beginnerPracticeInstructions(lesson, exampleRows, starterRows, checkRow
   const assertion = checkRows.find(row => /^\s*assert\b/.test(row.clean));
   const edit = starterRows.find(row => /^\s*pass\b/.test(row.clean));
   const starter = lesson.data[9]?.trim();
+  if (lesson.training?.guided) {
+    if (lesson.id === "fundamentals-execution") return [];
+    return [
+      "「見本をコード欄で開く」を押し、「実行」で出力を確認します。",
+      "「練習用コードを開く」を押し、課題に従ってコードを書きます。",
+      "「実行」を押し、出力が指定どおりなら結果画面の「出力が合ったので次へ」または「出力が合ったので完了」を押します。"
+    ];
+  }
   if (lesson.reference) {
     return lesson.expected ? ["「練習用コードを開く」で入力と作業箇所を確認します。書き終えたら「実行」を押し、出力を「完成したら確認する結果」と照らし合わせます。"] : [];
   }
@@ -581,7 +589,7 @@ function renderBeginnerCode(panel, lesson) {
     section.append(dictionaryTable(["見る場所", "考え方"], [
       ["最初に書く操作", guide[1]],
       ["実行して起きること", guide[2]],
-      ["値を変えて試す", guide[3]]
+      [id === "fundamentals-execution" ? "練習する" : "値を変えて試す", guide[3]]
     ]));
   }
   const instructions = beginnerPracticeInstructions(lesson, examples, starters, checks);
@@ -626,4 +634,19 @@ function renderBeginnerCode(panel, lesson) {
     section.append(details);
   }
   panel.append(section);
+}
+
+function renderFoundationExerciseContext(panel, id) {
+  panel.replaceChildren();
+  panel.hidden = id !== "fundamentals-indexing" && id !== "kinaco-trace";
+  if (id === "kinaco-trace") {
+    panel.append(dictionaryElement("h3", "練習で返す値（件数, 平均）"));
+  } else if (id === "fundamentals-indexing") {
+    panel.append(dictionaryElement("p", "例として line に NumPy 配列 [-2, 0, 3] が入っているとします。真偽値の並びで、同じ位置の要素を選べます。"),
+      dictionaryTerms([
+        ["mask = (line >= 0) & (line < 2)", "左と右の比較を位置ごとに行います。0以上と2未満の両方を満たすのは0だけなので、mask は [False, True, False] です。"],
+        ["line[mask]", "同じ位置の印が True の値を選ぶと、[0] です。"],
+        ["line[~mask]", "~ で True と False を入れ替えて [True, False, True] にします。選ばれる値は -2 と 3 です。"]
+      ], ["書き方", "この入力で起こること"]));
+  }
 }

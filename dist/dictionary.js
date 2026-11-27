@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=11`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=12`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -726,6 +726,17 @@ function renderDictionary(panel, lesson, searchIndex) {
   }
   const [, , , , , , , hint, example, , solution] = lesson.data;
   panel.append(dictionaryElement("h3", "コードと用語を確認する"));
+  if (lesson.id === "fundamentals-execution") {
+    renderBeginnerCode(panel, lesson);
+    const later = dictionaryElement("p", "先へ進むと、");
+    const returns = dictionaryElement("a", "画面の表示と戻り値の違い");
+    returns.href = "index.html?lesson=fundamentals-return-value";
+    const methods = dictionaryElement("a", "値に付いた処理の呼び出し方");
+    methods.href = "index.html?lesson=fundamentals-methods";
+    later.append(returns, "や、", methods, "を学びます。");
+    panel.append(later);
+    return;
+  }
   const expressionRules = lesson.id === expressionRulesLesson;
   if (expressionRules) {
     panel.append(dictionaryElement("h4", "比較するコードの準備"), dictionaryCode(expressionRulesSetup));

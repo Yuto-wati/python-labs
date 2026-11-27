@@ -122,6 +122,13 @@ for (const lesson of baseLessons) {
 }
 console.log(env.index.entries.length + " dictionary entries and " + baseLessons.length + " base lessons passed");
 
+env.lesson = env.practiceLesson;
+env.panel = new Element("section");
+run("renderDictionary(panel, lesson, index)");
+assert.match(env.panel.textContent, /print\(3\)[\s\S]*print\(7\)[\s\S]*出力が合ったので次へ/);
+assert.doesNotMatch(env.panel.textContent, /callable\(\)|upper\(\)|None|補助つき|判定する|終了/);
+assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 62);
+
 env.prerequisites = JSON.parse(read("lesson-prerequisites.json"));
 env.course = run("buildLessonCourse(lessons, index.entries)");
 env.origins = run("buildPrerequisiteOrigins(prerequisites, course)");

@@ -33,7 +33,7 @@ const objectFoundations = [
       "クラスで最初の値を設定する", "作った観測地点に初めの水深を記録する",
       "クラスを呼んで地点を作るたびに、その地点に値を入れます。", "__init__ で作った直後の地点に記録する",
       "<p>前のレッスンでは <code>self</code> に処理の相手となる地点が入ることを確認しました。<code>Station(18)</code> で新しい地点ができると、Pythonはその地点を <code>self</code>、括弧で渡した <code>18</code> を <code>depth</code> に入れて <code>__init__</code> を呼びます。<code>__init__</code> はPythonが探す決まった名前で、左右に下線を2本ずつ書きます。</p>",
-      "<p><code>self.depth = depth</code> の右の <code>depth</code> は、この1回に受け取った数です。見本の1回目では18を取り出し、左の <code>self.depth</code>、つまり作った地点の水深の項目に入れます。あとで <code>pier.depth</code> を読むと18です。2回目の <code>Station(30)</code> では別の地点の水深に30が入り、<code>pier</code> の水深は18のままです。</p>",
+      "<p><code>self.depth = depth</code> の右の <code>depth</code> は、この1回に受け取った数です。見本の1回目では18を取り出し、左の <code>self.depth</code>、つまり作った地点の水深の項目に入れます。あとで <code>pier.depth</code> を読むと18です。2回目の <code>Station(30)</code> では別の地点の水深に30が入り、<code>pier</code> の水深は18のままです。</p><table><thead><tr><th>練習の pier = Station(4)</th><th>どこに入るか</th></tr></thead><tbody><tr><td>Pythonが新しく作った地点</td><td>Pythonが最初の <code>self</code> に渡します。</td></tr><tr><td>丸括弧に書いた数4</td><td>二番目の <code>depth</code> に入ります。<code>self.depth = depth</code> で、その地点の水深として4を保存します。</td></tr></tbody></table>",
       "Station を完成させます。用意された def __init__ の内側にある pass は、今は何もしないという仮の目印です。その1行を、水深の引数 depth を新しい地点の depth 属性へ記録する行に置き換えてください。用意した2つの呼び出しで、それぞれ4と12が表示されます。",
       "def の行よりさらに半角スペース4個分右に書きます。= の右が今回の深さ depth、左が作られる地点の水深 self.depth です。",
       "class Station:\n    def __init__(self, depth):\n        self.depth = depth\n\npier = Station(18)\ncoast = Station(30)\nprint(pier.depth)\nprint(coast.depth)",

@@ -19,7 +19,7 @@ function kinacoLesson(chapter, id, title, objective, explanation, reasoning, exe
 const kinacoBasics = kinacoChapter("基礎の到達確認");
 kinacoLesson(kinacoBasics, "trace", "値を追いかけて関数を書く", "入力・途中の値・戻り値を言葉にする",
   "<p>記録がない値を <code>None</code> で表します。<code>value is not None</code> は記録のある値で <code>True</code> になります。観測値が0や負の数でも記録があるので、合計と件数に入れます。</p><p>平均を出すには、合計を記録のある件数で割ります。たとえば記録が4と2なら <code>6 / 2</code> で <code>3.0</code> です。分母が0のときは割れないため、平均も <code>None</code> で表します。</p>",
-  "<p>見本では合計と件数を0から始めます。4を読むと合計4、件数1。次の <code>None</code> では両方の更新を飛ばし、2を読むと合計6、件数2です。最後に <code>(count, total)</code> を使い、件数と合計の2個を順番に並べたタプルとして表示します。練習では二つ目の値を平均にします。</p>",
+  "<h3>見本で表示する値（件数, 合計）</h3><p>見本では合計と件数を0から始めます。4を読むと合計4、件数1。次の <code>None</code> では両方の更新を飛ばし、2を読むと合計6、件数2です。最後に <code>(count, total)</code> を使い、件数と合計の2個を順番に並べたタプルとして表示します。練習では二つ目の値を平均にします。</p>",
   "report(values) を定義し、Noneを除いた件数と平均を (件数, 平均) の形で返してください。空や全欠測なら (0, None) を返します。たとえば [0, None, -2] では、有効な2件の合計は -2 なので (2, -1.0) です。試しに print(report([0, None, -2])) と最終行に書くと戻り値を表示できます。判定では関数の戻り値を確かめます。",
   "for の前で total と count を0にします。記録がある場合だけ両方を更新し、繰り返しが終わった後で件数を調べます。count が0なら先に (0, None) を返し、残りの場合に平均を計算します。", {
   example: `values = [4, None, 2]

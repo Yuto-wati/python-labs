@@ -37,6 +37,9 @@ function explainPythonError({type, message = "", name, filename, source, dataLin
       }
       return ["この行の字下げ幅が、前に作ったまとまりと合っていません。", "どの if や for の中にある行かを確認し、そのまとまりのほかの行と先頭の半角スペースの数を合わせます。"];
     case "SyntaxError":
+      if (/U\+(?:FF(?:0[89]|1[0-9])|3000)\b/i.test(message)) {
+        return ["全角の数字・丸括弧・空白が、この位置で使われています。", "数字と丸括弧を半角で打ち直します。たとえば全角の ７・（・）を使わず、半角で print(7) と書きます。丸括弧の中の半角の空白はあっても実行できます。", "print(7)"];
+      }
       if (/expected ':'/.test(message)) {
         return ["Pythonが行末にコロン「:」を必要としています。", "if、for、def などでまとまりを始める行の末尾に、半角の : を書きます。", "depth = 10\nif depth > 0:\n    print(depth)  # 10"];
       }
