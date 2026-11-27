@@ -65,7 +65,7 @@ researchMember("builtins.dict.fromkeys", "method", "キーの一覧から、同�
 
 const stampPattern = String.raw`r'(\d{7})_(\d{2})(\d{2})(\d{2})?'`;
 researchMember("re.Match.groups", "method", "一致した各括弧の中身を、順番を保ったタプルにまとめる。",
-  "group(1) は1か所だけ読みます。groups() はすべてのグループを左から順に返します。一致した時刻の数字は文字列です。? を付けて省略可能にしたグループが使われないと、既定では None が入ります。一致全体が失敗したときは Match 自体が None なので、先に確かめます。",
+  "group(1) は1か所だけ読みます。groups() はすべてのグループを左から順に返します。一致した時刻の数字は文字列です。groups(default='0') と書くと省略されたグループに文字列の '0' を入れられます。? を付けて省略可能にしたグループが使われないと、既定では None が入ります。一致全体が失敗したときは Match 自体が None なので、先に確かめます。",
   "用意された match から、時刻のグループをまとめて取り出してください。秒は省略されています。",
   "import re\npattern = " + stampPattern,
   "match = re.fullmatch(pattern, '0000001_120000')\nanswer = match.groups()", "('0000001', '12', '00', '00')",
@@ -90,8 +90,8 @@ const researchAxes = "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()"
 researchMember("matplotlib.axes.Axes.invert_yaxis", "method", "正の水深を描く図で、小さい水深を上に置く。",
   "通常の縦軸では数が上へ向かって増えます。invert_yaxis() は表示方向を反転します。水深0と30の順序は画面で入れ替わりますが、入力の水深リストはそのままです。反転した軸にもう一度呼ぶと元の向きです。",
   "水深の軸を反転して、元データが変わっていないことも確認してください。",
-  researchAxes, "ax.set_ylim(0, 10)\nax.invert_yaxis()\nanswer = ax.get_ylim()", "(10.0, 0.0)",
-  "depths = [0, 30]\nax.plot([1, 2], depths)\nax.set_ylim(0, 30)", "ax.invert_yaxis()", "answer = (ax.get_ylim(), depths)", "((30.0, 0.0), [0, 30])");
+  researchAxes, "ax.set_ylim(0, 10)\nax.invert_yaxis()\nanswer = tuple(float(value) for value in ax.get_ylim())", "(10.0, 0.0)",
+  "depths = [0, 30]\nax.plot([1, 2], depths)\nax.set_ylim(0, 30)", "ax.invert_yaxis()", "limits = tuple(float(value) for value in ax.get_ylim())\nanswer = (limits, depths)", "((30.0, 0.0), [0, 30])");
 
 researchMember("matplotlib.axes.Axes.set_yscale", "method", "正の値の大小を対数の縦軸で比べる。",
   "linear は同じ差を同じ長さで表し、log は同じ倍率を同じ長さで表します。たとえば 0.01→0.1 と 0.1→1 は同じ10倍です。log 軸では0以下に対数が定義されないので、描画の前に正の値を選びます。",
