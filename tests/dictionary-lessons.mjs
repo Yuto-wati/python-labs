@@ -84,6 +84,26 @@ for (const name of ["builtins.list.sort", "builtins.str.split", "builtins.list.a
 console.log(withRules.size + " rule tables, including " + detailedEntries.length + " detailed guides, passed");
 
 const baseLessons = run("lessons");
+env.practiceLesson = baseLessons.find(lesson => lesson.id === "fundamentals-execution");
+env.sample = env.practiceLesson.data[8];
+env.solution = env.practiceLesson.data[10];
+for (const template of [env.sample, env.solution]) {
+  env.legacyDraft = template;
+  const migrated = run("restoreEditorSession(practiceLesson, {mode: 'example', drafts: {starter: legacyDraft}}, legacyDraft, sample, 'starter')");
+  assert.equal(migrated.mode, "starter");
+  assert.equal(migrated.drafts.starter, undefined);
+}
+for (const draft of ["", "print(42)\n# 作業中"]) {
+  env.legacyDraft = draft;
+  const migrated = run("restoreEditorSession(practiceLesson, undefined, legacyDraft, sample, 'starter')");
+  assert.equal(migrated.mode, "starter");
+  assert.equal(migrated.drafts.starter, draft);
+}
+const savedPractice = run("restoreEditorSession(practiceLesson, {mode: 'blank', passed: 'starter', drafts: {starter: solution, blank: 'print(5)'}}, undefined, sample, 'starter')");
+assert.equal(savedPractice.mode, "blank");
+assert.equal(savedPractice.passed, "starter");
+assert.equal(savedPractice.drafts.starter, env.solution);
+assert.equal(savedPractice.drafts.blank, "print(5)");
 const referenceExercises = baseLessons.filter(lesson => /^reference-\d+$/.test(lesson.id));
 assert.equal(referenceExercises.length, 12);
 assert.equal(new Set(referenceExercises.map(lesson => lesson.data[6])).size, referenceExercises.length);

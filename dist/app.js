@@ -98,6 +98,25 @@ const lessons = chapters.flatMap((group, chapter) =>
       processing: Boolean(tutorial || kinaco?.project)
     };
   }));
+
+function hasWritingExercise(lesson) {
+  return Boolean(lesson.data[6]?.trim() && lesson.data[9]?.trim());
+}
+
+function restoreEditorSession(lesson, previous, legacyDraft, sample, defaultMode) {
+  const drafts = {...previous?.drafts};
+  const hasExercise = hasWritingExercise(lesson);
+  const isTemplate = typeof legacyDraft === "string" && (legacyDraft === sample || legacyDraft === lesson.data[10]);
+  // Older guided lessons could copy the shared, unedited sample into starter.
+  if (hasExercise && isTemplate && drafts.starter === legacyDraft) delete drafts.starter;
+  if (typeof legacyDraft === "string" && drafts[defaultMode] === undefined && (!hasExercise || !isTemplate)) {
+    drafts[defaultMode] = legacyDraft;
+  }
+  const previousMode = previous?.mode;
+  const mode = previousMode === "example" && drafts.example === undefined ? defaultMode : previousMode ?? defaultMode;
+  return {...previous, mode, drafts, editorVersion: 1};
+}
+
 const baseLessonCount = lessons.length;
 const lessonPositions = new Map(lessons.map((lesson, index) => [lesson.id, index]));
 
@@ -342,8 +361,9 @@ function showPane(pane, {reset = false, reveal = false} = {}) {
 
 function setRunLabel(running) {
   run.textContent = running ? "停止" : "実行";
+  const editing = document.body.dataset.pane !== "lesson";
   mobileRun.textContent = running ? "停止"
-    : document.body.dataset.pane === "lesson" ? "コードを開く" : "実行";
+    : editing ? "実行" : startsInPractice(lessons[selected]) ? "練習を開く" : "コードを開く";
   $("check").disabled = running;
 }
 
@@ -352,8 +372,9 @@ for (const button of paneButtons) {
 }
 mobileRun.onclick = () => {
   if (active) execute();
-  else if (document.body.dataset.pane === "lesson") showPane("code");
-  else execute();
+  else if (document.body.dataset.pane !== "lesson") execute();
+  else if (startsInPractice(lessons[selected])) switchEditorMode(practiceState().mode === "blank" ? "blank" : "starter");
+  else showPane("code");
 };
 
 function setMenu(open, restoreFocus = false) {
@@ -389,26 +410,24 @@ function save() {
 }
 
 function practiceState(lesson = lessons[selected]) {
-  const current = state.kinaco[lesson.id];
-  if (current) return current;
-  const previousDraft = lesson.training?.guided ? lessonDraft(lesson) : undefined;
-  return state.kinaco[lesson.id] = {
-    mode: "example",
-    drafts: previousDraft === undefined ? {} : {starter: previousDraft}
-  };
+  const id = draftKey(lesson);
+  const current = state.kinaco[id];
+  if (current?.editorVersion === 1) return current;
+  const defaultMode = startsInPractice(lesson) ? "starter" : "example";
+  return state.kinaco[id] = restoreEditorSession(lesson, current, lessonDraft(lesson), lessonSample(lesson), defaultMode);
 }
 
-function trainingSource(lesson, mode) {
-  return {example: lesson.data[8], starter: lesson.data[9], blank: "", solution: lesson.data[10]}[mode];
+function editorSource(lesson, mode) {
+  if (mode === "example") return lessonSample(lesson);
+  return {starter: lesson.data[9], blank: "", solution: lesson.data[10]}[mode];
 }
 
-function renderTraining() {
+function renderEditorMode() {
   const lesson = lessons[selected];
   const {mode, passed} = practiceState(lesson);
-  const guided = lesson.training.guided;
-  const labels = {example: guided ? "見本" : "例題", starter: guided ? "練習用コード" : "補助つき", blank: "白紙", solution: "解答例"};
+  const labels = {example: "見本", starter: "練習用コード", blank: "白紙", solution: "解答例"};
   $("training-mode").textContent = labels[mode];
-  $("training-status").hidden = Boolean(guided);
+  $("training-status").hidden = !lesson.training?.checks;
   $("training-status").textContent = passed === "blank" ? "白紙モードで判定通過"
     : passed === "starter" ? "補助つきで判定通過" : "未判定";
   $("check").disabled = Boolean(active);
@@ -417,17 +436,20 @@ function renderTraining() {
   }
 }
 
-function switchTraining(mode) {
-  const lesson = lessons[selected];
-  const practice = practiceState(lesson);
-  practice.mode = mode;
-  setCode(practice.drafts[mode] ?? trainingSource(lesson, mode));
-  const practicing = ["starter", "blank"].includes(mode);
+function loadEditorMode(lesson, mode) {
+  setCode(practiceState(lesson).drafts[mode] ?? editorSource(lesson, mode));
+  const practicing = mode === "starter" || mode === "blank";
   $("practice-reminder").hidden = !practicing;
-  $("practice-reminder").open = Boolean(lesson.training.guided && practicing);
-  if (lesson.training.guided) $("guided-result").hidden = true;
+  $("practice-reminder").open = practicing;
+  renderEditorMode();
+}
+
+function switchEditorMode(mode) {
+  const lesson = lessons[selected];
+  practiceState(lesson).mode = mode;
+  loadEditorMode(lesson, mode);
+  if (lesson.training?.guided) $("guided-result").hidden = true;
   save();
-  renderTraining();
   if (compactLayout.matches) showPane("code", {reveal: true});
   else code.focus();
 }
@@ -562,6 +584,10 @@ function draftKey(lesson) {
   return lesson.id === "reference-inspect" && state.referenceApi ? lesson.id + "-" + state.referenceApi : lesson.id;
 }
 
+function startsInPractice(lesson) {
+  return hasWritingExercise(lesson) && draftKey(lesson) === lesson.id;
+}
+
 function lessonDraft(lesson) {
   const id = draftKey(lesson);
   const draft = state.drafts[id];
@@ -579,12 +605,6 @@ function lessonDraft(lesson) {
 function updateLines() {
   $("lines").textContent = code.value.split("\n").map((_, i) => i + 1).join("\n");
   $("lines").scrollTop = code.scrollTop;
-}
-
-function replaceCode(value) {
-  setCode(value);
-  state.drafts[draftKey(lessons[selected])] = value;
-  save();
 }
 
 function renderLessonNotes(lesson) {
@@ -608,7 +628,7 @@ function renderGuidedPractice(lesson) {
   $("training-example").hidden = guided;
   $("training-starter").textContent = guided ? "練習用コードを開く" : "補助つき";
   $("training-blank").hidden = guided;
-  $("check").hidden = guided;
+  $("check").hidden = !lesson.training?.checks;
   const button = $("toggle-lesson-reference");
   button.hidden = !guided;
   button.textContent = "文法の見取り図・用語辞書を見る";
@@ -634,7 +654,6 @@ function select(index, scroll = true) {
   } else if (new URLSearchParams(location.search).get("lesson") === "api-lesson") {
     history.replaceState(null, "", location.pathname);
   }
-  save();
   const {group, data} = lessons[index];
   const [label, title, subtitle, objective, first, second, exercise, hint] = data;
   $("breadcrumb").textContent = `レッスン  /  ${group}  /  ${label}`;
@@ -652,8 +671,6 @@ function select(index, scroll = true) {
     $(id).textContent = expected ? "完成したら確認する結果\n" + expected : "";
     $(id).hidden = !expected;
   }
-  $("practice-reminder").open = false;
-  $("practice-reminder").hidden = true;
   $("hint").textContent = hint;
   $("hint-box").open = false;
   $("hint-box").hidden = !hint;
@@ -662,23 +679,16 @@ function select(index, scroll = true) {
   $("legacy-practice").hidden = Boolean(lesson.training);
   $("solution").hidden = !data[10];
   $("starter").hidden = !data[9];
-  $("api-example").hidden = !lesson.apiPractice && !(lesson.reference && expected);
+  $("api-example").hidden = !data[8];
   renderApiLessonPractice($("api-worked"), lesson);
   renderApiKnowledgeCheck($("api-knowledge-check"), lesson);
   renderLessonNotes(lesson);
   $("training-actions").hidden = !lesson.training;
-  $("training-toolbar").hidden = !lesson.training;
+  $("training-toolbar").hidden = !hasWritingExercise(lesson);
   $("project-spec").hidden = !lesson.training?.project;
   renderGuidedPractice(lesson);
-  if (lesson.training) {
-    const practice = practiceState(lesson);
-    setCode(practice.drafts[practice.mode] ?? trainingSource(lesson, practice.mode));
-    $("practice-reminder").hidden = !["starter", "blank"].includes(practice.mode);
-    $("practice-reminder").open = Boolean(lesson.training.guided && !$("practice-reminder").hidden);
-    renderTraining();
-  } else {
-    setCode(lessonDraft(lesson) ?? lessonSample(lesson));
-  }
+  loadEditorMode(lesson, practiceState(lesson).mode);
+  save();
   renderTutorialFiles(lessons[index].files);
   setMenu(false);
   clearOutput(currentRunStatus());
@@ -768,7 +778,7 @@ function startWorker() {
           const practice = practiceState(lessons[active.lesson]);
           if (practice.passed !== "blank") practice.passed = active.mode;
           save();
-          if (displayed) renderTraining();
+          if (displayed) renderEditorMode();
           renderNav();
         }
         if (displayed) {
@@ -823,7 +833,7 @@ async function execute(check = false) {
   const checks = check ? lesson.training?.checks ?? "" : "";
   const execution = {
     lesson: selected, check: Boolean(checks), source, variableRevision,
-    mode: lesson.training ? practiceState(lesson).mode : null
+    mode: practiceState(lesson).mode
   };
   const fixture = lesson.fixture;
   const selectedFiles = [...fileInput.files];
@@ -861,17 +871,12 @@ async function execute(check = false) {
 run.onclick = () => execute();
 $("check").onclick = () => execute(true);
 for (const button of document.querySelectorAll("[data-training-mode]")) {
-  button.onclick = () => switchTraining(button.dataset.trainingMode);
+  button.onclick = () => switchEditorMode(button.dataset.trainingMode);
 }
 code.addEventListener("input", () => {
-  const lesson = lessons[selected];
   invalidateVariableTypes();
-  if (lesson.training) {
-    const practice = practiceState(lesson);
-    practice.drafts[practice.mode] = code.value;
-  } else {
-    state.drafts[draftKey(lesson)] = code.value;
-  }
+  const practice = practiceState();
+  practice.drafts[practice.mode] = code.value;
   updateLines();
   save();
 });
@@ -964,27 +969,12 @@ $("download").onclick = () => {
 };
 $("reset").onclick = () => {
   const lesson = lessons[selected];
-  const initial = lesson.training ? trainingSource(lesson, practiceState().mode) : lessonSample(lesson);
+  const practice = practiceState(lesson);
+  const initial = editorSource(lesson, practice.mode);
   if (code.value !== initial && !window.confirm("このコードを初期状態に戻しますか？")) return;
-  if (lessons[selected].training) {
-    const practice = practiceState();
-    delete practice.drafts[practice.mode];
-    switchTraining(practice.mode);
-    return;
-  }
-  replaceCode(initial);
-  $("practice-reminder").hidden = true;
+  delete practice.drafts[practice.mode];
+  switchEditorMode(practice.mode);
 };
-function openExercise(sourceIndex) {
-  replaceCode(lessons[selected].data[sourceIndex]);
-  $("practice-reminder").hidden = sourceIndex === 8;
-  $("practice-reminder").open = sourceIndex === 9;
-  if (compactLayout.matches) showPane("code", {reveal: true});
-  else code.focus();
-}
-$("starter").onclick = () => openExercise(9);
-$("solution").onclick = () => openExercise(10);
-$("api-example").onclick = () => openExercise(8);
 $("clear").onclick = () => clearOutput(currentRunStatus());
 $("toggle-lesson-reference").onclick = event => {
   const content = $("lesson-reference-content");
