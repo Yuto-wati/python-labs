@@ -62,7 +62,10 @@ function getApiLessonPractice(name, kind, guide, note, direct) {
   return added ? {...added, expectedOutput: added.outputSuffix ? undefined : added.expected} : existing;
 }
 
-const frAnalysisPracticeEntries = {...frAnalysisCorePractices, ...frPillowPractices, ...frAnalysisStandardPractices, ...frAnalysisPlotPractices};
+const frAddedPracticeEntries = {...researchStandardPractices, ...researchMemberPractices, ...researchModelPractices};
+
+const frAnalysisPracticeEntries = {...frAnalysisCorePractices, ...frPillowPractices, ...frAnalysisStandardPractices, ...frAnalysisPlotPractices,
+  ...frAddedPracticeEntries};
 
 function renderApiLessonPractice(panel, lesson) {
   panel.replaceChildren();
@@ -72,6 +75,14 @@ function renderApiLessonPractice(panel, lesson) {
   if (!sample) {
     panel.hidden = true;
     return;
+  }
+  if (sample.link) {
+    const [id, title] = sample.link;
+    const link = dictionaryElement("a", title);
+    link.href = "index.html?lesson=" + encodeURIComponent(id);
+    const preparation = dictionaryElement("p", "先に確認すること ");
+    preparation.append(link);
+    panel.append(preparation);
   }
   const example = dictionaryDetails("見本のコードと結果");
   example.open = true;

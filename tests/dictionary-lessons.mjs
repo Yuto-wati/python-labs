@@ -205,6 +205,19 @@ for (const [name, practice] of run("Object.entries(frAnalysisPracticeEntries)"))
   assert.ok(lesson?.apiPractice, name + " has a searchable exercise");
   assert.equal(lesson.data[10], practice.solution, name + " uses the research exercise");
 }
+assert.equal(frPaths[0].id, "notebook-settings");
+const research = run("Object.entries(frAddedPracticeEntries)");
+const localizedFr = JSON.parse(read("dictionary-ja-search.json"));
+assert.equal(research.length, 31);
+for (const [name, practice] of research) {
+  const id = "api:" + name;
+  const lesson = apiLessons.find(lesson => lesson.id === id);
+  assert.equal(lesson?.training?.checks, practice.checks, id);
+  assert.notEqual(practice.starter, practice.solution, id);
+  assert.equal(localizedFr[name], practice.purpose, id);
+  assert.ok(courseIds.indexOf(id) < courseIds.indexOf("kinaco-fr-step-path-priority"), id);
+}
+assert.equal(courseIds.indexOf("api:f90nml.read"), courseIds.indexOf("kinaco-grid") + 1);
 let practiceCount = 0;
 for (const lesson of apiLessons) {
   const [, , , goal, , , task, , example, starter, solution] = lesson.data;

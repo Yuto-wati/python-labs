@@ -1,4 +1,5 @@
 const executionPhaseLabels = {
+  "f90nml-package": "f90nml の準備",
   fixture: "教材データの準備中",
   checks: "練習問題の判定中",
   result: "実行結果の表示中"
@@ -126,6 +127,9 @@ function explainPythonError({type, message = "", name, filename, source, dataLin
       }
       return ["この操作に渡った値の種類、または渡し方が、受け取り側の決まりに合っていません。", "該当行で使っている値を一つずつ確認します。type(値) で値の種類を調べ、関数なら辞書で引数の種類と個数を確かめます。", "print(type('3').__name__)  # str\nprint(type(3).__name__)  # int"];
     }
+    case "FrozenInstanceError":
+      return ["frozen=True で作った値の属性に、後から新しい値を入れようとしました。",
+        "一部の値を変えた版が必要な場合は、dataclasses.replace(元の値, 属性名=新しい値) を呼び、新しい値を受け取ります。"];
     case "AttributeError": {
       match = message.match(/['"]([^'"]+)['"] object has no attribute ['"](.+?)['"]/);
       name ??= match?.[2] ?? message.match(/has no attribute ['"](.+?)['"]/)?.[1];
@@ -136,6 +140,10 @@ function explainPythonError({type, message = "", name, filename, source, dataLin
           "ドットの右のつづりと、左側に実際に入っている値を確かめます。辞書に登録した名前から取り出す形は record['depth'] です。", "record = {'depth': 10}\nprint(record['depth'])"];
     }
     case "IndexError":
+      if (/pop from an empty deque/.test(message)) {
+        return ["左端や右端から値を取り出そうとしましたが、deque に値が一つもありません。",
+          "if cache: で中身があることを確かめてから cache.popleft() を実行します。"];
+      }
       if ((match = message.match(/index (-?\d+) is out of bounds for axis (\d+) with size (\d+)/))) {
         return ["配列の方向（軸）" + match[2] + "には値が" + match[3] + "個あります。位置 " + match[1] + " を指定しましたが、その位置は範囲の外です。",
           "配列の shape で各方向の長さを調べます。先頭は0番で、たとえば長さ3なら0、1、2番を選べます。"];
@@ -181,6 +189,8 @@ function explainPythonError({type, message = "", name, filename, source, dataLin
         "「/」「//」「%」の右側を確かめます。変数なら、その直前で値を表示します。0 の場合の扱いを決め、分けて処理します。", "total = 10\ncount = 2\nif count != 0:\n    print(total / count)  # 5.0"];
     case "ModuleNotFoundError":
       name ??= message.match(/No module named ['"](.+?)['"]/)?.[1];
+      if (name === "f90nml") return ["RUNINFO を読む f90nml がPythonに読み込まれていません。",
+        "接続を確認し、辞書の f90nml.read レッスンを開き直して実行します。このレッスンが必要なパッケージを準備します。"];
       return [name ? "読み込もうとした「" + name + "」が、今のPython環境で見つかりません。" : "指定したモジュールが、今のPython環境に見つかりません。",
         "import のつづりを教材と比べます。外部ライブラリの場合は、Python Labで使えるライブラリか、見本の読み込み方を確認します。", "import numpy as np"];
     case "ImportError":
@@ -255,6 +265,8 @@ function explainExecutionError(problem, source) {
     advice = problem.ready ?
       ["この実行は90秒で終わらなかったため、アプリが停止しました。", "終了する条件を満たさない繰り返しや、処理するデータ量を確かめます。まず少ない件数で試すと、どこまで進んだかを確認できます。"] :
       ["Pythonの準備が90秒以内に終わりませんでした。", "接続を確認してから再実行します。最初にライブラリを読み込むときは時間がかかることがあります。"];
+  } else if (problem.phase === "f90nml-package") {
+    advice = ["RUNINFO を読むための f90nml をダウンロードできませんでした。", "インターネット接続を確認してページを開き直し、もう一度実行してください。"];
   } else if (problem.phase === "packages") {
     advice = ["実行の準備で、import に必要なライブラリを読み込めませんでした。", "通信状況と、見本にある import の書き方を確認して再実行します。"];
   } else if (problem.phase === "files") {

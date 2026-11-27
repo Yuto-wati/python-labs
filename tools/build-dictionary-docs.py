@@ -9,6 +9,7 @@ import importlib
 import inspect
 import json
 import re
+import subprocess
 import sys
 import warnings
 from pathlib import Path
@@ -48,7 +49,32 @@ def shard(name):
     return value
 
 
+def write_fr_research_reference():
+    # Translate neither the hand-authored entries nor unrelated reference shards.
+    practices = json.loads(subprocess.check_output(["node", "tools/lesson-catalog.cjs", "--fr-research"]))
+    output = DIST / "dictionary-docs"
+    search_path = DIST / "dictionary-ja-search.json"
+    search = json.loads(search_path.read_text())
+    by_shard = {}
+    for name, practice in practices.items():
+        search[name] = practice["purpose"]
+        by_shard.setdefault(shard(name), {})[name] = [
+            "", "", "ja", "Python Lab",
+            [[practice["purpose"], practice["intro"]], [], [], [], []],
+        ]
+    for index, new_entries in by_shard.items():
+        path = output / f"{index}.json"
+        rows = json.loads(path.read_text())
+        rows.update(new_entries)
+        path.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")) + "\n")
+    search_path.write_text(json.dumps(search, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"Updated {len(practices)} original Japanese Fr references")
+
+
 def main():
+    if "--fr-research" in sys.argv:
+        write_fr_research_reference()
+        return
     index = json.loads((DIST / "kinaco-api.json").read_text())
     names = {row[0] for row in index["items"]}
     # Include APIs for which the app ships an original Japanese guide.

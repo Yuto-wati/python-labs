@@ -1,4 +1,13 @@
 const coverageAnalysisPrerequisiteExplanations = {
+  "api:PIL.Image.Palette": ["Image.Palette", "Pillow の画像変換で色見本の作り方を指定する名前の集まりです。Image.Palette.ADAPTIVE を渡すと、元の画像を調べて色見本を作ります。"],
+  "library:f90nml": ["f90nml", "Fortran の設定形式を読むライブラリです。RUNINFO に &GEOMETRY DIMX=3 / とあれば、f90nml.read('RUNINFO')['geometry']['dimx'] は整数の3です。"],
+  "attribute:dimx": ["run.dimx", "x方向の格子数。練習用の Run(dims=(3, 2, 2)) では整数の3です。"],
+  "attribute:dimy": ["run.dimy", "y方向の格子数。練習用の Run(dims=(3, 2, 2)) では整数の2です。"],
+  "attribute:dimz": ["run.dimz", "深さ方向の格子数。練習用の Run(dims=(3, 2, 2)) では整数の2です。"],
+  "attribute:cell_x": ["run.cell_x", "x方向の中心座標の配列です。幅10の格子が三つなら [5.0, 15.0, 25.0] です。"],
+  "attribute:cell_y": ["run.cell_y", "y方向の中心座標の配列です。幅20の格子が二つなら [10.0, 30.0] です。"],
+  "attribute:cell_z": ["run.cell_z", "深さ方向の中心座標の配列です。幅5の格子が二つなら [2.5, 7.5] です。"],
+  "method:write_data": ["run.write_data()", "この教材の Run では、配列を指定した名前のバイナリに保存します。run.write_data([1.0], 'TOPOMASK') は 'TOPOMASK' に小数1個を4バイトで書き込みます。"],
   "attribute:holidays": ["holidays", "営業日を判定するときに休みと見なす日です。np.busdaycalendar(holidays=['2025-01-01']).holidays には元日だけが入ります。"],
   "attribute:weekmask": ["weekmask", "月曜から日曜まで、各曜日を営業日として扱うかを True と False で示します。通常は月曜から金曜までの最初の5個が True です。"],
   "attribute:metadata": ["metadata", "データ型に関連する補足を入れる欄です。np.dtype('int32', metadata={'unit': 'm'}).metadata['unit'] は 'm' です。単位を添えても、NumPyが数を自動変換することはありません。"],

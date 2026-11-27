@@ -7,7 +7,7 @@ const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream", "kinaco-project-rehearsal"];
 const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "os", "re", "math", "warnings",
-  "tomllib", "importlib", "numpy", "matplotlib", "imageio", "PIL", "kinaco"];
+  "tomllib", "importlib", "dataclasses", "uuid", "numbers", "collections", "datetime", "numpy", "matplotlib", "imageio", "PIL", "f90nml", "kinaco"];
 const foundationOrder = ["execution", "names", "objects", "numbers", "rebind-name", "add-values",
   "strings", "list-item", "sequences", "compare-values", "conditions", "else-branch", "equal-values", "iteration", "loop-total",
   "append-item", "references", "mapping", "dict-store", "dict-membership", "dict-key-loop", "functions", "return-value", "positional-arguments",
@@ -35,6 +35,31 @@ function baseLessonStage(lesson) {
   return 12;
 }
 
+function includeResearchPreparation(study, api) {
+  const entries = new Map(api.map(entry => [entry.name, entry]));
+  const moved = new Set();
+  function gather(name, additions) {
+    const entry = entries.get(name);
+    if (!entry || moved.has(name)) return;
+    const parent = entries.get(name.slice(0, name.lastIndexOf(".")));
+    if (parent && ["class", "module", "attribute"].includes(parent.kind)) gather(parent.name, additions);
+    moved.add(name);
+    additions.push(entry);
+  }
+  const grid = [];
+  const research = [];
+  gather("f90nml.read", grid);
+  for (const name of Object.keys(frAddedPracticeEntries)) gather(name, research);
+  return [
+    ...study.flatMap(lesson => {
+      if (lesson.id === "kinaco-grid") return [lesson, ...grid];
+      if (lesson.id === "kinaco-fr-step-path-priority") return [...research, lesson];
+      return [lesson];
+    }),
+    ...api.filter(entry => !moved.has(entry.name))
+  ];
+}
+
 function buildLessonCourse(courseLessons, apiEntries = []) {
   const study = courseLessons.filter(lesson => !lesson.processing)
     .sort((left, right) => {
@@ -58,5 +83,5 @@ function buildLessonCourse(courseLessons, apiEntries = []) {
     // A library, a module and a class precede their own members.
     return left.name.toLowerCase().localeCompare(right.name.toLowerCase(), "en", {numeric: true}) || left.name.localeCompare(right.name, "en");
   });
-  return {study: [...study, ...api], processing};
+  return {study: includeResearchPreparation(study, api), processing};
 }

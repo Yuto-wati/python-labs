@@ -17,6 +17,10 @@ const apiDomainFoundation = {
   matplotlib: [5, "図全体と、その中にデータを描く領域を用意する"],
   imageio: ["reference-10", "画像をフレームの並びとして扱う"],
   PIL: ["reference-10", "画像をフレームの並びとして扱う"],
+  dataclasses: ["fundamentals-classes", "クラスから値を作り、属性を持たせる"],
+  collections: ["fundamentals-sequences", "順序のある値を読む"],
+  numbers: ["fundamentals-numbers", "整数や小数の型を区別する"],
+  f90nml: ["kinaco-grid", "RUNINFO と格子数から配列の形を確認する"],
   kinaco: ["reference-11", "解析で使う補助モジュールにデータを渡す"]
 };
 

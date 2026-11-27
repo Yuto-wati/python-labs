@@ -148,7 +148,7 @@ if (validApiLessonName(activeApi)) {
 const requestedId = requestedLesson === "api-lesson" && validApiLessonName(activeApi) ? "api:" + activeApi : requestedLesson;
 const requestedIndex = lessons.findIndex(lesson => String(lesson.id) === requestedId);
 let selected = requestedIndex >= 0 ? requestedIndex : Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
-const kinacoLessons = lessons.filter(lesson => lesson.training?.checks);
+const kinacoLessons = lessons.filter(lesson => lesson.training?.checks && !lesson.apiLesson);
 if (requestedIndex >= 0 && requestedLesson !== "api-lesson") history.replaceState(null, "", location.pathname);
 let worker;
 let active = null;
@@ -491,7 +491,8 @@ function switchEditorMode(mode) {
 
 function renderNav() {
   const passed = kinacoLessons.filter(lesson => state.kinaco[lesson.id]?.passed);
-  const completed = new Set([...state.done, ...passed.map(lesson => lesson.id)]);
+  const passedApis = Object.keys(state.kinaco).filter(id => id.startsWith("api:") && state.kinaco[id]?.passed);
+  const completed = new Set([...state.done, ...passed.map(lesson => lesson.id), ...passedApis]);
   $("lesson-search-clear").hidden = !lessonQuery.value;
   $("lesson-filters").hidden = catalogMode === "processing";
   for (const button of document.querySelectorAll("[data-catalog]")) {
@@ -501,7 +502,7 @@ function renderNav() {
   renderLessonMatches(completed, results);
   renderCourseNavigation(navigationCourse(results));
   const current = lessons[selected];
-  const training = Boolean(current.training?.checks);
+  const training = Boolean(current.training?.checks && !current.apiLesson);
   const projects = kinacoLessons.filter(lesson => lesson.training.project && state.kinaco[lesson.id]?.passed === "blank").length;
   const filtered = filtersActive();
   const filteredDone = filtered ? results.filter(({entry}) => completed.has(entry.id)).length : 0;
@@ -513,7 +514,7 @@ function renderNav() {
   $("progress").max = filtered ? Math.max(1, results.length) : kinacoLessons.length;
   $("progress").value = filtered ? filteredDone : passed.length;
   $("progress").setAttribute("aria-label", filtered ? filterLabel + "の学習進捗" : "KINACO演習の判定進捗");
-  $("complete").hidden = training;
+  $("complete").hidden = Boolean(current.training?.checks);
   $("complete").textContent = state.done.includes(lessons[selected].id) ? "✓ 完了済み" : "✓ 完了にする";
   $("complete").setAttribute("aria-pressed", String(state.done.includes(lessons[selected].id)));
 }
@@ -799,7 +800,7 @@ function finishError(text, problem) {
 }
 
 function startWorker() {
-  const instance = new Worker("python-worker.js?v=7");
+  const instance = new Worker("python-worker.js?v=8");
   instance.onmessage = ({data}) => {
     if (worker !== instance || !active) return;
     if (data.type === "ready") {
@@ -899,6 +900,7 @@ async function execute(check = false) {
     worker.postMessage({
       code: source, fixture, files, isolated: Boolean(lesson.training || lesson.reference || lesson.apiLesson),
       inspectVariables: true,
+      f90nml: lesson.apiLesson?.name === "f90nml.read",
       checks,
       artifacts: execution.check && Boolean(lesson.training.project)
     }, files.map(file => file.bytes));

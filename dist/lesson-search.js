@@ -1,5 +1,6 @@
 const lessonApiKinds = {f: "function", m: "method", c: "class", o: "callable"};
-const lessonApiLabels = {builtins: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", PIL: "Pillow", kinaco: "KINACO"};
+const lessonApiLabels = {builtins: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", PIL: "Pillow", kinaco: "KINACO",
+  dataclasses: "Python", uuid: "Python", numbers: "Python", collections: "Python", datetime: "Python"};
 
 function lessonApiLibrary(name) {
   const root = name.split(".")[0];
@@ -51,7 +52,7 @@ async function loadLessonIndex() {
     }),
     loadLessonNotes(),
     loadDictionaryJson("dictionary-docs/builtins.json?v=1"),
-    loadDictionaryJson("dictionary-ja-search.json?v=1")
+    loadDictionaryJson("dictionary-ja-search.json?v=2")
   ]);
   const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();

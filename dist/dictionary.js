@@ -76,7 +76,7 @@ function lookupDictionaryDoc(name) {
   let shard = 0;
   for (const char of name) shard = (shard * 31 + char.codePointAt(0)) % 24;
   if (!dictionaryDocCache.has(shard)) {
-    dictionaryDocCache.set(shard, loadDictionaryJson(`dictionary-docs/${shard}.json?v=2`).catch(error => {
+    dictionaryDocCache.set(shard, loadDictionaryJson(`dictionary-docs/${shard}.json?v=3`).catch(error => {
       dictionaryDocCache.delete(shard);
       throw error;
     }));
@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=12`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=13`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -679,13 +679,16 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   const domain = beginnerDomain(name);
   const fallback = dictionaryElement("p", authoredPurpose ?? "日本語の説明を読み込み中です。");
   panel.append(title, dictionaryTable(["項目", "説明"], [
-    ["何をするか", fallback], ["書く前の準備", reviewed?.setup || apiPreparation(name, category, searchIndex?.notes)]
+    ["何をするか", fallback], ["書く前の準備", reviewed?.setup || (sample?.checks && name.startsWith("kinaco.")
+      ? "この教材が準備した模擬モジュール kinaco を使います。" : apiPreparation(name, category, searchIndex?.notes))]
   ]));
   if (domain) {
     const background = dictionaryDetails("はじめて使うときに知っておくこと");
     background.append(dictionaryElement("p", domain));
     panel.append(background);
   }
+  if (sample?.checks) panel.append(dictionaryElement("h4", "実行の決まり"),
+    dictionaryTable(["確認すること", "この例でどう動くか"], [["処理の順番と結果", sample.intro]]));
   if (behavior) appendBehaviorGuide(panel, behavior);
   const details = dictionaryElement("div");
   panel.append(details);
@@ -702,7 +705,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
     }
     appendApiExampleWalkthrough(panel, guide, guide.example === dictionaryGuides[name]?.example ? dictionaryExecution[name] : undefined, lesson.fixture);
     const solution = lesson.data[10];
-    if (solution && solution !== guide.example) appendWalkthrough(panel, "練習の解答を1行ずつ読む（実際の入力と結果）", solution, {fixture: lesson.fixture});
+    if (solution && solution !== guide.example) appendWalkthrough(panel, "練習の解答を1行ずつ読む（実際の入力と結果）", solution, {fixture: lesson.fixture, checks: lesson.training?.checks});
   }
   const noDescription = runtimePurpose || commonMemberNotes[name.split(".").at(-1)] ||
     "この項目の具体的な用途は確認できていません。利用できる呼び出し書式と、値を確かめる手順を下に示します。";
