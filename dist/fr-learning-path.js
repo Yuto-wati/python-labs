@@ -1,5 +1,20 @@
 const frLearningPaths = [
   {
+    id: "notebook-settings", title: "解析Notebookの構成と設定セルを読む",
+    steps: [
+      ["cell-order", "設定・定義・実行の順番"],
+      ["upper-settings", "大文字の設定名"],
+      ["setting-in-function", "関数が設定を読む時点"],
+      ["none-means-auto", "None で保存先を自動選択"],
+      ["single-over-list", "一つのケースを優先"],
+      ["series-from-path", "作業場所から系列を選ぶ"],
+      ["save-or-show", "図の表示とファイル保存"],
+      ["flag-switch", "真偽値で処理を切り替える"],
+      ["slice-setting", "処理する時刻の範囲"],
+      ["unused-setting", "この解析が読む設定"]
+    ]
+  },
+  {
     id: "case-config", title: "Frフォルダと実験ケースを選ぶ",
     steps: [
       ["path-priority", "明示した場所と環境変数の優先順"],
