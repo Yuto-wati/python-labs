@@ -75,9 +75,9 @@ standardResearch("uuid.uuid4", "function", "解析の実行ごとに違う識別
   {
     example: "from uuid import uuid4\nuid = uuid4()\nanswer = (uid.version, len(uid.hex), len(uid.hex[:8]))", result: "(4, 32, 8)",
     solution: "from uuid import uuid4\nuid = uuid4()\nrun_id = f'run-002-{uid.hex[:8]}'\nanswer = (run_id.startswith('run-002-'), len(run_id))",
-    hole: "run_id = f'run-002-{uid.hex[:8]}'", expected: "(True, 16)",
-    task: "時刻002の名前を run-002- と UUID の先頭8文字から作ってください。",
-    hint: "用意された uid の .hex を [:8] で切り、f文字列へ入れます。",
+    hole: "uid = uuid4()", expected: "(True, 16)",
+    task: "uuid4 を呼んで uid に入れ、時刻002の実行名を作れるようにしてください。",
+    hint: "uuid4() は引数なしで呼びます。続く行が .hex の先頭8文字を名前に使います。",
     verify: "assert run_id == 'run-002-' + uid.hex[:8]"
   });
 
