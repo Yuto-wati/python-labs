@@ -1,4 +1,8 @@
 const coverageRuntimeTypeGuides = {
+  OutputTime: ["ファイルの時刻名と経過秒を持つ値", "練習用の小さな OutputTime では時刻名として文字列 '20'、経過秒として整数20を持ちます。時刻差には seconds を使います。",
+    "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass OutputTime:\n    stamp: str\n    seconds: int\nrecord = OutputTime('20', 20)\nprint(record.seconds - 10)", "10"],
+  SectionViews: ["表層と断面の設定をまとめた値", "練習用の小さな SectionViews に surface_index=1 を入れると、塩分配列から高さの位置1の値を選べます。",
+    "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass SectionViews:\n    surface_index: int\nsections = SectionViews(1)\nsalt = [[34, 33], [27, 28]]\nprint(salt[sections.surface_index])", "[27, 28]"],
   SHA256Type: ["SHA-256の計算結果を保持する値", "sha256(b'abc') で計算した値は、そのまま浮動小数や文字列として扱いません。hexdigest() で16進数の文字列にできます。",
     "from hashlib import sha256\nvalue = sha256(b'abc')\nprint(value.hexdigest()[:4])", "ba78"],
   SerialContourGenerator: ["格子から等値線を順番に計算する道具", "値が30の左列と34の右列を置くと、32の線は横の中点を通ります。lines(32) の返り値に線の点が並びます。",

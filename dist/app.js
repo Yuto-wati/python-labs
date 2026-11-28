@@ -800,7 +800,7 @@ function finishError(text, problem) {
 }
 
 function startWorker() {
-  const instance = new Worker("python-worker.js?v=8");
+  const instance = new Worker("python-worker.js?v=9");
   instance.onmessage = ({data}) => {
     if (worker !== instance || !active) return;
     if (data.type === "ready") {

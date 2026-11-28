@@ -16,7 +16,7 @@ import warnings
 FILENAME = '<python-lab value example>'
 CHECK_FILENAME = '<python-lab value checks>'
 RECORD = '_python_lab_record_value'
-PACKAGES = set('asyncio builtins collections contourpy contextlib copy csv dataclasses datetime decimal enum errno f90nml functools hashlib imageio importlib inspect io json kinaco logging math matplotlib netCDF4 numbers numpy os pandas pathlib pickle PIL re scipy stat sympy sys tempfile time tomllib types unittest uuid warnings weakref lesson_sea_sensor lesson_missing_sensor'.split())
+PACKAGES = set('asyncio builtins collections contourpy contextlib copy csv dataclasses datetime decimal enum errno f90nml functools hashlib imageio importlib inspect io json kinaco logging math matplotlib netCDF4 numbers numpy os pandas pathlib pickle PIL plume re scipy stat sympy sys tempfile time tomllib types unittest uuid warnings weakref lesson_sea_sensor lesson_missing_sensor'.split())
 MAX_EVENTS = 20
 
 
@@ -272,6 +272,7 @@ def trace(source, fixture, checks):
     generators = set()
     identities = {}
     ticks = 0
+    scope = {}
     original_stdin = sys.stdin
     numpy = sys.modules.get('numpy')
 
@@ -375,6 +376,8 @@ def trace(source, fixture, checks):
         return {}, type(error).__name__
     finally:
         sys.stdin = original_stdin
+        if cleanup := scope.get("_python_lab_cleanup"):
+            cleanup()
         if (pyplot := sys.modules.get('matplotlib.pyplot')) is not None:
             pyplot.close('all')
     return lines, '' if lines else '表示できる値なし'

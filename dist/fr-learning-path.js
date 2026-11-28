@@ -75,6 +75,24 @@ const frLearningPaths = [
     ]
   },
   {
+    id: "plume-reading", title: "研究Notebookが呼ぶplumeパッケージを読む",
+    steps: [
+      ["plume-package", "パッケージとモジュールの配置"],
+      ["plume-qualified-import", "フルネームの import"],
+      ["plume-from-import", "from import で名前を選ぶ"],
+      ["plume-import-alias", "as で別名を付ける"],
+      ["plume-import-group", "丸括弧で複数の名前を読む"],
+      ["plume-src-search", "src を探索先に加える"],
+      ["plume-output-time", "OutputTime の時刻を読む"],
+      ["plume-type-hints", "引数と戻り値の型を読む"],
+      ["plume-keyword-only", "キーワード専用引数を渡す"],
+      ["plume-result-path", "結果のファイル名を組み立てる"],
+      ["plume-case-dict", "ケース番号から場所を引く"],
+      ["plume-section-config", "SectionViews に設定をまとめる"],
+      ["plume-shared-flux", "鉛直拡散フラックスの共通関数を使う"]
+    ]
+  },
+  {
     id: "column-budget", title: "箱の出入りで全水柱の収支を確かめる",
     steps: [
       ["cgrid-faces", "セルと面の数を数える"],

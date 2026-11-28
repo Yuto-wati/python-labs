@@ -8,7 +8,7 @@ const context = createContext();
 for (const file of ["kinaco-model.js", "kinaco-projects.js", "kinaco-course.js",
   "kinaco-fr-io.js", "kinaco-fr-compare.js", "kinaco-fr-flux.js", "kinaco-fr-workflow.js",
   "kinaco-fr-steps-io.js", "kinaco-fr-steps-compare.js", "kinaco-fr-steps-flux.js",
-  "kinaco-fr-column-budget.js", "kinaco-fr-plume-layer.js", "kinaco-fr-freshwater-mixing.js", "kinaco-fr-transient-summary.js", "kinaco-fr-steps-band.js", "kinaco-fr-steps-workflow.js", "kinaco-fr-steps-notebook.js", "kinaco-fr-steps-nearest.js", "kinaco-fr-nearest.js", "kinaco-fr-contour-mask.js"]) {
+  "kinaco-fr-plume-package.js", "kinaco-fr-column-budget.js", "kinaco-fr-plume-layer.js", "kinaco-fr-freshwater-mixing.js", "kinaco-fr-transient-summary.js", "kinaco-fr-steps-band.js", "kinaco-fr-steps-workflow.js", "kinaco-fr-steps-notebook.js", "kinaco-fr-steps-nearest.js", "kinaco-fr-nearest.js", "kinaco-fr-contour-mask.js"]) {
   runInContext(readFileSync(new URL("../dist/" + file, import.meta.url), "utf8"), context, {filename: file});
 }
 const lessons = runInContext("kinacoChapters.flatMap(chapter => chapter.entries)", context);

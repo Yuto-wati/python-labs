@@ -189,6 +189,8 @@ function explainPythonError({type, message = "", name, filename, source, dataLin
         "「/」「//」「%」の右側を確かめます。変数なら、その直前で値を表示します。0 の場合の扱いを決め、分けて処理します。", "total = 10\ncount = 2\nif count != 0:\n    print(total / count)  # 5.0"];
     case "ModuleNotFoundError":
       name ??= message.match(/No module named ['"](.+?)['"]/)?.[1];
+      if (name === "plume") return ["Pythonが探索先から plume パッケージを見つけられませんでした。",
+        "研究Notebookでは PLUME_REPO_DIR にクローンの場所を指定し、plume フォルダーの親である src を sys.path に加える設定セルを再実行します。Python Labでは「sys.path にパッケージの親フォルダーを加える」で試せます。"];
       if (name === "f90nml") return ["RUNINFO を読む f90nml がPythonに読み込まれていません。",
         "接続を確認し、辞書の f90nml.read レッスンを開き直して実行します。このレッスンが必要なパッケージを準備します。"];
       return [name ? "読み込もうとした「" + name + "」が、今のPython環境で見つかりません。" : "指定したモジュールが、今のPython環境に見つかりません。",

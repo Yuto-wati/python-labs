@@ -301,6 +301,11 @@ _collect()
     } catch {}
     postMessage({type: "error", phase, python, text: error?.message || String(error)});
   } finally {
+    if (data.fixture && scope) {
+      try {
+        runtime.runPython("if '_python_lab_cleanup' in globals(): _python_lab_cleanup()", {globals: scope});
+      } catch {}
+    }
     scope?.destroy();
     if (workdir) {
       try {
