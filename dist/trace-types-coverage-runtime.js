@@ -1,4 +1,8 @@
 const coverageRuntimeTypeGuides = {
+  SHA256Type: ["SHA-256の計算結果を保持する値", "sha256(b'abc') で計算した値は、そのまま浮動小数や文字列として扱いません。hexdigest() で16進数の文字列にできます。",
+    "from hashlib import sha256\nvalue = sha256(b'abc')\nprint(value.hexdigest()[:4])", "ba78"],
+  SerialContourGenerator: ["格子から等値線を順番に計算する道具", "値が30の左列と34の右列を置くと、32の線は横の中点を通ります。lines(32) の返り値に線の点が並びます。",
+    "from contourpy import contour_generator\nsource = contour_generator(z=[[30, 34], [30, 34]])\nprint(source.lines(32)[0][:, 0].tolist())", "[0.5, 0.5]"],
   Namelist: ["Fortranの設定をグループ名と項目名で引ける値", "この例では &GEOMETRY から / までに DIMX=3 があります。受け取った settings に対して ['geometry']['dimx'] と二段階で書くと整数の3が得られます。",
     "import f90nml\nfrom io import StringIO\nsettings = f90nml.read(StringIO('&GEOMETRY DIMX=3 /'))\nprint(settings['geometry']['dimx'])", "3"],
   Field: ["データクラスの一項目についての設定", "例えば field(repr=False) によって作った設定では .repr が False です。その指定を付けた項目はデータクラスが作る表示から外れます。",

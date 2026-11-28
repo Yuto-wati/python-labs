@@ -1,4 +1,8 @@
 const coverageStandardPrerequisiteExplanations = {
+  "library:enum": ["enum", "決めた選択肢に名前を付ける標準モジュールです。IntEnum なら、BED = 3 のような分類を整数3と比べられます。"],
+  "library:hashlib": ["hashlib", "入力のバイトから決まった長さの印を計算する標準モジュールです。sha256 と file_digest などを含みます。"],
+  "api:hashlib.sha256": ["hashlib.sha256()", "バイト列から SHA-256 のハッシュを計算します。sha256(b'abc') を hexdigest() で読むと ba78 から始まる64文字です。"],
+  "method:hexdigest": ["hexdigest()", "計算したハッシュを0〜9、a〜fの文字で表します。SHA-256では32バイトを64文字で表します。"],
   "library:dataclasses": ["dataclasses", "設定項目をまとめるクラスを作るための標準モジュールです。たとえば class Layout に nx: int と書いて @dataclass を付けると、Layout(nx=3) で格子数3を持つ値を作れます。"],
   "api:dataclasses.FrozenInstanceError": ["FrozenInstanceError", "たとえば @dataclass(frozen=True) で作った layout の nx に layout.nx = 4 と代入したときに出る例外です。"],
   "attribute:path": ["path", "このデータクラスでは元のファイルのパスを指す項目です。Flux(9) で作った値の path は初期値の空文字列で、replace(..., path='one.bin') の戻り値では 'one.bin' です。"],

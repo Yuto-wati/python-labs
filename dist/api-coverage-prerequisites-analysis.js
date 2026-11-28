@@ -1,4 +1,6 @@
 const coverageAnalysisPrerequisiteExplanations = {
+  "library:contourpy": ["contourpy", "Matplotlibが内部で使う、等値線の位置を計算するライブラリです。値が30と34の間にあれば32の座標を半分の位置に求めます。"],
+  "method:lines": ["generator.lines(level)", "等値線を計算する道具に線上の値を渡すと、線ごとの座標配列の一覧を返します。値が全て31の格子から32を求めると空の一覧です。"],
   "api:PIL.Image.Palette": ["Image.Palette", "Pillow の画像変換で色見本の作り方を指定する名前の集まりです。Image.Palette.ADAPTIVE を渡すと、元の画像を調べて色見本を作ります。"],
   "library:f90nml": ["f90nml", "Fortran の設定形式を読むライブラリです。RUNINFO に &GEOMETRY DIMX=3 / とあれば、f90nml.read('RUNINFO')['geometry']['dimx'] は整数の3です。"],
   "attribute:dimx": ["run.dimx", "x方向の格子数。練習用の Run('example/RUNINFO') では整数の3です。"],
