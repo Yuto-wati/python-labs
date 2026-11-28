@@ -1,4 +1,5 @@
 const coverageStandardPrerequisiteExplanations = {
+  "api:math.isfinite": ["math.isfinite()", "一つの数が有限かを調べます。0や負の数も有限なので True、float('nan') や float('inf') なら False です。"],
   "library:enum": ["enum", "決めた選択肢に名前を付ける標準モジュールです。IntEnum なら、BED = 3 のような分類を整数3と比べられます。"],
   "library:hashlib": ["hashlib", "入力のバイトから決まった長さの印を計算する標準モジュールです。sha256 と file_digest などを含みます。"],
   "api:hashlib.sha256": ["hashlib.sha256()", "バイト列から SHA-256 のハッシュを計算します。sha256(b'abc') を hexdigest() で読むと ba78 から始まる64文字です。"],
