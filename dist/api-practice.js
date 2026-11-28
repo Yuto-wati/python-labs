@@ -62,7 +62,7 @@ function getApiLessonPractice(name, kind, guide, note, direct) {
   return added ? {...added, expectedOutput: added.outputSuffix ? undefined : added.expected} : existing;
 }
 
-const frAddedPracticeEntries = {...researchStandardPractices, ...researchMemberPractices, ...researchModelPractices};
+const frAddedPracticeEntries = {...researchStandardPractices, ...researchMemberPractices, ...researchModelPractices, ...frNewAnalysisPractices};
 
 const frAnalysisPracticeEntries = {...frAnalysisCorePractices, ...frPillowPractices, ...frAnalysisStandardPractices, ...frAnalysisPlotPractices,
   ...frAddedPracticeEntries};

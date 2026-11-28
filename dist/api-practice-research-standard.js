@@ -10,6 +10,7 @@ function addResearchPractice(entries, name, kind, purpose, inputs, rule, exercis
     task: task + " 結果は用意された print(answer) で表示します。", hint,
     example: example + "\nprint(answer)", starter: starter + "\nprint(answer)",
     solution: solution + "\nprint(answer)", output: result, expected, fixture, link,
+    reading: exercise.reading,
     checks: "assert str(answer) == " + JSON.stringify(expected) + ", '課題で指定した結果を確認します'" +
       (exercise.verify ? "\n" + exercise.verify : "")
   };

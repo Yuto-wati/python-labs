@@ -141,7 +141,7 @@ else:
 
 function validApiLessonName(name) {
   return typeof name === "string" && name.length <= 180 &&
-    /^(?:builtins|pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco|PIL|os|tomllib|importlib|re|math|warnings|dataclasses|uuid|numbers|collections|datetime|f90nml)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
+    /^(?:builtins|pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco|PIL|os|tomllib|importlib|re|math|warnings|dataclasses|uuid|numbers|collections|datetime|f90nml|enum|hashlib|contourpy|IPython)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
 }
 
 function findApiCallExercise(name) {
@@ -171,7 +171,7 @@ function createApiLesson(name, kind) {
     apiLesson: {name, type: kind},
     apiPractice: practice,
     apiExample: practice ? undefined : sample,
-    knowledgeCheck: practice ? undefined : apiKnowledgeCheck(name, kind),
+    knowledgeCheck: sample?.reading ?? (practice ? undefined : apiKnowledgeCheck(name, kind)),
     training: practice?.checks ? {checks: practice.checks} : undefined,
     expectedOutput: practice?.expectedOutput,
     outputSuffix: practice?.outputSuffix,

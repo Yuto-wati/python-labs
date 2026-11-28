@@ -49,7 +49,10 @@ function includeResearchPreparation(study, api) {
   const grid = [];
   const research = [];
   gather("f90nml.read", grid);
-  for (const name of Object.keys(frAddedPracticeEntries)) gather(name, research);
+  for (const name of Object.keys(frAddedPracticeEntries)) {
+    if (name === "contourpy.contour_generator") gather("matplotlib.pyplot.contour", research);
+    gather(name, research);
+  }
   return [
     ...study.flatMap(lesson => {
       if (lesson.id === "kinaco-grid") return [lesson, ...grid];

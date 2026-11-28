@@ -122,7 +122,8 @@ function renderApiKnowledgeCheck(panel, lesson) {
     actions.append(button);
   }
   panel.append(dictionaryElement("h3", "練習問題｜使う前の準備と書き方"),
-    dictionaryElement("p", "この問題は書き方を選びます。項目そのものをPythonで実行する問題は未収録です。"));
+    dictionaryElement("p", lesson.apiPractice?.reading ? "Notebookの出力欄で何が起こるかを考えて選びます。"
+      : "この問題は書き方を選びます。項目そのものをPythonで実行する問題は未収録です。"));
   if (runtimeNote) panel.append(dictionaryElement("p", runtimeNote));
   panel.append(dictionaryElement("p", binding), dictionaryElement("p", prompt), actions, explanation);
 }
