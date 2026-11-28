@@ -19,13 +19,23 @@ modelResearch("f90nml.read", "function", "RUNINFO を読み、配列の形をz�
 
 const researchKinacoFixture = `from pathlib import Path
 from types import ModuleType
+import json
 import numpy
+
+for folder, dims, widths in (("example", (3, 2, 2), (10, 20, 5)), ("case-2", (4, 3, 2), (2, 4, 6))):
+    Path(folder).mkdir()
+    (Path(folder) / "RUNINFO").write_text(json.dumps({"dims": dims, "widths": widths}), encoding="utf-8")
+
 _kinaco_file = Path('kinaco.py')
 _kinaco_file.write_text("""
+import json
+from pathlib import Path
 import numpy as np
 
 class Run:
-    def __init__(self, dims=(3, 2, 2), widths=(10, 20, 5)):
+    def __init__(self, path):
+        settings = json.loads(Path(path).read_text(encoding='utf-8'))
+        dims, widths = settings['dims'], settings['widths']
         self.dimx, self.dimy, self.dimz = dims
         self.delta_x, self.delta_y, self.delta_z = widths
         self.cell_x = (np.arange(self.dimx) + 0.5) * self.delta_x
@@ -37,18 +47,18 @@ class Run:
 """, encoding='utf-8')
 kinaco = ModuleType('kinaco')
 exec(compile(_kinaco_file.read_text(encoding='utf-8'), str(_kinaco_file), 'exec'), kinaco.__dict__)`;
-const mockKinacoNote = "この練習では、教材が用意する小さな模擬 kinaco.py を使います。実際の KINACO のファイル仕様は使用環境で確認してください。";
+const mockKinacoNote = "この練習では、教材が用意する小さな模擬 kinaco.py を使います。練習用 RUNINFO の中身は JSON です。実際の KINACO のファイル仕様は使用環境で確認してください。";
 
-modelResearch("kinaco.Run", "class", "格子数とセル幅を持つ練習用の Run を作る。",
-  [["dims", "x、y、zの順に格子数を並べたタプル。"], ["widths", "x、y、zの順にセル一個の幅を並べたタプル。"]],
-  mockKinacoNote + " Run(...) は格子の情報を持つ値を返します。その後は run.dimx の形で整数を読みます。",
+modelResearch("kinaco.Run", "class", "RUNINFO のパスを渡して、格子を表す Run を作る。",
+  [["path", "RUNINFO の場所を示す文字列。例えば 'example/RUNINFO' を渡すと、そのフォルダの設定を読みます。"]],
+  mockKinacoNote + " kinaco.Run(path) はファイルを開いて格子の情報を持つ値を返します。見本の example/RUNINFO は x が3、y が2、z が2です。run.dimx で x 方向の3を読みます。パスが違うと FileNotFoundError が出ます。",
   {
-    example: "run = kinaco.Run(dims=(3, 2, 2), widths=(10, 20, 5))\nanswer = run.dimx", result: "3",
-    solution: "run = kinaco.Run(dims=(4, 3, 2), widths=(2, 4, 6))\nanswer = run.dimx",
-    hole: "run = kinaco.Run(dims=(4, 3, 2), widths=(2, 4, 6))", expected: "4",
-    task: "xが4、yが3、zが2の格子を作ってください。幅は順に2、4、6です。",
-    hint: "二つの名前付き引数 dims と widths にそれぞれ三つの値のタプルを渡します。",
-    fixture: researchKinacoFixture, link: ["kinaco-grid", "RUNINFO と格子"]
+    example: "run = kinaco.Run('example/RUNINFO')\nanswer = run.dimx", result: "3",
+    solution: "run = kinaco.Run('case-2/RUNINFO')\nanswer = run.dimx",
+    hole: "run = kinaco.Run('case-2/RUNINFO')", expected: "4",
+    task: "x が4、y が3、z が2の設定を持つ case-2/RUNINFO を開き、run に入れてください。",
+    hint: "kinaco.Run の丸括弧に文字列 'case-2/RUNINFO' を一つだけ渡します。",
+    fixture: researchKinacoFixture, link: ["call-5888fb4fc5619b", "Notebookでの kinaco.Run(path) の書き方"]
   });
 
 for (const [axis, position, oldCount, newCount, oldWidth, newWidth] of [
@@ -58,12 +68,12 @@ for (const [axis, position, oldCount, newCount, oldWidth, newWidth] of [
 ]) {
   const count = "dim" + axis;
   const centers = "cell_" + axis;
-  const demo = "run = kinaco.Run(dims=(3, 2, 2), widths=(10, 20, 5))\n";
-  const exercise = "run = kinaco.Run(dims=(4, 3, 2), widths=(2, 4, 6))\n";
+  const demo = "run = kinaco.Run('example/RUNINFO')\n";
+  const exercise = "run = kinaco.Run('case-2/RUNINFO')\n";
   const centerList = (length, width) => "[" + Array.from({length}, (_, i) => ((i + 0.5) * width).toFixed(1)).join(", ") + "]";
   modelResearch("kinaco.Run." + count, "attribute", axis + "方向に並ぶセルの数を読む。",
     [["run." + count, "整数。丸括弧に渡す値はありません。"]],
-    mockKinacoNote + " dims の" + (position + 1) + "番目がこの軸の格子数です。セルの幅である delta_" + axis + " や、中心座標の配列 " + centers + " と用途を区別します。",
+    mockKinacoNote + " RUNINFO の dims の" + (position + 1) + "番目がこの軸の格子数です。セルの幅である delta_" + axis + " や、中心座標の配列 " + centers + " と用途を区別します。",
     {
       example: demo + "answer = run." + count, result: String(oldCount),
       solution: exercise + "answer = run." + count, hole: "answer = run." + count, expected: String(newCount),
@@ -87,8 +97,8 @@ modelResearch("kinaco.Run.write_data", "method", "練習用モデルの入力フ
   [["values", "ファイルに順に並べる数値の配列。"], ["name", "書き込むファイルの名前。既にあれば上書きします。"]],
   mockKinacoNote + " write_data は配列を >f4（1個4バイトで大きい桁のバイトを先に置く小数型）に変換して保存し、None を返します。元の配列は保たれます。np.fromfile に同じ型を渡すと、書き込んだ数値を表示して確認できます。",
   {
-    example: "import numpy as np\nrun = kinaco.Run()\nvalues = np.array([1.0, 0.5])\nrun.write_data(values, 'TOPOMASK')\nanswer = np.fromfile('TOPOMASK', dtype='>f4').tolist()", result: "[1.0, 0.5]",
-    solution: "import numpy as np\nrun = kinaco.Run()\nvalues = np.array([0.0, 1.0, 1.0])\nrun.write_data(values, 'TOPOMASK')\nanswer = np.fromfile('TOPOMASK', dtype='>f4').tolist()",
+    example: "import numpy as np\nrun = kinaco.Run('example/RUNINFO')\nvalues = np.array([1.0, 0.5])\nrun.write_data(values, 'TOPOMASK')\nanswer = np.fromfile('TOPOMASK', dtype='>f4').tolist()", result: "[1.0, 0.5]",
+    solution: "import numpy as np\nrun = kinaco.Run('case-2/RUNINFO')\nvalues = np.array([0.0, 1.0, 1.0])\nrun.write_data(values, 'TOPOMASK')\nanswer = np.fromfile('TOPOMASK', dtype='>f4').tolist()",
     hole: "run.write_data(values, 'TOPOMASK')", expected: "[0.0, 1.0, 1.0]",
     task: "用意された配列を TOPOMASK に保存し、続く行で同じ値を読み戻せるようにしてください。",
     hint: "run.write_data の最初に values、次に文字列 'TOPOMASK' を渡します。",

@@ -852,7 +852,9 @@ function startWorker() {
       link.download = `${lessons[selected].id}-results.zip`;
       link.hidden = false;
     } else if ((data.type === "stdout" || data.type === "stderr") && output.textContent.length < 30000) {
-      output.textContent += data.text.slice(0, 30000 - output.textContent.length) + "\n";
+      const guidance = data.type === "stderr" && /Data has no positive values, and therefore cannot be log-scaled/i.test(data.text)
+        ? "\n縦軸を対数にするには、表示する値に正の数が必要です。ax.set_yscale('log') の前にデータを確かめ、0以下は除くか、0を含めて表示する場合は 'linear' を使います。" : "";
+      output.textContent += (data.text + guidance).slice(0, 30000 - output.textContent.length) + "\n";
       output.scrollTop = output.scrollHeight;
     }
   };

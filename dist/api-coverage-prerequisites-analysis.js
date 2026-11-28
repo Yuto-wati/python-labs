@@ -1,9 +1,9 @@
 const coverageAnalysisPrerequisiteExplanations = {
   "api:PIL.Image.Palette": ["Image.Palette", "Pillow の画像変換で色見本の作り方を指定する名前の集まりです。Image.Palette.ADAPTIVE を渡すと、元の画像を調べて色見本を作ります。"],
   "library:f90nml": ["f90nml", "Fortran の設定形式を読むライブラリです。RUNINFO に &GEOMETRY DIMX=3 / とあれば、f90nml.read('RUNINFO')['geometry']['dimx'] は整数の3です。"],
-  "attribute:dimx": ["run.dimx", "x方向の格子数。練習用の Run(dims=(3, 2, 2)) では整数の3です。"],
-  "attribute:dimy": ["run.dimy", "y方向の格子数。練習用の Run(dims=(3, 2, 2)) では整数の2です。"],
-  "attribute:dimz": ["run.dimz", "深さ方向の格子数。練習用の Run(dims=(3, 2, 2)) では整数の2です。"],
+  "attribute:dimx": ["run.dimx", "x方向の格子数。練習用の Run('example/RUNINFO') では整数の3です。"],
+  "attribute:dimy": ["run.dimy", "y方向の格子数。練習用の Run('example/RUNINFO') では整数の2です。"],
+  "attribute:dimz": ["run.dimz", "深さ方向の格子数。練習用の Run('example/RUNINFO') では整数の2です。"],
   "attribute:cell_x": ["run.cell_x", "x方向の中心座標の配列です。幅10の格子が三つなら [5.0, 15.0, 25.0] です。"],
   "attribute:cell_y": ["run.cell_y", "y方向の中心座標の配列です。幅20の格子が二つなら [10.0, 30.0] です。"],
   "attribute:cell_z": ["run.cell_z", "深さ方向の中心座標の配列です。幅5の格子が二つなら [2.5, 7.5] です。"],
