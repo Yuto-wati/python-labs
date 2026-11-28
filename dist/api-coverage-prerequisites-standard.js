@@ -1,4 +1,7 @@
 const coverageStandardPrerequisiteExplanations = {
+  "api:math.isclose": ["math.isclose()", "二つの数の差が許容範囲に入るかを調べます。0と比べるときは isclose(0, 0.00001, abs_tol=0.001) のように絶対差を指定できます。"],
+  "api:math.isnan": ["math.isnan()", "一つの数が NaN かを調べます。isnan(float('nan')) は True、isnan(0.0) は False です。"],
+  "api:math.hypot": ["math.hypot()", "横と縦の差から直線の距離を返します。hypot(3, 4) は 3²＋4² の平方根で5.0です。"],
   "api:math.isfinite": ["math.isfinite()", "一つの数が有限かを調べます。0や負の数も有限なので True、float('nan') や float('inf') なら False です。"],
   "library:enum": ["enum", "決めた選択肢に名前を付ける標準モジュールです。IntEnum なら、BED = 3 のような分類を整数3と比べられます。"],
   "library:hashlib": ["hashlib", "入力のバイトから決まった長さの印を計算する標準モジュールです。sha256 と file_digest などを含みます。"],
