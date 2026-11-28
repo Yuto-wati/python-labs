@@ -1,0 +1,56 @@
+"""Regression checks for the static research sync report."""
+
+import importlib.util
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+
+script = Path(__file__).resolve().parent.parent / "tools/check-research-sync.py"
+spec = importlib.util.spec_from_file_location("research_sync", script)
+sync = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sync)
+
+
+class ResearchSyncTest(unittest.TestCase):
+    def test_notebook_aliases_relative_imports_and_counts(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / sync.MODULES).mkdir(parents=True)
+            (root / sync.SETTINGS / "2").mkdir(parents=True)
+            (root / sync.MODULES / "section.py").write_text(
+                "from .fr_paths import result_path as output\noutput('a.png', 1)\n", encoding="utf-8"
+            )
+            (root / sync.MODULES / "fr_paths.py").write_text("def result_path(): pass\n", encoding="utf-8")
+            notebook = {
+                "cells": [
+                    {"cell_type": "markdown", "source": "import ignored"},
+                    {"cell_type": "code", "source": ["%matplotlib inline\n", "import matplotlib.pyplot as plt\n",
+                                                        "from plume.fr_paths import result_path as out\n", "fig, ax = plt.subplots()\n"]},
+                    {"cell_type": "code", "source": "ax.pcolormesh([])\nout('a.png', 2)\nout('b.png', 3)"},
+                ]
+            }
+            path = root / sync.ANALYSIS / "Fr.ipynb"
+            path.write_text(json.dumps(notebook), encoding="utf-8")
+            settings = root / sync.SETTINGS / "2" / "settings.py"
+            settings.write_text("import numpy as np\nnp.trapezoid([])", encoding="utf-8")
+            count, notebooks, modules, usage = sync.research_inventory(root)
+            self.assertEqual(count, 4)
+            self.assertEqual(notebooks, {"Fr.ipynb"})
+            self.assertIn("result_path", modules["plume.fr_paths"])
+            self.assertNotIn(("import", "ignored"), usage)
+            self.assertEqual(usage["call", "matplotlib.axes.Axes.pcolormesh"][path.relative_to(root).as_posix()], 1)
+            self.assertEqual(sum(usage["call", "plume.fr_paths.result_path"].values()), 3)
+            self.assertEqual(usage["call", "numpy.trapezoid"][settings.relative_to(root).as_posix()], 1)
+
+    def test_stale_notebook_module_and_members(self):
+        text = "Fr.ipynb ENTRAINMENT.ipynb plume.fr_paths.result_path plume.removed plume.__file__ plume.fr_paths.__name__ from plume.fr_paths import old_name"
+        self.assertEqual(
+            set(sync.obsolete_names(text, {"Fr.ipynb"}, {"plume.fr_paths": {"result_path"}})),
+            {("Notebook", "ENTRAINMENT.ipynb"), ("モジュール", "plume.removed"), ("メンバー", "plume.fr_paths.old_name")},
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

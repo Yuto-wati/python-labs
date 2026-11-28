@@ -1,0 +1,4 @@
+# 一行につき一つ。* でまとめて指定できます。
+builtins.*
+__future__
+__future__.annotations

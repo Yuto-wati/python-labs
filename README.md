@@ -18,6 +18,8 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 
 `node tests/dictionary-lessons.mjs` では、全項目の前提へのリンク、読み方の練習、見本と解答の途中の値を確認します。教材のコードを変更したときは `python tools/build-lesson-prerequisites.py`、`python tools/build-lesson-walkthroughs.py`、`node tools/build-lesson-values.mjs /path/to/pyodide.mjs` で画面が使うデータを更新します。
 
+研究コードとのずれは、研究リポジトリを最新の `main` に更新し、Python Labのルートから `python tools/check-research-sync.py /path/to/river-plume-research --markdown` を実行すると確認できます。Python 3.12とNode.jsを使い、研究コードを実行せずに解析します。未収録の名前、古いNotebook・`plume`参照、ファイル別の使用回数が表示されます。収録済みの項目の使用回数も見るには `--all-uses` を指定します。除外名は `tools/research-sync-exclusions.txt` で編集でき、`--exclude` で別のリストも渡せます。メソッドの集計は静的に呼び出し先をたどれる範囲です。
+
 `dist/kinaco-api.json` は、添付リファレンスの付録から公式API名とリンクを抽出した索引です。更新時は `node tools/build-api-index.mjs <リファレンス.md>` で再生成します。
 
 日本語解説は `dist/kinaco-reference.html` にあります。資料の本文とコード例を更新するときは `node tools/build-kinaco-reference.mjs <リファレンス.md>` を実行します。
