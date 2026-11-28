@@ -1,4 +1,5 @@
 const coverageStandardPrerequisiteExplanations = {
+  "attribute:__getitem__": ["__getitem__", "値の位置を読むためPythonが使うメソッドです。rates=[1, 5, 2] なら rates.__getitem__(1) と rates[1] はどちらも5です。max(range(3), key=rates.__getitem__) は位置ごとに対応する値を比べ、最も大きい5の位置1を返します。"],
   "api:math.isclose": ["math.isclose()", "二つの数の差が許容範囲に入るかを調べます。0と比べるときは isclose(0, 0.00001, abs_tol=0.001) のように絶対差を指定できます。"],
   "api:math.isnan": ["math.isnan()", "一つの数が NaN かを調べます。isnan(float('nan')) は True、isnan(0.0) は False です。"],
   "api:math.hypot": ["math.hypot()", "横と縦の差から直線の距離を返します。hypot(3, 4) は 3²＋4² の平方根で5.0です。"],

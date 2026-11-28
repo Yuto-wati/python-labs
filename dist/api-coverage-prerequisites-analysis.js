@@ -1,4 +1,9 @@
 const coverageAnalysisPrerequisiteExplanations = {
+  "method:pcolormesh": ["ax.pcolormesh()", "横座標と縦座標の組に値を色で置きます。横が3時刻、縦が4地点なら、色の値の形は (4, 3) です。"],
+  "method:set_xlabel": ["ax.set_xlabel()", "図の横軸の名前を設定します。ax.set_xlabel('時刻') なら、横軸の数が時刻を表すと読めます。"],
+  "method:set_ylabel": ["ax.set_ylabel()", "図の縦軸の名前を設定します。ax.set_ylabel('最大面積') なら、縦軸の数が最大面積を表します。"],
+  "method:annotate": ["ax.annotate()", "指定した位置に説明を置きます。ax.annotate('ケース2', (1.2, 3)) は座標(横1.2、縦3)に文字を置きます。"],
+  "api:matplotlib.axes.Axes.texts": ["ax.texts", "図の領域に追加した文字の一覧です。ax.annotate('2', (1.2, 3)) のあと、ax.texts[0].get_text() で '2' を読めます。"],
   "library:contourpy": ["contourpy", "Matplotlibが内部で使う、等値線の位置を計算するライブラリです。値が30と34の間にあれば32の座標を半分の位置に求めます。"],
   "method:lines": ["generator.lines(level)", "等値線を計算する道具に線上の値を渡すと、線ごとの座標配列の一覧を返します。値が全て31の格子から32を求めると空の一覧です。"],
   "api:PIL.Image.Palette": ["Image.Palette", "Pillow の画像変換で色見本の作り方を指定する名前の集まりです。Image.Palette.ADAPTIVE を渡すと、元の画像を調べて色見本を作ります。"],
