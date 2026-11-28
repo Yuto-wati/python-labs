@@ -75,6 +75,23 @@ const frLearningPaths = [
     ]
   },
   {
+    id: "column-budget", title: "箱の出入りで全水柱の収支を確かめる",
+    steps: [
+      ["cgrid-faces", "セルと面の数を数える"],
+      ["compact-face", "保存されなかった端を戻す"],
+      ["face-mask", "両側が水の面を選ぶ"],
+      ["diagnose-face", "閉じた面から保存方向を診断する"],
+      ["volume-transport", "面を通る水の輸送を求める"],
+      ["face-salinity", "面の塩分を中心平均と風上で決める"],
+      ["freshwater-transport", "淡水の輸送に直す"],
+      ["region-inventory", "箱の中の量を足す"],
+      ["mouth-detect", "水域と塩分から河口を選ぶ"],
+      ["trapezoid-integral", "隣の時刻の平均で積分する"],
+      ["budget-residual", "増えた量と出入りを比べる"],
+      ["mean-output", "平均済みの出力を積分する"]
+    ]
+  },
+  {
     id: "saved-flux", title: "保存済みフラックスの時刻と座標を照合する",
     steps: [
       ["recorded-stamps", "処理の記録にない古い時刻を外す"],
