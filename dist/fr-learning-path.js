@@ -141,6 +141,25 @@ const frLearningPaths = [
       ["exchange-sum", "四項の和と交換"],
       ["face-base", "横の面での下端"]
     ]
+  },
+  {
+    id: "freshwater-mixing", title: "増やした淡水の行先と混ざる量を測る",
+    steps: [
+      ["fw-fraction", "基準塩分と淡水の割合"],
+      ["fw-depth-split", "深さの境目をまたぐセル"],
+      ["fw-bands", "塩分帯ごとに集計"],
+      ["fw-thickness-map", "列の淡水量を厚さに換算"],
+      ["fw-face-flux", "移流と拡散を合わせる"],
+      ["fw-cumulative", "流入の累積"],
+      ["fw-zone-budget", "区画の境界で流れの向きを数える"],
+      ["control-check", "対照実験との条件の照合"],
+      ["control-fraction", "増えた淡水の配分"],
+      ["chi-kz-center", "上下の拡散係数を平均する"],
+      ["chi-formula", "塩分勾配からχを求める"],
+      ["chi-volume", "体積で混合量に直す"],
+      ["chi-bands", "平均塩分で混合の帯を選ぶ"],
+      ["sp-decomposition", "層平均塩分の変化を三項に分ける"]
+    ]
   }
 ];
 
