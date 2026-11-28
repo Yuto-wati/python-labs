@@ -122,6 +122,25 @@ const frLearningPaths = [
       ["nearest-flux-height", "層の中間にあるフラックスの位置を高さで選ぶ"],
       ["nearest-log-limits", "ケース間で同じ対数グラフの目盛りを使う"]
     ]
+  },
+  {
+    id: "plume-layer", title: "32 psuの層を見つけて広がりと交換を測る",
+    steps: [
+      ["surface-connected", "表層から続くセルを選ぶ"],
+      ["interpolate-base", "32 psuの高さを内挿する"],
+      ["classify-column", "水柱を五つに分ける"],
+      ["cut-cell", "下端より上だけを数える"],
+      ["layer-area", "層の面積と等価半径"],
+      ["layer-salinity", "層の平均塩分"],
+      ["reach", "河口からの最大到達距離"],
+      ["zone-offshore", "沖向きの区画"],
+      ["zone-radial", "同心円の区画"],
+      ["undefined-propagates", "未定義の列がある場合"],
+      ["base-motion", "界面の時間変化"],
+      ["slope-advection", "傾きに沿う水平移流"],
+      ["exchange-sum", "四項の和と交換"],
+      ["face-base", "横の面での下端"]
+    ]
   }
 ];
 
