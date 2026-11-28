@@ -160,6 +160,25 @@ const frLearningPaths = [
       ["chi-bands", "平均塩分で混合の帯を選ぶ"],
       ["sp-decomposition", "層平均塩分の変化を三項に分ける"]
     ]
+  },
+  {
+    id: "transient-summary", title: "フルード数の地図とパルスへの応答をまとめる",
+    steps: [
+      ["linear-eos", "線形の状態方程式から換算重力"],
+      ["eos-defaults", "物理定数と既定値"],
+      ["center-velocity", "面の流速を中心へ移す"],
+      ["weighted-mean", "層の厚さで重み付けする"],
+      ["layer-froude", "層内フルード数の地図"],
+      ["supercritical-area", "Frが1を超える面積"],
+      ["save-maps", "時刻付きの配列を保存する"],
+      ["half-width", "ピーク時刻と半振幅幅"],
+      ["normalized-time", "幅を使って時刻をそろえる"],
+      ["hovmoller", "時刻と座標を色の図にする"],
+      ["front-distance", "前線までの符号付き距離"],
+      ["binned-mean", "区間ごとの平均"],
+      ["lag-peak", "ピークまでの遅れ"],
+      ["case-scatter", "ケースを散布図で比べる"]
+    ]
   }
 ];
 
