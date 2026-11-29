@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>KINACO解析の学習ガイド — Python Lab</title>
 <link rel="stylesheet" href="style.css?v=31">
-<script src="fr-learning-path.js?v=10" defer></script>
+<script src="fr-learning-path.js?v=11" defer></script>
 </head>
 <body>
 <main class="kinaco-guide">
@@ -58,6 +58,8 @@
       <section id="fr-mouth-options"></section>
       <section id="fr-vertical-flux"></section>
       <section id="fr-plume-reading"></section>
+      <section id="fr-research-syntax"><p>既習の項目を見返す <a href="index.html?lesson=api-lesson&amp;api=enum.IntEnum">IntEnum</a>、<a href="index.html?lesson=api-lesson&amp;api=dataclasses.replace">dataclasses.replace</a>、<a href="index.html?lesson=api-lesson&amp;api=builtins.staticmethod">staticmethod</a>。</p></section>
+      <section id="fr-research-flow"><p><a href="index.html?lesson=api-lesson&amp;api=hashlib.file_digest">ファイルのハッシュを確かめる練習</a>。研究の対照実験では、<a href="https://github.com/Yuto-wati/river-plume-research/blob/da068054a1ce2f7ca8b52e3633807eef3d5ab3ba/experiments/Fr/analysis/src/plume/fr_forcing.py#L71-L78">初期条件ファイルの中身を照合する箇所</a>で使います。</p></section>
       <section id="fr-column-budget"></section>
       <section id="fr-saved-flux"></section>
       <section id="fr-interface-band"></section>
@@ -66,6 +68,19 @@
       <section id="fr-freshwater-mixing"></section>
       <section id="fr-transient-summary"></section>
     </div>
+    <section id="fr-research-outputs">
+      <h3>図と保存先を整える個別練習</h3>
+      <ul>
+        <li><a href="index.html?lesson=api-lesson&amp;api=matplotlib.axes.Axes.set_xlabel">横軸ラベル</a></li>
+        <li><a href="index.html?lesson=api-lesson&amp;api=matplotlib.axes.Axes.set_title">軸ごとの題名</a></li>
+        <li><a href="index.html?lesson=api-lesson&amp;api=matplotlib.axes.Axes.axvline">縦線</a></li>
+        <li><a href="index.html?lesson=api-lesson&amp;api=matplotlib.figure.Figure.suptitle">図全体の題名</a></li>
+        <li><a href="index.html?lesson=api-lesson&amp;api=pathlib.Path.with_name">ファイル名の差し替え</a></li>
+        <li><a href="index.html?lesson=api-lesson&amp;api=pathlib.Path.parent.mkdir">親フォルダーの作成</a></li>
+        <li><a href="index.html?lesson=api-lesson&amp;api=pathlib.Path.parent.as_posix">親フォルダーの文字列表記</a></li>
+        <li><a href="index.html?lesson=api-lesson&amp;api=tempfile.NamedTemporaryFile">一時ファイルでの置き換え</a></li>
+      </ul>
+    </section>
     <p>実コードで使う機能の個別練習にも移動できます。<a href="index.html?lesson=api-lesson&amp;api=PIL.Image.Image.save&amp;kind=method">PillowでGIFを保存する</a>、<a href="index.html?lesson=api-lesson&amp;api=numpy.typing.NDArray&amp;kind=attribute">NumPy配列の型を書く</a>、<a href="index.html?lesson=api-lesson&amp;api=os.stat_result.st_size&amp;kind=attribute">バイナリの長さを調べる</a>。</p>
     <p>設定をまとめるコードは <a href="index.html?lesson=api-lesson&amp;api=dataclasses.dataclass&amp;kind=function">dataclass</a>、時刻をまとめるコードは <a href="index.html?lesson=api-lesson&amp;api=collections.deque&amp;kind=class">deque</a>、表層のつながりを調べるコードは <a href="index.html?lesson=api-lesson&amp;api=numpy.logical_and.accumulate&amp;kind=method">logical_and.accumulate</a> で練習できます。格子数を用意する段階では <a href="index.html?lesson=api-lesson&amp;api=f90nml.read&amp;kind=function">RUNINFOを読む</a>、地形を保存する段階では <a href="index.html?lesson=api-lesson&amp;api=kinaco.Run.write_data&amp;kind=method">配列を入力ファイルに書く</a> を開けます。</p>
     <p>流速・乱流・リチャードソン数・塩分境界は、上の5本とこのFr演習で順に学べます。鉛直拡散フラックスの共通計算は <code>plume.vertical_flux</code> にあり、<code>vertical_diffusive_flux_reformed-Copy1.ipynb</code> などから呼ばれます。</p>

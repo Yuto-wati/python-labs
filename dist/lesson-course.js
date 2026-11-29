@@ -7,7 +7,7 @@ const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream", "kinaco-project-rehearsal"];
 const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "os", "re", "math", "warnings",
-  "tomllib", "importlib", "dataclasses", "uuid", "numbers", "collections", "datetime", "numpy", "matplotlib", "imageio", "PIL", "f90nml", "kinaco", "plume"];
+  "tomllib", "importlib", "argparse", "tempfile", "bisect", "types", "dataclasses", "uuid", "numbers", "collections", "datetime", "numpy", "matplotlib", "imageio", "PIL", "f90nml", "kinaco", "plume"];
 const foundationOrder = ["execution", "names", "objects", "numbers", "rebind-name", "add-values",
   "strings", "list-item", "sequences", "compare-values", "conditions", "else-branch", "equal-values", "iteration", "loop-total",
   "append-item", "references", "mapping", "dict-store", "dict-membership", "dict-key-loop", "functions", "return-value", "positional-arguments",

@@ -93,6 +93,38 @@ const frLearningPaths = [
     ]
   },
   {
+    id: "research-syntax", title: "文法編①｜研究コードのデータの持ち方",
+    steps: [
+      ["grammar-counter", "Counterで同じ種類の個数を数える"],
+      ["grammar-defaultdict", "初めてのグループに空リストを作る"],
+      ["grammar-bisect", "同じ値の右側に入る位置を求める"],
+      ["grammar-mapping-proxy", "設定を読み取り専用の対応表にする"],
+      ["grammar-default-factory", "fieldの既定値を作る関数を渡す"],
+      ["grammar-class-factory", "クラスメソッドで値の別の作り方を用意する"],
+      ["grammar-structured-dtype", "NumPyの構造化dtypeから欄を名前で読む"],
+      ["grammar-filename-regex", "ファイル名全体が時刻の形と合うか調べる"],
+      ["grammar-toml-values", "TOMLの値を設定の辞書に読む"],
+      ["grammar-calendar-date", "dateで暦上の一日を表す"]
+    ]
+  },
+  {
+    id: "research-flow", title: "文法編②｜研究コードの処理の流れ",
+    steps: [
+      ["grammar-yield", "yieldで断面を一つ渡し、次の呼び出しまで待つ"],
+      ["grammar-null-writer", "保存しない場合も同じwithブロックを使う"],
+      ["grammar-shape-guard", "配列の形を最初に確かめ、合わなければ止める"],
+      ["grammar-recover-cleanup", "読み込めない候補を飛ばし、後片付けは毎回行う"],
+      ["grammar-warn", "警告で続行中の制約を伝える"],
+      ["grammar-assignment-expression", ":=で値を覚えながら条件を調べる"],
+      ["grammar-star-sets", "星印で集合を一つずつ引数に渡す"],
+      ["grammar-add-argument", "コマンドで受け取る名前と型を登録する"],
+      ["grammar-parse-args", "ブラウザでコマンドの引数をリストから読む"],
+      ["grammar-parser-error", "コマンドの値が条件外ならparser.errorで止める"],
+      ["grammar-main-entry", "ファイルを直接実行したときだけ入口を呼ぶ"],
+      ["grammar-test-array", "一時フォルダーで書き出した配列を検査する"]
+    ]
+  },
+  {
     id: "column-budget", title: "箱の出入りで全水柱の収支を確かめる",
     steps: [
       ["cgrid-faces", "セルと面の数を数える"],
