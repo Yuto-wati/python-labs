@@ -90,11 +90,13 @@ const lessons = chapters.flatMap((group, chapter) =>
       files: tutorial?.files ?? [],
       fixture: kinaco?.fixture ?? reference?.fixture ?? (notebookCall?.fixture ? callPracticeFixture : ""),
       reference: reference?.referenceAnchor,
-      expected: guided?.expected ?? kinaco?.expected ?? reference?.expected ?? tutorial?.expected ?? exerciseOutcomeText(outcome),
-      expectedKind: tutorial?.expectedKind ?? (outcome ? "description" : undefined),
+      notebook: notebookCall?.notebook ?? kinaco?.notebook,
+      expected: guided?.expected ?? kinaco?.expected ?? reference?.expected ?? tutorial?.expected ?? notebookCall?.training?.expected ?? exerciseOutcomeText(outcome),
+      expectedKind: tutorial?.expectedKind ?? (outcome || notebookCall?.training ? "description" : undefined),
       expectedOutput: tutorial?.expectedOutput ?? outcome?.stdout,
       expectedFigures: outcome?.figures,
-      training: guided ?? kinaco,
+      outputSuffix: notebookCall?.training?.expected,
+      training: guided ?? kinaco ?? notebookCall?.training,
       processing: Boolean(tutorial || kinaco?.project)
     };
   }));

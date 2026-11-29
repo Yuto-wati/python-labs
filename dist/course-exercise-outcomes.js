@@ -138,8 +138,4 @@ const courseExerciseOutcomes = {
   "call-84c363b457e5dd": {"stdout":"{'step': 0, 'stamp': '000', 'valid_count': 2, 'sample_mean': 2.0, 'min': 1.0, 'max': 3.0}","figures":0},
   "call-f35453f8b5130c": {"stdout":"保存先: （一時フォルダ）/output/S/cross_x_1\nstep,stamp,valid_count,sample_mean,min,max\n0,000,2,1.5,1.0,2.0","figures":0},
   "call-b690d0a4de99c0": {"stdout":"SSH/surface: 1/2  000\nSSH/surface: 2/2  010\n保存先: （一時フォルダ）/output/SSH/surface_k_2\nstep,stamp,valid_count,sample_mean,min,max\n0,000,9,0.05000000074505806,0.05000000074505806,0.05000000074505806\n1,010,9,0.05000000074505806,0.05000000074505806,0.05000000074505806","figures":0},
-  "call-9876dfcac2209e": {"stdout":"保存先: （一時フォルダ）/output/V_mouth\nstep,stamp,mean_V_m_s,Q_m3_s_reference,wet_area_m2,finite_area_fraction\n0,000,0.20000000298023224,3.6000000536441803,18.0,1.0\n1,010,0.20000000298023224,3.6000000536441803,18.0,1.0","figures":0},
-  "call-6af2cea6a0c4ed": {"stdout":"[0.2 nan]","figures":0},
-  "call-91b1b8e6e7a6d9": {"stdout":"Richardson/cross: 1/2  000\nRichardson/cross: 2/2  010\n保存先: （一時フォルダ）/output/BFREQ2/cross_x_1\n保存先: （一時フォルダ）/output/SFREQ2/cross_x_1\n保存先: （一時フォルダ）/output/Ri/cross_x_1\nstep,stamp,valid_count,sample_mean,min,max,fraction_Ri_negative,fraction_0_le_Ri_lt_reference\n0,000,9,0.20000001396983894,0.20000001396983894,0.20000001396983894,0.0,1.0\n1,010,9,0.20000001396983894,0.20000001396983894,0.20000001396983894,0.0,1.0","figures":0},
-  "call-0f5d2a10dbf09a": {"stdout":"保存先: （一時フォルダ）/output/dS_dz/cross_x_1\nstep,stamp,valid_count,sample_mean,min,max\n0,000,6,-1.0,-1.0,-1.0\n1,010,6,-1.0,-1.0,-1.0","figures":0}
 };
