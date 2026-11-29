@@ -64,8 +64,8 @@ class ResearchSyncTest(unittest.TestCase):
              "data": ["fetch"] + [""] * 10},
             {"id": "call-removed", "notebook": notebook, "fixture": "def gone(): pass",
              "data": ["gone"] + [""] * 10},
-            {"id": "kinaco-fr-example", "fixture": "def same(n, /): pass",
-             "data": [""] * 11}
+            {"id": "kinaco-fr-example", "notebook": {"file": notebook, "functions": ["same"]},
+             "fixture": "def same(n, /): pass\ndef helper(): pass", "data": [""] * 11}
         ], research)
         missing, changed, removed, matching = sync.notebook_differences(research, lessons)
         self.assertEqual(missing, [("extra", "(value)", notebook, 2)])
