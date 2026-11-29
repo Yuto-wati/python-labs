@@ -279,7 +279,7 @@ kinacoLesson(kinacoFr, "fr-freshwater-functions", "まとめ｜定常ケース�
   "合成の2ケースの貯留と流出を計算し、追加で入った淡水のどれだけが残ったかを求める。",
   "<p>1×4×5格子を2ケースに用意します。<a href='index.html?lesson=kinaco-fr-step-fwf-snapshot'>1時刻の貯留</a>、<a href='index.html?lesson=kinaco-fr-step-fwf-event-endpoints'>イベントの積算</a>、<a href='index.html?lesson=kinaco-fr-step-fwf-control-forcing'>増水前の照合</a>、<a href='index.html?lesson=kinaco-fr-step-fwf-control-difference'>定常との差</a>を使います。照合用の短い流入ファイルと収支用の模擬率は、それぞれ別の合成入力です。</p>",
   "<table><tr><th>ケース</th><th>0〜30秒に入る体積</th><th>貯留の増加</th><th>北へ出る体積</th></tr><tr><td>パルス</td><td>6</td><td>3</td><td>3</td></tr><tr><td>定常</td><td>3</td><td>1.5</td><td>1.5</td></tr><tr><td>差</td><td>3</td><td>1.5</td><td>1.5</td></tr></table>増えた3 m³のうち、貯留と北の流出の両方が1.5 m³で半分ずつです。</p>",
-  "compare_cases() を作り、領域を設定し、両ケースの各時刻の貯留を計算してください。0〜30秒の収支を作り、増水前の流入を照合してから差を求めます。戻り値は照合結果と差の2つです。",
+  "compare_cases(control_case) を作り、領域を設定し、両ケースの各時刻の貯留を計算してください。0〜30秒の収支を作り、増水前の流入を照合してから差を求めます。戻り値は照合結果と差の2つです。受け取った定常ケースが増水前から違う場合は、照合が ValueError で止まることも確かめます。",
   "make_rows に貯留の並びと率を渡せば、イベントの計算に必要な欄を作れます。比較前の区間は20秒より前です。",
   {
     fixture: matchingForcing + "\n\n" + frFreshwaterPython.storage + "\n\n" + frFreshwaterPython.faces + "\n\n" + freshEvents + `
@@ -290,8 +290,8 @@ pulse_salt = [np.full(time_shapes, 35 * (1 - k / 20)) for k in (0.,1.,2.,3.)]
 control_salt = [np.full(time_shapes, 35 * (1 - k / 20)) for k in (0.,.5,1.,1.5)]
 `,
     example:"print(compare_control_forcing(pulse, control, pre_pulse_end_s=20)['pre_pulse_samples'])",
-    starter:"def compare_cases():\n    # 貯留、イベント、増水前の照合、差を順につなぐ\n    ...\n"+freshProjectEnd,
-    solution:`def compare_cases():
+    starter:"def compare_cases(control_case=control):\n    # 貯留、イベント、増水前の照合、差を順につなぐ\n    ...\n"+freshProjectEnd,
+    solution:`def compare_cases(control_case=control):
     layout = physical_layout((4,5), 1, 1)
     budgets = []
     for arrays, river, north in [(pulse_salt, .2, .1), (control_salt, .1, .05)]:
@@ -301,10 +301,21 @@ control_salt = [np.full(time_shapes, 35 * (1 - k / 20)) for k in (0.,.5,1.,1.5)]
             volumes.append(item['fw_m3'])
         rows = make_rows(volumes, river, north)
         budgets.append(event_budget(rows, 0, 30, 10))
-    forcing = compare_control_forcing(pulse, control, pre_pulse_end_s=20)
+    forcing = compare_control_forcing(pulse, control_case, pre_pulse_end_s=20)
     difference = control_difference(*budgets, min_extra_inflow_m3=2.)
     return forcing, difference
 `+freshProjectEnd,
     expected:freshProjectExpected,
-    checks:"assert callable(compare_cases)\nassert result[0]['pre_pulse_samples'] == 2\nassert np.isclose(result[1]['delta_residual_m3'], 0, atol=1e-12)\nassert np.isclose(result[1]['fraction_storage_change'], .5) and np.isclose(result[1]['fraction_north_out'], .5)"
+    checks:`assert callable(compare_cases)
+assert result[0]['pre_pulse_samples'] == 2
+assert np.isclose(result[1]['delta_residual_m3'], 0, atol=1e-12)
+assert np.isclose(result[1]['fraction_storage_change'], .5) and np.isclose(result[1]['fraction_north_out'], .5)
+different = forcing_case('different_control')
+np.full((1, 2), 3., dtype='>f4').tofile(different.config.input_dir / 'V_SOUTH')
+try:
+    compare_cases(different)
+except ValueError as error:
+    assert 'V_SOUTH' in str(error)
+else:
+    raise AssertionError('増水前の流入が違う場合はそこで止めます')`
   });

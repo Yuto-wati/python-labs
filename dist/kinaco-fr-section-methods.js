@@ -391,7 +391,7 @@ kinacoLesson(kinacoFr, "fr-section-methods", "まとめ｜二つのケースの�
   "各ケースの時刻に沿って読み込み、陸を除いた塩分の集計と画像を保存する。",
   "<p>どちらの模擬ケースも2×3×4格子、時刻名は000、010、020です。表層の x=0 の列が陸です。<a href='index.html?lesson=kinaco-fr-step-section-process-order'>時刻ごとの順番</a>に沿って、<a href='index.html?lesson=kinaco-fr-step-section-writer-for'>GIFの保存口</a>と<a href='index.html?lesson=kinaco-fr-step-section-finish-summary'>時刻ごとの要約</a>を使います。</p>",
   "<table><tr><th>ケース</th><th>時刻000で使う値</th><th>平均</th></tr><tr><td>1</td><td>13、14、15、17、18、19、21、22、23</td><td>18</td></tr><tr><td>2</td><td>ケース1の各値に20を足した値</td><td>38</td></tr></table><p>次の時刻になるごとに各値が10ずつ増えるので、平均も10ずつ増えます。各GIFは3フレームです。ブラウザではPillowで同じ3枚を保存します。</p>",
-  "run_sections(cases) を作り、ケースごとにメソッドを順に呼んで表層塩分のGIFとCSVを保存してください。陸の値を除き、元の出力は変更しません。",
+  "run_sections(cases) を作り、ケースごとにメソッドを順に呼んで表層塩分のGIFとCSVを保存してください。陸の値を除き、元の出力は変更しません。各CSVの全行を、別のフォルダーに保存した process_cases の結果と照合します。",
   "ケース番号ごとに保存先を設定します。時刻を選んで、読み込み、マスク、画像追加、集計を繰り返します。全時刻の処理後にCSVへ書き出します。",
   {
     fixture: sectionReading + sectionGifRuntime + "\nother = Path('case_2')\ncreate_case(other, 20)\ncases = {1: case, 2: other}\nsections = replace(sections, make_gif=True)\n",
@@ -417,10 +417,16 @@ kinacoLesson(kinacoFr, "fr-section-methods", "まとめ｜二つのケースの�
 ` + sectionProjectEnd,
     expected: sectionProjectExpected,
     checks: `assert callable(run_sections)
+reference = replace(sections, make_png=False, make_gif=False)
+with redirect_stdout(StringIO()):
+    reference.process_cases('S', 'surface', cases, 'reference')
 for number, case_dir in cases.items():
     folder = sections.output_folder('S', 'surface', sections.analysis_path(case_dir, 'section'))
     with result_path(folder / 'csv' / 'summary.csv', number).open(newline='') as stream:
         rows = list(csv.DictReader(stream))
+    comparison = reference.output_folder('S', 'surface', reference.analysis_path(case_dir, 'reference'))
+    with result_path(comparison / 'csv' / 'summary.csv', number).open(newline='') as stream:
+        assert rows == list(csv.DictReader(stream))
     assert len(rows) == 3 and all(row['valid_count'] == '9' for row in rows)
     assert [float(row['sample_mean']) for row in rows] == [18 + 20 * (number - 1) + 10 * step for step in range(3)]
     with Image.open(result_path(folder / 'gif' / 'S.gif', number)) as gif:
