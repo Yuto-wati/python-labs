@@ -271,10 +271,15 @@ def table(title, labels, rows, markdown):
     print()
 
 
+def is_private_plume(name):
+    return name.startswith("plume.") and name.rsplit(".", 1)[-1].startswith("_")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--markdown", action="store_true")
+    parser.add_argument("--include-private", action="store_true", help="show private plume names in the missing-coverage table")
     parser.add_argument("--all-uses", action="store_true", help="include covered APIs in the per-file table")
     parser.add_argument("--exclude", type=Path, default=Path(__file__).with_name("research-sync-exclusions.txt"))
     args = parser.parse_args()
@@ -287,12 +292,18 @@ def main():
     names = lesson_inventory()
     usage = {key: files for key, files in usage.items() if not any(fnmatchcase(key[1], rule) for rule in ignored if rule)}
     gaps = {key: files for key, files in usage.items() if key[1] not in names}
+    private = {name for _, name in gaps if is_private_plume(name)}
+    if not args.include_private:
+        gaps = {key: files for key, files in gaps.items() if key[1] not in private}
     obsolete = stale_references(notebooks, modules)
     try:
         revision = subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True).strip()
     except subprocess.CalledProcessError:
         revision = "Gitの履歴なし"
     print(f"研究コード {revision}／対象 {count} ファイル／未収録 {len(gaps)} 項目／古い参照 {len(obsolete)} 項目\n")
+    if not args.include_private:
+        print(f"未収録一覧から除外した plume 内部名 {len(private)} 件" +
+              (" — " + ", ".join(sorted(private)) if private else "") + "\n")
     table("研究コードにあり、教材に未収録", ("種類", "名前", "件数"),
           [(kind, name, sum(files.values())) for (kind, name), files in sorted(gaps.items())], args.markdown)
     table("研究コードに見当たらない教材の参照", ("種類", "名前", "教材ファイルと件数"),

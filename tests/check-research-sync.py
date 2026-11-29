@@ -44,6 +44,12 @@ class ResearchSyncTest(unittest.TestCase):
             self.assertEqual(sum(usage["call", "plume.fr_paths.result_path"].values()), 3)
             self.assertEqual(usage["call", "numpy.trapezoid"][settings.relative_to(root).as_posix()], 1)
 
+    def test_private_research_names(self):
+        self.assertTrue(sync.is_private_plume("plume.salinity_budget._vertical_flux"))
+        self.assertFalse(sync.is_private_plume("plume.salinity_budget.vertical_flux"))
+        self.assertFalse(sync.is_private_plume("plume._helpers.public"))
+        self.assertFalse(sync.is_private_plume("numpy._private"))
+
     def test_stale_notebook_module_and_members(self):
         text = "Fr.ipynb ENTRAINMENT.ipynb plume.fr_paths.result_path plume.removed plume.__file__ plume.fr_paths.__name__ from plume.fr_paths import old_name"
         self.assertEqual(

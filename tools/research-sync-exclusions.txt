@@ -2,3 +2,5 @@
 builtins.*
 __future__
 __future__.annotations
+# Fr_2 で旧NumPyとの互換に使う。教材では numpy.trapezoid を扱う。
+numpy.trapz

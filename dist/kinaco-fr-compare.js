@@ -84,7 +84,7 @@ for cases, selection in [
 });
 
 kinacoLesson(kinacoFr, "fr-compare-contours", "各ケースの座標で32 psuの線を重ねる", "有効な水域と実際の位置をそろえて比較する",
-  "32 psuの等塩分線は、塩分が32になる場所をつないだ線です。隣り合う値が30と34なら、32はその半分の位置です。Aの2点が横座標0と2 mにあれば線は1 m、Bの2点が10と20 mにあれば線は15 mです。<code>ax.contour(x, y, values, levels=[32])</code>には、ケースごとの格子の中心座標と値を渡します。Fr.ipynbは表層ならxとy、鉛直断面ならyとzを使います。この練習は小さな表層で試します。",
+  "32 psuの等塩分線は、塩分が32になる場所をつないだ線です。隣り合う値が30と34なら、32はその半分の位置です。Aの2点が横座標0と2 mにあれば線は1 m、Bの2点が10と20 mにあれば線は15 mです。<code>ax.contour(x, y, values, levels=[32])</code>には、ケースごとの格子の中心座標と値を渡します。plume.fr_comparison.compare_salinity は表層ならxとy、鉛直断面ならyとzを使います。この練習は小さな表層で試します。",
   "水域マスクのTrueは水、Falseは陸です。Aでは陸に書いてある90を、Bでは水域ですが測定値がない <code>NaN</code> や無限大を、線の計算から外します。Fr.pyでは灰色で描く陸地をマスクで判断し、欠測は別に扱います。有効な値の最小が30、最大が34なら、<code>30 &lt; 32 &lt; 34</code> なので線を作ります。Cは最小が32で同じため範囲の内側に入らず、Dには有効な値がないため、どちらも表に状態を残して次のケースへ進みます。",
   "overlay_salinity_contours(ax, cases, level=32.0) を書いてください。cases の各値は (横の中心座標, 縦の中心座標, 塩分配列, 水域マスク) です。陸と非有限値を除いた最小値と最大値の間にlevelがあるケースだけ、そのケースの座標で同じaxに線を描きます。各ケースの (名前, 有効点数, 線を描くか) のリストを返してください。SALINITY_CASESでは [('A', 6, True), ('B', 4, True), ('C', 4, False), ('D', 0, False)] になります。",
   "np.array(salinity, dtype=float, copy=True) で独立した配列を用意し、~wet または ~np.isfinite(values) の位置を np.nan にします。有限値が1個以上あるときだけ min() と max() を呼びます。np.ma.masked_invalid(values) を等値線に渡すと、無効な場所を除いて描けます。", {

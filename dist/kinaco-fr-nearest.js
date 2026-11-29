@@ -85,7 +85,7 @@ print("32との差", distance.tolist())`;
 
 kinacoLesson(kinacoFr, "fr-interface-nearest", "最新版Fr｜選んだセルの上下を集計する",
   "塩分で選んだ位置を使い、中心の値と中間のフラックスをそれぞれの高さで集計する",
-  `<p>先に<a href="index.html?lesson=kinaco-fr-step-nearest-water-range">32が水域の塩分範囲に入るか</a>、<a href="index.html?lesson=kinaco-fr-step-nearest-column-cell">どの塩分セルを選ぶか</a>、<a href="index.html?lesson=kinaco-fr-step-nearest-flux-height">フラックスの位置をどの高さで選ぶか</a>を練習します。2026年11月26日版の <a href="https://github.com/Yuto-wati/river-plume-research/blob/d9bd7649c15a67f7bf7ebde76d6710f54800ea95/experiments/Fr/analysis/Fr.ipynb">Fr.ipynb のコードセルで使う集計</a>を、小さな断面で組み立てます。</p>
+  `<p>先に<a href="index.html?lesson=kinaco-fr-step-nearest-water-range">32が水域の塩分範囲に入るか</a>、<a href="index.html?lesson=kinaco-fr-step-nearest-column-cell">どの塩分セルを選ぶか</a>、<a href="index.html?lesson=kinaco-fr-step-nearest-flux-height">フラックスの位置をどの高さで選ぶか</a>を練習します。<a href="https://github.com/Yuto-wati/river-plume-research/blob/da068054a1ce2f7ca8b52e3633807eef3d5ab3ba/experiments/Fr/analysis/src/plume/interface_band.py">plume.interface_band の nearest_flux_band_sum で使う集計</a>を、小さな断面で組み立てます。</p>
   <p>塩分は4行6列です。1行が一つの高さ、1列が一つの水柱です。陸地や値が分からない場所を <code>np.nan</code> で示します。<code>nearest_salinity_cells</code> は各列で選んだ塩分セルの印と、基準32との差を返す準備済みの関数です。<code>sum_selected_band</code> には集計する値、基準位置の印、上下の行幅を渡します。選んだ帯に欠測があれば合計を <code>nan</code> にします。</p>`,
   `<table><thead><tr><th>例題の対象</th><th>集計までの順番</th></tr></thead><tbody>
   <tr><td>列0の塩分</td><td>下から29、31、35、36です。範囲29〜36に32が入り、32との差は順に3、1、3、4です。行1の31を選びます。</td></tr>
@@ -148,7 +148,7 @@ const frLogBoundsSolution = `def positive_plot_bounds(values):
 kinacoLesson(kinacoFr, "fr-step-nearest-log-limits", "Fr｜対数グラフの目盛りを10の累乗にそろえる",
   "複数の図で使う共通の表示範囲を、最小と最大の正の値から決める",
   `<p>複数のケースの棒グラフは、同じ縦の範囲で描くと高さを比べやすくなります。<a href="index.html?lesson=api-lesson&amp;api=numpy.log10&amp;kind=function">np.log10</a> は「10を何回掛けるとその数になるか」を読みます。たとえば <code>np.log10(0.01)</code> は <code>-2</code> です。グラフのこの軸は0以下を表示できないので、範囲を求めるときは有限で0より大きい値だけを集めます。</p>
-  <p>Fr.ipynb の <code>profile_plot_limits</code> は、各時刻・各ケースで表示する範囲から値を集めます。見本では集めた後の値が <code>[nan, -2.0, 0.025, 4.3]</code> だとします。</p>`,
+  <p>plume.interface_band の <code>profile_plot_limits</code> は、各時刻・各ケースで表示する範囲から値を集めます。見本では集めた後の値が <code>[nan, -2.0, 0.025, 4.3]</code> だとします。</p>`,
   `<table><thead><tr><th>どこを計算するか</th><th>実際の値と結果</th></tr></thead><tbody>
   <tr><td>下限</td><td>最小の正の値は0.025です。<code>np.log10(0.025)</code> は約−1.60です。<code>np.floor</code> で下の整数−2にして <code>10.0 ** -2</code> を計算すると0.01です。</td></tr>
   <tr><td>上限</td><td>最大は4.3です。<code>np.log10(4.3)</code> は約0.63です。<code>np.ceil</code> で上の整数1にして <code>10.0 ** 1</code> を計算すると10.0です。</td></tr>
