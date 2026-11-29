@@ -1,6 +1,6 @@
-frFunctionStep("linear-eos", "塩分差から換算重力を計算する",
+frFunctionStep("linear-eos", "線形EOSを指定した場合の換算重力を計算する",
   "状態方程式は温度・塩分と密度を結ぶ式です。温度が同じなら、線形の式での密度差は基準密度ρ₀×β×塩分差ΔSです。密度差をρ₀で割り、重力gを掛けると換算重力g′になります。",
-  "海の35と河川の20の差は15 psu。g=9.80665、β=0.0008なら 9.80665×0.0008×15≃0.118m/s²。密度は同じ体積あたりの質量です。g′ は密度が異なる水どうしの浮力の差の尺度です。",
+  "海の35と河川の20の差は15 psu。g=9.80665、β=0.0008なら 9.80665×0.0008×15≃0.118m/s²。密度は同じ体積あたりの質量です。g′ は密度が異なる水どうしの浮力の差の尺度です。研究コードでは、河口Frの既定は <a href=\"https://github.com/Yuto-wati/river-plume-research/blob/da068054a1ce2f7ca8b52e3633807eef3d5ab3ba/experiments/Fr/analysis/src/plume/froude.py#L33-L49\">塩分比の定義</a>です。海35、河川20なら 9.81 × (35 − 20) ÷ 35 ≃ 4.2043 m/s² です。線形EOSは明示した場合に使う選択肢です。層内Frでは、塩分比の式の河川塩分の位置に <a href=\"https://github.com/Yuto-wati/river-plume-research/blob/da068054a1ce2f7ca8b52e3633807eef3d5ab3ba/experiments/Fr/analysis/src/plume/froude.py#L94-L106\">各地点の層平均塩分</a>を入れます。",
   ["kinaco-fr-step-layer-salinity", "層の塩分を数値で求める"], "reduced_gravity(gravity, beta, sea, river) を実装し、g=9.8、β=0.001、海34、河川24の場合を表示します。",
   "sea - river を先に計算し、gravity と beta を掛けます。", {
     imports: "from math import isclose", signature: "reduced_gravity(gravity, beta, sea, river)",
@@ -51,7 +51,7 @@ const localFroudeMap = `    h = np.asarray(h, dtype=float)
     return np.divide(speed, denominator, out=np.full_like(h, np.nan), where=valid)`;
 frFunctionStep("layer-froude", "各地点の層内フルード数を地図にする",
   "層内平均の速度の大きさを √(g′×厚さ) で割ります。層がない、換算重力が正でない、欠測がある地点は NaN にします。",
-  "u=3、v=4なら速さ5。g′=1、厚さ4なら分母2なので Fr=2.5です。厚さ0の地点は割らずに NaN のままです。研究では層内平均流速を使います。下層との速度差を使う別の定義もあります。",
+  "u=3、v=4なら速さ5。g′=1、厚さ4なら分母2なので Fr=2.5です。厚さ0の地点は割らずに NaN のままです。見本の g′=1 は計算を追うための模擬入力です。研究コードでは各地点の塩分比から g′ を作り、その地点の層内平均流速を使います。下層との速度差を使う別の定義もあります。",
   ["kinaco-fr-step-weighted-mean", "厚さで流速を平均する"], "froude(u, v, h, reduced) を書き、2×2の位置ごとに計算します。0の厚さ、またはガードを満たさない場所は NaN です。",
   "np.hypot で速さを作り、np.divide の where に有効な位置を渡します。", {
     imports: "import numpy as np", signature: "froude(u, v, h, reduced)", body: localFroudeMap,
@@ -257,8 +257,8 @@ const responseSolution = `def summarize(cases):
 
 kinacoLesson(kinacoFr, "fr-transient-summary", "まとめ｜三つのパルス実験の応答を二枚の図にする",
   "換算重力からFrを出し、正規化時刻の図と、ピークFrでケースを比べる図を作る。",
-  '<p>三つの合成ケースは強さだけが違い、各5時刻です。<a href="index.html?lesson=kinaco-fr-step-linear-eos">換算重力</a>、<a href="index.html?lesson=kinaco-fr-step-layer-froude">地点のFr</a>、<a href="index.html?lesson=kinaco-fr-step-normalized-time">時刻をそろえる計算</a>を見返せます。</p>',
-  "<p>河川20と海35からの g′ は約0.117680m/s²です。一方、地点の式では層平均の31を使うので g′ は約0.03138です。層の厚さ1mの地点は速度約0.177m/sを超えると Fr > 1 になります。最も弱いケースのピークは速度0.2の地点のみが該当します。フルード数の面積はG4、河口のピークと最大面積の比較はG5です。</p>",
+  '<p>三つの合成ケースは強さだけが違い、各5時刻です。このまとめでは換算重力の定義として線形EOSを選びます。研究コードの既定は塩分比の定義です。<a href="index.html?lesson=kinaco-fr-step-linear-eos">換算重力</a>、<a href="index.html?lesson=kinaco-fr-step-layer-froude">地点のFr</a>、<a href="index.html?lesson=kinaco-fr-step-normalized-time">時刻をそろえる計算</a>を見返せます。</p>',
+  "<p>この練習の線形EOSで河川20と海35から求めた g′ は約0.117680m/s²です。一方、地点の式では層平均の31を使うので g′ は約0.03138です。層の厚さ1mの地点は速度約0.177m/sを超えると Fr > 1 になります。最も弱いケースのピークは速度0.2の地点のみが該当します。フルード数の面積はG4、河口のピークと最大面積の比較はG5です。</p>",
   "summarize(cases) を完成させ、各ケースの5時刻で超臨界の面積を求めてください。一枚目の横軸は正規化時刻、二枚目は河口のピークFrです。面積は [[0,0,1,0,0], [0,1,3,1,0], [0,3,3,3,0]] になります。",
   "froude と peak_width は用意してあります。高さ0の場所は NaN なので面積に入りません。各時刻の面積を線で描いたあと、各ケースの最大値は散布図へ渡します。", {
     fixture: responseFixture,
