@@ -290,6 +290,132 @@ const frLearningPaths = [
       ["settings-report-table", "Markdownの設定表を作る"],
       ["settings-save-report", "要約ファイルを置き換える"]
     ]
+  },
+  {
+    id: "section-methods", title: "ロジック編④｜断面Notebookの読込・保存・図を組み立てる",
+    steps: [
+      ["section-list-files", "時刻別のファイルを集める"],
+      ["section-selected-stamps", "並べた時刻から範囲を選ぶ"],
+      ["section-size-check", "形と型からバイト数を確かめる"],
+      ["section-read-view", "表層や断面を取り出す"],
+      ["section-ssh-view", "二次元のSSHを読む"],
+      ["section-raw-array", "指定した型で読込専用に開く"],
+      ["section-edges-centers", "層の端と中心の高さ"],
+      ["section-mask-values", "陸と無効値を除いた写し"],
+      ["section-mask-io", "値とマスクの形をそろえる"],
+      ["section-surface-io", "表層と水域のマスクを読む"],
+      ["section-output-folder", "断面と表層で保存先を分ける"],
+      ["section-prepare-output", "座標と解析条件を保存する"],
+      ["section-analysis-path", "ケースの結果フォルダー"],
+      ["fr-result-dir", "条件をフォルダー名にする"],
+      ["fr-result-path", "拡張子とケース番号で保存先を決める"],
+      ["fr-existing-result", "保存済みの番号付きファイルを探す"],
+      ["section-summary-row", "有限なセルの統計を作る"],
+      ["section-unweighted-mean", "単純平均と面積加重を使い分ける"],
+      ["section-writer-for", "GIFを書くかどうかを設定する"],
+      ["section-plot-copy", "描画のために配列を写す"],
+      ["section-finish-summary", "時刻ごとの記録をCSVに書く"],
+      ["section-process-order", "一時刻ずつ処理する順番"],
+      ["section-process-cases", "ケースごとに処理する"],
+      ["section-draw-saved", "保存済みの配列から図を作る"]
+    ]
+  },
+  {
+    id: "budget-functions", title: "ロジック編⑤｜研究コードの収支関数を使う",
+    steps: [
+      ["budget-open-case", "前提を明記して固定格子を開く"],
+      ["budget-stamp-seconds", "開始からの経過秒に直す"],
+      ["budget-region-halo", "領域と周囲1セルを読む"],
+      ["budget-detect-mouth", "河口の位置と範囲を受け取る"],
+      ["budget-face-mask", "軸ごとの面を選ぶ"],
+      ["budget-expand-compact", "省かれた面を補う"],
+      ["budget-boundary-salinity", "境界塩分の設定を読む"],
+      ["budget-time-integral", "積分値と有効な時間の割合"],
+      ["budget-callback", "時刻別の読み込みを関数で渡す"],
+      ["budget-event-endpoints", "イベントの端点を照合する"],
+      ["budget-column-history", "方法ごとの時系列を得る"],
+      ["budget-diagnose-cases", "閉じた面を複数時刻で診断する"],
+      ["budget-column-events", "方法とイベントの組ごとに記録する"],
+      ["budget-display-warning", "残差が大きい場合の警告"],
+      ["budget-write-rows", "収支の記録をCSVにする"],
+      ["budget-save-diagnostics", "ケース番号付きでまとめる"],
+      ["budget-plume-base", "層の底の高さを受け取る"],
+      ["budget-plume-classify", "海底・層なし・欠測を区別する"],
+      ["budget-interface-exchange", "指定した時刻の交換を得る"]
+    ]
+  },
+  {
+    id: "freshwater-functions", title: "ロジック編⑥｜研究コードの淡水収支と混合を計算する",
+    steps: [
+      ["fwf-face-align", "メートルの指定を面に合わせる"],
+      ["fwf-mouth-cuts", "河口から沖へ区切りを置く"],
+      ["fwf-depth-warning", "深さが面に合わないときの警告"],
+      ["fwf-face-shapes", "x面・y面の形を確認する"],
+      ["fwf-negative-storage", "高塩分による負の淡水寄与"],
+      ["fwf-storage-bands", "塩分帯ごとの淡水を得る"],
+      ["fwf-snapshot", "1時刻の記録と厚さの地図"],
+      ["fwf-sign-convention", "流入と流出の符号をそろえる"],
+      ["fwf-cumulative", "時刻ごとの淡水収支を積算する"],
+      ["fwf-running-relative", "それまでの最大残差で相対値を作る"],
+      ["fwf-event-endpoints", "イベントの端点を照合する"],
+      ["fwf-control-forcing", "増水前の条件を照合する"],
+      ["fwf-control-difference", "定常との差と配分を求める"],
+      ["mixf-dissipation", "χ・高さ・平均塩分を受け取る"],
+      ["mixf-snapshot", "1時刻の混合を帯ごとに積分する"],
+      ["mixf-cumulative-nan", "混合の累積で欠測を残す"],
+      ["mixf-tendencies", "塩分の変化を3項で読む"]
+    ]
+  },
+  {
+    id: "froude-functions", title: "ロジック編⑦｜研究の河口Fr・層内Frとパルス応答を確かめる",
+    steps: [
+      ["frf-salinity-ratio", "研究で既定の換算重力"],
+      ["frf-two-gravities", "二つの換算重力でFrを比べる"],
+      ["frf-layer-gprime", "各水柱の換算重力を読む"],
+      ["frf-mouth-face-index", "河口の面番号と配列の添字"],
+      ["frf-linear-eos-none", "線形EOSの有無を確かめる"],
+      ["frf-eos-dict", "係数の辞書を渡す"],
+      ["frf-mouth-area-mean", "面積加重と単純平均を選ぶ"],
+      ["frf-mouth-coverage", "欠測時の面積の割合を受け取る"],
+      ["frf-south-velocity", "流入断面を順番に受け取る"],
+      ["frf-forcing-scale", "強制のピークと幅を求める"],
+      ["frf-layer-case", "時刻別のFrの地図と面積を保存"],
+      ["frf-pulse-metrics", "ピーク・遅れ・積分を読む"],
+      ["frf-response-row", "同じイベントの応答をまとめる"],
+      ["frf-summary-figures", "図を名前で選ぶ"],
+      ["frf-comparison-figures", "ケースを散布図で比べる"]
+    ]
+  },
+  {
+    id: "notebook-glue", title: "ロジック編⑧｜Notebookの読み込み・保存・図の流れを書く",
+    steps: [
+      ["glue-list-output", "Notebookのファイル一覧から時刻名だけを取り出す"],
+      ["glue-match-times", "塩分と拡散係数の時刻が違うときに不足を確かめる"],
+      ["glue-read-cross", "xを一つ選んで断面だけをコピーする"],
+      ["glue-z-from-metric", "層厚倍率から層端・層中心・勾配点を受け取る"],
+      ["glue-compute-then-save", "計算した断面を時刻ごとのファイルに保存する"],
+      ["glue-plot-saved-flux", "保存した時刻一覧の順でフラックスの図を作る"],
+      ["glue-values-column", "辞書の各行から同じ名前の列を取り出す"],
+      ["glue-write-records", "全行に出る列名を集めてCSVにする"],
+      ["glue-condition-folder", "日時と識別子が入る条件フォルダーを一度だけ作る"],
+      ["glue-save-settings", "使用した基準塩分と時刻の選択をJSONに残す"],
+      ["glue-layer-residual", "上下の層で上向き輸送の符号を逆にする"],
+      ["glue-thinning", "時刻を間引いても最後の観測を残す"],
+      ["glue-demo-case", "答えを用意できる合成ケースを作って流れを試す"],
+      ["glue-salt-demo", "塩分と輸送を別々に読む関数を合成データから受け取る"],
+      ["glue-case-loop", "同じ処理をケースごとの読込み関数で呼ぶ"],
+      ["glue-mixing-inputs", "必要な時刻に拡散係数だけを読む関数を受け取る"],
+      ["glue-save-case", "一つのケースの表と地図をそれぞれの場所に保存する"],
+      ["glue-salt-settings", "塩分収支の設定を結果の条件フォルダーへ書く"],
+      ["glue-common-color", "全時刻で共通の色範囲を決める"],
+      ["glue-map-plot", "座標の単位と色範囲を指定して地図を描く"],
+      ["glue-style-time", "時系列の各図へ0の補助線を入れる"],
+      ["glue-plot-case", "一つのケースから複数の図を名前で受け取る"],
+      ["glue-plot-classes", "塩分帯の図にケース差の欄を加えるか選ぶ"],
+      ["glue-plot-band-mixing", "同じ塩分帯を2つの図で対応させる"],
+      ["glue-frame-generator", "共通色で1枚ずつ作った画像をGIFに渡す"],
+      ["glue-read-summary", "保存済みの要約NPZと強制のピークを読み戻す"]
+    ]
   }
 ];
 
