@@ -62,7 +62,12 @@ const grammarConceptsByLesson = {
   "expression-rules": "expressions",
   "api-map": "objects",
   files: "blocks",
-  contexts: "blocks"
+  contexts: "blocks",
+  "continue-line": "expressions",
+  "indent-rule": "blocks",
+  "error-indent": "blocks",
+  "name-rules": "values",
+  "print-several": "calls"
 };
 
 const grammarRoadmap = [
@@ -189,6 +194,20 @@ function appendGrammarConcept(panel, key, reference = false) {
     grammarFigure(concept));
   if (key === "overview" && !reference) panel.append(grammarMap());
   if (key === "expressions") panel.append(grammarExpressionDemo(reference ? "h3" : "h4"));
+  if (reference) {
+    const practice = {
+      overview: [["コメントを書く", "comment"], ["エラーを最後の行から読む", "error-last-line"]],
+      expressions: [["括弧の中で改行する", "continue-line"]],
+      values: [["名前に使える文字を確かめる", "name-rules"], ["名前だけを消す", "del-name"]],
+      blocks: [["字下げで範囲を決める", "indent-rule"], ["字下げのエラーを直す", "error-indent"]],
+      calls: [["print で複数の値を表示する", "print-several"], ["print の区切りを指定する", "print-sep-end"], ["print の行末を指定する", "print-end"]]
+    }[key];
+    if (practice) {
+      const links = dictionaryElement("p", undefined, "grammar-back");
+      links.append(...practice.map(([label, id]) => grammarLessonLink(label, id)));
+      panel.append(links);
+    }
+  }
   if (key === "blocks") {
     if (reference) appendGrammarBlockCatalog(panel);
     else {

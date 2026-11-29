@@ -51,7 +51,7 @@ assert report([None, None]) == report([]) == (0, None), "欠測のみと空入�
 });
 
 kinacoLesson(kinacoBasics, "debug", "エラーを読み、原因を直す", "例外の名前と失敗した入力を結びつける",
-  "エラー表示の末尾に例外名とメッセージがあります。その上にある自分のコードの行へ戻り、値・型・添字を順に確認します。例の範囲を変えてエラーの違いを観察してください。",
+  "エラー表示の末尾に例外名とメッセージがあります。その上にある自分のコードの行へ戻り、値・型・添字を順に確認します。種類ごとの読み方は <a href='index.html?lesson=fundamentals-error-last-line'>エラーの表示を最後の行から読む</a> と <a href='index.html?lesson=fundamentals-error-index-key'>範囲外の添字を直す</a> で復習できます。",
   "スライスの終点は含まれません。負の添字はPythonでは有効ですが、この課題では設定値として拒否します。広い <code>except</code> で隠すと入力誤りを見逃します。",
   "section(values, start, stop) を定義し、0 ≤ start < stop ≤ len(values) のときだけ部分リストを返す。その他は理由が分かる ValueError を出す。",
   "スライスの前に if not (...) を置き、エラーメッセージに指定範囲を含めます。", {

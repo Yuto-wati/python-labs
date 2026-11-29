@@ -5,6 +5,17 @@ const executionPhaseLabels = {
   result: "実行結果の表示中"
 };
 
+const pythonErrorLessons = {
+  NameError: "error-name",
+  TypeError: "error-type",
+  ValueError: "error-value",
+  IndexError: "error-index-key",
+  KeyError: "error-key",
+  SyntaxError: "error-syntax",
+  IndentationError: "error-indent",
+  TabError: "error-indent"
+};
+
 const pythonErrorTypes = {
   int: "整数",
   float: "小数を扱う数",

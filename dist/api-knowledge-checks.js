@@ -51,6 +51,13 @@ for (const name of ["Path.copy", "Path.copy_into", "Path.info", "Path.move", "Pa
 function apiPreparationLessons(name, kind, byName) {
   const [root, ...parts] = name.split(".");
   const links = (apiFoundationLessons[kind] ?? []).map(([id, label]) => ["fundamentals-" + id, label]);
+  const writing = {
+    "builtins.print": [["print-several", "複数の値を表示する"], ["print-sep-end", "sep で区切る"], ["print-end", "end で行末を変える"]],
+    "builtins.str": [["error-type", "文字列に変えてからつなぐ"]],
+    "builtins.int": [["error-value", "整数に変換できる文字を見分ける"]],
+    "builtins.float": [["error-value", "小数の文字列を数に直す"]]
+  };
+  for (const [id, label] of writing[name] ?? []) links.push(["fundamentals-" + id, label]);
   if (root !== "builtins" && kind !== "module") links.push(["fundamentals-imports", "ライブラリを読み込み、使う名前を用意する"]);
   if (apiDomainFoundation[root]) links.push(apiDomainFoundation[root]);
   const owner = [root, ...parts.slice(0, -1)].join(".");

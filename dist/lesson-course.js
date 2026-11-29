@@ -8,11 +8,14 @@ const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "
   "kinaco-gif", "kinaco-stream", "kinaco-project-rehearsal"];
 const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "os", "re", "math", "warnings",
   "tomllib", "importlib", "argparse", "tempfile", "bisect", "types", "dataclasses", "uuid", "numbers", "collections", "datetime", "numpy", "matplotlib", "imageio", "PIL", "f90nml", "kinaco", "plume"];
-const foundationOrder = ["execution", "names", "objects", "numbers", "rebind-name", "add-values",
-  "strings", "list-item", "sequences", "compare-values", "conditions", "else-branch", "equal-values", "iteration", "loop-total",
-  "append-item", "references", "mapping", "dict-store", "dict-membership", "dict-key-loop", "functions", "return-value", "positional-arguments",
+const foundationOrder = ["execution", "comment", "names", "name-rules", "reserved-words", "name-style",
+  "error-last-line", "error-name", "objects", "print-several", "print-sep-end", "print-end",
+  "numbers", "rebind-name", "del-name", "add-values", "number-to-text", "join-text-plus", "error-type",
+  "strings", "list-item", "continue-line", "sequences", "error-index-key", "compare-values", "conditions",
+  "indent-rule", "error-indent", "error-syntax", "else-branch", "equal-values", "iteration", "loop-total",
+  "append-item", "references", "mapping", "error-key", "dict-store", "dict-membership", "dict-key-loop", "functions", "return-value", "positional-arguments",
   "local-names", "keyword-arguments", "function-call", "class-instances", "read-attribute", "self-target",
-  "classes", "attributes", "methods", "digit-text", "integer-text", "list-comprehension", "filter-comprehension",
+  "classes", "attributes", "methods", "digit-text", "integer-text", "error-value", "list-comprehension", "filter-comprehension",
   "comprehensions", "split-label", "last-item", "sort-numbers", "assert-result", "sorting", "module-basics", "expression-rules",
   "exceptions", "raise-error", "finally-block", "from-import", "text-template", "imports", "api-map",
   "write-text-file", "read-text-file", "files", "test-none", "choose-value", "contexts", "exit-stack", "ascii-text"];

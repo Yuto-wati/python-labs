@@ -5,7 +5,7 @@ const fundamentalsIds = [
   "references", "conditions", "iteration", "functions", "comprehensions",
   "sorting", "exceptions", "imports", "files", "contexts", "indexing", "project"
 ];
-const foundationSteps = [...foundationValueSteps, ...foundationControlSteps, ...foundationCollectionSteps,
+const foundationSteps = [...foundationWritingSteps, ...foundationValueSteps, ...foundationControlSteps, ...foundationCollectionSteps,
   ...foundationFunctionSteps, ...foundationObjectSteps, ...foundationSelectionSteps, ...foundationCapstoneSteps];
 const foundationEntries = [...objectFoundations, ...foundationSteps];
 const foundationData = [...fundamentals, ...foundationEntries.map(lesson => lesson.data)];
@@ -41,8 +41,8 @@ const guidedPractice = new Map([
   ["contexts", "True", "True\nFalse\n沿岸"],
   ["project", "8 A.008 B.008", "7 S.007 V.007"]
 ].map(([id, exampleOutput, expected]) => ["fundamentals-" + id, {guided: true, exampleOutput, expected}]));
-for (const {id, exampleOutput, expected} of [...foundationSteps, ...analysisBridgeSteps]) {
-  guidedPractice.set(id, {guided: true, exampleOutput, expected});
+for (const {id, exampleOutput, expected, checkOutput} of [...foundationSteps, ...analysisBridgeSteps]) {
+  guidedPractice.set(id, {guided: true, exampleOutput, expected, checkOutput});
 }
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
@@ -671,7 +671,7 @@ function renderGuidedPractice(lesson) {
   $("training-example").hidden = guided;
   $("training-starter").textContent = guided ? "練習用コードを開く" : "補助つき";
   $("training-blank").hidden = guided;
-  $("check").hidden = !lesson.training?.checks;
+  $("check").hidden = !(lesson.training?.checks || lesson.training?.checkOutput);
   const button = $("toggle-lesson-reference");
   button.hidden = !guided;
   button.textContent = lesson.id === "fundamentals-execution" ? "操作の補足を見る" : "文法の見取り図・用語辞書を見る";
@@ -776,6 +776,10 @@ function finishError(text, problem) {
     $("execution-error-example-code").textContent = guide.example ?? "";
     $("execution-error-original").open = false;
     $("execution-error-raw").textContent = text;
+    const lessonLink = $("execution-error-lesson");
+    const exercise = pythonErrorLessons[guide.type];
+    $("execution-error-lesson-row").hidden = !exercise;
+    if (exercise) lessonLink.href = "index.html?lesson=fundamentals-" + exercise;
     const jump = $("execution-error-jump");
     jump.hidden = !guide.line || code.value !== source;
     jump.textContent = "該当行をコードで開く";
@@ -818,7 +822,22 @@ function startWorker() {
       const displayed = active.lesson === selected;
       const message = displayed && !output.textContent && !$("plots").children.length && $("download-results").hidden
         ? "実行が完了しました。表示には print() を使えます。" : "";
-      if (active.check) {
+      if (active.checkOutput) {
+        const lesson = lessons[active.lesson];
+        const actual = active.stdout.join("\n").replace(/\r\n?/g, "\n").trimEnd();
+        const passed = !active.stdoutOverflow && actual === lesson.expected;
+        if (passed && active.mode === "starter" && !state.done.includes(lesson.id)) {
+          state.done.push(lesson.id);
+          save();
+          renderNav();
+        }
+        if (displayed) {
+          const assessment = $("assessment-result");
+          assessment.textContent = passed ? "判定通過。出力が完成条件と一致しました。"
+            : "出力が完成条件と異なります。結果の値、区切り、改行を確かめてください。";
+          assessment.hidden = false;
+        }
+      } else if (active.check) {
         const practiceMode = active.mode === "starter" || active.mode === "blank";
         if (practiceMode) {
           const practice = practiceState(lessons[active.lesson]);
@@ -840,6 +859,11 @@ function startWorker() {
     if (data.type === "error") {
       finishError(data.text, data);
       return;
+    }
+    if (data.type === "stdout" && active.checkOutput && !active.stdoutOverflow) {
+      active.stdoutSize += data.text.length + 1;
+      active.stdoutOverflow = active.stdoutSize > 30000;
+      if (!active.stdoutOverflow) active.stdout.push(data.text);
     }
     if (active.lesson !== selected) return;
     if (data.type === "plot") {
@@ -879,8 +903,10 @@ async function execute(check = false) {
   const lesson = lessons[selected];
   const source = code.value;
   const checks = check ? lesson.training?.checks ?? "" : "";
+  const checkOutput = check && lesson.training?.checkOutput;
   const execution = {
-    lesson: selected, check: Boolean(checks), source, variableRevision,
+    lesson: selected, check: Boolean(checks || checkOutput), checkOutput,
+    stdout: checkOutput ? [] : undefined, stdoutSize: 0, source, variableRevision,
     mode: practiceState(lesson).mode
   };
   const fixture = lesson.fixture;

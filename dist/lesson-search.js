@@ -40,7 +40,7 @@ function apiSearchEntry(name, kind, note, japanese = "") {
     sourcePractice?.purpose, ...(sourcePractice?.inputs?.flat() ?? []),
     ...(guide ? [...guide.inputs.flat(), guide.result, ...guide.variants] : []), ...(behavior?.rules.flat() ?? [])].join(" ");
   const title = name.replace(/^builtins\./, "");
-  return searchEntry(title, library, [descriptors[kind], aliases, raw, words].join(" "),
+  return searchEntry(title, library, [descriptors[kind], aliases, raw, japanese !== raw ? japanese : "", words].join(" "),
     {name, kind, library, documented: true, id: "api:" + name});
 }
 
@@ -52,7 +52,7 @@ async function loadLessonIndex() {
     }),
     loadLessonNotes(),
     loadDictionaryJson("dictionary-docs/builtins.json?v=1"),
-    loadDictionaryJson("dictionary-ja-search.json?v=5")
+    loadDictionaryJson("dictionary-ja-search.json?v=6")
   ]);
   const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();
