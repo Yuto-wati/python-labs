@@ -21,24 +21,6 @@ const writingPrerequisites = {
   "error-indent": ["indent-rule", "ブロックの字下げをそろえる"]
 };
 
-const writingLesson = ({id, title, goal, rule, compare, trace, question, prediction, task, hint, demo, input, solution, demoOutput, output, links = []}) => {
-  const [prior, label] = writingPrerequisites[id];
-  const prerequisites = [["index.html?lesson=fundamentals-" + prior, "前提を読む｜" + label], ...links];
-  const reference = prerequisites.map(([href, label]) => `<a href="${href}">${label}</a>`).join("　");
-  return {
-    id: "fundamentals-" + id,
-    exampleOutput: demoOutput,
-    checkOutput: true,
-    expected: output,
-    data: [
-      title, goal, rule, goal,
-      `<p>${rule}</p><div>${compare}</div>`,
-      `<p>${trace}</p><p>${question}</p><details><summary>予想した答えを確かめる</summary><p>${prediction}</p></details>${reference ? "<p>" + reference + "</p>" : ""}`,
-      task, hint, demo, input, solution
-    ]
-  };
-};
-
 const writingPrintLink = ["index.html?lesson=api-lesson&amp;api=builtins.print", "辞書で print の引数を見る"];
 const writingErrorLink = ["index.html?lesson=kinaco-debug", "エラーを直す復習へ"];
 const writingBlockLink = ["grammar-index.html#blocks-syntax", "字下げする構文の一覧へ"];
@@ -307,4 +289,4 @@ const foundationWritingSteps = [
     solution: "ready = True\nif ready:\n    print('測定')\nprint('終了')", output: "測定\n終了",
     links: [writingErrorLink, writingBlockLink]
   }
-].map(writingLesson);
+].map(lesson => guidedFoundationLesson(lesson, writingPrerequisites[lesson.id]));
