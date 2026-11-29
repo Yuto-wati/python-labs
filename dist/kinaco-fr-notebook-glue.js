@@ -168,7 +168,7 @@ glueStep({
   after:"saved = np.load(array_dir / 'F_z_x_1.010_1.npy')\nprint(saved.shape, round(float(saved[0,0]),1))",
   task:"模擬の2時刻を計算・保存し、時刻010だけを読み返してください。",
   hint:"番号は1で、保存先は array_dir です。",
-  expected:"(2, 2) 4.0",checks:"assert len(list(array_dir.glob('F_z*.npy'))) == 2 and np.allclose(saved, 4)"
+  expected:"(2, 2) 4.0",checks:"assert np.allclose(saved, 4) and len(list(array_dir.glob('F_z*.npy'))) == 2"
 });
 
 glueStep({
@@ -381,7 +381,7 @@ glueStep({
   before:"number = 1\n",fragment:"folder, data, phase = read_transient_summary(case, number)",
   after:"print(data['seconds'].tolist(), phase)",task:"模擬の保存済み要約を読み、時刻と強制の情報を表示してください。",
   hint:"ケースと番号を渡します。",
-  expected:"[0.0, 10.0] (10.0, 5.0)",checks:"assert folder.name.endswith('_salinity_ratio')"
+  expected:"[0.0, 10.0] (10.0, 5.0)",checks:"assert phase == (10., 5.) and folder.name.endswith('_salinity_ratio')"
 });
 
 const gluePlots = glueFresh + `
