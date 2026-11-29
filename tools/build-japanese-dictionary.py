@@ -84,6 +84,18 @@ EASY_WORDS = {
 }
 
 
+SEARCH_OVERRIDES = {
+    "builtins.print": "値を出力欄に表示する関数です。複数の値の区切り文字は sep、改行などの行末は end で指定できます。",
+    "builtins.NameError": "使った名前がまだ作られていない、または綴りや大文字と小文字が違うときのエラーです。",
+    "builtins.SyntaxError": "コロンや閉じ括弧の付け忘れなど、コードを実行する前に書き方の規則に合わない箇所が見つかったときのエラーです。",
+    "builtins.IndentationError": "ブロックに必要な字下げがない、または半角スペースによる字下げの深さが合わないときのエラーです。",
+    "builtins.TypeError": "文字列と整数をプラスでつなぐなど、値の型に合わない操作をしたときのエラーです。",
+    "builtins.IndexError": "リストなどから添字で取り出すとき、その位置が範囲外であることを示すエラーです。",
+    "builtins.KeyError": "辞書を角括弧で読んだとき、指定したキーが登録されていないことを示すエラーです。",
+    "builtins.ValueError": "int に小数点を含む文字列を渡すなど、操作に使えない中身の値を渡したときのエラーです。",
+}
+
+
 def plain(line):
     line = re.sub(r":(?:[\w]+:)*[\w]+:`([^<`]+?)(?:\s*<[^>]+>)?`", r"\1", line)
     line = re.sub(r"`([^`<>]+?)\s*<[^>]+>`_", r"\1", line)
@@ -259,6 +271,7 @@ def main():
                     search[name] = fields[0][0]
                 count += 1
         path.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")) + "\n")
+    search.update(SEARCH_OVERRIDES)
     (DIST / "dictionary-ja-search.json").write_text(json.dumps(search, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"Japanese explanations: {count} API entries", flush=True)
 

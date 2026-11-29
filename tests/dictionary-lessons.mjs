@@ -127,7 +127,7 @@ env.panel = new Element("section");
 run("renderDictionary(panel, lesson, index)");
 assert.match(env.panel.textContent, /print\(3\)[\s\S]*print\(7\)[\s\S]*出力が合ったので次へ/);
 assert.doesNotMatch(env.panel.textContent, /callable\(\)|upper\(\)|None|補助つき|判定する|終了/);
-assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 62);
+assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 82);
 
 env.prerequisites = JSON.parse(read("lesson-prerequisites.json"));
 env.course = run("buildLessonCourse(lessons, index.entries)");
@@ -136,8 +136,9 @@ const courseIds = env.course.study.map(item => item.id);
 const processingIds = env.course.processing.map(item => item.id);
 assert.equal(new Set([...courseIds, ...processingIds]).size, baseLessons.length + env.index.entries.length);
 assert.equal(courseIds[0], "fundamentals-execution");
-assert.equal(courseIds[1], "fundamentals-names");
-assert.equal(courseIds[2], "fundamentals-objects");
+assert.equal(courseIds[1], "fundamentals-comment");
+assert.equal(courseIds[2], "fundamentals-names");
+assert.ok(courseIds.indexOf("fundamentals-objects") > courseIds.indexOf("fundamentals-names"));
 assert.ok(courseIds.indexOf("fundamentals-conditions") < courseIds.indexOf("fundamentals-iteration"));
 assert.ok(courseIds.indexOf("fundamentals-iteration") < courseIds.indexOf("fundamentals-mapping"));
 assert.ok(courseIds.indexOf("fundamentals-function-call") < courseIds.indexOf("fundamentals-classes"));
@@ -283,14 +284,25 @@ for (const lesson of [...baseLessons, ...apiLessons]) {
 }
 const guidedLessons = baseLessons.filter(lesson => lesson.training?.guided);
 const guidedFoundations = new Set(guidedLessons.map(lesson => lesson.id).filter(id => id.startsWith("fundamentals-")));
-assert.equal(guidedFoundations.size, 61);
+assert.equal(guidedFoundations.size, 81);
+for (const [id, [prerequisite]] of Object.entries(run("writingPrerequisites"))) {
+  const position = courseIds.indexOf("fundamentals-" + id);
+  const previous = courseIds.indexOf("fundamentals-" + prerequisite);
+  assert.ok(previous >= 0 && previous < position, id + " follows " + prerequisite);
+}
 assert.ok(courseIds.slice(0, guidedFoundations.size).every(id => guidedFoundations.has(id)));
 for (const lesson of guidedLessons) {
   for (const [slot, expected] of [[8, lesson.training.exampleOutput], [10, lesson.expected]]) {
     const events = Object.values(recordedValues(lesson, lesson.data[slot])).flat();
     const printed = events.filter(([action]) => action === "出力欄に表示される文字").map(([, text]) => text);
-    // Recorded events are grouped by source line, even when a function runs twice.
-    assert.deepEqual(printed.sort(), expected.split("\n").sort(), lesson.id + " displayed values");
+    if (lesson.id === "fundamentals-print-end") {
+      // The two source lines write separate pieces of a single output line.
+      assert.deepEqual(printed, slot === 8 ? ["深さ=", "6"] : ["塩分=", "32"]);
+      assert.equal(printed.join(""), expected);
+    } else {
+      // Recorded events are grouped by source line, even when a function runs twice.
+      assert.deepEqual(printed.sort(), expected.split("\n").sort(), lesson.id + " displayed values");
+    }
   }
 }
 env.typeTrace = [

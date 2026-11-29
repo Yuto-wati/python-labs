@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=27`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=29`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
