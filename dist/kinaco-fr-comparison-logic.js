@@ -45,7 +45,7 @@ records = [{'geo': {'y_edges': [0., 2., 4.]}, 'profiles': np.array([[0., -2.], [
 researchSyntaxStep({
   id: "comparison-settings", title: "ケース比較で使う設定を一つの値にまとめる",
   rule: "格子の数、河口の位置、使う時刻の範囲を FrComparisonSettings に渡します。その値を他の関数に渡すと、読込・集計・描画が同じ設定を使えます。",
-  values: "<table><tr><th>名前</th><th>見本の値</th><th>使う内容</th></tr><tr><td>nx</td><td>4</td><td>x方向に4セル</td></tr><tr><td>mouth_x</td><td>slice(1, 3)</td><td>河口のx番号は1と2</td></tr><tr><td>time_selection</td><td>slice(0, 2)</td><td>そろえた時刻の最初の2件</td></tr></table>模擬格子用に値を指定します。settings.nx は属性を読む書き方です。",
+  values: "<table><tr><th>名前</th><th>見本の値</th><th>使う内容</th></tr><tr><td>nx</td><td>4</td><td>x方向に4セル</td></tr><tr><td>mouth_x</td><td>slice(1, 3)</td><td>河口のx番号は1と2</td></tr><tr><td>time_selection</td><td>slice(0, 2)</td><td>そろえた時刻の最初の2件</td></tr></table>模擬格子用に値を指定します。settings.nx は属性を読む書き方です。研究の河道は x=70〜75 の6列です。<code>slice(70, 76)</code> は70から始まり、76の手前で止まります。河道の6列を使う根拠は <code>topo[:,:,70:76]</code> です。<a href='https://github.com/Yuto-wati/river-plume-research/blob/2b144190bf3301766eb10240264f320f58894b8c/experiments/Fr/setup/makesetting.ipynb'>研究の格子設定</a>",
   prior: ["kinaco-fr-step-grammar-default-factory", "設定の項目に既定値を入れる"],
   file: comparisonFile, lines: "L31-L95", api: [["plume.fr_comparison.FrComparisonSettings", "class"]],
   fixture: frComparisonPython.settings,

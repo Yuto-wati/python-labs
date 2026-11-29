@@ -20,7 +20,7 @@ class FrComparisonSettings:
     run_delta_includes_metric: bool = False
     x_index: int = 73
     surface_index: int = 39
-    mouth_x: slice = field(default_factory=lambda: slice(71, 77))
+    mouth_x: slice = field(default_factory=lambda: slice(70, 76))
     mouth_z: slice = field(default_factory=lambda: slice(30, 40))
     mouth_y: int = 19          # V[:, j, :] is the north face of j; 19|20 is the river mouth
     mouth_face: str = "positive"
