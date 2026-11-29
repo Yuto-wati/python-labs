@@ -1819,6 +1819,7 @@ const callPracticeChapters = [
       },
       {
         "id": "call-cac188d794e404",
+        "notebook": false,
         "data": [
           "prepare_output",
           "prepare_output() を練習",

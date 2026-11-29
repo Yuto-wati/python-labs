@@ -221,6 +221,8 @@ def lesson_notebook_definitions(lessons, known):
     for lesson in lessons:
         lesson_id = str(lesson["id"])
         explicit = lesson.get("notebook")
+        if explicit is False:
+            continue
         if not explicit and not lesson_id.startswith(("call-", "kinaco-fr-")):
             continue
         name_in_title = lesson["data"][0] if lesson_id.startswith("call-") else None
