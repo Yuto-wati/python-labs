@@ -1,4 +1,9 @@
 const coverageAnalysisPrerequisiteExplanations = {
+  "attribute:coordinates_m": ["snapshot.coordinates_m", "粒子ごとの位置をメートルの (x, y, z) の順で持ちます。[[3, 1.5, -6]] なら、最初の粒子は基準面から6 m下です。"],
+  "attribute:age_s": ["snapshot.age_s", "粒子が生まれてからの秒数です。出力時刻27秒で age_s の値が18なら、生まれた時刻は9秒です。"],
+  "attribute:ids": ["snapshot.ids", "ファイルに書かれた粒子番号の並びです。ids が [11, 12] なら先頭の粒子番号は11です。"],
+  "attribute:particle_id": ["event.particle_id", "一件の消失記録が指す粒子番号です。ID13なら、他の時刻でも同じ粒子を識別できます。"],
+  "method:get_ylabel": ["ax.get_ylabel()", "縦軸に設定した文字を読みます。ax.set(ylabel='Depth [m]') の後なら 'Depth [m]' が返ります。"],
   "library:plume": ["plume", "研究のFr解析で使うモジュールをまとめたパッケージです。練習では src/plume/__init__.py を作り、src を読み込み先に加えます。"],
   "library:plume.fr_paths": ["plume.fr_paths", "系列、ケース、保存先の名前を扱うモジュールです。たとえば result_path('plot.png', 2) は 'plot_2.png' の Path を返します。"],
   "library:plume.vertical_flux": ["plume.vertical_flux", "上下の塩分差と拡散係数から鉛直拡散フラックスを計算するモジュールです。塩分が上へ向かって下がる場合、式の負号によって上向きの量が正になります。"],

@@ -229,6 +229,26 @@ const frLearningPaths = [
       ["lag-peak", "ピークまでの遅れ"],
       ["case-scatter", "ケースを散布図で比べる"]
     ]
+  },
+  {
+    id: "particles", title: "ロジック編①｜粒子の放出と境界からの流出を集計する",
+    steps: [
+      ["particle-record", "ファイルの長さと粒子の個数"],
+      ["particle-grid-position", "セル番号とセル内位置"],
+      ["particle-read", "粒子の位置をメートルに直す"],
+      ["particle-birth", "年齢から生まれた時刻を求める"],
+      ["particle-assign-release", "放出時刻と粒子を対応づける"],
+      ["particle-release-schedule", "放出の時刻を並べる"],
+      ["particle-grave-csv", "消失記録のCSVを読む"],
+      ["particle-open-boundary", "開いている境界を判定する"],
+      ["particle-present", "残っている粒子の割合"],
+      ["particle-exit-fraction", "確認済みの流出割合"],
+      ["particle-event-prefix", "その時刻までの流出だけを集計"],
+      ["particle-release-colors", "放出時刻と色の対応表を作る"],
+      ["particle-position-plot", "放出から同じ時間の位置を描く"],
+      ["particle-fraction-plot", "経過時間ごとの割合を描く"],
+      ["particle-boundary-plot", "検証済みの境界別流出を描く"]
+    ]
   }
 ];
 
