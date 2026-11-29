@@ -54,8 +54,13 @@ function apiPreparationLessons(name, kind, byName) {
   const writing = {
     "builtins.print": [["print-several", "複数の値を表示する"], ["print-sep-end", "sep で区切る"], ["print-end", "end で行末を変える"]],
     "builtins.str": [["error-type", "文字列に変えてからつなぐ"]],
-    "builtins.int": [["error-value", "整数に変換できる文字を見分ける"]],
-    "builtins.float": [["error-value", "小数の文字列を数に直す"]]
+    "builtins.int": [["error-value", "整数に変換できる文字を見分ける"], ["int-truncate", "小数の部分を取り除く"]],
+    "builtins.float": [["error-value", "小数の文字列を数に直す"], ["float-error", "float の近似を調べる"]],
+    "builtins.round": [["round-value", "指定した桁に丸める"]],
+    "builtins.abs": [["abs-min-max", "0からの距離を求める"]],
+    "builtins.min": [["min-values", "小さい方を選ぶ"]],
+    "builtins.max": [["max-values", "大きい方を選ぶ"]],
+    "math.isclose": [["float-tolerance", "許容する差を決めて比べる"]]
   };
   for (const [id, label] of writing[name] ?? []) links.push(["fundamentals-" + id, label]);
   if (root !== "builtins" && kind !== "module") links.push(["fundamentals-imports", "ライブラリを読み込み、使う名前を用意する"]);

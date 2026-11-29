@@ -9,6 +9,7 @@ const pythonErrorLessons = {
   NameError: "error-name",
   TypeError: "error-type",
   ValueError: "error-value",
+  ZeroDivisionError: "zero-division",
   IndexError: "error-index-key",
   KeyError: "error-key",
   SyntaxError: "error-syntax",
