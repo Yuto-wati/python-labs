@@ -53,6 +53,8 @@ function existingApiPractice(name, guide, note, direct) {
 }
 
 function getApiLessonPractice(name, kind, guide, note, direct) {
+  const researchOutput = researchOutputPractices[name];
+  if (researchOutput) return {...researchOutput, expectedOutput: researchOutput.expected};
   const existing = getNumericApiPractice(name, kind) ?? getStandardApiPractice(name, kind) ??
     getExtendedApiPractice(name, kind) ?? getArrayApiPractice(name, kind) ??
     getValueApiPractice(name) ?? existingApiPractice(name, guide, note, direct);
@@ -62,7 +64,7 @@ function getApiLessonPractice(name, kind, guide, note, direct) {
   return added ? {...added, expectedOutput: added.outputSuffix ? undefined : added.expected} : existing;
 }
 
-const frAddedPracticeEntries = {...researchStandardPractices, ...researchMemberPractices, ...researchModelPractices, ...frNewAnalysisPractices};
+const frAddedPracticeEntries = {...researchStandardPractices, ...researchMemberPractices, ...researchModelPractices, ...frNewAnalysisPractices, ...researchOutputPractices};
 
 const frAnalysisPracticeEntries = {...frAnalysisCorePractices, ...frPillowPractices, ...frAnalysisStandardPractices, ...frAnalysisPlotPractices,
   ...frAddedPracticeEntries};
@@ -76,13 +78,20 @@ function renderApiLessonPractice(panel, lesson) {
     panel.hidden = true;
     return;
   }
-  if (sample.link) {
-    const [id, title] = sample.link;
+  const prerequisites = sample.prerequisites ?? (sample.link ? [sample.link] : []);
+  for (const [id, title] of prerequisites) {
     const link = dictionaryElement("a", title);
-    link.href = "index.html?lesson=" + encodeURIComponent(id);
+    const params = id.startsWith("api:")
+      ? {lesson: "api-lesson", api: id.slice(4)} : {lesson: id};
+    link.href = "index.html?" + new URLSearchParams(params);
     const preparation = dictionaryElement("p", "先に確認すること ");
     preparation.append(link);
     panel.append(preparation);
+  }
+  if (sample.source) {
+    const reference = dictionaryElement("a", "研究コードの該当箇所を開く");
+    reference.href = sample.source;
+    panel.append(reference);
   }
   const example = dictionaryDetails("見本のコードと結果");
   example.open = true;

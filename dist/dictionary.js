@@ -76,7 +76,7 @@ function lookupDictionaryDoc(name) {
   let shard = 0;
   for (const char of name) shard = (shard * 31 + char.codePointAt(0)) % 24;
   if (!dictionaryDocCache.has(shard)) {
-    dictionaryDocCache.set(shard, loadDictionaryJson(`dictionary-docs/${shard}.json?v=5`).catch(error => {
+    dictionaryDocCache.set(shard, loadDictionaryJson(`dictionary-docs/${shard}.json?v=6`).catch(error => {
       dictionaryDocCache.delete(shard);
       throw error;
     }));
@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=20`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=22`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -674,7 +674,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   } : authoredGuide && {...authoredGuide, example: undefined};
   const title = dictionaryElement("h3", "使い方");
   const category = type || runtime?.[0];
-  const plumeItem = plumeCatalog[name];
+  const plumeItem = plumeCatalog[name] ?? researchSyntaxCatalog[name];
   const authoredPurpose = [plumeItem?.purpose, behavior?.summary, guide?.purpose, authored?.purpose, dictionarySupplement[name]?.[1]?.split("\n\n", 1)[0]]
     .map(value => beginnerJapanese(value, name)).find(Boolean);
   const runtimePurpose = beginnerJapanese(runtime?.[1], name) ?? "";

@@ -141,7 +141,7 @@ else:
 
 function validApiLessonName(name) {
   return typeof name === "string" && name.length <= 180 &&
-    /^(?:builtins|pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco|PIL|os|tomllib|importlib|re|math|warnings|dataclasses|uuid|numbers|collections|datetime|f90nml|enum|hashlib|contourpy|IPython|plume)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
+    /^(?:builtins|pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco|PIL|os|tomllib|importlib|re|math|warnings|dataclasses|uuid|numbers|collections|datetime|f90nml|enum|hashlib|contourpy|IPython|plume|argparse|bisect|types|tempfile)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
 }
 
 function findApiCallExercise(name) {
@@ -157,7 +157,7 @@ function findApiCallExercise(name) {
 }
 
 function createApiLesson(name, kind) {
-  kind = Object.hasOwn(apiKindLabels, kind) ? kind : plumeCatalog[name]?.kind ?? "";
+  kind = Object.hasOwn(apiKindLabels, kind) ? kind : (plumeCatalog[name] ?? researchSyntaxCatalog[name])?.kind ?? "";
   const type = apiKindLabels[kind] ?? "API";
   const kinaco = name === "kinaco" || name.startsWith("kinaco.");
   const note = japaneseLessonNotes[name];
@@ -165,7 +165,7 @@ function createApiLesson(name, kind) {
   const direct = findApiCallExercise(name);
   const sample = getApiLessonPractice(name, kind, guide, note, direct);
   const practice = sample?.task ? sample : undefined;
-  const purpose = plumeCatalog[name]?.purpose || coverageApiExplanations[name]?.purpose || sample?.purpose || guide?.purpose || note?.purpose;
+  const purpose = (plumeCatalog[name] ?? researchSyntaxCatalog[name])?.purpose || coverageApiExplanations[name]?.purpose || sample?.purpose || guide?.purpose || note?.purpose;
   return {
     id: "api:" + name,
     apiLesson: {name, type: kind},

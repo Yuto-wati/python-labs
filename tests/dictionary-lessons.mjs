@@ -208,7 +208,7 @@ for (const [name, practice] of run("Object.entries(frAnalysisPracticeEntries)"))
 assert.equal(frPaths[0].id, "notebook-settings");
 const research = run("Object.entries(frAddedPracticeEntries)");
 const localizedFr = JSON.parse(read("dictionary-ja-search.json"));
-assert.equal(research.length, 39);
+assert.equal(research.length, 47);
 for (const [name, practice] of research) {
   const id = "api:" + name;
   const lesson = apiLessons.find(lesson => lesson.id === id);

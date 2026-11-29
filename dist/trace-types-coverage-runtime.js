@@ -1,4 +1,12 @@
 const coverageRuntimeTypeGuides = {
+  ArgumentParser: ["コマンドに渡す設定の読み方を決める道具", "--case を整数として登録した後、['--case', '3'] を渡すと case に整数3が入ります。", "from argparse import ArgumentParser\nparser = ArgumentParser()\nparser.add_argument('--case', type=int)\nprint(parser.parse_args(['--case', '3']).case)", "3"],
+  _StoreAction: ["引数の受け取り方を一つ記録した値", "add_argument('--case', default='demo') が返す設定では、値を格納する名前が case、指定されない場合の値が 'demo' です。", "from argparse import ArgumentParser\nparser = ArgumentParser()\nrule = parser.add_argument('--case', default='demo')\nprint(rule.dest, rule.default)", "case demo"],
+  Namespace: ["コマンドから読み取った設定値を名前で持つ値", "['--depth', '4'] を読み取ると、受け取った settings の .depth から整数4を読めます。", "from argparse import ArgumentParser\nparser = ArgumentParser()\nparser.add_argument('--depth', type=int)\nsettings = parser.parse_args(['--depth', '4'])\nprint(settings.depth)", "4"],
+  Counter: ["出てきた値の回数を持つ入れ物", "['sea', 'river', 'sea'] を渡すと 'sea' は2回です。入力に無い 'land' には0が返ります。", "from collections import Counter\ncounts = Counter(['sea', 'river', 'sea'])\nprint(counts['sea'], counts['land'])", "2 0"],
+  defaultdict: ["見つからない名前に初期値を作る辞書", "defaultdict(list) では未登録の 'sea' を角括弧で読むと空のリストが入り、そのリストに4を追加できます。", "from collections import defaultdict\ngroups = defaultdict(list)\ngroups['sea'].append(4)\nprint(groups['sea'])", "[4]"],
+  redirect_stderr: ["エラー用の出力先を一時的に切り替える道具", "with の内側で stderr に出した '要確認' は、文字をためる buffer に入り、getvalue() で読めます。", "from contextlib import redirect_stderr\nfrom io import StringIO\nimport sys\nbuffer = StringIO()\nwith redirect_stderr(buffer):\n    print('要確認', file=sys.stderr)\nprint(buffer.getvalue().strip())", "要確認"],
+  struct_time: ["年や月、年内の日番号などを名前で読める値", "2025年2月1日は、1月の31日の次の日です。timetuple() で作った値の tm_yday は32です。", "from datetime import date\nvalue = date(2025, 2, 1).timetuple()\nprint(value.tm_yday)", "32"],
+  _TemporaryFileWrapper: ["名前のある一時ファイルを操作する値", "with の内側では stream.write で書き込み、stream.name で保存先の文字列を読めます。", "from tempfile import NamedTemporaryFile\nwith NamedTemporaryFile(mode='w', encoding='utf-8') as stream:\n    print(stream.write('sea'))", "3"],
   OutputTime: ["ファイルの時刻名と経過秒を持つ値", "練習用の小さな OutputTime では時刻名として文字列 '20'、経過秒として整数20を持ちます。時刻差には seconds を使います。",
     "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass OutputTime:\n    stamp: str\n    seconds: int\nrecord = OutputTime('20', 20)\nprint(record.seconds - 10)", "10"],
   SectionViews: ["表層と断面の設定をまとめた値", "練習用の小さな SectionViews に surface_index=1 を入れると、塩分配列から高さの位置1の値を選べます。",

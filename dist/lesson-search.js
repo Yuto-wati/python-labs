@@ -1,6 +1,6 @@
 const lessonApiKinds = {f: "function", m: "method", c: "class", o: "callable"};
 const lessonApiLabels = {builtins: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", PIL: "Pillow", kinaco: "KINACO",
-  dataclasses: "Python", uuid: "Python", numbers: "Python", collections: "Python", datetime: "Python", enum: "Python", hashlib: "Python"};
+  dataclasses: "Python", uuid: "Python", numbers: "Python", collections: "Python", datetime: "Python", argparse: "Python", bisect: "Python", types: "Python", enum: "Python", hashlib: "Python"};
 
 function lessonApiLibrary(name) {
   const root = name.split(".")[0];
@@ -52,7 +52,7 @@ async function loadLessonIndex() {
     }),
     loadLessonNotes(),
     loadDictionaryJson("dictionary-docs/builtins.json?v=1"),
-    loadDictionaryJson("dictionary-ja-search.json?v=4")
+    loadDictionaryJson("dictionary-ja-search.json?v=5")
   ]);
   const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();
@@ -81,11 +81,12 @@ async function loadLessonIndex() {
   ]) {
     if (!entries.has(name)) entries.set(name, apiSearchEntry(name, kind));
   }
-  for (const [name, {kind}] of Object.entries(frAnalysisPracticeEntries)) {
+  for (const [name, {kind, source}] of Object.entries(frAnalysisPracticeEntries)) {
+    if (source) sources.set(name, source);
     notes[name] ??= [kind, frAnalysisPracticeEntries[name].purpose];
     entries.set(name, apiSearchEntry(name, kind, notes[name]));
   }
-  for (const [name, item] of Object.entries(plumeCatalog)) {
+  for (const [name, item] of Object.entries({...plumeCatalog, ...researchSyntaxCatalog})) {
     notes[name] = [item.kind, item.purpose, plumeSignatures[name]];
     entries.set(name, apiSearchEntry(name, item.kind, notes[name], item.purpose));
     sources.set(name, item.url);
