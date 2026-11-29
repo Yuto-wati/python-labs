@@ -196,14 +196,80 @@ def research_inventory(checkout):
     return len(paths), notebooks, modules, usage
 
 
-def lesson_inventory():
+def function_definitions(tree):
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield node.name, f"({ast.unparse(node.args)})"
+
+
+def notebook_definitions(checkout):
+    definitions = defaultdict(set)
+    for path in sorted((checkout / ANALYSIS).glob("*.ipynb")):
+        for location, source in source_blocks(path):
+            cell = int(location.rsplit("(cell ", 1)[1][:-1])
+            for name, signature in function_definitions(parse(source, location)):
+                definitions[path.name, name].add((cell, signature))
+    return definitions
+
+
+def lesson_notebook_definitions(lessons, known):
+    definitions = defaultdict(set)
+    by_name = defaultdict(set)
+    for notebook, name in known:
+        by_name[name].add(notebook)
+    cache = {}
+    for lesson in lessons:
+        lesson_id = str(lesson["id"])
+        explicit = lesson.get("notebook")
+        if not explicit and not lesson_id.startswith(("call-", "kinaco-fr-")):
+            continue
+        name_in_title = lesson["data"][0] if lesson_id.startswith("call-") else None
+        for source in (lesson.get("fixture"), lesson["data"][8], lesson["data"][10]):
+            if not source:
+                continue
+            if source not in cache:
+                try:
+                    cache[source] = list(function_definitions(ast.parse(source)))
+                except SyntaxError:
+                    cache[source] = []
+            for name, signature in cache[source]:
+                if name_in_title and name != name_in_title:
+                    continue
+                notebooks = [explicit] if explicit else by_name[name]
+                for notebook in notebooks:
+                    definitions[notebook, name].add((lesson_id, signature))
+    return definitions
+
+
+def notebook_differences(research, lessons):
+    missing, mismatch, obsolete, matches = [], [], [], []
+    for (notebook, name), entries in sorted(research.items()):
+        taught = lessons.get((notebook, name), set())
+        for cell, signature in sorted(entries):
+            if not taught:
+                missing.append((name, signature, notebook, cell))
+                continue
+            same = sorted(lesson_id for lesson_id, args in taught if args == signature)
+            if same:
+                matches.append((name, signature, notebook, cell, ", ".join(same)))
+        signatures = {signature for _, signature in entries}
+        for lesson_id, signature in sorted(taught):
+            if signature not in signatures:
+                reference = ", ".join(f"{args} (セル{cell})" for cell, args in sorted(entries))
+                mismatch.append((name, notebook, reference, signature, lesson_id))
+    for (notebook, name), entries in sorted(lessons.items()):
+        if (notebook, name) not in research:
+            obsolete.extend((name, signature, notebook, lesson_id) for lesson_id, signature in sorted(entries))
+    return missing, mismatch, obsolete, matches
+
+
+def lesson_inventory(catalog):
     dist = ROOT / "dist"
     names = set(read_json(dist / "dictionary-ja-search.json"))
     names.update(row[0] for row in read_json(dist / "kinaco-api.json")["items"])
     names.update(row[0] for row in read_json(dist / "dictionary-docs/builtins.json")["items"])
     for shard in (dist / "dictionary-docs").glob("[0-9]*.json"):
         names.update(read_json(shard))
-    catalog = json.loads(subprocess.check_output(["node", ROOT / "tools/lesson-catalog.cjs"], text=True, encoding="utf-8"))
     for lesson in catalog["base"] + catalog["api"]:
         if lesson.get("apiLesson"):
             names.add(lesson["apiLesson"]["name"])
@@ -279,6 +345,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--markdown", action="store_true")
+    parser.add_argument("--previous-research", type=Path,
+                        help="also check removed notebook definitions against an older research checkout")
     parser.add_argument("--include-private", action="store_true", help="show private plume names in the missing-coverage table")
     parser.add_argument("--all-uses", action="store_true", help="include covered APIs in the per-file table")
     parser.add_argument("--exclude", type=Path, default=Path(__file__).with_name("research-sync-exclusions.txt"))
@@ -289,7 +357,17 @@ def main():
             parser.error(f"研究リポジトリのフォルダーがありません: {checkout / directory}")
     ignored = [line.split("#", 1)[0].strip() for line in args.exclude.read_text(encoding="utf-8").splitlines()]
     count, notebooks, modules, usage = research_inventory(checkout)
-    names = lesson_inventory()
+    catalog = json.loads(subprocess.check_output(["node", ROOT / "tools/lesson-catalog.cjs"], text=True, encoding="utf-8"))
+    names = lesson_inventory(catalog)
+    current_definitions = notebook_definitions(checkout)
+    known_definitions = current_definitions.keys()
+    if args.previous_research:
+        previous = args.previous_research.resolve()
+        if not (previous / ANALYSIS).is_dir():
+            parser.error(f"以前の研究リポジトリのフォルダーがありません: {previous / ANALYSIS}")
+        known_definitions = current_definitions.keys() | notebook_definitions(previous).keys()
+    taught_definitions = lesson_notebook_definitions(catalog["base"], known_definitions)
+    missing_defs, changed_defs, obsolete_defs, matching_defs = notebook_differences(current_definitions, taught_definitions)
     usage = {key: files for key, files in usage.items() if not any(fnmatchcase(key[1], rule) for rule in ignored if rule)}
     gaps = {key: files for key, files in usage.items() if key[1] not in names}
     private = {name for _, name in gaps if is_private_plume(name)}
@@ -312,6 +390,15 @@ def main():
     table("研究コードでの使用箇所", ("種類", "名前", "研究ファイルと件数"),
           [(kind, name, ", ".join(f"{file} ({n})" for file, n in sorted(files.items())))
            for (kind, name), files in sorted((usage if args.all_uses else gaps).items())], args.markdown)
+
+    table("研究Notebookで定義されているが教材にない関数", ("名前", "引数", "Notebook", "セル（1始まり）"),
+          missing_defs, args.markdown)
+    table("研究Notebookと引数が異なる教材の関数", ("名前", "Notebook", "研究の引数", "教材の引数", "レッスン"),
+          changed_defs, args.markdown)
+    table("教材にあるが研究Notebookから削除された関数", ("名前", "教材の引数", "Notebook", "レッスン"),
+          obsolete_defs, args.markdown)
+    table("研究Notebookと引数が一致する教材の関数", ("名前", "引数", "Notebook", "セル（1始まり）", "レッスン"),
+          matching_defs, args.markdown)
 
 
 if __name__ == "__main__":

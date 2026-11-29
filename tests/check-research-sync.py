@@ -44,6 +44,35 @@ class ResearchSyncTest(unittest.TestCase):
             self.assertEqual(sum(usage["call", "plume.fr_paths.result_path"].values()), 3)
             self.assertEqual(usage["call", "numpy.trapezoid"][settings.relative_to(root).as_posix()], 1)
 
+    def test_notebook_definition_signatures_and_removed_functions(self):
+        notebook = "analysis.ipynb"
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / sync.ANALYSIS).mkdir(parents=True)
+            (root / sync.ANALYSIS / notebook).write_text(json.dumps({"cells": [
+                {"cell_type": "markdown", "source": "def ignored(): pass"},
+                {"cell_type": "code", "source":
+                    "def fetch(case, *, draw=True): pass\ndef extra(value): pass\n"
+                    "class Example:\n    def method(self): pass"},
+                {"cell_type": "code", "source": "def same(n, /): pass"}
+            ]}), encoding="utf-8")
+            research = sync.notebook_definitions(root)
+        self.assertEqual(research[notebook, "fetch"], {(2, "(case, *, draw=True)")})
+        self.assertNotIn((notebook, "method"), research)
+        lessons = sync.lesson_notebook_definitions([
+            {"id": "call-fetch", "notebook": notebook, "fixture": "def fetch(case): pass",
+             "data": ["fetch"] + [""] * 10},
+            {"id": "call-removed", "notebook": notebook, "fixture": "def gone(): pass",
+             "data": ["gone"] + [""] * 10},
+            {"id": "kinaco-fr-example", "fixture": "def same(n, /): pass",
+             "data": [""] * 11}
+        ], research)
+        missing, changed, removed, matching = sync.notebook_differences(research, lessons)
+        self.assertEqual(missing, [("extra", "(value)", notebook, 2)])
+        self.assertEqual(changed, [("fetch", notebook, "(case, *, draw=True) (セル2)", "(case)", "call-fetch")])
+        self.assertEqual(removed, [("gone", "()", notebook, "call-removed")])
+        self.assertEqual(matching, [("same", "(n, /)", notebook, 3, "kinaco-fr-example")])
+
     def test_private_research_names(self):
         self.assertTrue(sync.is_private_plume("plume.salinity_budget._vertical_flux"))
         self.assertFalse(sync.is_private_plume("plume.salinity_budget.vertical_flux"))
