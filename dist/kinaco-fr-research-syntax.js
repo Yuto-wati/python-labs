@@ -1,7 +1,7 @@
 const frResearchRevision = "da068054a1ce2f7ca8b52e3633807eef3d5ab3ba";
 const researchSyntaxCatalog = Object.create(null);
 
-function researchSyntaxStep({id, title, rule, values, prior, file, lines, api, task, hint, before = "", fragment, after, expected, checks, demo, fixture = ""}) {
+function researchSyntaxStep({id, title, rule, values, prior, file, lines, api, task, hint, before = "", fragment, after, expected, checks, demo, fixture = "", notebook}) {
   const source = file.startsWith("plume/")
     ? "experiments/Fr/analysis/src/" + file : file;
   const url = "https://github.com/Yuto-wati/river-plume-research/blob/" + frResearchRevision + "/" + source + "#" + lines;
@@ -11,7 +11,7 @@ function researchSyntaxStep({id, title, rule, values, prior, file, lines, api, t
   const indent = fragment.match(/^[ \t]*/)[0];
   frAnalysisStep(id, title, rule, values + ' <a href="' + url + '">' + sourceLabel + '</a>。',
     prior, task + " 出力は " + expected + " です。", hint, {
-      fixture, example: demo,
+      fixture, notebook, example: demo,
       starter: before + indent + "# ここを埋める\n" + after,
       solution: before + fragment + "\n" + after,
       expected, checks

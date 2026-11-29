@@ -1944,7 +1944,7 @@ const callPracticeChapters = [
           "process_mouth_velocity() を練習",
           "ケースを指定して河口Frを計算し、CSVの1行目を読める。",
           "呼び出し方と引数",
-          "<p>上流の <code>G_PRIME</code> が <code>None</code> の場合、海35 psu・河川20 psuを使って <code>9.81 × (35 − 20) ÷ 35</code> から換算重力約4.2043 m/s²を得ます。水域の面積で重み付けした最初の流速は約0.2 m/sです。厚さ2 mを掛けた値の平方根で0.2を割るので、Frは約0.0690です。水域に欠測がある時刻は流速・流量・Frに <code>NaN</code> が残ります。</p><p><a href=\"https://github.com/Yuto-wati/river-plume-research/blob/da068054a1ce2f7ca8b52e3633807eef3d5ab3ba/experiments/Fr/analysis/velocity_analysis.ipynb\">研究Notebookで定義を見る</a></p>",
+          "<p>上流の <code>G_PRIME</code> が <code>None</code> の場合、海35 psu・河川20 psuを使って <code>9.81 × (35 − 20) ÷ 35</code> から換算重力約4.2043 m/s²を得ます。<a href=\"index.html?lesson=kinaco-fr-step-frf-salinity-ratio\">塩分比の式を練習する</a>。水域の面積で重み付けした最初の流速は約0.2 m/sです。厚さ2 mを掛けた値の平方根で0.2を割るので、Frは約0.0690です。水域に欠測がある時刻は流速・流量・Frに <code>NaN</code> が残ります。</p><p><a href=\"https://github.com/Yuto-wati/river-plume-research/blob/da068054a1ce2f7ca8b52e3633807eef3d5ab3ba/experiments/Fr/analysis/velocity_analysis.ipynb\">研究Notebookで定義を見る</a></p>",
           "<table><tr><th>引数</th><th>見本で渡す値</th></tr><tr><td>case_dir</td><td>CASE_DIR。VとTOPOMASKがある模擬ケース</td></tr><tr><td>analysis_dir</td><td>ANALYSIS_DIR。V_mouth/salinity_ratio を作る場所</td></tr><tr><td>case_number</td><td>2。mouth_velocity_2.csv の末尾を決める整数</td></tr></table>",
           "用意した number=3 を最後の引数に使い、ケース3の結果を指定場所へ保存してください。1行目の表示は salinity_ratio 4.2043 0.069 です。",
           "入力側は CASE_DIR、保存側は ANALYSIS_DIR です。ケース番号付きの保存は <a href=\"index.html?lesson=kinaco-fr-step-plume-result-path\">保存先を組み立てる練習</a> で確認できます。",

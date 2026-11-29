@@ -220,7 +220,9 @@ def lesson_notebook_definitions(lessons, known):
     cache = {}
     for lesson in lessons:
         lesson_id = str(lesson["id"])
-        explicit = lesson.get("notebook")
+        provenance = lesson.get("notebook")
+        explicit = provenance["file"] if isinstance(provenance, dict) else provenance
+        selected_functions = set(provenance["functions"]) if isinstance(provenance, dict) else None
         if explicit is False:
             continue
         if not explicit and not lesson_id.startswith(("call-", "kinaco-fr-")):
@@ -235,7 +237,7 @@ def lesson_notebook_definitions(lessons, known):
                 except SyntaxError:
                     cache[source] = []
             for name, signature in cache[source]:
-                if name_in_title and name != name_in_title:
+                if (name_in_title and name != name_in_title) or (selected_functions is not None and name not in selected_functions):
                     continue
                 notebooks = [explicit] if explicit else by_name[name]
                 for notebook in notebooks:
