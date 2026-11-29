@@ -80,7 +80,13 @@ const coverageRuntimeTypeGuides = {
   Reader: ["画像や動画を順に読むImageIOの道具", "get_reader で開いた画像から get_data(0) で最初の画像を取り出せます。", "from tempfile import TemporaryDirectory\nfrom pathlib import Path\nimport imageio.v2 as iio\nimport numpy as np\nwith TemporaryDirectory() as folder:\n    path = Path(folder) / 'point.png'\n    iio.imwrite(path, np.array([[10, 20]], dtype='uint8'))\n    with iio.get_reader(path) as reader:\n        print(reader.get_data(0).tolist())", "[[10, 20]]"],
   Writer: ["画像や動画を書き込むImageIOの道具", "get_writer で作り、append_data で画像を一枚追加します。with の外では保存処理が終わっています。", "from tempfile import TemporaryDirectory\nfrom pathlib import Path\nimport imageio.v2 as iio\nimport numpy as np\nwith TemporaryDirectory() as folder:\n    path = Path(folder) / 'point.png'\n    with iio.get_writer(path) as writer:\n        writer.append_data(np.array([[10, 20]], dtype='uint8'))\n    print(iio.imread(path).tolist())", "[[10, 20]]"],
   coroutine: ["async def で作った関数が返す実行待ちの値", "async def で定義した measure() を呼ぶと、その処理を実行できる値が得られます。asyncio.run に渡すと、最後に返す値が得られます。", "import asyncio\nasync def measure():\n    return 5\nprint(asyncio.run(measure()))", "5"],
-  async_generator: ["次の値が準備できるまで待ちながら順に取り出す値", "async def の内側で yield を使うと、呼び出した結果が非同期ジェネレーターになります。anext で次の値が準備できるまで await します。", "import asyncio\nasync def readings():\n    yield 7\nasync def first():\n    return await anext(readings())\nprint(asyncio.run(first()))", "7"]
+  async_generator: ["次の値が準備できるまで待ちながら順に取り出す値", "async def の内側で yield を使うと、呼び出した結果が非同期ジェネレーターになります。anext で次の値が準備できるまで await します。", "import asyncio\nasync def readings():\n    yield 7\nasync def first():\n    return await anext(readings())\nprint(asyncio.run(first()))", "7"],
+  RunConfig: ["格子の大きさや入出力先をひとまとめに持つ研究コードの値", "ケースを開くと、そのケースの RUNINFO から RunConfig ができます。この短い例では格子の形だけを持たせます。.shape_zyx は高さ1・南北4・東西5を同じ順で返します。",
+    "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass RunConfig:\n    shape_zyx: tuple\nconfig = RunConfig((1, 4, 5))\nprint(config.shape_zyx)", "(1, 4, 5)"],
+  SalinityBand: ["塩分の区間と、その区間に入る水の集計を持つ研究コードの値", "たとえば下端30、上端32の帯には30以上32未満のセルが入ります。この短い例では2つの端と淡水の集計だけを持たせます。.freshwater_m3 から1.5 m³と読めます。",
+    "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass SalinityBand:\n    lower_psu: float\n    upper_psu: float\n    freshwater_m3: float\nband = SalinityBand(30, 32, 1.5)\nprint(band.lower_psu <= 32 < band.upper_psu, band.freshwater_m3)", "False 1.5"],
+  Layout: ["解析する領域と境界の位置をひとまとめに持つ研究コードの値", "この短い例では横方向の面番号だけを持たせます。0・2・4は、4列ある領域を列0と1、列2と3の二つに分ける境界です。",
+    "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass Layout:\n    x_cuts: tuple\nlayout = Layout((0, 2, 4))\nleft, middle, right = layout.x_cuts\nprint(list(range(left, middle)), list(range(middle, right)))", "[0, 1] [2, 3]"]
 };
 
 for (const [name, code, label, bytes] of [
