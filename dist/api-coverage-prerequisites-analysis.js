@@ -1,4 +1,9 @@
 const coverageAnalysisPrerequisiteExplanations = {
+  "attribute:mouth_x": ["settings.mouth_x", "河口のxの区間を持つ欄です。slice(2, 5) なら番号2、3、4を選びます。"],
+  "attribute:time_selection": ["settings.time_selection", "並べた時刻から使う範囲です。slice(1, 3) なら2件目と3件目を残します。"],
+  "attribute:results": ["comparison.results", "ケース名ごとに集計した値を持つ辞書です。results['B']['Q_ref'] はケースBの流量の並びです。"],
+  "attribute:stamps": ["comparison.stamps", "共通に処理した時刻を文字列で並べた欄です。['000', '010'] は2時刻です。"],
+  "attribute:folder": ["comparison.folder", "保存先のフォルダーを表すPathです。folder / 'png' は同じ場所の画像用フォルダーです。"],
   "attribute:coordinates_m": ["snapshot.coordinates_m", "粒子ごとの位置をメートルの (x, y, z) の順で持ちます。[[3, 1.5, -6]] なら、最初の粒子は基準面から6 m下です。"],
   "attribute:age_s": ["snapshot.age_s", "粒子が生まれてからの秒数です。出力時刻27秒で age_s の値が18なら、生まれた時刻は9秒です。"],
   "attribute:ids": ["snapshot.ids", "ファイルに書かれた粒子番号の並びです。ids が [11, 12] なら先頭の粒子番号は11です。"],

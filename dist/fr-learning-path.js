@@ -249,6 +249,47 @@ const frLearningPaths = [
       ["particle-fraction-plot", "経過時間ごとの割合を描く"],
       ["particle-boundary-plot", "検証済みの境界別流出を描く"]
     ]
+  },
+  {
+    id: "comparison-logic", title: "ロジック編②｜ケースを比べて界面帯を集計する",
+    steps: [
+      ["comparison-settings", "ケース比較の設定を一つにする"],
+      ["comparison-list-files", "時刻とファイルを対応づける"],
+      ["comparison-align", "時刻の違いを扱う"],
+      ["comparison-metric", "格子幅に掛ける倍率を読む"],
+      ["comparison-load-geometry", "層の端の高さを読む"],
+      ["comparison-collect-mouth", "河口の数値を時刻別に保存する"],
+      ["comparison-reload-mouth", "保存した数値を読み戻す"],
+      ["comparison-draw-mouth", "図にする列を選ぶ"],
+      ["comparison-nearest-cell", "基準値に最も近いセルを選ぶ"],
+      ["comparison-crossing-band", "またぐ面をすべて足す"],
+      ["comparison-center-band", "境界の上または下のセルを足す"],
+      ["comparison-nearest-flux", "最近傍セルに近い面を選ぶ"],
+      ["comparison-profile-limits", "共通の表示範囲を作る"],
+      ["comparison-profile-frame", "各時刻の棒グラフを保存する"],
+      ["comparison-profile-gif", "選んだ時刻を順にGIFにする"]
+    ]
+  },
+  {
+    id: "settings-logic", title: "ロジック編③｜実験の流入と設定の要約を作る",
+    steps: [
+      ["settings-gaussian", "背景流速へ増水を重ねる"],
+      ["settings-added-volume", "背景分を除いて体積を計算する"],
+      ["settings-bisect-width", "二分法で目標体積に合わせる"],
+      ["settings-sigma", "幅を標準偏差へ換算する"],
+      ["settings-fwhm", "ガウス形の半値全幅を求める"],
+      ["settings-write-section", "断面をバイナリに保存する"],
+      ["settings-read-runinfo", "RUNINFOから設定群を読む"],
+      ["settings-default-fields", "指定しなかった欄を残す"],
+      ["settings-seconds", "時間の表記を秒に直す"],
+      ["settings-face-area", "南端の区画の面積を求める"],
+      ["settings-inflow-metrics", "入力から流量とFrを見積もる"],
+      ["settings-sampled-width", "時系列から半値全幅を読む"],
+      ["settings-particle-csv", "粒子CSVで種類と座標を読む"],
+      ["settings-particle-total", "投入数を数える"],
+      ["settings-report-table", "Markdownの設定表を作る"],
+      ["settings-save-report", "要約ファイルを置き換える"]
+    ]
   }
 ];
 

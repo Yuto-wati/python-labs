@@ -904,7 +904,8 @@ async function execute(check = false) {
     worker.postMessage({
       code: source, fixture, files, isolated: Boolean(lesson.training || lesson.reference || lesson.apiLesson),
       inspectVariables: true,
-      f90nml: lesson.apiLesson?.name === "f90nml.read",
+      f90nml: lesson.apiLesson?.name === "f90nml.read" || [fixture, source, checks].some(snippet =>
+        /^\s*(?:import\s+f90nml\b|from\s+f90nml\s+import\b)/m.test(snippet ?? "")),
       checks,
       artifacts: execution.check && Boolean(lesson.training.project)
     }, files.map(file => file.bytes));

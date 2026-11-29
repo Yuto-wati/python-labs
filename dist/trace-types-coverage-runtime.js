@@ -1,4 +1,5 @@
 const coverageRuntimeTypeGuides = {
+  Cogroup: ["同じ名前の設定が複数あるときの並び", "RUNINFOで inflow を2回書くと、inflow の値は設定が2組入った Cogroup になります。番号0は最初、番号1は次に書いた設定です。", "import f90nml\nnml = f90nml.reads('&inflow mode=\"LINEAR\" /\\n&inflow mode=\"CONSTANT\" /')\ngroups = nml['inflow']\nprint(len(groups), groups[1]['mode'])", "2 CONSTANT"],
   ArgumentParser: ["コマンドに渡す設定の読み方を決める道具", "--case を整数として登録した後、['--case', '3'] を渡すと case に整数3が入ります。", "from argparse import ArgumentParser\nparser = ArgumentParser()\nparser.add_argument('--case', type=int)\nprint(parser.parse_args(['--case', '3']).case)", "3"],
   _StoreAction: ["引数の受け取り方を一つ記録した値", "add_argument('--case', default='demo') が返す設定では、値を格納する名前が case、指定されない場合の値が 'demo' です。", "from argparse import ArgumentParser\nparser = ArgumentParser()\nrule = parser.add_argument('--case', default='demo')\nprint(rule.dest, rule.default)", "case demo"],
   Namespace: ["コマンドから読み取った設定値を名前で持つ値", "['--depth', '4'] を読み取ると、受け取った settings の .depth から整数4を読めます。", "from argparse import ArgumentParser\nparser = ArgumentParser()\nparser.add_argument('--depth', type=int)\nsettings = parser.parse_args(['--depth', '4'])\nprint(settings.depth)", "4"],
