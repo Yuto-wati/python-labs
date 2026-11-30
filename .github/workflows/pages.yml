@@ -1,20 +1,20 @@
 # Python Lab（dist/）を GitHub Pages に公開する。
-# main への push（PR のマージを含む）と、Actions 画面からの手動実行で動く。
+# main へのPRで教材を確認し、main へのpushまたは手動実行で公開する。
 # 教材のテストがすべて通ったときだけ公開する。
 name: Deploy Python Lab to GitHub Pages
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages-deploy' }}
   cancel-in-progress: false
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Python packages used by the lessons
-        run: python -m pip install numpy matplotlib imageio Pillow
+        run: python -m pip install numpy matplotlib imageio Pillow dist/vendor/f90nml-1.5.0-py2.py3-none-any.whl
 
       - name: Install Pyodide 0.27.7 (same version as the app)
         run: npm install --no-save --prefix "$RUNNER_TEMP/pyodide" pyodide@0.27.7
@@ -48,15 +48,20 @@ jobs:
         run: node tests/python-editor.mjs
 
       - name: Python error explanations
-        run: node tests/python-errors.mjs
+        run: node --experimental-wasm-jspi tests/python-errors.mjs "$RUNNER_TEMP/pyodide/node_modules/pyodide/pyodide.mjs"
 
       - name: All exercises in Pyodide
         # asyncio を使う演習に WebAssembly stack switching が要る
         run: node --experimental-wasm-jspi tests/course-exercises.mjs "$RUNNER_TEMP/pyodide/node_modules/pyodide/pyodide.mjs" all
 
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

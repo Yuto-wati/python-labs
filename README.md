@@ -10,7 +10,7 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 
 ## 公開版
 
-公開版は GitHub Pages で配信します。`main` に push されると（PRのマージを含む）、`.github/workflows/pages.yml` が教材のテスト（`tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、`tests/python-errors.mjs`、Pyodide での `tests/course-exercises.mjs ... all`）を実行し、すべて通ったときだけ `dist/` を公開します。テストが失敗した版は公開されず、前の公開版がそのまま残ります。
+公開版は GitHub Pages で配信します。`main` に push されると（PRのマージを含む）、`.github/workflows/pages.yml` が教材のテスト（`tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、`tests/python-errors.mjs`、Pyodide での `tests/course-exercises.mjs ... all`）を実行し、すべて通ったときだけ `dist/` を公開します。テストが失敗した版は公開されず、前の公開版がそのまま残ります。 main 宛てのPRも同じテストを実行します。PRの段階では公開しません。
 
 - 更新の履歴と結果は、GitHub の **Actions** タブの「Deploy Python Lab to GitHub Pages」で確かめます。
 - 手動で公開し直すときは、同じ画面の **Run workflow** から `main` を選んで実行します。
