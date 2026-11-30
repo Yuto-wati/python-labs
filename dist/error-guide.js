@@ -166,6 +166,13 @@ function explainPythonError({type, message = "", name, filename, source, dataLin
       return [(message ? "「" + message + "」というキー（値を取り出す名前）が見つかりません。" : "指定したキー（値を取り出す名前）が見つかりません。"),
         "辞書なら keys()、データ表なら columns を見て、登録された名前を確かめます。数の 1 と文字列の '1' は異なるキーです。", "record = {'depth': 10}\nprint(list(record.keys()))  # ['depth']"];
     case "ValueError":
+      if ((match = message.match(/^(min|max)\(\) (?:iterable argument is empty|arg is an empty sequence)$/))) {
+        const operation = match[1];
+        const result = operation === "max" ? "最大値" : "最小値";
+        return [operation + "() の丸括弧に渡した並びに、値が一つもありません。そのため " + result + "を選べません。",
+          "リストが空の場合の扱いを先に決めます。例えば、データがなければ「記録なし」と表示し、データがある場合だけ " + operation + "() を実行します。",
+          "readings = []\nif len(readings) == 0:\n    print('記録なし')\nelse:\n    print(" + operation + "(readings))"];
+      }
       if ((match = message.match(/invalid literal for int\(\) with base (\d+): (.+)/))) {
         return ["int() に渡した " + match[2] + " は、" + match[1] + "進数の整数として読めません。",
           "入力が整数を表す書き方になっているかを確かめます。例えば '12.5' を小数として読むなら float('12.5') を使います。", "int('12')       # 12\nfloat('12.5')   # 12.5"];
