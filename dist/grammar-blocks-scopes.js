@@ -62,6 +62,7 @@ with StringIO('海') as first, StringIO('湾') as second:
     print(first.closed, second.closed)
 
 print(first.closed, second.closed)`,
+    exercises: [["with-protocol", "with の入口と as が受ける文字列を見る"], ["with-exit", "例外が起きたときの片付けを見る"]],
     result: "StringIO は、ファイルと同じ書き方で文字を読み書きできる道具です。本体の一行目で「海 湾」、二行目では両方とも開いているので False False が出ます。最後の print で字下げが一番左に戻り、その手前で second、first の順に閉じられます。最後の表示は True True です。"
   },
   {

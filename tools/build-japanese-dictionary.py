@@ -85,6 +85,8 @@ EASY_WORDS = {
 
 
 SEARCH_OVERRIDES = {
+    "builtins.open": "ファイルを開く関数です。r は読み取り、w は中身を消して書き込み、a は末尾へ追記します。encoding に UTF-8 などの文字コードを指定できます。",
+    "builtins.FileNotFoundError": "読むモードで指定したファイルやフォルダーが見つからないときに出るエラーです。場所や名前を確かめます。",
     "builtins.AttributeError": "ドットの左の値は見つかったものの、右に書いた属性が見つからないというエラーです。保存した名前とつづりを照らし合わせます。",
     "builtins.hasattr": "hasattr(対象, 名前の文字列) は、属性の名前を読めれば True、AttributeError なら False を返します。",
     "builtins.isinstance": "指定された型、またはその子の型から作った値かを確かめます。継承した型の値も True です。",
