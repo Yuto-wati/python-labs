@@ -1,0 +1,78 @@
+# Python Lab の教材のテストを、main 宛てのPR・main へのpush・手動実行で動かす。
+# main への push（PRのマージを含む）と手動実行では、テストが通ったときだけ
+# dist/ を GitHub Pages に公開する（README の「公開版とテスト」を参照）。
+name: Test and deploy Python Lab
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages-deploy' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages used by the lessons
+        run: python -m pip install numpy matplotlib imageio Pillow dist/vendor/f90nml-1.5.0-py2.py3-none-any.whl
+
+      - name: Install Pyodide 0.27.7 (same version as the app)
+        run: npm install --no-save --prefix "$RUNNER_TEMP/pyodide" pyodide@0.27.7
+
+      - name: Kinaco lessons (CPython)
+        run: node tests/kinaco-lessons.mjs python
+
+      - name: Dictionary lessons
+        run: node tests/dictionary-lessons.mjs
+
+      - name: Python editor
+        run: node tests/python-editor.mjs
+
+      - name: Python error explanations
+        run: node --experimental-wasm-jspi tests/python-errors.mjs "$RUNNER_TEMP/pyodide/node_modules/pyodide/pyodide.mjs"
+
+      - name: All exercises in Pyodide
+        # asyncio を使う演習に WebAssembly stack switching が要る
+        run: node --experimental-wasm-jspi tests/course-exercises.mjs "$RUNNER_TEMP/pyodide/node_modules/pyodide/pyodide.mjs" all
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
