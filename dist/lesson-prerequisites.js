@@ -146,6 +146,18 @@ const prerequisiteLibraries = {
 };
 
 const prerequisiteMethods = {
+  adjusted: "ここでは self.raw が4の観測地点を受け取り、4に2を足した6を返す、見本で定義した処理です。",
+  is_deep: "見本の Station が持つ判定です。adjusted() の答え6を5と比べ、6が5より大きいので True を返します。",
+  corrected: "この練習の Recorder が raw に1を足して返す処理です。Recorder(4) の corrected() は5です。",
+  is_ready: "この練習の Recorder が補正後の値を調べる処理です。補正後が5なら True、2なら False です。",
+  unit: "クラス編の例では、測定単位の文字列を返します。bay.unit() は親の Station にある定義を使い、'm' を返します。",
+  name: "クラス編の練習では、何を観測するかを文字で返す処理です。TideRecorder の name() は '潮位' を返します。",
+  __init__: "クラスから作った値に最初の設定を入れます。Buoy(7, '航路') の例では、super().__init__(7) が同じ Buoy の depth に7を入れます。",
+  from_text: "この見本のクラスに用意した別の作り方です。'防波堤,8' を地点名と数8に変えて Station を作ります。",
+  from_settings: "この練習のクラスに用意した別の作り方です。辞書から 'site' と 'depth' の値を読み、Recorder を作ります。",
+  meters: "この例の Station が持つ換算処理です。250を渡すと250 ÷ 100で2.5を返します。",
+  hours: "この練習で定義する換算処理です。90を渡すと90 ÷ 60で1.5を返します。",
+  depth: "クラス編の例では、センサーから受け取った値に補正を加えた水深を返します。見本の5に対して depth() は7を返します。",
   to_dict: "pandasのSeriesからラベルと値を辞書に変換します。ラベルが A と B、値が 180.0 と 250.0 なら {'A': 180.0, 'B': 250.0} が返ります。DataFrameから引数を省いて使う場合は、列ごとにラベルと値の辞書ができます。",
   measure: "観測地点の見本で使うメソッドです。pier.measure() では、ドットの左の pier が対象として渡り、その地点の depth が 3 なら整数の 3 が返ります。丸括弧の中には値を渡しません。表示するには結果を print() に渡します。",
   contour: "描画枠に、指定された値と等しくなる位置をつないだ線を描きます。ax.contour([0, 2], [0, 1], [[30, 34], [30, 34]], levels=[32]) では、両方の行で30と34の真ん中が32なので、横座標1に縦の線ができます。戻り値は描いた線などの設定を持つオブジェクトです。",
@@ -659,6 +671,21 @@ const prerequisiteIntroductions = {
   "syntax:if": "fundamentals-conditions",
   "syntax:for": "fundamentals-iteration",
   "syntax:return": "fundamentals-return-value",
+  "syntax:global": "fundamentals-global-statement",
+  "syntax:nonlocal": "fundamentals-nonlocal-statement",
+  "syntax:lambda": "fundamentals-lambda",
+  "syntax:annotation": "fundamentals-type-hints",
+  "syntax:parameter-kinds": "fundamentals-keyword-only",
+  "syntax:decorator": "fundamentals-decorator-read",
+  "api:builtins.hasattr": "fundamentals-hasattr-check",
+  "api:builtins.isinstance": "fundamentals-isinstance",
+  "api:builtins.super": "fundamentals-super-call",
+  "api:builtins.property": "fundamentals-property",
+  "api:dataclasses.dataclass": "fundamentals-dataclass-basic",
+  "attribute:__doc__": "fundamentals-docstring",
+  "syntax:yield": "fundamentals-generator-yield",
+  "api:builtins.iter": "fundamentals-iterator-start",
+  "api:builtins.next": "fundamentals-iterator-next",
   "syntax:call": "fundamentals-function-call",
   "syntax:dot": "fundamentals-read-attribute",
   "syntax:from-import": "fundamentals-from-import"
@@ -671,6 +698,7 @@ const frApiPrerequisiteExplanations = {
   "api:os.environ": ["os.environ", "Pythonの起動環境が持つ設定を、名前と文字列の組で読み書きできる値です。この教材は練習用に指定した名前だけを読みます。"],
   "method:group": ["group()", "正規表現が見つけた文字のうち、指定した部分を取り出します。r'(\\d+)' の括弧は1番なので、group(1) は見つけた数字部分を文字で返します。"],
   "library:numpy.typing": ["numpy.typing", "NumPy配列の型を関数の名前の横に書く道具が入っています。from numpy.typing import NDArray と書くと、NDArray を使えます。"],
+  "attribute:__doc__": ["__doc__", "関数の本体の最初に置いた説明の文字列を読みます。def correct の最初の行に「水深に2を足す。」と書いた場合、correct.__doc__ にはその文章が入ります。説明を付けていない Python 関数では None です。"],
   "attribute:__annotations__": ["__annotations__", "関数に添えた型の説明を、名前と型の辞書で読みます。def f(wet: bool) と書くと、f.__annotations__['wet'] は bool です。"],
   "api:PIL.Image.new": ["Image.new()", "たとえば Image.new('RGB', (3, 2), 'red') は、横3、縦2のすべての画素が赤い画像を作ります。"],
   "method:new": ["Image.new()", "Pillowの画像を作るとき、最初に色の種類、次に横と縦の画素数の組、次に塗る色を渡します。"],
@@ -959,7 +987,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   }
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=21").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=23").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

@@ -38,6 +38,12 @@ print(next(waiting))`,
 print('定義の外')
 card = Card()
 card.show()`,
+    exercises: [
+      ["class-attribute", "クラス直下に共通の設定を置く"],
+      ["inheritance", "親のメソッドを受け継ぐ"],
+      ["property", "属性を読み取ると計算するようにする"],
+      ["dataclass-basic", "属性の一覧から初期化を用意する"]
+    ],
     result: "最初に class の直下の print が動き、「型を作る」と表示します。print('定義の外') の行で字下げが一番左まで戻り、次に「定義の外」と表示します。その後 Card() で作った値に対して card.show() と書いたところで、def の内側へ進み「カードを表示」が出ます。"
   },
   {

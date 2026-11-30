@@ -2,7 +2,7 @@ researchSyntaxStep({
   id:"grammar-yield", title:"yieldで断面を一つ渡し、次の呼び出しまで待つ",
   rule:"yield がある関数を呼ぶと、次にどこから処理するかを覚えるジェネレーターができます。for が値を求めるたび、次の yield まで進みます。",
   values:"見本では最初の組が (0, [2, 3])、次の組が (10, [4, 5]) です。elapsed は秒、section は小さな流速の並びです。研究コードの south_velocity も時刻と断面を同じ順の組で渡します。",
-  prior:["fundamentals-iteration","繰り返しで値を受け取る"],file:"plume/fr_forcing.py",lines:"L40-L59",api:[],
+  prior:["fundamentals-generator-yield","yield がいつ値を渡すか基礎編で確かめる"],file:"plume/fr_forcing.py",lines:"L40-L59",api:[],
   task:"各行から秒と断面を一つの組として順番に渡す profiles を完成させてください。",hint:"ループの内側に yield seconds, data と書きます。",
   before:"def profiles(rows):\n    for seconds, data in rows:\n        pass\n",fragment:"        yield seconds, data",
   after:"result = list(profiles([(0, [1]), (30, [2])]))\nprint(result)",expected:"[(0, [1]), (30, [2])]",
