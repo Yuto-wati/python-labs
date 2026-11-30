@@ -1,8 +1,6 @@
-# Python Lab（dist/）を Cloudflare Pages（プロジェクト python-lab）に公開する。
-# main へのPRで教材を確認し、main へのpushまたは手動実行で公開する。
-# 教材のテストがすべて通ったときだけ公開する。
-# 開ける人は Cloudflare Access で限定する（README の「公開版」を参照）。
-name: Deploy Python Lab to Cloudflare Pages
+# Python Lab の教材のテストを、main 宛てのPR・main へのpush・手動実行で動かす。
+# 公開版（ChatGPT のサイト）の更新は Codex が行う（README の「公開版」を参照）。
+name: Test Python Lab
 
 on:
   pull_request:
@@ -15,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages-deploy' }}
+  group: ${{ github.event_name == 'pull_request' && format('test-pr-{0}', github.event.pull_request.number) || 'test-main' }}
   cancel-in-progress: false
 
 jobs:
@@ -54,20 +52,3 @@ jobs:
       - name: All exercises in Pyodide
         # asyncio を使う演習に WebAssembly stack switching が要る
         run: node --experimental-wasm-jspi tests/course-exercises.mjs "$RUNNER_TEMP/pyodide/node_modules/pyodide/pyodide.mjs" all
-
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: test
-    runs-on: ubuntu-latest
-    environment:
-      name: cloudflare-pages
-      url: https://python-lab-dms.pages.dev
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Upload dist/ to Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: 1af2c0c35a83833f311969279a2cc295
-          command: pages deploy dist --project-name=python-lab --branch=main --commit-hash=${{ github.sha }}

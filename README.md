@@ -8,15 +8,14 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 
 サイドバーの「KINACO解析の学習ガイド」に学ぶ順番、5本との対応、総合課題の共通仕様があります。例題・補助つき・白紙・解答例のエディタは別々に保存します。「判定する」は模擬データで数値や保存形式を確認します。課題を手元のPythonまたはJupyterで試す場合は NumPy、Matplotlib、ImageIO、Pillow を用意します。
 
-## 公開版
+## 公開版とテスト
 
-公開版は Cloudflare Pages（プロジェクト `python-lab`、https://python-lab-dms.pages.dev ）で配信します。`main` に push されると（PRのマージを含む）、`.github/workflows/deploy.yml` が教材のテスト（`tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、`tests/python-errors.mjs`、Pyodide での `tests/course-exercises.mjs ... all`）を実行し、すべて通ったときだけ `dist/` を公開します。テストが失敗した版は公開されず、前の公開版がそのまま残ります。main 宛てのPRも同じテストを実行します。PRの段階では公開しません。
+公開版は Codex の配信（`.openai/hosting.json`、ChatGPT のサイト）で、`dist/` をそのまま配信します。GitHub でPRをマージしても公開版は自動では更新されないので、Codex が main の最新版で公開版を更新します。
 
-- 更新の履歴と結果は、GitHub の **Actions** タブの「Deploy Python Lab to Cloudflare Pages」で確かめます。Cloudflare のダッシュボードの **Workers & Pages → python-lab → Deployments** にも、公開した版が並びます。
-- 手動で公開し直すときは、Actions 画面の **Run workflow** から `main` を選んで実行します。
-- 前の版に戻すときは、Cloudflare の **Deployments** で戻したい版の **Rollback** を使います。
-- 公開には、GitHub の **Settings → Secrets and variables → Actions** に `CLOUDFLARE_API_TOKEN`（Cloudflare の API トークン。権限は **Account → Cloudflare Pages → Edit**）が必要です。
-- 開ける人は Cloudflare Access（Zero Trust）で、許可したメールアドレスに限定します。許可する人を増やすときは、Zero Trust の **Access → Applications → Python Lab → Policies** にメールアドレスを足します。
+- Codex は、作業を始める前と、PRがマージされた後に、main の最新版で公開版を更新します。更新したら、反映した main のコミットを Issue にコメントします。
+- 公開版が古いと気づいたら、Codex に「main の最新版で公開版を更新して」と頼みます。
+
+教材のテストは GitHub Actions（`.github/workflows/test.yml`）で自動で動きます。main 宛てのPRと main への push のたびに、`tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、Pyodide での `tests/python-errors.mjs` と `tests/course-exercises.mjs ... all` を実行します。結果は PR の画面と、GitHub の **Actions** タブの「Test Python Lab」で確かめられます。手動で動かすときは **Run workflow** を使います。
 
 ## 教材の確認
 
