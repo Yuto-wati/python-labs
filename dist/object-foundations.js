@@ -75,12 +75,12 @@ const objectFoundations = [
       "モジュールとimport", "数学のモジュールから道具を取り出す",
       "mathに入っている関数と値を、ドットの後ろに名前を書いて使います。", "モジュールを読み込み、その中の関数と値を使う",
       "<p>モジュールは、関数、クラス、値などをまとめた単位です。再利用するために配布されたまとまりをライブラリと呼び、複数のモジュールを含むことがあります。<code>math</code> はPythonに含まれている数学用のモジュールです。<code>import math</code> を実行すると、このコードで <code>math</code> が使えるようになります。</p><p><code>math.sqrt(36)</code> はモジュールから <code>sqrt</code> を選び、引数36を渡して関数を呼び出します。<code>sqrt()</code> は、二乗すると入力と同じになる0以上の数を返します。<code>math.pi</code> はモジュールが持っている円周率の値です。<code>pi</code> の後ろは括弧なしで、値を読み取ります。</p>",
-      "<p>見本は <code>import math as m</code> の1回だけです。この行でコードに加わる名前は <code>m</code> です。<code>m.sqrt(36)</code> は36を渡すので6.0が返ります。このコードで <code>math.sqrt(36)</code> と書くと、左の <code>math</code> を読み取れず <code>NameError</code> が出ます。円周率を読み取る <code>m.pi</code> の右には丸括弧を付けません。</p>",
-      "mathを tools という名前で使えるようにしてください。tools から49の平方根を求めて表示し、次に円周率を読み取って表示します。期待する出力は1行目が 7.0、2行目が 3.141592653589793 です。",
-      "import math as tools の後は、関数や値を使うドットの左にも tools と書きます。",
-      "import math as m\n\nprint(m.sqrt(36))\nprint(m.pi)",
+      "<p>見本の1行目 <code>import math</code> で、このコードに <code>math</code> という名前を用意します。<code>print(math.sqrt(36))</code> では、内側の <code>sqrt</code> に36を渡します。36の平方根6.0が返り、外側の <code>print</code> が <code>6.0</code> を表示します。次に <code>math.pi</code> が持っている数を読み、<code>3.141592653589793</code> を表示します。<code>pi</code> は読み取る値なので、右に丸括弧を付けません。</p>",
+      "math を読み込み、用意された size の値49の平方根を求めて表示し、次に円周率を読み取って表示します。期待する出力は1行目が 7.0、2行目が 3.141592653589793 です。",
+      "import math と書いた後は、ドットの左に math と書きます。平方根を求める式は math.sqrt(size)、円周率を読む式は math.pi です。",
+      "import math\n\nprint(math.sqrt(36))\nprint(math.pi)",
       "size = 49\n",
-      "size = 49\nimport math as tools\n\nprint(tools.sqrt(size))\nprint(tools.pi)"
+      "size = 49\nimport math\n\nprint(math.sqrt(size))\nprint(math.pi)"
     ]
   },
   {

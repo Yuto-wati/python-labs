@@ -113,6 +113,9 @@ function apiPreparationLessons(name, kind, byName) {
   const mappingGuide = mappingMethodGuides.find(guide => guide.name === name);
   if (mappingGuide) links.push(["fundamentals-" + mappingGuide.lesson, "基礎文法の例と練習で使う"]);
   for (const [id, label] of writing[name] ?? []) links.push(["fundamentals-" + id, label]);
+  for (const topic of foundationCheckpointTopics) {
+    if (topic.apis.includes(name)) links.push(["fundamentals-checkpoint-" + topic.id, topic.title + "の到達確認で使う"]);
+  }
   if (root !== "builtins" && kind !== "module") links.push(["fundamentals-imports", "ライブラリを読み込み、使う名前を用意する"]);
   if (apiDomainFoundation[root]) links.push(apiDomainFoundation[root]);
   const owner = [root, ...parts.slice(0, -1)].join(".");

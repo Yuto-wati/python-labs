@@ -371,3 +371,18 @@ button{-webkit-tap-highlight-color:transparent}
   .dictionary-table tbody td{padding:8px 9px;border-top:0;border-radius:0 0 5px 5px}
   .member-inventory summary{min-height:44px}
 }
+
+#foundation-checkpoint fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;margin:0 0 12px;padding:8px 10px}
+#foundation-checkpoint legend{font-size:.875rem;font-weight:700}
+#foundation-checkpoint pre{max-width:100%;overflow:auto}
+#foundation-checkpoint label{display:flex;align-items:center;gap:8px;min-height:44px;overflow-wrap:anywhere}
+#foundation-checkpoint input{accent-color:var(--accent);flex:none}
+.checkpoint-feedback a,.foundation-checklist a{color:#4e35b1;overflow-wrap:anywhere}
+.foundation-checklist{margin:12px 0}
+.foundation-checklist summary{padding:9px;cursor:pointer;font-size:.875rem;font-weight:700}
+.foundation-checklist h3{font-size:.875rem}
+.foundation-checklist table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.75rem}
+.foundation-checklist th,.foundation-checklist td{border:1px solid var(--line);vertical-align:top;text-align:left;padding:4px;overflow-wrap:anywhere}
+.foundation-checklist th:first-child{width:35%}
+.foundation-checklist a{display:block;line-height:1.4;padding:6px 0}
+@media(max-width:620px){.foundation-checklist a{min-height:44px}}

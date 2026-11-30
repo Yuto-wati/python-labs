@@ -36,7 +36,14 @@ if (require.main === module) {
   const rows = process.argv.includes("--type-examples")
     ? Promise.resolve(vm.runInContext("[...traceTypeGuides].map(([type, guide]) => [type, guide[2]])", context))
     : process.argv.includes("--fr-research") ? Promise.resolve(vm.runInContext("frAddedPracticeEntries", context))
-    : process.argv.includes("--practice-plans") ? collectPracticePlans() : collectCatalog();
+    : process.argv.includes("--practice-plans") ? collectPracticePlans()
+    : process.argv.includes("--foundation-audit") ? collectCatalog().then(({base, api}) => ({
+      base, api, studyOrder: vm.runInContext("buildLessonCourse(lessons).study.map(row => row.id)", context),
+      questions: vm.runInContext("Object.fromEntries(Object.entries(foundationCheckpoints).map(([id, topic]) => [id, topic.questions]))", context),
+      checkpointApis: vm.runInContext("foundationCheckpointTopics.flatMap(topic => topic.apis)", context),
+      checklist: vm.runInContext("foundationChecklist", context),
+      checklistApis: vm.runInContext("foundationChecklistApis", context)
+    })) : collectCatalog();
   rows
     .then(rows => process.stdout.write(JSON.stringify(rows))).catch(error => {
       console.error(error);

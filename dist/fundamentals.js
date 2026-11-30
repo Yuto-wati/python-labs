@@ -138,10 +138,10 @@ fundamentals.push(
     "エラーを受け止める try / except", "読めない値があっても次の観測を読む",
     "起きたときの処理だけを別の段に書きます。", "ValueError を except で受け止める",
     "<p><code>int('河口')</code> の括弧に入った文字列は整数として読めません。Pythonは値の内容に問題があるという意味の <code>ValueError</code> を出します。<code>try:</code> の右にずらした範囲でそれが起きると、同じ深さに戻った <code>except ValueError</code> の内側へ移ります。</p>",
-    "<p>見本では <code>int('河口')</code> が数を返さないので、外側の <code>print()</code> は実行されません。<code>as error</code> が失敗の情報を受け取ります。<code>type(error).__name__</code> では型の名前 <code>'ValueError'</code> を読みます。練習で <code>raw='17'</code> の回は数を追加し、<code>raw='欠測'</code> の回だけ失敗時の表示をします。</p>",
+    "<p>見本では <code>int('河口')</code> が数を返さないので、外側の <code>print()</code> は実行されません。<code>except ValueError:</code> の内側にある <code>print('読み取り失敗')</code> が実行されるので、出力欄には「読み取り失敗」とだけ出ます。コードに <code>except</code> がなければ、2行目の <code>int('河口')</code> で <code>ValueError: invalid literal for int() with base 10: '河口'</code> と表示されます。「河口」は十進数の数字として読めない、という意味です。数字にできない文字が混じる入力は、この見本のように例外を受け止められます。練習で <code>raw='17'</code> の回は数を追加し、<code>raw='欠測'</code> の回だけ失敗時の表示をします。</p>",
     "readings から文字を1つずつ読みます。int() で整数にできた数は values に追加してください。ValueError が起きた回だけ「欠測」を1行表示します。繰り返しの後に values を表示します。期待する出力は「欠測」、[17, 0] の2行です。",
     "for の内側に try と except ValueError: を同じ深さで書きます。int(raw) と values.append の行は try の内側に入れます。",
-    "try:\n    print(int('河口'))\nexcept ValueError as error:\n    print(type(error).__name__, error)",
+    "try:\n    print(int('河口'))\nexcept ValueError:\n    print('読み取り失敗')",
     "readings = ['17', '欠測', '0']\nvalues = []\n",
     "readings = ['17', '欠測', '0']\nvalues = []\nfor raw in readings:\n    try:\n        values.append(int(raw))\n    except ValueError:\n        print('欠測')\nprint(values)"
   ],
