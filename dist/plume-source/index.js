@@ -1,4 +1,5 @@
 const plumeRevision = "39760e6d932759417e0f27ddb0d66d549497f62f";
+const plumeSourceVersion = "92b69aba8770ee74";
 const plumeSourceRows = [
  [
   "plume",

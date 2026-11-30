@@ -229,6 +229,13 @@
       "signature": "(directory, stamp, region)",
       "returns": null,
       "hash": "db3b4eda519c1545667bbe5398f2cd00ff718fdd4b5528159cff22ea63ad92ee",
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
       "notes": {}
     },
     "plume.salinity_budget.face_layer_base": {

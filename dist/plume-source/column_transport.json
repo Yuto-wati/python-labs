@@ -405,6 +405,18 @@
         "plume.column_transport.face_mask",
         "plume.column_transport.face_transport"
       ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
       "notes": {}
     },
     "plume.column_transport.ColumnRun.history": {

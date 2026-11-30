@@ -1,10 +1,12 @@
 """Check packaged source, and verify it byte-for-byte against research Git when supplied."""
 
+import argparse
 import ast
 from collections import Counter
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -18,7 +20,7 @@ def read_json(path):
     return json.loads(path.read_bytes())
 
 
-def verify(checkout=None):
+def verify(checkout=None, require_notes=False):
     manifest = read_json(DIRECTORY / "manifest.json")
     revision = manifest["revision"]
     hashes = manifest["hashes"]
@@ -84,8 +86,19 @@ def verify(checkout=None):
             assert entry["code"].encode() == segment, name
         if name in hashes:
             assert entry["hash"] == hashes[name] == sha256(entry["code"].encode()).hexdigest(), name
-        for first, last, reason in entry["notes"].get("sections", []):
+        notes = entry["notes"]
+        sections = notes.get("sections", [])
+        for first, last, reason in sections:
             assert entry["start"] <= first <= last <= entry["end"] and reason, name
+        if require_notes:
+            assert notes.get("summary") and re.search(r"[ぁ-んァ-ン一-龯]", " ".join(notes["summary"])), name
+            if entry["docstring"] and not re.search(r"[ぁ-んァ-ン一-龯]", entry["docstring"]):
+                assert notes.get("translation"), name
+            if entry.get("notebooks") and entry["kind"] in {"function", "method"}:
+                assert sections, name
+
+    layer_transport = entries["plume.column_transport.ColumnRun.layer_transport"]
+    assert any(link["file"].endswith("/salinity_budget_analysis.ipynb") for link in layer_transport["notebooks"])
 
     index = (DIRECTORY / "index.js").read_text()
     rows = json.loads(index.split("const plumeSourceRows = ", 1)[1].rstrip(";\n"))
@@ -102,4 +115,8 @@ def verify(checkout=None):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]) if len(sys.argv) > 1 else None)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checkout", type=Path, nargs="?")
+    parser.add_argument("--require-notes", action="store_true")
+    args = parser.parse_args()
+    verify(args.checkout, args.require_notes)

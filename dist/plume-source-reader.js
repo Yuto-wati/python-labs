@@ -5,6 +5,9 @@ const plumeTermLinks = {
   "C格子": ["kinaco-fr-step-diagnose-face", "格子の面と流速の位置"],
   "淡水率": ["kinaco-fr-step-fw-fraction", "塩分から淡水率を求める"],
   "マスク": ["fundamentals-indexing", "配列から条件に合う値を選ぶ"],
+  "勾配": ["kinaco-gradient", "塩分の差を位置の差で割る"],
+  "台形": ["kinaco-fr-step-fw-cumulative", "時刻間の流量を台形で近似して足す"],
+  "RUNINFO": ["kinaco-grid", "格子数とデータの形を確かめる"],
   "型ヒント": ["fundamentals-type-hints", "引数と戻り値の型を読む"],
   "メモリマップ": ["kinaco-fr-step-region-inventory", "バイナリの数値配列を読む"]
 };
@@ -18,7 +21,7 @@ function plumeSourceLink(name) {
 
 function loadPlumeSource(shard) {
   if (!plumeSourceRequests.has(shard)) {
-    plumeSourceRequests.set(shard, loadDictionaryJson("plume-source/" + shard + ".json?v=" + plumeRevision).catch(error => {
+    plumeSourceRequests.set(shard, loadDictionaryJson("plume-source/" + shard + ".json?v=" + plumeSourceVersion).catch(error => {
       plumeSourceRequests.delete(shard);
       throw error;
     }));
@@ -82,8 +85,9 @@ function renderPlumeSource(body, entry) {
   }
   if (docstring) {
     const explanation = dictionaryDetails("定義に添えられた説明（docstring）");
-    if (notes.translation) explanation.append(dictionaryElement("p", notes.translation, "plume-docstring"));
-    explanation.append(dictionaryCode(docstring));
+    if (notes.translation) explanation.append(dictionaryElement("h5", "日本語訳"),
+      dictionaryElement("p", notes.translation, "plume-docstring"));
+    explanation.append(dictionaryElement("h5", "原文"), dictionaryCode(docstring));
     body.append(explanation);
   }
   if (members.length) {
@@ -105,8 +109,8 @@ function renderPlumeSource(body, entry) {
       return anchor;
     }));
   appendPlumeLinks(body, "ここから呼ぶ", (entry.calls ?? []).map(plumeSourceLink));
-  appendPlumeLinks(body, "ここを呼ぶ関数・メソッド", (entry.calledBy ?? []).map(plumeSourceLink));
-  appendPlumeLinks(body, "ここを呼ぶ研究Notebook", (entry.notebooks ?? []).map(({file, cell, url}) => {
+  appendPlumeLinks(body, "ここを呼ぶ研究コード", (entry.calledBy ?? []).map(plumeSourceLink));
+  appendPlumeLinks(body, "この定義を使う研究Notebook", (entry.notebooks ?? []).map(({file, cell, url}) => {
     const link = dictionaryElement("a", file.split("/").at(-1) + " · セル " + cell);
     link.href = url;
     return link;

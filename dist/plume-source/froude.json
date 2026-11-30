@@ -238,6 +238,13 @@
         "plume.fr_paths.result_path",
         "plume.froude.layer_froude_output_dir"
       ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
       "notes": {}
     },
     "plume.froude.write_layer_froude_case": {

@@ -684,9 +684,10 @@ function renderApiDictionary(panel, lesson, searchIndex) {
     ["何をするか", fallback], ["書く前の準備", reviewed?.setup || (sample?.checks && name.startsWith("kinaco.")
       ? "この教材が準備した模擬モジュール kinaco を使います。" : apiPreparation(name, category, searchIndex?.notes))]
   ]));
-  if (plumeItem?.id) {
+  const plumePracticeId = plumeItem?.id ?? researchSyntaxCatalog[name]?.id;
+  if (plumePracticeId) {
     const practice = dictionaryElement("a", "関連する解析のレッスンを開く");
-    practice.href = "index.html?lesson=" + plumeItem.id;
+    practice.href = "index.html?lesson=" + plumePracticeId;
     panel.append(practice);
   }
   appendPlumeSource(panel, name);

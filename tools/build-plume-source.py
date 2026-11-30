@@ -83,6 +83,10 @@ class Calls(sync.Inventory):
         name = self.name(node.func)
         if self.location and name in self.definitions:
             self.calls[self.location].add(name)
+        if self.location and name == "functools.partial" and node.args:
+            callback = self.name(node.args[0])
+            if callback in self.definitions:
+                self.calls[self.location].add(callback)
         self.generic_visit(node)
 
     def visit_FunctionDef(self, node):
@@ -198,7 +202,8 @@ def write_dictionary(output, revision, shards):
             summary = entry["notes"].get("summary", [])
             rows.append([name, entry["kind"], shard, entry["start"], entry["end"],
                          summary[0] if summary else "", entry.get("signature", ""), entry.get("returns", "")])
-    script = f"const plumeRevision = {json.dumps(revision)};\nconst plumeSourceRows = "
+    version = code_hash(json.dumps(shards, ensure_ascii=False, sort_keys=True))[:16]
+    script = f"const plumeRevision = {json.dumps(revision)};\nconst plumeSourceVersion = {json.dumps(version)};\nconst plumeSourceRows = "
     (output / "index.js").write_text(script + json.dumps(rows, ensure_ascii=False, indent=1) + ";\n", encoding="utf-8")
     manifest = {"revision": revision, "hashes": {name: entry["hash"] for shard in shards.values()
                 for name, entry in shard["entries"].items() if "hash" in entry}}
@@ -218,7 +223,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "dist/plume-source")
     parser.add_argument("--notes", type=Path, default=ROOT / "tools/plume-source-notes.json")
     args = parser.parse_args()
-    revision = git(args.checkout, "rev-parse", "--verify", f"{args.commit}^{{commit}}").strip()
+    revision = git(args.checkout, "rev-parse", "--verify", "--end-of-options", f"{args.commit}^{{commit}}").strip()
     notes = json.loads(args.notes.read_text(encoding="utf-8"))
     shards = collect(args.checkout, revision, notes)
     write_dictionary(args.output, revision, shards)
