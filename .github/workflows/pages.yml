@@ -38,6 +38,19 @@ jobs:
       - name: Install Pyodide 0.27.7 (same version as the app)
         run: npm install --no-save --prefix "$RUNNER_TEMP/pyodide" pyodide@0.27.7
 
+      # Pyodide は CDN から取った部品を node_modules/pyodide に保存し、次からはそれを使う。
+      # 保存した部品を実行の間で使い回し、CDN の一時的な失敗でテストが落ちないようにする。
+      - name: Restore cached Pyodide packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/pyodide/node_modules/pyodide/*.whl
+            ${{ runner.temp }}/pyodide/node_modules/pyodide/*.zip
+          key: pyodide-0.27.7-packages-v1
+
+      - name: Download Pyodide packages (retry when the CDN fails)
+        run: node tools/prefetch-pyodide-packages.mjs "$RUNNER_TEMP/pyodide/node_modules/pyodide/pyodide.mjs" 4
+
       - name: Kinaco lessons (CPython)
         run: node tests/kinaco-lessons.mjs python
 

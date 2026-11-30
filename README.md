@@ -17,7 +17,7 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 | main 宛てのPR | 教材のテストだけを実行する（公開しない） |
 | main への push（PRのマージを含む）、Actions 画面の **Run workflow** | 教材のテストを実行し、すべて通ったときだけ `dist/` を GitHub Pages に公開する |
 
-テストは `tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、Pyodide での `tests/python-errors.mjs` と `tests/course-exercises.mjs ... all` です。テストが失敗した版は公開されず、前の公開版がそのまま残ります。
+テストは `tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、Pyodide での `tests/python-errors.mjs` と `tests/course-exercises.mjs ... all` です。テストが失敗した版は公開されず、前の公開版がそのまま残ります。 Pyodide の部品は、テストの前に `tools/prefetch-pyodide-packages.mjs` が CDN の一時的な失敗をやり直しながら取得し、GitHub Actions のキャッシュに保存して次の実行で使い回します。
 
 - 更新の履歴と結果は、GitHub の **Actions** タブの「Test and deploy Python Lab」で確かめます。
 - 手動で公開し直すときは、同じ画面の **Run workflow** から `main` を選んで実行します。
