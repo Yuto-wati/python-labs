@@ -7,6 +7,7 @@ const executionPhaseLabels = {
 
 const pythonErrorLessons = {
   NameError: "error-name",
+  AttributeError: "attribute-error",
   TypeError: "error-type",
   ValueError: "error-value",
   ZeroDivisionError: "zero-division",

@@ -306,9 +306,9 @@ const guidedClassLessons = [
     demo: "class Station:\n    def __init__(self, name, depth):\n        self.name = name\n        self.depth = depth\n    @classmethod\n    def from_text(cls, text):\n        name, raw = text.split(',')\n        depth = int(raw)\n        return cls(name, depth)\n\nstation = Station.from_text('防波堤,8')\nprint(station.name, station.depth)",
     demoOutput: "防波堤 8",
     input: "class Recorder:\n    def __init__(self, site, depth):\n        self.site = site\n        self.depth = depth\n\nsettings = {'site': '河口', 'depth': 6}\n",
-    solution: "class Recorder:\n    def __init__(self, site, depth):\n        self.site = site\n        self.depth = depth\n    @classmethod\n    def from_settings(cls, data):\n        site = data['site']\n        depth = data['depth']\n        return cls(site, depth)\n\nriver = Recorder.from_settings(settings)\nprint(river.site, river.depth)",
+    solution: "class Recorder:\n    def __init__(self, site, depth):\n        self.site = site\n        self.depth = depth\n    @classmethod\n    def from_settings(cls, data):\n        site = data['site']\n        depth = data['depth']\n        return cls(site, depth)\n\nsettings = {'site': '河口', 'depth': 6}\nriver = Recorder.from_settings(settings)\nprint(river.site, river.depth)",
     output: "河口 6",
-    links: [["index.html?lesson=kinaco-fr-step-grammar-class-factory", "研究コードの FixedReferenceCase.open を読む"]]
+    links: [classApiLink("builtins.classmethod", "辞書で classmethod を読む"), ["index.html?lesson=kinaco-fr-step-grammar-class-factory", "研究コードの FixedReferenceCase.open を読む"]]
   },
   {
     id: "staticmethod-basic", prior: ["classmethod-basic", "自動でクラスを受け取るメソッドと比べる"],
@@ -324,7 +324,8 @@ const guidedClassLessons = [
     demoOutput: "2.5",
     input: "first = 90\nsecond = 30\n",
     solution: "first = 90\nsecond = 30\n\nclass TimeScale:\n    @staticmethod\n    def hours(minutes):\n        return minutes / 60\n\nprint(TimeScale.hours(first))\nscale = TimeScale()\nprint(scale.hours(second))",
-    output: "1.5\n0.5"
+    output: "1.5\n0.5",
+    links: [classApiLink("builtins.staticmethod", "辞書で staticmethod を読む")]
   },
   {
     id: "dataclass-basic", prior: ["from-import", "モジュールから使う名前だけを読み込む"],

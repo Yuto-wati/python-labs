@@ -146,6 +146,18 @@ const prerequisiteLibraries = {
 };
 
 const prerequisiteMethods = {
+  adjusted: "ここでは self.raw が4の観測地点を受け取り、4に2を足した6を返す、見本で定義した処理です。",
+  is_deep: "見本の Station が持つ判定です。adjusted() の答え6を5と比べ、6が5より大きいので True を返します。",
+  corrected: "この練習の Recorder が raw に1を足して返す処理です。Recorder(4) の corrected() は5です。",
+  is_ready: "この練習の Recorder が補正後の値を調べる処理です。補正後が5なら True、2なら False です。",
+  unit: "クラス編の例では、測定単位の文字列を返します。bay.unit() は親の Station にある定義を使い、'm' を返します。",
+  name: "クラス編の練習では、何を観測するかを文字で返す処理です。TideRecorder の name() は '潮位' を返します。",
+  __init__: "クラスから作った値に最初の設定を入れます。Buoy(7, '航路') の例では、super().__init__(7) が同じ Buoy の depth に7を入れます。",
+  from_text: "この見本のクラスに用意した別の作り方です。'防波堤,8' を地点名と数8に変えて Station を作ります。",
+  from_settings: "この練習のクラスに用意した別の作り方です。辞書から 'site' と 'depth' の値を読み、Recorder を作ります。",
+  meters: "この例の Station が持つ換算処理です。250を渡すと250 ÷ 100で2.5を返します。",
+  hours: "この練習で定義する換算処理です。90を渡すと90 ÷ 60で1.5を返します。",
+  depth: "クラス編の例では、センサーから受け取った値に補正を加えた水深を返します。見本の5に対して depth() は7を返します。",
   to_dict: "pandasのSeriesからラベルと値を辞書に変換します。ラベルが A と B、値が 180.0 と 250.0 なら {'A': 180.0, 'B': 250.0} が返ります。DataFrameから引数を省いて使う場合は、列ごとにラベルと値の辞書ができます。",
   measure: "観測地点の見本で使うメソッドです。pier.measure() では、ドットの左の pier が対象として渡り、その地点の depth が 3 なら整数の 3 が返ります。丸括弧の中には値を渡しません。表示するには結果を print() に渡します。",
   contour: "描画枠に、指定された値と等しくなる位置をつないだ線を描きます。ax.contour([0, 2], [0, 1], [[30, 34], [30, 34]], levels=[32]) では、両方の行で30と34の真ん中が32なので、横座標1に縦の線ができます。戻り値は描いた線などの設定を持つオブジェクトです。",
@@ -665,6 +677,11 @@ const prerequisiteIntroductions = {
   "syntax:annotation": "fundamentals-type-hints",
   "syntax:parameter-kinds": "fundamentals-keyword-only",
   "syntax:decorator": "fundamentals-decorator-read",
+  "api:builtins.hasattr": "fundamentals-hasattr-check",
+  "api:builtins.isinstance": "fundamentals-isinstance",
+  "api:builtins.super": "fundamentals-super-call",
+  "api:builtins.property": "fundamentals-property",
+  "api:dataclasses.dataclass": "fundamentals-dataclass-basic",
   "attribute:__doc__": "fundamentals-docstring",
   "syntax:yield": "fundamentals-generator-yield",
   "api:builtins.iter": "fundamentals-iterator-start",
@@ -970,7 +987,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   }
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=22").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=23").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

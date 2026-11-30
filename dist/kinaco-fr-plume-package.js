@@ -249,7 +249,7 @@ plumeStep("plume-output-time", "frozen dataclass の OutputTime から時刻を�
   '<table><thead><tr><th>書き方</th><th>見本の値</th></tr></thead><tbody><tr><td>OutputTime(stamp=..., seconds=...)</td><td>文字列の時刻名と整数の秒から一組を作る</td></tr><tr><td>record.stamp</td><td>"10"。ファイル名に使う時刻の名前</td></tr><tr><td>record.seconds</td><td>10。時刻差の計算に使う整数</td></tr></tbody></table>',
   "stamp に '20'、seconds に20を渡して record を作り、record.seconds を表示してください。",
   "record のドットの後ろに seconds と書きます。値を読むので丸括弧は要りません。", {
-    prior: ["api-lesson&amp;api=dataclasses.dataclass&amp;kind=function", "dataclass が用意する初期化"],
+    prior: ["fundamentals-dataclass-frozen", "frozen=True で持ち物の入れ直しを防ぐ"],
     fixture: plumePackageFixture({modules:["salinity_budget_io.py"]}),
     example: "from plume.salinity_budget_io import OutputTime\nrecord = OutputTime(stamp='10', seconds=10)\nprint(record.stamp, record.seconds)",
     starter: "from plume.salinity_budget_io import OutputTime\n# record を作って秒を表示する",
