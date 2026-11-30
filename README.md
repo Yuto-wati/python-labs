@@ -8,6 +8,15 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 
 サイドバーの「KINACO解析の学習ガイド」に学ぶ順番、5本との対応、総合課題の共通仕様があります。例題・補助つき・白紙・解答例のエディタは別々に保存します。「判定する」は模擬データで数値や保存形式を確認します。課題を手元のPythonまたはJupyterで試す場合は NumPy、Matplotlib、ImageIO、Pillow を用意します。
 
+## 公開版
+
+公開版は GitHub Pages で配信します。`main` に push されると（PRのマージを含む）、`.github/workflows/pages.yml` が教材のテスト（`tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、`tests/python-errors.mjs`、Pyodide での `tests/course-exercises.mjs ... all`）を実行し、すべて通ったときだけ `dist/` を公開します。テストが失敗した版は公開されず、前の公開版がそのまま残ります。
+
+- 更新の履歴と結果は、GitHub の **Actions** タブの「Deploy Python Lab to GitHub Pages」で確かめます。
+- 手動で公開し直すときは、同じ画面の **Run workflow** から `main` を選んで実行します。
+- 初めて使うときは、リポジトリの **Settings → Pages** で **Source** を **GitHub Actions** にします。非公開リポジトリで GitHub Pages を使うには、GitHub の有料プラン（Pro など）が必要です。
+- GitHub Pages のサイトは、URL を知っていれば誰でも開けます。教材には研究リポジトリのコードの抜粋が含まれることに注意してください。
+
 ## 教材の確認
 
 [教材の設計ルールとこれまでの要件](LEARNING-GUIDE.md) を確認してください。新しいことは1レッスンで1つ扱い、既出の処理をまとめて使う課題には、先に学べる小レッスンを用意します。
