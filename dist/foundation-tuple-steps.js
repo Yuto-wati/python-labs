@@ -332,7 +332,7 @@ const tupleLessons = [
     compare: "二つの数をカンマで渡す形のほかに、数の並びを一つの引数として渡せます。",
     trace: "見本は [33, 30, 35] です。先頭33、次の30、最後の35を比べると、最小は30、最大は35です。",
     question: "見本を閉じて考えます。<code>max([])</code> は0を返しますか？",
-    prediction: "選ぶ値がないので <code>ValueError: max() arg is an empty sequence</code> が出ます。空なら先に処理を分けられます。",
+    prediction: "選ぶ値がないので <code>ValueError: max() iterable argument is empty</code> が出ます。空なら先に処理を分けられます。",
     task: "塩分 [30, 27, 36, 29] の最小と最大を求め、その順に27、36を表示します。",
     hint: "min(salt) と max(salt) を別々に求めます。",
     links: [tupleApi("min", "辞書で min を読む"), tupleApi("max", "辞書で max を読む")],
