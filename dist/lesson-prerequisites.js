@@ -688,7 +688,12 @@ const prerequisiteIntroductions = {
   "api:builtins.next": "fundamentals-iterator-next",
   "syntax:call": "fundamentals-function-call",
   "syntax:dot": "fundamentals-read-attribute",
-  "syntax:from-import": "fundamentals-from-import"
+  "syntax:from-import": "fundamentals-from-import",
+  "syntax:except": "fundamentals-exceptions",
+  "syntax:with": "fundamentals-with-protocol",
+  "special:__enter__": "fundamentals-with-protocol",
+  "special:__exit__": "fundamentals-with-exit",
+  "api:builtins.open": "fundamentals-open-read-mode"
 };
 
 const frApiPrerequisiteExplanations = {
@@ -987,7 +992,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   }
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=23").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=24").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

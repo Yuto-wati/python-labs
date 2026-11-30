@@ -128,7 +128,7 @@ researchSyntaxStep({
   id:"grammar-main-entry",title:"ファイルを直接実行したときだけ入口を呼ぶ",
   rule:"Python は直接実行するファイルの __name__ に '__main__' を入れます。読み込んだモジュールにはそのモジュールの名前を入れます。",
   values:"見本では mode='imported' のとき中を飛ばし、mode='__main__' のとき main() の処理を行います。演習では受け取る名前を引数で模擬し、二つのケースを一度に確認します。",
-  prior:["fundamentals-module-basics","モジュールを読み込む"],file:settingsParserFile,lines:"L501-L502",api:[],
+  prior:["fundamentals-main-guard","直接実行に限って main を呼ぶ条件を確かめる"],file:settingsParserFile,lines:"L501-L502",api:[],
   task:"直接実行のときだけ '実行' を返すように入口の条件を埋めてください。",hint:"name == '__main__' の場合を if にします。",
   before:"def main():\n    return '実行'\ndef run(name):\n    pass\n",
   fragment:"    if name == '__main__':\n        return main()",

@@ -45,8 +45,10 @@ const foundationOrder = ["execution", "comment", "names", "name-rules", "reserve
   "enumerate-loop", "enumerate-start", "zip-loop", "iterator-start", "iterator-next", "generator-yield", "dunder-iter", "generator-expression", "running-max", "sort-numbers",
   "set-make", "set-ops", "set-union", "set-difference", "set-membership", "set-comprehension",
   "mutable-immutable", "mutable-update", "shallow-copy", "argument-mutation", "assert-result", "sorting", "lambda-key", "module-basics", "expression-rules", "private-convention",
-  "exceptions", "raise-error", "finally-block", "from-import", "dataclass-basic", "dataclass-frozen", "text-template", "fstring-decimals", "fstring-align", "fstring-width", "fstring-group", "fstring-debug", "imports", "api-map", "deep-copy",
-  "write-text-file", "read-text-file", "files", "list-sort-method", "sort-reverse-key", "sort-key",
+  "exceptions", "raise-error", "finally-block", "except-as", "except-several", "except-tuple", "try-else", "exception-propagation",
+  "reraise", "raise-from", "custom-exception", "broad-except-pitfall", "with-protocol", "with-exit", "from-import", "import-as", "from-import-as", "dataclass-basic", "dataclass-frozen", "text-template", "fstring-decimals", "fstring-align", "fstring-width", "fstring-group", "fstring-debug", "imports", "api-map", "deep-copy",
+  "write-text-file", "read-text-file", "files", "open-read-mode", "open-modes", "open-append-mode",
+  "read-lines", "write-newline", "file-encoding", "own-module", "module-name", "main-guard", "list-sort-method", "sort-reverse-key", "sort-key",
   "truthy-pitfall", "choose-value", "comprehension-ifelse", "contexts", "exit-stack", "ascii-text"];
 const stageOrders = {3: languageAndFiles, 6: arrayCourseOrder, 8: plotsAndOutput, 9: scientificPractice};
 

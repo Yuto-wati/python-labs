@@ -10,6 +10,8 @@ const pythonErrorLessons = {
   AttributeError: "attribute-error",
   TypeError: "error-type",
   ValueError: "error-value",
+  FileNotFoundError: "open-read-mode",
+  UnicodeDecodeError: "file-encoding",
   ZeroDivisionError: "zero-division",
   IndexError: "error-index-key",
   KeyError: "error-key",
