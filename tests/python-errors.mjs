@@ -29,6 +29,11 @@ if (!modulePath) {
     postMessage: data => events.push(data)
   }));
   const cases = [
+    {code: "raw = '7'\ntry:\n    depth = int(row)\n    print(depth)\nexcept ValueError:\n    print('記録なし')",
+      type: "NameError", line: 3, reason: /row/,
+      rawMessage: "NameError: name 'row' is not defined. Did you mean: 'raw'?"},
+    {code: "import math as m\nmath.sqrt(25)", type: "NameError", line: 2, reason: /math/,
+      rawMessage: "NameError: name 'math' is not defined. Did you forget to import 'math'"},
     {code: "print('準備済み')\nprint(dept)", type: "NameError", line: 2, reason: /dept/, log: "準備済み"},
     {code: "print('3' + 2)", type: "TypeError", line: 1, reason: /左に文字列.*右に整数/, example: /int\('3'\) \+ 2/},
     {code: "depth = 10\nprint(depth())", type: "TypeError", line: 2, reason: /丸括弧.*整数/},
@@ -73,6 +78,9 @@ if (!modulePath) {
     if (scenario.message) {
       assert.equal(failure.python.message, scenario.message, scenario.code);
       assert.ok(failure.text.includes(scenario.type + ": " + scenario.message), scenario.code);
+    }
+    if (scenario.rawMessage) {
+      assert.equal(failure.text.trimEnd().split("\n").at(-1), scenario.rawMessage, scenario.code);
     }
     if (scenario.log) assert.ok(events.some(event => event.type === "stdout" && event.text === scenario.log));
     const guide = explain(failure, scenario.code);
