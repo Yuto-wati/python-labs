@@ -103,7 +103,7 @@ const advancedSyntaxLessons = [
     id:"bytes-encode", prior:["bytes-literal","バイト列と文字列の違いを読む"],
     title:"文字列.encode() で文字をバイト列に変える", goal:"文字の個数と、保存に使うバイトの個数を調べる",
     rule:"文字列.encode('utf-8') は、各文字をUTF-8の決まりに従ってバイトの並びへ変え、その bytes 型の値を返します。",
-    compare:"len(文字列) は文字列を作る文字コード上の単位の個数です。ここで扱う『河』や『口』は各1です。len(バイト列) は、変換した結果のバイトの個数です。",
+    compare:"len(文字列) はPythonが文字列に入っている文字を数えます。ここで扱う『河』や『口』は各1です。len(バイト列) は、変換した結果のバイトの個数です。",
     trace:"'川' の長さは1です。UTF-8 ではこの漢字に3バイト使うので、'川'.encode('utf-8') の結果の長さは3です。",
     question:"同じUTF-8で 'A川' を変換した場合、文字列とバイト列はそれぞれ何個ですか？",
     prediction:"文字列は2文字で、バイト列は4個です。Aには1バイト、川には3バイト使います。",
@@ -300,7 +300,7 @@ const advancedSyntaxLessons = [
     demo:"from typing import TypeAlias\n\nDepths: TypeAlias = list[float]\n\ndef total(values: Depths) -> float:\n    return sum(values)\n\ndepths = [2.5, 7.5]\nprint(total(depths))", demoOutput:"10.0",
     input:"from typing import TypeAlias\n\ndef duration(times) -> int:\n    start = times[0]\n    end = times[-1]\n    return end - start\n\nprint(duration([5, 12, 20]))",
     solution:"from typing import TypeAlias\n\nMinutes: TypeAlias = list[int]\n\ndef duration(times: Minutes) -> int:\n    start = times[0]\n    end = times[-1]\n    return end - start\n\nprint(duration([5, 12, 20]))", output:"15",
-    checks:"assert __annotations__.get('Minutes') is TypeAlias and Minutes == list[int] and duration.__annotations__.get('times') == Minutes, 'Minutes を list[int] の別名にし、times の型ヒントで使ってください。'"
+    checks:"assert globals().get('__annotations__', {}).get('Minutes') is TypeAlias and Minutes == list[int] and duration.__annotations__.get('times') == Minutes, 'Minutes を list[int] の別名にし、times の型ヒントで使ってください。'"
   },
   {
     id:"type-hint-tuple", prior:["ellipsis-pass","点三つは Ellipsis という値を表す"],
