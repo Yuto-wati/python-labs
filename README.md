@@ -10,12 +10,19 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 
 ## 公開版とテスト
 
-公開版は Codex の配信（`.openai/hosting.json`、ChatGPT のサイト）で、`dist/` をそのまま配信します。GitHub でPRをマージしても公開版は自動では更新されないので、Codex が main の最新版で公開版を更新します。
+公開版は GitHub Pages で配信します。`.github/workflows/pages.yml`（「Test and deploy Python Lab」）が、次のように動きます。
 
-- Codex は、作業を始める前と、PRがマージされた後に、main の最新版で公開版を更新します。更新したら、反映した main のコミットを Issue にコメントします。
-- 公開版が古いと気づいたら、Codex に「main の最新版で公開版を更新して」と頼みます。
+| きっかけ | 動き |
+| --- | --- |
+| main 宛てのPR | 教材のテストだけを実行する（公開しない） |
+| main への push（PRのマージを含む）、Actions 画面の **Run workflow** | 教材のテストを実行し、すべて通ったときだけ `dist/` を GitHub Pages に公開する |
 
-教材のテストは GitHub Actions（`.github/workflows/test.yml`）で自動で動きます。main 宛てのPRと main への push のたびに、`tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、Pyodide での `tests/python-errors.mjs` と `tests/course-exercises.mjs ... all` を実行します。結果は PR の画面と、GitHub の **Actions** タブの「Test Python Lab」で確かめられます。手動で動かすときは **Run workflow** を使います。
+テストは `tests/kinaco-lessons.mjs`、`tests/dictionary-lessons.mjs`、`tests/python-editor.mjs`、Pyodide での `tests/python-errors.mjs` と `tests/course-exercises.mjs ... all` です。テストが失敗した版は公開されず、前の公開版がそのまま残ります。
+
+- 更新の履歴と結果は、GitHub の **Actions** タブの「Test and deploy Python Lab」で確かめます。
+- 手動で公開し直すときは、同じ画面の **Run workflow** から `main` を選んで実行します。
+- 初めて使うときは、リポジトリの **Settings → Pages** で **Source** を **GitHub Actions** にします。
+- GitHub Pages のサイトとこのリポジトリは、誰でも開けます。
 
 ## 教材の確認
 

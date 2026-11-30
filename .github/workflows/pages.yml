@@ -1,6 +1,7 @@
 # Python Lab の教材のテストを、main 宛てのPR・main へのpush・手動実行で動かす。
-# 公開版（ChatGPT のサイト）の更新は Codex が行う（README の「公開版」を参照）。
-name: Test Python Lab
+# main への push（PRのマージを含む）と手動実行では、テストが通ったときだけ
+# dist/ を GitHub Pages に公開する（README の「公開版とテスト」を参照）。
+name: Test and deploy Python Lab
 
 on:
   pull_request:
@@ -13,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('test-pr-{0}', github.event.pull_request.number) || 'test-main' }}
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages-deploy' }}
   cancel-in-progress: false
 
 jobs:
@@ -52,3 +53,26 @@ jobs:
       - name: All exercises in Pyodide
         # asyncio を使う演習に WebAssembly stack switching が要る
         run: node --experimental-wasm-jspi tests/course-exercises.mjs "$RUNNER_TEMP/pyodide/node_modules/pyodide/pyodide.mjs" all
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
