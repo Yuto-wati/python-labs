@@ -39,3 +39,7 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 `dist/kinaco-api.json` は、添付リファレンスの付録から公式API名とリンクを抽出した索引です。更新時は `node tools/build-api-index.mjs <リファレンス.md>` で再生成します。
 
 日本語解説は `dist/kinaco-reference.html` にあります。資料の本文とコード例を更新するときは `node tools/build-kinaco-reference.mjs <リファレンス.md>` を実行します。
+
+## 作業メモ（Obsidian）
+
+`notes/` は作業を始めるときに読む短いメモです。Obsidian で `notes` フォルダーを保管庫として開くと、リンクでたどれます。入口は `notes/索引.md` です。
