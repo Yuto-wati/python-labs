@@ -41,8 +41,8 @@ const guidedPractice = new Map([
   ["contexts", "True", "True\nFalse\n沿岸"],
   ["project", "8 A.008 B.008", "7 S.007 V.007"]
 ].map(([id, exampleOutput, expected]) => ["fundamentals-" + id, {guided: true, exampleOutput, expected}]));
-for (const {id, exampleOutput, expected, checkOutput} of [...foundationSteps, ...analysisBridgeSteps]) {
-  guidedPractice.set(id, {guided: true, exampleOutput, expected, checkOutput});
+for (const {id, exampleOutput, expected, checkOutput, checks} of [...foundationSteps, ...analysisBridgeSteps]) {
+  guidedPractice.set(id, {guided: true, exampleOutput, expected, checkOutput, checks});
 }
 const callPractice = new Map(callPracticeChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));
 const tutorialEntries = new Map(tutorialChapters.flatMap(chapter => chapter.entries).map(entry => [entry.data, entry]));

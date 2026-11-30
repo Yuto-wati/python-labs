@@ -276,7 +276,7 @@ const mappingLessons = [
     solution:"times = [0, 59, 60, 125]\nminutes = {seconds // 60 for seconds in times}\nprint(sorted(minutes))", output:"[0, 1, 2]"
   },
   {
-    id:"generator-expression", prior:["filter-comprehension","条件に合う項目だけを選ぶ内包表記を読む"],
+    id:"generator-expression", prior:["generator-yield","ジェネレーターが必要な分だけ値を渡す"], links:[["index.html?lesson=fundamentals-filter-comprehension","条件に合う項目だけを選ぶ内包表記を読む"]],
     title:"ジェネレーター式・一つずつ値を渡して足す", goal:"リストを作らず条件に合う記録だけを数える",
     rule:"丸括弧の中に 式 for x in xs を置くと、必要になった分だけ値を順に渡すジェネレーターになります。",
     compare:"sum([式 for x in xs]) は先にリストを作ります。sum(式 for x in xs) は渡された値を一つずつ足します。",
