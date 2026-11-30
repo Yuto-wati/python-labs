@@ -141,7 +141,7 @@ else:
 
 function validApiLessonName(name) {
   return typeof name === "string" && name.length <= 180 &&
-    /^(?:builtins|pathlib|sys|json|csv|contextlib|numpy|matplotlib|imageio|kinaco|PIL|os|tomllib|importlib|re|math|warnings|dataclasses|uuid|numbers|collections|datetime|f90nml|enum|hashlib|contourpy|IPython|plume|argparse|bisect|types|tempfile)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
+    /^(?:builtins|pathlib|sys|json|csv|contextlib|copy|numpy|matplotlib|imageio|kinaco|PIL|os|tomllib|importlib|re|math|warnings|dataclasses|uuid|numbers|collections|datetime|f90nml|enum|hashlib|contourpy|IPython|plume|argparse|bisect|types|tempfile)(?:\.[\p{ID_Start}_][\p{ID_Continue}]*)*$/u.test(name);
 }
 
 function findApiCallExercise(name) {
