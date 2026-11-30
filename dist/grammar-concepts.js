@@ -154,7 +154,17 @@ const grammarConceptsByLesson = {
   "indent-rule": "blocks",
   "error-indent": "blocks",
   "name-rules": "values",
-  "print-several": "calls"
+  "print-several": "calls",
+  "checkpoint-basics": "values",
+  "checkpoint-numbers": "expressions",
+  "checkpoint-conditions": "blocks",
+  "checkpoint-loops": "blocks",
+  "checkpoint-strings": "expressions",
+  "checkpoint-collections": "collections",
+  "checkpoint-mapping": "collections",
+  "checkpoint-functions": "calls",
+  "checkpoint-classes": "objects",
+  "checkpoint-errors-files": "blocks"
 };
 
 const grammarRoadmap = [
@@ -384,9 +394,19 @@ function appendGrammarConcept(panel, key, reference = false) {
         ["TypeAlias で何度も書く型の説明に名前を付ける", "type-hint-typealias"],
         ["tuple[int, ...] は、個数を指定しない整数の組", "type-hint-tuple"]]
     }[key];
-    if (practice) {
+    const reviews = {
+      values: [["書き方とエラーの到達確認", "checkpoint-basics"]],
+      expressions: [["数と演算の到達確認", "checkpoint-numbers"], ["文字列の到達確認", "checkpoint-strings"]],
+      blocks: [["真偽と条件の到達確認", "checkpoint-conditions"], ["繰り返しの到達確認", "checkpoint-loops"],
+        ["例外・ファイル・import の到達確認", "checkpoint-errors-files"]],
+      collections: [["タプルとリストの到達確認", "checkpoint-collections"], ["辞書・集合・コピーの到達確認", "checkpoint-mapping"]],
+      calls: [["関数の到達確認", "checkpoint-functions"]],
+      objects: [["クラスの到達確認", "checkpoint-classes"]],
+      modules: [["例外・ファイル・import の到達確認", "checkpoint-errors-files"]]
+    }[key] ?? [];
+    if (practice || reviews.length) {
       const links = dictionaryElement("p", undefined, "grammar-back");
-      links.append(...practice.map(([label, id]) => grammarLessonLink(label, id)));
+      links.append(...[...(practice ?? []), ...reviews].map(([label, id]) => grammarLessonLink(label, id)));
       panel.append(links);
     }
   }

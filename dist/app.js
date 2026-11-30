@@ -7,7 +7,7 @@ const fundamentalsIds = [
 ];
 const foundationSteps = [...foundationWritingSteps, ...foundationArithmeticSteps, ...foundationComparisonSteps, ...foundationTupleSteps, ...foundationLoopSteps, ...foundationTextSteps, ...foundationMappingSteps, ...foundationValueSteps, ...foundationControlSteps, ...foundationCollectionSteps,
   ...foundationFunctionSteps, ...foundationObjectSteps, ...foundationSelectionSteps, ...foundationCapstoneSteps,
-  ...foundationAdvancedSteps];
+  ...foundationAdvancedSteps, ...foundationCheckpointSteps];
 const foundationEntries = [...objectFoundations, ...foundationSteps];
 const foundationData = [...fundamentals, ...foundationEntries.map(lesson => lesson.data)];
 const newIds = new Map([
@@ -35,7 +35,7 @@ const guidedPractice = new Map([
   ["sorting", "['long.S.001', 'QA.2', 'S.10']", "['S.1', 'S.2', 'S.10']"],
   ["module-basics", "6.0\n3.141592653589793", "7.0\n3.141592653589793"],
   ["expression-rules", "30\nTrue False\n32\n河口 Reading\nint\n__main__", "True\n21\n18\nint\nReading"],
-  ["exceptions", "ValueError invalid literal for int() with base 10: '河口'", "欠測\n[17, 0]"],
+  ["exceptions", "読み取り失敗", "欠測\n[17, 0]"],
   ["imports", "delta_z\n2", "2\n10"],
   ["api-map", "元の名前 summary.txt\n新しい名前 summary.csv\n元の名前の文字数 11", "data.txt\ndata.csv\n8"],
   ["files", "True 集計開始", "有効点数: 2"],
@@ -137,6 +137,7 @@ try { state = JSON.parse(localStorage.getItem(key)) || {}; } catch { state = {};
 state.done ??= [];
 state.drafts ??= {};
 state.kinaco ??= {};
+state.checkpoints ??= {};
 const params = new URLSearchParams(location.search);
 const requestedLesson = params.get("lesson");
 const api = params.get("api");
@@ -151,7 +152,7 @@ if (validApiLessonName(activeApi)) {
 const requestedId = requestedLesson === "api-lesson" && validApiLessonName(activeApi) ? "api:" + activeApi : requestedLesson;
 const requestedIndex = lessons.findIndex(lesson => String(lesson.id) === requestedId);
 let selected = requestedIndex >= 0 ? requestedIndex : Math.max(0, lessons.findIndex(lesson => lesson.id === state.selected));
-const kinacoLessons = lessons.filter(lesson => lesson.training?.checks && !lesson.apiLesson);
+const kinacoLessons = lessons.filter(lesson => lesson.training?.checks && !lesson.apiLesson && !foundationCheckpoints[lesson.id]);
 if (requestedIndex >= 0 && requestedLesson !== "api-lesson") history.replaceState(null, "", location.pathname);
 let worker;
 let active = null;
@@ -267,6 +268,21 @@ function renderLessonMatches(completed, results = catalogMatches()) {
       $("nav").querySelectorAll(".lesson-search-result")[firstNew]?.focus();
     };
     buttons.push(more);
+  }
+  const checklistOpen = $("nav").querySelector(".foundation-checklist")?.open;
+  const library = $("lesson-library").value;
+  if (catalogMode === "study" && (!library || library === "Python基礎") && !$("lesson-kind").value && !lessonQuery.value.trim()) {
+    const checklist = dictionaryElement("details", undefined, "foundation-checklist");
+    checklist.append(dictionaryElement("summary", "基礎編の文法チェックリスト"));
+    const populate = () => renderFoundationChecklist(checklist, completed, id => lessons[lessonPositions.get("fundamentals-" + id)].data[0]);
+    checklist.addEventListener("toggle", () => {
+      if (checklist.open && checklist.children.length === 1) populate();
+    });
+    if (checklistOpen) {
+      populate();
+      checklist.open = true;
+    }
+    buttons.push(checklist);
   }
   $("nav").replaceChildren(status, ...(unfinished ? [nextUnfinished] : []), ...buttons);
 }
@@ -464,10 +480,11 @@ function renderEditorMode() {
   const lesson = lessons[selected];
   const {mode, passed} = practiceState(lesson);
   const labels = {example: "見本", starter: "練習用コード", blank: "白紙", solution: "解答例"};
-  $("training-mode").textContent = labels[mode];
-  $("training-status").hidden = !lesson.training?.checks;
-  $("training-status").textContent = passed === "blank" ? "白紙モードで判定通過"
-    : passed === "starter" ? "補助つきで判定通過" : "未判定";
+  const checkpoint = Boolean(foundationCheckpoints[lesson.id]);
+  $("training-mode").textContent = checkpoint && mode === "starter" ? "白紙の課題" : labels[mode];
+  $("training-status").hidden = !checkpoint && !lesson.training?.checks;
+  $("training-status").textContent = checkpoint ? (state.checkpoints[lesson.id]?.writing ? "白紙の課題は判定通過" : "白紙の課題は未判定")
+    : passed === "blank" ? "白紙モードで判定通過" : passed === "starter" ? "補助つきで判定通過" : "未判定";
   $("check").disabled = Boolean(active);
   for (const button of document.querySelectorAll("[data-training-mode]")) {
     button.setAttribute("aria-pressed", String(button.dataset.trainingMode === mode));
@@ -505,7 +522,7 @@ function renderNav() {
   renderLessonMatches(completed, results);
   renderCourseNavigation(navigationCourse(results));
   const current = lessons[selected];
-  const training = Boolean(current.training?.checks && !current.apiLesson);
+  const training = Boolean(current.training?.checks && !current.apiLesson && !foundationCheckpoints[current.id]);
   const projects = kinacoLessons.filter(lesson => lesson.training.project && state.kinaco[lesson.id]?.passed === "blank").length;
   const filtered = filtersActive();
   const filteredDone = filtered ? results.filter(({entry}) => completed.has(entry.id)).length : 0;
@@ -517,7 +534,7 @@ function renderNav() {
   $("progress").max = filtered ? Math.max(1, results.length) : kinacoLessons.length;
   $("progress").value = filtered ? filteredDone : passed.length;
   $("progress").setAttribute("aria-label", filtered ? filterLabel + "の学習進捗" : "KINACO演習の判定進捗");
-  $("complete").hidden = Boolean(current.training?.checks);
+  $("complete").hidden = Boolean(current.training?.checks || foundationCheckpoints[current.id]);
   $("complete").textContent = state.done.includes(lessons[selected].id) ? "✓ 完了済み" : "✓ 完了にする";
   $("complete").setAttribute("aria-pressed", String(state.done.includes(lessons[selected].id)));
 }
@@ -663,14 +680,25 @@ function renderLessonNotes(lesson) {
   renderDictionary($("inline-api"), lesson, searchIndex);
 }
 
+function recordFoundationCheckpoint(id, part) {
+  const passed = state.checkpoints[id] ??= {};
+  passed[part] = true;
+  if (passed.predictions && passed.writing && !state.done.includes(id)) state.done.push(id);
+  save();
+  if (lessons[selected].id === id) renderEditorMode();
+  renderNav();
+  return passed.predictions && passed.writing;
+}
+
 function renderGuidedPractice(lesson) {
   const guided = Boolean(lesson.training?.guided);
-  $("guided-example").hidden = !guided;
+  const checkpoint = foundationCheckpoints[lesson.id];
+  $("guided-example").hidden = !guided || Boolean(checkpoint);
   $("guided-example-code").textContent = guided ? lesson.data[8] : "";
   $("guided-example-output").textContent = guided ? lesson.training.exampleOutput : "";
   $("guided-result-expected").textContent = guided ? lesson.expected : "";
   $("training-example").hidden = guided;
-  $("training-starter").textContent = guided ? "練習用コードを開く" : "補助つき";
+  $("training-starter").textContent = checkpoint ? "白紙の課題を開く" : guided ? "練習用コードを開く" : "補助つき";
   $("training-blank").hidden = guided;
   $("check").hidden = !(lesson.training?.checks || lesson.training?.checkOutput);
   const button = $("toggle-lesson-reference");
@@ -729,6 +757,8 @@ function select(index, scroll = true) {
   $("api-example").hidden = !data[8];
   renderApiLessonPractice($("api-worked"), lesson);
   renderApiKnowledgeCheck($("api-knowledge-check"), lesson);
+  renderFoundationCheckpoint($("foundation-checkpoint"), foundationCheckpoints[lesson.id],
+    () => recordFoundationCheckpoint(lesson.id, "predictions"));
   renderLessonNotes(lesson);
   $("training-actions").hidden = !lesson.training;
   $("training-toolbar").hidden = !hasWritingExercise(lesson);
@@ -827,14 +857,20 @@ function startWorker() {
         const lesson = lessons[active.lesson];
         const actual = active.stdout.join("\n").replace(/\r\n?/g, "\n").trimEnd();
         const passed = !active.stdoutOverflow && actual === lesson.expected;
-        if (passed && active.mode === "starter" && !state.done.includes(lesson.id)) {
-          state.done.push(lesson.id);
-          save();
-          renderNav();
+        const checkpoint = foundationCheckpoints[lesson.id];
+        let waitingForPredictions = false;
+        if (passed && active.mode === "starter") {
+          if (checkpoint) waitingForPredictions = !recordFoundationCheckpoint(lesson.id, "writing");
+          else if (!state.done.includes(lesson.id)) {
+            state.done.push(lesson.id);
+            save();
+            renderNav();
+          }
         }
         if (displayed) {
           const assessment = $("assessment-result");
-          assessment.textContent = passed ? "判定通過。出力が完成条件と一致しました。"
+          assessment.textContent = passed ? "判定通過。出力が完成条件と一致しました。" +
+            (waitingForPredictions ? "「解説」タブで結果予想も判定すると、到達確認が完了します。" : "")
             : "出力が完成条件と異なります。結果の値、区切り、改行を確かめてください。";
           assessment.hidden = false;
         }

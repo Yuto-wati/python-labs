@@ -127,7 +127,7 @@ env.panel = new Element("section");
 run("renderDictionary(panel, lesson, index)");
 assert.match(env.panel.textContent, /print\(3\)[\s\S]*print\(7\)[\s\S]*出力が合ったので次へ/);
 assert.doesNotMatch(env.panel.textContent, /callable\(\)|upper\(\)|None|補助つき|判定する|終了/);
-assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 326);
+assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 336);
 assert.ok(run('validApiLessonName("copy.copy") && validApiLessonName("copy.deepcopy")'));
 
 env.prerequisites = JSON.parse(read("lesson-prerequisites.json"));
@@ -284,14 +284,13 @@ function recordedValues(lesson, source, checks) {
 }
 for (const lesson of [...baseLessons, ...apiLessons]) {
   const example = lesson.data[8];
-  if (!example) continue;
-  assert.ok(recordedValues(lesson, example), lesson.id + " example");
+  if (example) assert.ok(recordedValues(lesson, example), lesson.id + " example");
   const answer = lesson.data[10];
   if (answer && answer !== example) assert.ok(recordedValues(lesson, answer, lesson.training?.checks), lesson.id + " answer");
 }
 const guidedLessons = baseLessons.filter(lesson => lesson.training?.guided);
 const guidedFoundations = new Set(guidedLessons.map(lesson => lesson.id).filter(id => id.startsWith("fundamentals-")));
-assert.equal(guidedFoundations.size, 325);
+assert.equal(guidedFoundations.size, 335);
 for (const [id, [prerequisite]] of Object.entries(run("({...writingPrerequisites, ...arithmeticPrerequisites, ...comparisonPrerequisites, ...tuplePrerequisites, ...loopPrerequisites, ...textPrerequisites, ...mappingPrerequisites, ...functionPrerequisites, ...classPrerequisites, ...flowPrerequisites, ...advancedSyntaxPrerequisites})"))) {
   const position = courseIds.indexOf("fundamentals-" + id);
   const previous = courseIds.indexOf("fundamentals-" + prerequisite);
@@ -300,6 +299,7 @@ for (const [id, [prerequisite]] of Object.entries(run("({...writingPrerequisites
 assert.ok(courseIds.slice(0, guidedFoundations.size).every(id => guidedFoundations.has(id)));
 for (const lesson of guidedLessons) {
   for (const [slot, expected] of [[8, lesson.training.exampleOutput], [10, lesson.expected]]) {
+    if (!lesson.data[slot]) continue;
     const checks = slot === 10 ? lesson.training.checks : undefined;
     const events = Object.values(recordedValues(lesson, lesson.data[slot], checks)).flat();
     const printed = events.filter(([action]) => action === "出力欄に表示される文字").map(([, text]) => text);
@@ -403,7 +403,10 @@ assert.match(nameCard.textContent, /丸括弧に '18\.5' が渡ります[\s\S]*�
 assert.match(nameCard.textContent, /丸括弧に 18\.5 が渡ります[\s\S]*型 float[\s\S]*文字列 'float'[\s\S]*str float/);
 
 const exceptionLesson = baseLessons.find(lesson => lesson.id === "fundamentals-exceptions");
-const [, exceptionCard] = prerequisiteCard(await lessonPrerequisites(exceptionLesson), "__name__");
+assert.equal(prerequisiteCard(await lessonPrerequisites(exceptionLesson), "__name__"), undefined);
+assert.doesNotMatch(exceptionLesson.data[8], /except ValueError as/);
+const exceptionWithName = baseLessons.find(lesson => lesson.id === "kinaco-fr-step-grammar-shape-guard");
+const [, exceptionCard] = prerequisiteCard(await lessonPrerequisites(exceptionWithName), "__name__");
 assert.match(exceptionCard.textContent, /ValueError が起きたときのエラー情報[\s\S]*型 ValueError[\s\S]*文字列 'ValueError'/);
 
 const csvLesson = baseLessons.find(lesson => lesson.id === "tutorial-csv-controls");

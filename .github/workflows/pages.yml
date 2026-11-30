@@ -57,6 +57,9 @@ jobs:
       - name: Dictionary lessons
         run: node tests/dictionary-lessons.mjs
 
+      - name: Foundation prerequisite order
+        run: python tests/foundation-order.py
+
       - name: Python editor
         run: node tests/python-editor.mjs
 

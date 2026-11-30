@@ -1,8 +1,8 @@
 const foundationReview = [0, 1, 2, "kinaco-trace", "kinaco-debug"];
 const languageAndFiles = ["reference-0", "reference-1", "reference-2", 19, "reference-3", "reference-4", "reference-5"];
-const arrayCourseOrder = [4, "reference-6", "analysis-axis-reduction"];
+const arrayCourseOrder = ["fundamentals-indexing", 4, "reference-6", "analysis-axis-reduction"];
 const plotsAndOutput = ["reference-7", 12, "reference-8", "reference-9", 16, "reference-10"];
-const scientificPractice = [6, 7, 8, 9, 10, "fundamentals-indexing", 20, 11, "analysis-adjacent-difference", "analysis-column-broadcast", 13, 14, 15, 17, 18];
+const scientificPractice = [6, 7, 8, 9, 10, 20, 11, "analysis-adjacent-difference", "analysis-column-broadcast", 13, 14, 15, 17, 18];
 const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "kinaco-grid", "kinaco-mask",
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream", "kinaco-project-rehearsal"];
@@ -16,7 +16,7 @@ const foundationOrder = ["execution", "comment", "names", "name-rules", "reserve
   "int-float-mix", "int-truncate", "round-value", "sci-notation", "abs-min-max", "min-values", "max-values",
   "number-to-text", "join-text-plus", "error-type",
   "strings", "quote-kinds", "triple-quote", "str-concat-repeat", "list-item", "continue-line", "sequences", "error-index-key", "compare-values", "conditions",
-  "indent-rule", "error-indent", "error-syntax", "else-branch", "equal-values", "float-error", "float-tolerance", "zero-division",
+  "indent-rule", "error-indent", "error-syntax", "checkpoint-basics", "else-branch", "equal-values", "float-error", "float-tolerance", "zero-division", "checkpoint-numbers",
   "compare-less", "compare-at-most", "compare-greater", "not-equal", "compare-operators", "compare-strings",
   "bool-and", "compare-chain", "bool-or", "bool-not", "short-circuit", "bool-precedence",
   "elif", "elif-order", "nested-if", "truthiness", "or-default", "iteration", "loop-total",
@@ -27,7 +27,7 @@ const foundationOrder = ["execution", "comment", "names", "name-rules", "reserve
   "list-extremes", "nested-list", "list-repeat", "references", "nested-list-pitfall", "mapping", "error-key", "dict-store", "dict-membership", "truthy-collections", "in-sequence", "in-text",
   "list-remove", "list-count", "list-index-count", "del-item", "del-slice", "any-all", "all-values",
   "dict-key-loop", "test-none", "is-or-equal", "dict-key-error", "dict-get", "dict-pop-del", "dict-delete",
-  "dict-pop-default", "dict-update", "dict-union", "dict-nested", "match-case", "match-default", "functions", "return-value", "return-none", "early-return", "positional-arguments",
+  "dict-pop-default", "dict-update", "dict-union", "dict-nested", "match-case", "match-default", "checkpoint-conditions", "functions", "return-value", "return-none", "early-return", "positional-arguments",
   "local-names", "keyword-arguments", "function-call", "mutable-default", "scope-read", "scope-assign",
   "global-statement", "function-value", "nested-function", "nonlocal-statement", "lambda", "docstring",
   "type-hints", "type-hint-list", "type-hint-union", "decorator-read", "class-instances", "read-attribute", "self-target",
@@ -42,14 +42,14 @@ const foundationOrder = ["execution", "comment", "names", "name-rules", "reserve
   "return-several", "args-star", "kwargs-star", "call-unpack", "call-unpack-keywords", "keyword-only", "positional-only", "recursion",
   "classmethod-basic", "staticmethod-basic",
   "dict-key-types", "dict-items", "dict-values", "dict-group", "comprehension-nested",
-  "enumerate-loop", "enumerate-start", "zip-loop", "iterator-start", "iterator-next", "generator-yield", "dunder-iter", "generator-expression", "running-max", "sort-numbers",
+  "enumerate-loop", "enumerate-start", "zip-loop", "checkpoint-loops", "iterator-start", "iterator-next", "generator-yield", "dunder-iter", "generator-expression", "running-max", "sort-numbers",
   "set-make", "set-ops", "set-union", "set-difference", "set-membership", "set-comprehension",
-  "mutable-immutable", "mutable-update", "shallow-copy", "argument-mutation", "assert-result", "sorting", "lambda-key", "module-basics", "expression-rules", "private-convention",
-  "exceptions", "raise-error", "finally-block", "except-as", "except-several", "except-tuple", "try-else", "exception-propagation",
-  "reraise", "raise-from", "custom-exception", "broad-except-pitfall", "with-protocol", "with-exit", "from-import", "import-as", "from-import-as", "dataclass-basic", "dataclass-frozen", "text-template", "fstring-decimals", "fstring-align", "fstring-width", "fstring-group", "fstring-debug", "imports", "api-map", "deep-copy",
+  "mutable-immutable", "mutable-update", "shallow-copy", "argument-mutation", "checkpoint-functions", "assert-result", "sorting", "lambda-key", "module-basics", "expression-rules", "private-convention",
+  "exceptions", "except-as", "raise-error", "finally-block", "except-several", "except-tuple", "try-else", "exception-propagation",
+  "reraise", "raise-from", "custom-exception", "broad-except-pitfall", "with-protocol", "with-exit", "from-import", "import-as", "from-import-as", "dataclass-basic", "dataclass-frozen", "checkpoint-classes", "text-template", "fstring-decimals", "fstring-align", "fstring-width", "fstring-group", "fstring-debug", "checkpoint-strings", "imports", "api-map", "deep-copy",
   "write-text-file", "read-text-file", "files", "open-read-mode", "open-modes", "open-append-mode",
-  "read-lines", "write-newline", "file-encoding", "own-module", "module-name", "main-guard", "list-sort-method", "sort-reverse-key", "sort-key",
-  "truthy-pitfall", "choose-value", "comprehension-ifelse", "contexts", "exit-stack", "ascii-text",
+  "read-lines", "write-newline", "file-encoding", "own-module", "module-name", "main-guard", "list-sort-method", "sort-reverse-key", "sort-key", "checkpoint-collections",
+  "truthy-pitfall", "choose-value", "comprehension-ifelse", "checkpoint-mapping", "contexts", "exit-stack", "checkpoint-errors-files", "ascii-text",
   "next-default", "walrus", "assert-message", "ellipsis-pass", "with-several", "yield-from",
   "bytes-literal", "bytes-encode", "encode-decode", "percent-format", "format-method-read", "if-name-after", "notebook-constants",
   "coroutine-create", "async-run", "async-await-read", "async-yield", "async-for",
@@ -58,7 +58,7 @@ const stageOrders = {3: languageAndFiles, 6: arrayCourseOrder, 8: plotsAndOutput
 
 function baseLessonStage(lesson) {
   const {id, group} = lesson;
-  if (id === "fundamentals-indexing") return 9;
+  if (id === "fundamentals-indexing") return 6;
   if (id === "fundamentals-project") return 1;
   if (typeof id === "string" && id.startsWith("fundamentals-")) return 0;
   if (foundationReview.includes(id)) return 2;
