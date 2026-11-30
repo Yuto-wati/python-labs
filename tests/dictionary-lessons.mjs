@@ -127,7 +127,7 @@ env.panel = new Element("section");
 run("renderDictionary(panel, lesson, index)");
 assert.match(env.panel.textContent, /print\(3\)[\s\S]*print\(7\)[\s\S]*出力が合ったので次へ/);
 assert.doesNotMatch(env.panel.textContent, /callable\(\)|upper\(\)|None|補助つき|判定する|終了/);
-assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 158);
+assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 177);
 
 env.prerequisites = JSON.parse(read("lesson-prerequisites.json"));
 env.course = run("buildLessonCourse(lessons, index.entries)");
@@ -156,7 +156,9 @@ for (const [before, after] of [
   ["class-instances", "read-attribute"], ["read-attribute", "self-target"], ["self-target", "classes"],
   ["digit-text", "comprehensions"], ["integer-text", "comprehensions"], ["dict-store", "comprehensions"],
   ["list-comprehension", "filter-comprehension"], ["filter-comprehension", "comprehensions"],
-  ["split-label", "last-item"], ["last-item", "sorting"]
+  ["split-label", "last-item"], ["last-item", "sorting"],
+  ["unpack-assign", "enumerate-loop"], ["unpack-assign", "zip-loop"],
+  ["list-remove", "loop-mutation-pitfall"], ["bool-and", "while-update"]
 ]) {
   const first = courseIds.indexOf("fundamentals-" + before);
   assert.ok(first >= 0 && first < courseIds.indexOf("fundamentals-" + after), before + " → " + after);
@@ -284,8 +286,8 @@ for (const lesson of [...baseLessons, ...apiLessons]) {
 }
 const guidedLessons = baseLessons.filter(lesson => lesson.training?.guided);
 const guidedFoundations = new Set(guidedLessons.map(lesson => lesson.id).filter(id => id.startsWith("fundamentals-")));
-assert.equal(guidedFoundations.size, 157);
-for (const [id, [prerequisite]] of Object.entries(run("({...writingPrerequisites, ...arithmeticPrerequisites, ...comparisonPrerequisites, ...tuplePrerequisites})"))) {
+assert.equal(guidedFoundations.size, 176);
+for (const [id, [prerequisite]] of Object.entries(run("({...writingPrerequisites, ...arithmeticPrerequisites, ...comparisonPrerequisites, ...tuplePrerequisites, ...loopPrerequisites})"))) {
   const position = courseIds.indexOf("fundamentals-" + id);
   const previous = courseIds.indexOf("fundamentals-" + prerequisite);
   assert.ok(previous >= 0 && previous < position, id + " follows " + prerequisite);

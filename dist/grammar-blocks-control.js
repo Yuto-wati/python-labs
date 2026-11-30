@@ -14,6 +14,9 @@ const grammarBlocksControl = [
   },
   {
     id: "loops",
+    exercises: [["range-stop", "番号を受け取って繰り返す"], ["while-loop", "条件が成り立つ間だけ繰り返す"],
+      ["break-loop", "途中で抜ける"], ["continue-loop", "今の回を飛ばす"], ["loop-else", "最後まで探した場合を扱う"],
+      ["while-else", "条件が偽になったときの処理を分ける"], ["nested-loop", "二重の繰り返しを書く"]],
     title: "for・while と else で繰り返す",
     note: "for は値を一つずつ取り出し、while は毎回先に条件を確かめます。どちらでも else を使うと、繰り返しが予定どおりに終わったときの仕事を追加できます。else の見出しは for や while と同じ深さです。",
     rows: [
