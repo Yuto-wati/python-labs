@@ -1,7 +1,8 @@
-# Python Lab（dist/）を GitHub Pages に公開する。
+# Python Lab（dist/）を Cloudflare Pages（プロジェクト python-lab）に公開する。
 # main への push（PR のマージを含む）と、Actions 画面からの手動実行で動く。
 # 教材のテストがすべて通ったときだけ公開する。
-name: Deploy Python Lab to GitHub Pages
+# 開ける人は Cloudflare Access で限定する（README の「公開版」を参照）。
+name: Deploy Python Lab to Cloudflare Pages
 
 on:
   push:
@@ -10,11 +11,9 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: cloudflare-pages
   cancel-in-progress: false
 
 jobs:
@@ -58,16 +57,14 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: cloudflare-pages
+      url: https://python-lab-dms.pages.dev
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
+      - name: Upload dist/ to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
         with:
-          path: dist
-
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 1af2c0c35a83833f311969279a2cc295
+          command: pages deploy dist --project-name=python-lab --branch=main --commit-hash=${{ github.sha }}
