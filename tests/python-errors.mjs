@@ -25,7 +25,7 @@ if (!modulePath) {
   const events = [];
   runInContext(read("python-worker.js"), createContext({
     self: worker, importScripts() {},
-    loadPyodide: ({env}) => loadPyodide({env}),
+    loadPyodide: ({env, indexURL}) => loadPyodide({env, packageBaseUrl: indexURL}),
     postMessage: data => events.push(data)
   }));
   const cases = [
