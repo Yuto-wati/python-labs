@@ -67,6 +67,8 @@ const grammarConceptsByLesson = {
   "str-index": "expressions",
   "fstring-decimals": "expressions",
   "tuple-make": "collections",
+  "set-make": "collections",
+  "shallow-copy": "collections",
   "tuple-or-list": "collections",
   "nested-list": "collections",
   precedence: "expressions",
@@ -206,7 +208,7 @@ function appendGrammarConcept(panel, key, reference = false) {
       expressions: [["括弧の中で改行する", "continue-line"], ["計算する順番を括弧で決める", "precedence"], ["引用符を使い分ける", "quote-kinds"], ["文字列の一部を取り出す", "str-slice"], ["f文字列で表示の桁をそろえる", "fstring-decimals"]],
       values: [["名前に使える文字を確かめる", "name-rules"], ["名前だけを消す", "del-name"]],
       blocks: [["字下げで範囲を決める", "indent-rule"], ["字下げのエラーを直す", "error-indent"], ["両方の条件を組み合わせる", "bool-and"]],
-      collections: [["リストとタプルを使い分ける", "tuple-or-list"], ["二次元のリストを読む", "nested-list"]],
+      collections: [["リストとタプルを使い分ける", "tuple-or-list"], ["二次元のリストを読む", "nested-list"], ["辞書のキーと値を同時に使う", "dict-items"], ["集合で重複を除く", "set-make"], ["外側だけをコピーする", "shallow-copy"]],
       calls: [["print で複数の値を表示する", "print-several"], ["print の区切りを指定する", "print-sep-end"], ["print の行末を指定する", "print-end"]]
     }[key];
     if (practice) {

@@ -6,7 +6,7 @@ const scientificPractice = [6, 7, 8, 9, 10, "fundamentals-indexing", 20, 11, "an
 const analysisPreparation = ["kinaco-stamps", "kinaco-shape", "kinaco-binary", "kinaco-grid", "kinaco-mask",
   "kinaco-gradient", "kinaco-mouth", "kinaco-paired", "kinaco-color", "kinaco-frame", "kinaco-persist",
   "kinaco-gif", "kinaco-stream", "kinaco-project-rehearsal"];
-const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "sys", "os", "re", "math", "warnings",
+const courseLibraries = ["builtins", "pathlib", "json", "csv", "contextlib", "copy", "sys", "os", "re", "math", "warnings",
   "tomllib", "importlib", "argparse", "tempfile", "bisect", "types", "dataclasses", "uuid", "numbers", "collections", "datetime", "numpy", "matplotlib", "imageio", "PIL", "f90nml", "kinaco", "plume"];
 const foundationOrder = ["execution", "comment", "names", "name-rules", "reserved-words", "name-style",
   "error-last-line", "error-name", "objects", "print-several", "print-sep-end", "print-end",
@@ -26,17 +26,21 @@ const foundationOrder = ["execution", "comment", "names", "name-rules", "reserve
   "str-strip", "str-lstrip", "str-rstrip", "range-index", "list-sum",
   "list-extremes", "nested-list", "list-repeat", "references", "nested-list-pitfall", "mapping", "error-key", "dict-store", "dict-membership", "truthy-collections", "in-sequence", "in-text",
   "list-remove", "list-count", "list-index-count", "del-item", "del-slice", "any-all", "all-values",
-  "dict-key-loop", "match-case", "match-default", "functions", "return-value", "positional-arguments",
+  "dict-key-loop", "test-none", "dict-key-error", "dict-get", "dict-pop-del", "dict-delete",
+  "dict-pop-default", "dict-update", "dict-union", "dict-nested", "match-case", "match-default", "functions", "return-value", "positional-arguments",
   "local-names", "keyword-arguments", "function-call", "class-instances", "read-attribute", "self-target",
   "classes", "attributes", "methods", "digit-text", "integer-text", "error-value", "str-convert", "list-comprehension", "filter-comprehension", "loop-build-list", "loop-mutation-pitfall",
   "comprehensions", "split-label", "str-split-more", "split-empty-field", "str-join",
   "last-item", "index-error", "slice-step", "slice-reverse",
   "str-index", "str-slice", "str-immutable", "str-replace", "str-starts-ends", "str-endswith", "str-find", "str-index-method", "str-lower",
   "tuple-make", "tuple-single", "tuple-immutable", "tuple-or-list", "unpack-assign", "swap-values", "star-unpack",
-  "enumerate-loop", "enumerate-start", "zip-loop", "running-max", "sort-numbers", "assert-result", "sorting", "module-basics", "expression-rules",
-  "exceptions", "raise-error", "finally-block", "from-import", "text-template", "fstring-decimals", "fstring-align", "fstring-width", "fstring-group", "fstring-debug", "imports", "api-map",
-  "write-text-file", "read-text-file", "files", "test-none", "list-sort-method", "sort-reverse-key", "sort-key",
-  "truthy-pitfall", "is-or-equal", "choose-value", "contexts", "exit-stack", "ascii-text"];
+  "dict-key-types", "dict-items", "dict-values", "dict-group", "comprehension-nested", "generator-expression",
+  "enumerate-loop", "enumerate-start", "zip-loop", "running-max", "sort-numbers",
+  "set-make", "set-ops", "set-union", "set-difference", "set-membership", "set-comprehension",
+  "mutable-immutable", "mutable-update", "shallow-copy", "assert-result", "sorting", "module-basics", "expression-rules",
+  "exceptions", "raise-error", "finally-block", "from-import", "text-template", "fstring-decimals", "fstring-align", "fstring-width", "fstring-group", "fstring-debug", "imports", "api-map", "deep-copy",
+  "write-text-file", "read-text-file", "files", "list-sort-method", "sort-reverse-key", "sort-key",
+  "truthy-pitfall", "is-or-equal", "choose-value", "comprehension-ifelse", "contexts", "exit-stack", "ascii-text"];
 const stageOrders = {3: languageAndFiles, 6: arrayCourseOrder, 8: plotsAndOutput, 9: scientificPractice};
 
 function baseLessonStage(lesson) {

@@ -57,6 +57,12 @@ function apiPreparationLessons(name, kind, byName) {
     "builtins.int": [["error-value", "整数に変換できる文字を見分ける"], ["int-truncate", "小数の部分を取り除く"]],
     "builtins.float": [["error-value", "小数の文字列を数に直す"], ["float-error", "float の近似を調べる"]],
     "builtins.tuple": [["tuple-make", "タプルを組として作る"], ["tuple-single", "一つの値のタプルを作る"]],
+    "builtins.dict.update": [["dict-update", "設定を上書きする"]],
+    "builtins.set": [["set-make", "異なる値だけを集める"]],
+    "builtins.set.intersection": [["set-ops", "両方にある値を選ぶ"]],
+    "builtins.set.union": [["set-union", "どちらかにある値を選ぶ"]],
+    "builtins.set.difference": [["set-difference", "左だけにある値を残す"]],
+    "copy.copy": [["shallow-copy", "外側だけをコピーする"]],
     "builtins.repr": [["str-repr", "見えにくい文字を調べる"]],
     "builtins.str.split": [["str-split-more", "空白で分ける"], ["split-empty-field", "カンマ間の空欄を残す"]],
     "builtins.str.replace": [["str-replace", "文字を置き換えた写しを作る"]],
@@ -86,6 +92,8 @@ function apiPreparationLessons(name, kind, byName) {
   const textGuide = name.startsWith("builtins.str.") &&
     textMethodGuides.find(({method}) => name === "builtins.str." + method);
   if (textGuide) links.push(["fundamentals-" + textGuide.lesson, "基礎文法の例と練習で使う"]);
+  const mappingGuide = mappingMethodGuides.find(guide => guide.name === name);
+  if (mappingGuide) links.push(["fundamentals-" + mappingGuide.lesson, "基礎文法の例と練習で使う"]);
   for (const [id, label] of writing[name] ?? []) links.push(["fundamentals-" + id, label]);
   if (root !== "builtins" && kind !== "module") links.push(["fundamentals-imports", "ライブラリを読み込み、使う名前を用意する"]);
   if (apiDomainFoundation[root]) links.push(apiDomainFoundation[root]);

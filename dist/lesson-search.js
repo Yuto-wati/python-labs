@@ -1,5 +1,5 @@
 const lessonApiKinds = {f: "function", m: "method", c: "class", o: "callable"};
-const lessonApiLabels = {builtins: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", PIL: "Pillow", kinaco: "KINACO",
+const lessonApiLabels = {builtins: "Python", copy: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", PIL: "Pillow", kinaco: "KINACO",
   dataclasses: "Python", uuid: "Python", numbers: "Python", collections: "Python", datetime: "Python", argparse: "Python", bisect: "Python", types: "Python", enum: "Python", hashlib: "Python"};
 
 function lessonApiLibrary(name) {
@@ -52,7 +52,7 @@ async function loadLessonIndex() {
     }),
     loadLessonNotes(),
     loadDictionaryJson("dictionary-docs/builtins.json?v=1"),
-    loadDictionaryJson("dictionary-ja-search.json?v=9")
+    loadDictionaryJson("dictionary-ja-search.json?v=10")
   ]);
   const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();
@@ -81,11 +81,17 @@ async function loadLessonIndex() {
     ["builtins.str.split", "method"],
     ...textMethodGuides.map(({method}) => ["builtins.str." + method, "method"]),
     ["builtins.str.format", "method"],
+    ...mappingMethodGuides.map(({name}) => [name, name.startsWith("copy.") ? "function" : "method"]),
+    ...setMethodGuides.map(([method]) => ["builtins.set." + method, "method"]),
+    ["copy.copy", "function"],
     ["matplotlib.cm.ScalarMappable", "class"],
     ["matplotlib.backends.backend_agg.FigureCanvasAgg.draw", "method"],
     ["matplotlib.backends.backend_agg.FigureCanvasAgg.buffer_rgba", "method"]
   ]) {
     if (!entries.has(name)) entries.set(name, apiSearchEntry(name, kind));
+  }
+  for (const name of ["copy.copy", "copy.deepcopy"]) {
+    sources.set(name, "https://docs.python.org/ja/3/library/copy.html#" + name);
   }
   for (const [name, {kind, source}] of Object.entries(frAnalysisPracticeEntries)) {
     if (source) sources.set(name, source);
