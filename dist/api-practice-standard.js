@@ -1073,3 +1073,30 @@ for (const [operation, side, first, second, check] of [
     "plt." + operation + "(" + second + ")\nprint(" + check + ")",
     "plt." + operation + "() で設定する行と、ax から設定を読み出して表示する行を分けます。");
 }
+
+addStandardApiPractice("builtins.list.pop", "リストから一個取り出し、その値と残りを別々に確かめます。",
+  "待ち列の位置1にある20を取り出し、取り出した値と待ち列を表示してください。",
+  "見本は 30 と [10, 20]、練習は 20 と [10, 30] がそれぞれ出ます。",
+  "queue = [10, 20, 30]", "picked = queue.pop()\nprint(picked)\nprint(queue)", null,
+  "picked = queue.pop(1)\nprint(picked)\nprint(queue)", "ドットの左は queue、括弧内には位置1を置きます。",
+  [["index", "省略時は最後。練習では添字1を位置で渡します。"]], "値を一つ返し、その値を元のリストから取り除きます。");
+
+addStandardApiPractice("builtins.list.remove", "値を指定し、最初に現れる要素を一つ消します。",
+  "待ち列から欠測の印 -999 を一つ消してください。最後の -999 は残ります。",
+  "練習の出力は [20, -999] です。",
+  "queue = [0, 10, 0]", "queue.remove(0)\nprint(queue)", "queue = [-999, 20, -999]",
+  "queue.remove(-999)\nprint(queue)", "括弧に消したい値を一つ入れます。",
+  [["value", "元のリストにある、消したい値です。"]], "None を返します。変更後のリストは元の名前で読みます。");
+
+addStandardValuePractice("builtins.list.count", "指定した値と等しい要素の個数を求めます。",
+  "読み込んだ三つの値に含まれる欠測の印 -999 を数えます。",
+  "見本では 2、練習では 1", "values.count(0)", "values.count(-999)",
+  {setup:"values = [0, 10, 0]", practiceSetup:"values = [20, -999, 30]",
+   hint:"values.count(-999) と書きます。", inputs:[["value", "数えたい値です。"]], result:"該当する個数を整数で返します。"});
+
+addStandardValuePractice("builtins.list.index", "指定した値が最初に現れる位置を見つけます。",
+  "位置0の10を飛ばし、次に10が現れる位置を見つけて表示してください。",
+  "見本では 0、練習では 2", "times.index(10)", "times.index(10, 1)",
+  {setup:"times = [10, 20, 10]", hint:"第1引数は探す値10、第2引数は探し始める位置1です。",
+   inputs:[["value", "探したい値です。"], ["start", "探し始める位置です。"], ["stop", "ここに達する手前で探すのをやめます。"]],
+   result:"元のリストでの添字を返します。見つからない場合は ValueError になります。"});
