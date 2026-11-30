@@ -52,7 +52,7 @@ async function loadLessonIndex() {
     }),
     loadLessonNotes(),
     loadDictionaryJson("dictionary-docs/builtins.json?v=1"),
-    loadDictionaryJson("dictionary-ja-search.json?v=8")
+    loadDictionaryJson("dictionary-ja-search.json?v=9")
   ]);
   const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();
@@ -79,6 +79,8 @@ async function loadLessonIndex() {
     ["builtins.list.count", "method"],
     ["builtins.list.index", "method"],
     ["builtins.str.split", "method"],
+    ...textMethodGuides.map(({method}) => ["builtins.str." + method, "method"]),
+    ["builtins.str.format", "method"],
     ["matplotlib.cm.ScalarMappable", "class"],
     ["matplotlib.backends.backend_agg.FigureCanvasAgg.draw", "method"],
     ["matplotlib.backends.backend_agg.FigureCanvasAgg.buffer_rgba", "method"]

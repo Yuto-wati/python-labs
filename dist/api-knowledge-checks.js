@@ -57,6 +57,10 @@ function apiPreparationLessons(name, kind, byName) {
     "builtins.int": [["error-value", "整数に変換できる文字を見分ける"], ["int-truncate", "小数の部分を取り除く"]],
     "builtins.float": [["error-value", "小数の文字列を数に直す"], ["float-error", "float の近似を調べる"]],
     "builtins.tuple": [["tuple-make", "タプルを組として作る"], ["tuple-single", "一つの値のタプルを作る"]],
+    "builtins.repr": [["str-repr", "見えにくい文字を調べる"]],
+    "builtins.str.split": [["str-split-more", "空白で分ける"], ["split-empty-field", "カンマ間の空欄を残す"]],
+    "builtins.str.replace": [["str-replace", "文字を置き換えた写しを作る"]],
+    "builtins.str.format": [["fstring-decimals", "f文字列でも小数の桁を決める"]],
     "builtins.list.insert": [["list-insert", "位置で追加する"]],
     "builtins.list.pop": [["list-pop", "値を取り出して元から外す"]],
     "builtins.list.remove": [["list-remove", "値を指定して最初の一つを消す"]],
@@ -65,7 +69,7 @@ function apiPreparationLessons(name, kind, byName) {
     "builtins.list.index": [["list-index-count", "最初に現れる位置を読む"]],
     "builtins.list.sort": [["list-sort-method", "元の並びを変える sort を読む"]],
     "builtins.sorted": [["sort-reverse-key", "大きい順に並べる"], ["sort-key", "比べる値を作る関数を渡す"]],
-    "builtins.len": [["list-builtins", "リストの個数を数える"]],
+    "builtins.len": [["list-builtins", "リストの個数を数える"], ["str-len", "文字列の文字数を数える"]],
     "builtins.sum": [["list-sum", "リストの合計を求める"]],
     "builtins.any": [["any-all", "一つでも真か確かめる"]],
     "builtins.all": [["all-values", "すべてが真か確かめる"]],
@@ -79,6 +83,9 @@ function apiPreparationLessons(name, kind, byName) {
     "builtins.max": [["max-values", "大きい方を選ぶ"]],
     "math.isclose": [["float-tolerance", "許容する差を決めて比べる"]]
   };
+  const textGuide = name.startsWith("builtins.str.") &&
+    textMethodGuides.find(({method}) => name === "builtins.str." + method);
+  if (textGuide) links.push(["fundamentals-" + textGuide.lesson, "基礎文法の例と練習で使う"]);
   for (const [id, label] of writing[name] ?? []) links.push(["fundamentals-" + id, label]);
   if (root !== "builtins" && kind !== "module") links.push(["fundamentals-imports", "ライブラリを読み込み、使う名前を用意する"]);
   if (apiDomainFoundation[root]) links.push(apiDomainFoundation[root]);
