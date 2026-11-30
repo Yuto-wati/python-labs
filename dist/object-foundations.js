@@ -89,7 +89,7 @@ const objectFoundations = [
       "式を読む原則（ドット・丸括弧・アンダースコア）", "名前・ドット・丸括弧を順番に読む",
       "名前を書いたとき、ドットで属性を取ったとき、丸括弧で呼んだときの違いを追います。", "記号の位置と、その時点で得られた値から次の動きを判断する",
       "<p>長い式は、小さな式が順につながっています。<code>reading.offset(2)</code> なら、まず <code>reading</code> が指す観測データを取り出し、ドットで <code>offset</code> という処理を取り出し、最後に <code>(2)</code> で呼びます。呼ぶ時点では、先に取り出したものがどんな値かを考えます。</p>",
-      "<p><code>type(reading.depth).__name__</code> では、<code>reading.depth</code> から整数 30、<code>type(30)</code> から整数の型 <code>int</code>、最後の <code>.__name__</code> から文字列 <code>'int'</code> を得ます。<code>__name__</code> の前後の下線は名前の一部です。この式で <code>type</code> の後に括弧があるのは型を調べる処理を呼ぶためで、<code>__name__</code> の後まで進むと、手に入るのはすでに名前を表す文字列です。</p>",
+      "<p><code>type(reading.depth).__name__</code> では、<code>reading.depth</code> から整数 30、<code>type(30)</code> から整数の型 <code>int</code>、最後の <code>.__name__</code> から文字列 <code>'int'</code> を得ます。<code>__name__</code> の前後の下線は名前の一部です。この式で <code>type</code> の後に括弧があるのは型を調べる処理を呼ぶためで、<code>__name__</code> の後まで進むと、手に入るのはすでに名前を表す文字列です。</p><p><a href=\"index.html?lesson=fundamentals-private-convention\">下線の位置で区別する練習へ進む</a></p>",
       "水深18の reading を使います。reading.offset を呼び出す前の状態で action に入れ、callable(action) を表示してください。次に action(3) を呼んで結果を表示します。さらに reading.depth、type(reading.depth).__name__、Reading.__name__ の順に表示してください。出力は5行で True、21、18、int、Reading です。実行前に、各行で丸括弧をどの値につけるかと、その理由を考えてみましょう。",
       "action = reading.offset で、対象を覚えた処理を受け取れます。補正の実行は action(3) です。型の名前は type(reading.depth).__name__ で読めます。",
       expressionRulesSetup + "\n\nprint(reading.depth)\nprint(callable(reading.offset), callable(reading.depth))\nprint(action(2))\nprint(reading.name, Reading.__name__)\nprint(type(reading.depth).__name__)\nprint(__name__)",

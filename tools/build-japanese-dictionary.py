@@ -85,6 +85,11 @@ EASY_WORDS = {
 
 
 SEARCH_OVERRIDES = {
+    "builtins.AttributeError": "ドットの左の値は見つかったものの、右に書いた属性が見つからないというエラーです。保存した名前とつづりを照らし合わせます。",
+    "builtins.hasattr": "hasattr(対象, 名前の文字列) は、属性の名前を読めれば True、AttributeError なら False を返します。",
+    "builtins.isinstance": "指定された型、またはその子の型から作った値かを確かめます。継承した型の値も True です。",
+    "builtins.super": "子のメソッドの中から、同じ値に対して親など次に探すクラスの処理を呼ぶために使います。初期化は super().__init__(値) のように書きます。",
+    "builtins.property": "@property を付けた処理は、layer.center のように属性を読む書き方で実行され、計算した値を返します。",
     "builtins.len": "文字列の文字数やリストの要素数を返します。書式の len(obj, /) は調べる対象を名前なしの位置引数で渡す決まりを表します。",
     "builtins.help": "関数などの説明を表示します。関数の本体の最初に書いた docstring（説明の文字列）を読みます。",
     "builtins.iter": "リストなどの内容を順に読む取り出し口（イテレーター）を作ります。使った取り出し口は途中まで読んだ位置を覚えます。",
