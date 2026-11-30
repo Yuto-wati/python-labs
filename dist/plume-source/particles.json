@@ -79,7 +79,13 @@
         "plume.particles.plot_release_fractions",
         "plume.particles.plot_boundary_exits"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "KINACO の PARTICLES 出力から粒子の位置と観測値を読み、同じ時刻に放流した粒子をグループにまとめて追跡する。",
+          "放流時刻は RUNINFO、放流数は入力 CSV から求める。検証済みの GRAVE 記録がある場合は開放境界からの流出も集計し、位置や割合の図を作れる。"
+        ],
+        "translation": "KINACO の粒子スナップショットと、放流グループごとの診断を扱う。"
+      }
     },
     "plume.particles.ParticleSnapshot": {
       "name": "plume.particles.ParticleSnapshot",
@@ -107,7 +113,19 @@
       "calledBy": [
         "plume.particles.read_snapshot"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "一時刻の粒子データを保持する、フィールドの再代入を禁止したデータクラス。",
+          "各粒子について ID、分類コード、格子位置とメートル換算した位置、経過秒、観測塩分、U・V・W の観測値を保持する。位置と速度は行が粒子で列が成分となり、基準水面より下の z は負になる。"
+        ],
+        "sections": [
+          [
+            24,
+            32,
+            "格子位置と物理座標は x・y・z の順、速度は U・V・W の順に格納する。"
+          ]
+        ]
+      }
     },
     "plume.particles.read_snapshot": {
       "name": "plume.particles.read_snapshot",
@@ -128,7 +146,31 @@
       "calledBy": [
         "plume.particles.analyze_releases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "生の PARTICLES ファイル、格子形状 (z, y, x)、水平格子間隔、鉛直格子境界を受け取り、ParticleSnapshot を返す。",
+          "1 始まりのセル番号とセル内の相対位置を格子座標に変え、水平間隔と鉛直境界からメートル座標を計算する。",
+          "64 バイト単位に合わないファイル、読み込み中にレコード数が変わったファイル、不正なセル番号・相対位置、重複した粒子 ID は ValueError になる。"
+        ],
+        "translation": "一時刻の生スナップショットを解読し、1 始まりのセル位置を格子座標とメートル単位の座標に変換する。",
+        "sections": [
+          [
+            37,
+            43,
+            "1 レコード 64 バイトの形式で読み込み、バイト数が形式に合い、読めたレコード数とファイルサイズが整合することを確かめる。"
+          ],
+          [
+            44,
+            50,
+            "セル番号を 0 始まりに変え、x・y・z の軸順で範囲を確認する。相対位置が 0～1 の有限値で、ID が重複していないことも確かめる。"
+          ],
+          [
+            51,
+            58,
+            "横方向は格子間隔を掛け、縦方向は上下の格子境界の間を線形補間する。属性配列の位置 0、2、3～5 から経過秒、塩分、流速を取得する。"
+          ]
+        ]
+      }
     },
     "plume.particles.assign_release": {
       "name": "plume.particles.assign_release",
@@ -147,7 +189,31 @@
         "plume.particles._grave_cohorts",
         "plume.particles.analyze_releases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "出力時刻から各粒子の経過秒 AGE を引き、許容秒差以内で最も近い放流時刻を 1 始まりの番号で返す。",
+          "同じ距離に放流時刻が二つある場合、AGE が負または非有限の場合、最も近い放流時刻が許容範囲外か出力時刻より後の場合は 0 を返す。",
+          "放流時刻の配列が空、非有限、重複、昇順でない場合や、許容差が有限の非負値でない場合は ValueError を出す。"
+        ],
+        "translation": "1 始まりの放流番号を返す。経過時間から対応を決められない場合や候補が同距離の場合は 0 を返す。",
+        "sections": [
+          [
+            63,
+            67,
+            "放流時刻が空でない 1 次元の有限な昇順列であることと、許容差が有限の非負値であることを確認する。"
+          ],
+          [
+            68,
+            75,
+            "出力時刻と経過秒の差から放流時刻を推定し、挿入位置の左右の時刻と比較して最も近い候補と同距離の有無を求める。"
+          ],
+          [
+            76,
+            78,
+            "年齢、許容差、同距離、出力時刻との前後関係を確認し、条件をすべて満たす候補を 1 始まりの番号にする。"
+          ]
+        ]
+      }
     },
     "plume.particles._category_counts": {
       "name": "plume.particles._category_counts",
@@ -165,7 +231,24 @@
       "calledBy": [
         "plume.particles.release_schedule"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "粒子入力 CSV の 5 列目を分類コードの整数として読み、コードごとの件数を Counter で返す。",
+          "空行・空白だけの行と先頭欄が ID の見出し行を飛ばす。データ行の列が 5 個に満たない場合や、粒子の行が一件もない場合は ValueError を出す。"
+        ],
+        "sections": [
+          [
+            82,
+            91,
+            "UTF-8 の BOM に対応して CSV を開き、各データ行の分類コードのカウントを増やす。"
+          ],
+          [
+            92,
+            94,
+            "一件以上を数えたことを確認して Counter を返す。"
+          ]
+        ]
+      }
     },
     "plume.particles._particle_groups": {
       "name": "plume.particles._particle_groups",
@@ -184,7 +267,19 @@
         "plume.particles.release_schedule",
         "plume.particles.analyze_releases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ネームリストから指定名の設定グループを取り出し、リストで返す。",
+          "同名グループがすでにリストならそのまま返し、一件ならリストで包む。グループ名がなければ空リストを返す。"
+        ],
+        "sections": [
+          [
+            98,
+            99,
+            "設定値を既定の空リスト付きで取り出して、グループ列として扱える形にそろえる。"
+          ]
+        ]
+      }
     },
     "plume.particles.release_schedule": {
       "name": "plume.particles.release_schedule",
@@ -208,7 +303,31 @@
       "calledBy": [
         "plume.particles.analyze_releases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "RUNINFO の粒子入力設定とケース情報から、モデル開始からの放流時刻と、各時刻の分類コード別粒子数を対応させて返す。",
+          "同じ時刻に複数グループが放流する場合は粒子数を合計し、シミュレーション終了を超える時刻は集計範囲外になる。",
+          "BURST 方式で RATE_RELATIVE と RATE(0)=1 が指定されていることが前提で、非対応の設定、無効な時刻範囲・間隔、放流なしでは ValueError を出す。"
+        ],
+        "translation": "モデル開始からの放流時刻を秒の昇順に並べ、各 BURST の入力 CSV に基づく粒子数を返す。",
+        "sections": [
+          [
+            104,
+            114,
+            "粒子入力の各グループについて放流方式と RATE を確認し、指定されたディレクトリとファイル名から粒子数を数える。"
+          ],
+          [
+            115,
+            122,
+            "開始・終了をモデル開始からの秒に換算し、シミュレーション終了までの範囲で同時刻の粒子数を足し合わせる。"
+          ],
+          [
+            123,
+            126,
+            "放流予定があることを確認し、昇順の秒のタプルと、それに対応する Counter のリストを返す。"
+          ]
+        ]
+      }
     },
     "plume.particles._snapshots": {
       "name": "plume.particles._snapshots",
@@ -229,7 +348,24 @@
       "calledBy": [
         "plume.particles.analyze_releases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケースの出力ディレクトリとその下の PARTICLES ディレクトリを調べ、出力時刻をモデル開始からの秒に直したキーとファイルパスの辞書を返す。",
+          "PARTICLES. に続く時刻が 7 桁、アンダースコア、6 桁のファイルだけを受け付ける。同時刻の別ファイルがあれば ValueError、一件も見つからなければ FileNotFoundError を出す。"
+        ],
+        "sections": [
+          [
+            130,
+            140,
+            "2 か所を検索し、名前が規則に合う実ファイルだけを時刻の辞書に登録する。同時刻の別パスは解決後のパスで比較する。"
+          ],
+          [
+            141,
+            143,
+            "一件も登録できなければ出力先を示す例外を出す。"
+          ]
+        ]
+      }
     },
     "plume.particles.GraveEvent": {
       "name": "plume.particles.GraveEvent",
@@ -256,7 +392,19 @@
       "calledBy": [
         "plume.particles.read_grave_csv"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "GRAVE に記録された粒子イベント 1 件について、フィールドの再代入を禁止したデータクラス。",
+          "モデル開始からのイベント秒、粒子 ID、分類コード、粒子の経過秒、水平格子座標 x・y を保持する。"
+        ],
+        "sections": [
+          [
+            146,
+            153,
+            "時刻と位置を数値で持ち、粒子 ID と分類コードで粒子の追跡と集計に使える。"
+          ]
+        ]
+      }
     },
     "plume.particles.read_grave_events": {
       "name": "plume.particles.read_grave_events",
@@ -271,7 +419,20 @@
       "signature": "(path, verified_decoder)",
       "returns": null,
       "hash": "c6d78575183ebe71221c825e28b6e4b57a88cfe06a7570631ee99578461cc4b7",
-      "notes": {}
+      "notes": {
+        "summary": [
+          "GRAVE ファイルのパスを、呼び出し側が用意した検証済みのデコーダーに渡す。",
+          "デコーダーが生成した GraveEvent をタプルにして返す。イベント時刻はデコーダー側でモデル開始からの秒にそろえる。"
+        ],
+        "translation": "導入済みの KINACO に対して検証したデコーダーを使い、ネイティブ形式の GRAVE ファイルを読み込む。\n\nデコーダーは、イベント時刻をモデル開始からの秒で表した GraveEvent を生成する必要がある。この関数はネイティブ形式のヘッダーやイベント時刻の意味を推定しない。",
+        "sections": [
+          [
+            156,
+            162,
+            "検証済みデコーダーに Path を渡し、生成されたイベントを読み切ってタプルにする。"
+          ]
+        ]
+      }
     },
     "plume.particles.read_grave_csv": {
       "name": "plume.particles.read_grave_csv",
@@ -296,7 +457,25 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "検証済みの GRAVE 読み取り処理で整形した CSV を受け取り、各行を GraveEvent として順に生成する。",
+          "seconds、id、category、age_s、x_grid、y_grid の列がそろわないと、読み取り時に ValueError を出す。"
+        ],
+        "translation": "検証済みの KINACO の GRAVE 読み取り処理から得た、形式をそろえたエクスポートを読み込む。",
+        "sections": [
+          [
+            167,
+            171,
+            "必要な 6 列を定義し、BOM に対応した UTF-8 で CSV を開いて、ヘッダーにすべての列があることを確認する。"
+          ],
+          [
+            172,
+            174,
+            "ID と分類コードを整数に、イベント時刻・経過秒・格子座標を浮動小数点数に変換し、GraveEvent を一件ずつ生成する。"
+          ]
+        ]
+      }
     },
     "plume.particles.exit_boundary": {
       "name": "plume.particles.exit_boundary",
@@ -314,7 +493,25 @@
       "calledBy": [
         "plume.particles._grave_cohorts"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "GRAVE イベントの水平格子座標と開放境界の設定を受け取り、指定の許容差で一致する開放面が一つなら north、east、south、west のいずれかを返す。",
+          "座標が非有限の場合、どの開放面にも該当しない場合、角などで複数の面に該当する場合は None を返す。"
+        ],
+        "translation": "一意に特定できる開放境界面に分類し、それ以外の消失は未分類のままにする。",
+        "sections": [
+          [
+            179,
+            182,
+            "格子形状から水平セル数を取り、イベントの x・y のどちらかが非有限なら None を返す。"
+          ],
+          [
+            183,
+            190,
+            "境界が開いているかと、座標が各面の判定条件を満たすかを調べる。一致数が 1 のときだけ面の名前を返す。"
+          ]
+        ]
+      }
     },
     "plume.particles._grave_cohorts": {
       "name": "plume.particles._grave_cohorts",
@@ -336,7 +533,25 @@
       "calledBy": [
         "plume.particles.analyze_releases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "検証済みの GRAVE イベントから選択された粒子分類を抽出し、放流番号と分類コードでグループ化する。",
+          "各グループにはイベント秒、粒子 ID、開放境界の判定を含むタプルを時刻順に格納する。該当面を一意に決められない場合、境界は None になる。",
+          "同じ粒子 ID が複数回現れる場合、イベント秒が非有限の場合、AGE とモデルの時間刻みから放流を割り当てられない場合は ValueError を出す。"
+        ],
+        "sections": [
+          [
+            194,
+            204,
+            "対象コード以外のイベントを飛ばし、粒子 ID と時刻を検証する。モデルの 1 時間ステップを許容差にして AGE から放流番号を求める。"
+          ],
+          [
+            205,
+            207,
+            "イベントを放流番号・分類コードの組でまとめ、時刻順に並べて返す。"
+          ]
+        ]
+      }
     },
     "plume.particles._cohort_row": {
       "name": "plume.particles._cohort_row",
@@ -354,7 +569,30 @@
       "calledBy": [
         "plume.particles.analyze_releases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "時刻ごとのスナップショット、その放流・分類に属する粒子の選択、放流数と GRAVE の記録を受け取り、集計表の 1 行を辞書で返す。",
+          "河口より沖側の粒子、塩分が閾値未満の粒子、境界から流出した粒子の数や割合、観測位置の平均を計算する。未観測または未検証で評価できない指標は NaN になる。",
+          "観測 ID と GRAVE の ID を合わせた個体数が入力 CSV に基づく放流数を超える場合は ValueError を出す。"
+        ],
+        "sections": [
+          [
+            212,
+            218,
+            "放流番号、経過時間、粒子分類、放流数を記録し、観測数・割合・平均位置を既定で NaN にする。"
+          ],
+          [
+            219,
+            229,
+            "粒子 ID を境界別と未分類に振り分け、検証済み GRAVE があれば開放境界の流出率などを求める。消失 ID の総数が放流数を超えないことを確認する。"
+          ],
+          [
+            230,
+            248,
+            "観測粒子について沖側と低塩分を数える。検証済み GRAVE があれば沖側・流出粒子の和集合から割合を出し、観測粒子がいれば平均座標と正の向きで表す水深を求める。"
+          ]
+        ]
+      }
     },
     "plume.particles.ParticleReleaseResult": {
       "name": "plume.particles.ParticleReleaseResult",
@@ -384,7 +622,19 @@
       "calledBy": [
         "plume.particles.analyze_releases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケース設定と、放流グループ別の集計表・散布図の座標を保持する、フィールドの再代入を禁止したデータクラス。",
+          "散布図用の座標は放流後の経過時間、放流番号、分類名で取り出す。表層の海域マスク、GRAVE の検証有無、基準格子の底の z、塩分閾値も保持する。"
+        ],
+        "sections": [
+          [
+            251,
+            261,
+            "ケース設定と放流時刻、分類名、集計行を保持し、指定された経過時間の x・y・z 座標を scatter_m に格納する。"
+          ]
+        ]
+      }
     },
     "plume.particles.analyze_releases": {
       "name": "plume.particles.analyze_releases",
@@ -419,7 +669,41 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケースディレクトリ、粒子分類、散布図に残す放流後の経過時間を指定し、出力を時刻順に読んで ParticleReleaseResult を返す。",
+          "各粒子の AGE から放流を特定し、放流・分類ごとに沖側や低塩分の割合を集計する。スナップショットを欠く出力時刻でも行を作り、検証済みの GRAVE を渡した場合は流出の累積も記録する。",
+          "RUNINFO の設定、放流と出力間隔の整合、粒子の放流への割当を検証し、条件を満たさない場合は ValueError を出す。"
+        ],
+        "translation": "一つのケースを一時刻ずつ読みながら一巡して解析し、集計結果と選んだ散布図用座標だけを保持する。",
+        "sections": [
+          [
+            270,
+            284,
+            "対象を ADV と ADV_DIFF の重複しない組に限定し、描画時刻・開放境界の許容差・河口位置・塩分閾値を検証する。"
+          ],
+          [
+            285,
+            299,
+            "RUNINFO で既存粒子のない追跡設定、分類コードと属性の並びを確認する。放流予定を読み、各回の入力 CSV に選択分類が含まれることを確かめる。"
+          ],
+          [
+            300,
+            316,
+            "希望する経過時間と放流時刻が出力間隔にそろうことを確認する。利用可能な出力パスと、任意で受け取った GRAVE の放流別イベントを準備する。"
+          ],
+          [
+            319,
+            327,
+            "出力時刻を順にたどり、ファイルがある時刻は位置と AGE を読む。選択分類に放流を割り当てられない粒子があればエラーにする。"
+          ],
+          [
+            328,
+            344,
+            "放流済みの各分類について、その時刻までに起きた GRAVE イベントを取り出して 1 行の集計を作る。指定した経過時間で観測座標を保持し、表層の海域マスクなどとともに返す。"
+          ]
+        ]
+      }
     },
     "plume.particles.release_colors": {
       "name": "plume.particles.release_colors",
@@ -446,7 +730,20 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "放流時刻の秒の列を受け取り、重複を除いて昇順に並べ、各時刻の色を辞書で返す。",
+          "ケースと対照で共通の色にしたいときは、両方の放流時刻をまとめて渡し、得られた辞書を両方の図に使う。"
+        ],
+        "translation": "ケースと対照の間で、モデル内の同じ時刻に同じ色を割り当てる。",
+        "sections": [
+          [
+            349,
+            352,
+            "重複を除いた時刻を並べ、turbo カラーマップの 0.08～0.92 を時刻数だけ等間隔に標本化し、時刻と色を対応付ける。"
+          ]
+        ]
+      }
     },
     "plume.particles.plot_release_positions": {
       "name": "plume.particles.plot_release_positions",
@@ -476,7 +773,36 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "解析結果と放流後の経過時間を受け取り、粒子分類ごとの位置を散布図にして Matplotlib の Figure を返す。",
+          "view=xy は沿岸・沖向きの平面図、view=yz は沖向き・鉛直の断面図を描く。この 2 種類以外では ValueError を出す。",
+          "指定時刻の座標が保存されていない放流・分類の組は、凡例に missing と表示する。"
+        ],
+        "translation": "放流後の共通する一時刻の粒子位置を、分類ごとに一つのパネルで描く。",
+        "sections": [
+          [
+            358,
+            366,
+            "表示方向を検証し、放流時刻ごとの色を用意して、粒子分類の数だけパネルを横に並べる。"
+          ],
+          [
+            367,
+            379,
+            "xy の図では表層の陸域と河口位置を描き、全領域または指定した格子範囲をメートル単位で表示する。"
+          ],
+          [
+            380,
+            384,
+            "yz の図では沖向き距離と基準 z を使い、底から基準水面までの範囲と河口位置を示す。"
+          ],
+          [
+            385,
+            397,
+            "放流時刻・分類・経過時間が一致する座標を描く。座標が未保存なら凡例で missing と示し、完成した Figure を返す。"
+          ]
+        ]
+      }
     },
     "plume.particles.plot_release_fractions": {
       "name": "plume.particles.plot_release_fractions",
@@ -501,7 +827,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "放流グループ別の集計結果とケースの表示名を受け取り、分類ごとに 3 種類の割合を時系列で描いた Figure を返す。",
+          "放流数を分母にした沖側の割合、低塩分粒子の割合、開放境界の流出率を同じ 0～1 の縦軸で表示する。",
+          "検証済み GRAVE がある場合は沖側または流出した粒子を沖側の指標に含める。GRAVE がなければ観測された沖側粒子を使い、流出率のパネルにその旨を表示する。"
+        ],
+        "translation": "放流後の時間を横軸にして 3 種類の割合を描く。縦軸はすべて 0～1 にそろえる。",
+        "sections": [
+          [
+            404,
+            409,
+            "検証済み GRAVE の有無で沖側の指標を選び、低塩分の割合と開放境界流出率を合わせて描画対象にする。"
+          ],
+          [
+            410,
+            415,
+            "集計行を放流番号・粒子分類でまとめ、指標が 3 行、分類が列のパネルを作る。"
+          ],
+          [
+            416,
+            432,
+            "放流後の時間に沿って放流別の線を描く。GRAVE が未検証なら流出率に理由を表示し、凡例とケース名を付けて Figure を返す。"
+          ]
+        ]
+      }
     },
     "plume.particles.plot_boundary_exits": {
       "name": "plume.particles.plot_boundary_exits",
@@ -526,7 +876,30 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "検証済みの GRAVE を含む粒子解析結果から、開放境界ごとの累積流出数を放流数で割った割合の時系列を描く。",
+          "行を開放境界、列を粒子分類として、放流ごとの線を描いた Figure を返す。GRAVE が未検証か開放境界がない場合は None を返す。"
+        ],
+        "translation": "検証済みのイベントが渡された場合に、境界別の累積割合を描く。",
+        "sections": [
+          [
+            439,
+            444,
+            "集計行を放流番号と分類でまとめ、設定で開いている境界だけを選ぶ。GRAVE が未検証か開放境界がなければ None を返す。"
+          ],
+          [
+            445,
+            453,
+            "開放境界を行、分類を列にしたパネルを作り、割合の縦軸を 0～1 にそろえる。"
+          ],
+          [
+            454,
+            463,
+            "各境界の累積流出率を放流後の時間に沿って描く。放流を色分けし、凡例とケース名を付けて Figure を返す。"
+          ]
+        ]
+      }
     }
   }
 }

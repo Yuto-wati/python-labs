@@ -113,7 +113,13 @@
         "plume.fr_comparison.analyze_layer_froude",
         "plume.fr_comparison.compare_layer_response"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "KINACO のケース出力を共通の時刻でそろえ、海面を z=0 とする固定格子で河口の V と塩分等値線を比較するモジュールです。",
+          "河口の時系列をケース別 NPZ と比較 CSV に保存し、保存結果から比較図を描けます。層 Fr の地図と、河口 Fr のピークに対する層応答の CSV・散布図も作成します。"
+        ],
+        "translation": "固定格子上で河口流と塩分等値線を比較するための共通処理。"
+      }
     },
     "plume.fr_comparison.FrComparisonSettings": {
       "name": "plume.fr_comparison.FrComparisonSettings",
@@ -206,7 +212,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケースのパスと番号、格子の形状、河口・断面・時刻の選択、計算方法、保存と表示の設定を保持する frozen データクラスです。",
+          "既定の格子形状は z・y・x の順で (40, 150, 500)、河口は y=19 の正側の面、x=70〜75、z=30〜39 です。",
+          "インスタンス作成時にケース、番号、乱流軸範囲のマッピングのコピーを読み取り専用にし、ケース色をタプルにします。"
+        ],
+        "translation": "Fr 比較に使うケースパス、固定格子、時刻選択、出力の設定。",
+        "sections": [
+          [
+            35,
+            55,
+            "nx・ny・nz と raw_dtype で生バイナリの読み方を指定します。mouth_x・mouth_z・mouth_y・mouth_face で河口面を決め、mouth_average・h・塩分・g_prime・use_linear_eos が河口 Fr の計算に使われます。"
+          ],
+          [
+            56,
+            82,
+            "make_png・make_gif・save_s_slices・show_figures は出力や表示を個別に制御します。contour_salinity は等値線の値で、surface_xlim などは座標軸の表示範囲です。"
+          ],
+          [
+            83,
+            95,
+            "case_dirs と case_number_by_label はラベルをキーとし、reference_label と reference_dir で対照を指定します。初期化時に3つのマッピングのコピーを読み取り専用にします。"
+          ]
+        ]
+      }
     },
     "plume.fr_comparison.FrComparisonSettings.__post_init__": {
       "name": "plume.fr_comparison.FrComparisonSettings.__post_init__",
@@ -221,7 +251,12 @@
       "signature": "(self)",
       "returns": null,
       "hash": "8a46a58e3ab8ae1dc2ee337aabdffb2691ba5835180afd81aca5538d3cd695df",
-      "notes": {}
+      "notes": {
+        "summary": [
+          "初期化直後の self に対して、case_dirs・case_number_by_label・turbulence_ylims をそれぞれ dict にコピーして MappingProxyType で包みます。",
+          "case_colors も tuple に変換し、frozen インスタンスの各フィールドを object.__setattr__ で更新します。返り値はありません。"
+        ]
+      }
     },
     "plume.fr_comparison.list_files": {
       "name": "plume.fr_comparison.list_files",
@@ -243,7 +278,12 @@
         "plume.interface_band.collect_interface_turbulence",
         "plume.interface_band.check_case_interface"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "case_dir / variable にある variable. で始まる通常ファイルから、直後の文字が数字で、以降が数字とアンダースコアだけの時刻名を採用します。",
+          "時刻文字列をキー、パスを値とする辞書を返し、該当ファイルがなければ FileNotFoundError を送出します。"
+        ]
+      }
     },
     "plume.fr_comparison.align_times": {
       "name": "plume.fr_comparison.align_times",
@@ -263,7 +303,13 @@
         "plume.fr_comparison.compare_salinity",
         "plume.interface_band.collect_interface_turbulence"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ラベル別のファイル辞書 file_maps から時刻集合を作り、共通部分を文字列順に並べ、settings.time_selection を適用したリストを返します。",
+          "strict_times が有効で集合が異なる場合は、最初のケースとの差をラベル別に示して ValueError を送出します。",
+          "共通集合に含まれない出力があるケースは除外件数を表示し、選択後に時刻が残らなければ ValueError を送出します。"
+        ]
+      }
     },
     "plume.fr_comparison.open_raw": {
       "name": "plume.fr_comparison.open_raw",
@@ -283,7 +329,12 @@
         "plume.fr_comparison.collect_mouth",
         "plume.fr_comparison.read_salinity_view"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "path のファイルを shape と dtype で読み取ります。dtype の省略時は settings.raw_dtype が使われます。",
+          "shape の全要素数と dtype のバイト数から期待サイズを計算し、一致すれば読み取り専用の np.memmap を返します。サイズが違えば ValueError を送出します。"
+        ]
+      }
     },
     "plume.fr_comparison.prepare_folder": {
       "name": "plume.fr_comparison.prepare_folder",
@@ -302,7 +353,12 @@
         "plume.fr_comparison.collect_mouth",
         "plume.fr_comparison.compare_salinity"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings.output_dir / name の下に png・gif・npy・csv の各サブディレクトリを作ります。",
+          "既にあるディレクトリは再利用し、4つのサブディレクトリの親を Path として返します。"
+        ]
+      }
     },
     "plume.fr_comparison.metric_vector": {
       "name": "plume.fr_comparison.metric_vector",
@@ -320,7 +376,13 @@
       "calledBy": [
         "plume.fr_comparison.load_geometry"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "case_dir の METRIC_X などをビッグエンディアンの float64 で読み、指定した size の1次元格子係数を返します。ファイルがなければ長さ size の全要素が1の配列を返します。",
+          "x・y の2次元係数は、x なら全行、y なら全列がそれぞれ先頭行・列と許容誤差内で一致するときに限り、その先頭行・列を返します。",
+          "要素数が不正な場合や、2次元の係数を指定軸の1次元に分離できない場合は ValueError を送出します。"
+        ]
+      }
     },
     "plume.fr_comparison.validate_selection": {
       "name": "plume.fr_comparison.validate_selection",
@@ -338,7 +400,13 @@
       "calledBy": [
         "plume.fr_comparison.load_geometry"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings の x_index・surface_index・mouth_y が各軸の範囲内にあることを確認します。",
+          "mouth_x と mouth_z は start・stop が明示され、0 ≤ start < stop ≤ 軸の長さ、step が None または1である連続区間が必要です。",
+          "範囲外または不正なスライスなら ValueError を送出し、正常時の返り値はありません。"
+        ]
+      }
     },
     "plume.fr_comparison.load_geometry": {
       "name": "plume.fr_comparison.load_geometry",
@@ -365,7 +433,13 @@
         "plume.interface_band.collect_interface_turbulence",
         "plume.interface_band.check_case_interface"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings と case_dir の RUNINFO・METRIC_*・TOPOMASK から、各軸の格子幅・境界・中心座標と、表層・断面・河口の水域マスクを辞書で返します。",
+          "z は最上端を0にそろえ、河口の面積は dz × dx とします。positive または negative の河口面は、mouth_y と選んだ側の隣接セルの両方が水域の場合に有効です。",
+          "RUNINFO がなければ FileNotFoundError を送出し、格子幅の長さ・値、断面指定、河口面の指定や隣接位置が不正なら ValueError を送出します。"
+        ]
+      }
     },
     "plume.fr_comparison.save_geometry": {
       "name": "plume.fr_comparison.save_geometry",
@@ -387,7 +461,12 @@
         "plume.fr_comparison.collect_mouth",
         "plume.fr_comparison.compare_salinity"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "geo の座標、マスク、格子幅、河口面積を展開して、folder / npy の座標 NPZ に保存します。",
+          "ファイル名のラベルの空白をアンダースコアに置き換え、settings.case_number_by_label のケース番号を付けます。返り値はありません。"
+        ]
+      }
     },
     "plume.fr_comparison.save_metadata": {
       "name": "plume.fr_comparison.save_metadata",
@@ -410,7 +489,12 @@
         "plume.fr_comparison.collect_mouth",
         "plume.fr_comparison.compare_salinity"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings・paths・stamps から、ケースパス、格子形状、選択した断面と河口、時刻、描画条件などを辞書にします。",
+          "extra が渡されれば辞書を更新し、ケース番号のタグ付き metadata.json を folder に書き出します。返り値はありません。"
+        ]
+      }
     },
     "plume.fr_comparison.reduced_gravity": {
       "name": "plume.fr_comparison.reduced_gravity",
@@ -433,7 +517,14 @@
       "calledBy": [
         "plume.fr_comparison.collect_mouth"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings と必要に応じて case_dir を受け取り、河口 Fr に使う換算重力 g′ と、算出元を表す文字列の組を返します。",
+          "g_prime が指定されれば manual、use_linear_eos が真なら RUNINFO の線形 EOS による linear_eos、それ以外は海水と河川水の塩分比による salinity_ratio です。",
+          "手動値と線形 EOS の併用、有限かつ正という条件を満たさない手動値、ケースの指定や適切な線形 EOS がない場合は ValueError を送出します。"
+        ],
+        "translation": "河口 Fr に用いる (g′ [m/s²], 算出元) を返します。\n\n既定では mouth_calibration と同じ塩分比の式 g(S_ocean−S_river)/S_ocean を使います（海水35 psu、河川水20 psu で 4.2043 m/s²）。線形状態方程式による gβΔS は use_linear_eos=True の場合に使います。G_PRIME の明示値が両方式に優先します。"
+      }
     },
     "plume.fr_comparison.mouth_statistics": {
       "name": "plume.fr_comparison.mouth_statistics",
@@ -454,7 +545,13 @@
       "calledBy": [
         "plume.fr_comparison.collect_mouth"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "河口断面の V 値 values と、geo の wet_mouth・mouth_area、settings.mouth_average をフルード数計算用の断面集計に渡します。",
+          "符号付きの平均流速、V × 面積の総和である参照流量、有限値で覆われた水域面積の割合を返します。水域に非有限の値があれば平均と流量は NaN になります。",
+          "3配列の形状が一致しない場合、水域の面積が不正な場合、または全ての水域値が有限で平均方式が area・cell のどちらでもない場合は ValueError を送出します。"
+        ]
+      }
     },
     "plume.fr_comparison.draw_comparison": {
       "name": "plume.fr_comparison.draw_comparison",
@@ -476,7 +573,12 @@
       "calledBy": [
         "plume.fr_comparison.draw_mouth_result"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "results の各ケースから key の時系列を取り、stamps の選択順を横軸とする折れ線図を作ります。reference を渡すと水平の基準線を追加します。",
+          "settings に従ってケースタグ付き PNG を folder / png に保存し、必要に応じて表示します。図は最後に閉じ、返り値はありません。"
+        ]
+      }
     },
     "plume.fr_comparison.MouthComparison": {
       "name": "plume.fr_comparison.MouthComparison",
@@ -502,7 +604,12 @@
         "plume.fr_comparison.collect_mouth",
         "plume.fr_comparison.load_mouth_comparison"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "河口比較の出力先 folder、ラベル別の時系列辞書 results、時刻リスト stamps、Fr が旧方式の代理指標かどうかを示す is_proxy を受け取る frozen データクラスです。",
+          "collect_mouth と load_mouth_comparison の返り値として、描画に必要な情報をまとめます。"
+        ]
+      }
     },
     "plume.fr_comparison.collect_mouth": {
       "name": "plume.fr_comparison.collect_mouth",
@@ -539,7 +646,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings で選んだケースの V を共通時刻ごとに読み、固定格子の河口断面から符号付き平均 V、参照流量、有効面積比、Fr = |平均 V| / √(g′h) を求めます。",
+          "座標と時系列の NPZ、処理時刻の NPY、比較 CSV、メタデータを保存し、ケース別配列と時刻を含む MouthComparison を返します。",
+          "h が正の有限値でなければ ValueError を送出します。河口の水域に非有限値があれば、その時刻の平均 V、流量、Fr は NaN になります。"
+        ],
+        "translation": "選択した生の V データを読み、既存の計算方法で求めた河口の統計量を保存します。",
+        "sections": [
+          [
+            307,
+            321,
+            "h の妥当性を確認してケース間で V の時刻をそろえ、ケースごとの g_prime・その算出元と固定格子 geo を求めます。河口断面の座標はこの段階で保存します。"
+          ],
+          [
+            322,
+            339,
+            "各 stamp の3次元 V から mouth_z・mouth_y・mouth_x の断面を取り出します。mean_v は符号付きですが、fr の計算では abs(mean_v) を使い、流速・流量・有効面積比と共に保存行へ入れます。"
+          ],
+          [
+            340,
+            361,
+            "ケース別の時系列 NPZ、ケースをまとめた CSV、共通時刻の NPY とメタデータを書き、folder・results・stamps と is_proxy=False を持つ MouthComparison を返します。"
+          ]
+        ]
+      }
     },
     "plume.fr_comparison.load_mouth_comparison": {
       "name": "plume.fr_comparison.load_mouth_comparison",
@@ -576,7 +707,25 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings のケース一覧と番号を使って mouth フォルダーの共通時刻 NPY とケース別の河口 NPZ を読み、MouthComparison を返します。",
+          "ケース別の時刻が共通時刻と順序も含めて一致しない場合は ValueError を送出します。時系列辞書には、mean_V・Q_ref・coverage・Fr のうち保存されている項目だけを入れます。"
+        ],
+        "translation": "描画用に、モデル出力の V を再読込せず保存済みの時系列を読み込みます。",
+        "sections": [
+          [
+            366,
+            372,
+            "output_dir / mouth を参照し、全ケースの番号から作った tag で processed_times.npy を選びます。ケース別 NPZ はラベルと単独のケース番号で選びます。"
+          ],
+          [
+            373,
+            378,
+            "NPZ 内の stamps が共通の stamps と一致するか確認し、存在する時系列だけを results に格納します。最後に読んだ NPZ の Fr_is_proxy とともに MouthComparison にまとめます。"
+          ]
+        ]
+      }
     },
     "plume.fr_comparison.draw_mouth_result": {
       "name": "plume.fr_comparison.draw_mouth_result",
@@ -611,7 +760,26 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings と保存済み比較 comparison を受け取り、key が mean_V、Q_ref、Fr のどれかに応じて河口平均流速、参照流量、フルード数の図を作ります。",
+          "Fr は該当配列を持つケースだけを描き、基準線1を入れ、is_proxy で軸ラベルとファイル名を切り替え、Fr が一件もなければメッセージを表示します。",
+          "保存・表示は settings に従い、返り値はありません。未対応の key を渡すと ValueError を送出します。"
+        ],
+        "translation": "元の Notebook と同じ図の設定で、比較図を1枚描きます。",
+        "sections": [
+          [
+            383,
+            389,
+            "MouthComparison から folder・results・stamps を取り出し、mean_V は m/s の流速、Q_ref は m³/s の流量として既定のファイル名で描きます。"
+          ],
+          [
+            390,
+            401,
+            "Fr が入っているケースを fr_cases に集め、is_proxy に合わせて名前と縦軸を選び、Fr=1 の基準線を追加します。対象ケースがなければ再計算を促すメッセージを出します。"
+          ]
+        ]
+      }
     },
     "plume.fr_comparison.read_salinity_view": {
       "name": "plume.fr_comparison.read_salinity_view",
@@ -635,7 +803,12 @@
         "plume.interface_band.collect_interface_turbulence",
         "plume.interface_band.check_case_interface"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings の格子形状で path の S を読み、view が surface なら surface_index の面を、cross なら x_index の断面を float の配列としてコピーします。",
+          "geo の対応する水域マスクの外側と非有限値を NaN に置き換えます。未対応の view では ValueError を送出します。"
+        ]
+      }
     },
     "plume.fr_comparison.compare_salinity": {
       "name": "plume.fr_comparison.compare_salinity",
@@ -674,7 +847,35 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/isohaline_comparison_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings と view（surface または cross）を受け取り、共通時刻の S から各ケースの塩分等値線を同じ図に重ね、設定に応じて対照ケースも追加します。",
+          "等値線は contour_salinity が有限値の最小値と最大値の間に厳密に入る場合だけ描きます。背景の陸地は最初のケースのマスクを使い、ケース間でマスクが違えば警告を出します。",
+          "描画・切り出しの保存は設定に従い、等値線の範囲判定 CSV・処理時刻 NPY・メタデータを出力し、返り値は None で、fps が0以下なら ValueError を送出します。"
+        ],
+        "sections": [
+          [
+            419,
+            432,
+            "case_dirs をコピーし、必要なら reference_label のパスを追加します。S の共通時刻とケース別の固定格子を求め、最初のケースの水域マスクと比較しながら座標を保存します。"
+          ],
+          [
+            433,
+            455,
+            "対照ケースには reference_color と reference_linewidth を使います。各時刻の図では、最初のケースの wet_surface または wet_cross のマスクから灰色の陸地を描きます。"
+          ],
+          [
+            456,
+            477,
+            "ケース別に values を読み、保存設定が有効なら NPY に書きます。contour_salinity が finite.min() と finite.max() の間に厳密にある場合に等値線を描き、その判定と有効値の範囲を contour_rows に残します。"
+          ],
+          [
+            478,
+            504,
+            "PNG・GIF は設定に応じて保存し、表示を有効にした場合は最後の時刻を表示します。最後に contour_status.csv、処理時刻配列、メタデータを書きます。"
+          ]
+        ]
+      }
     },
     "plume.fr_comparison.reference_case_dir": {
       "name": "plume.fr_comparison.reference_case_dir",
@@ -695,7 +896,12 @@
       "calls": [
         "plume.fr_paths.resolve_control_dir"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "settings.reference_dir が指定されていれば、チルダを展開した Path を返します。",
+          "省略時は settings.root_dir から対照ケースを解決し、Fr_1・Fr_2 または const が存在する系列では系列内の const、それ以外では系列の親の exp23 を返します。"
+        ]
+      }
     },
     "plume.fr_comparison.analyze_layer_froude": {
       "name": "plume.fr_comparison.analyze_layer_froude",
@@ -721,7 +927,26 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/layer_froude_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "case_dirs の各ケースを固定参照格子として開き、S・U・V の共通出力時刻に time_selection を適用します。選択時刻が空なら ValueError を送出します。",
+          "格納面の向き stored_sides、層の塩分閾値 target、河口位置と塩分を渡して、塩分比で求めた換算重力を使う層 Fr の地図、時系列 CSV、設定 JSON をケースごとに保存します。",
+          "保存先を表示し、返り値はありません。"
+        ],
+        "translation": "河口と同じ塩分比の定義を使い、各ケースの固定格子上の層 Fr を書き出します。",
+        "sections": [
+          [
+            514,
+            518,
+            "FixedReferenceCase.open に海面高度を省くことへの明示的な設定を渡し、S・U・V の共通時刻から time_selection に該当する stamps を選びます。"
+          ],
+          [
+            519,
+            523,
+            "write_layer_froude_case にケース番号、stored_sides、target、mouth_y、河川水・海水の塩分を渡し、返ってきた保存先を表示します。"
+          ]
+        ]
+      }
     },
     "plume.fr_comparison.compare_layer_response": {
       "name": "plume.fr_comparison.compare_layer_response",
@@ -751,7 +976,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/layer_froude_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "case_dirs のうち response_tables に登録されたケースについて、保存済み河口 Fr のピークと、指定イベントの交換量・混合積分・層淡水量変化を表と散布図にします。",
+          "ケース定義が見つからない場合は旧方式のピークを NaN として記録します。必要な物理 Fr を含む河口結果が用意できない場合や、応答表のイベント端点がそろわない場合は読込処理が例外を送出します。",
+          "対象がなければ処理を終了し、対象があれば case_response.csv と case_response.png を保存して、設定に応じて表示し、None を返します。"
+        ],
+        "translation": "完了済みの河口解析からピーク Fr を読み、応答を CSV と PNG に書き出します。",
+        "sections": [
+          [
+            529,
+            536,
+            "response_tables に項目があるケース番号を selected に集め、load_mouth_fr_peaks で物理 Fr のピークを読みます。旧方式の値を含むケース定義の検索先では、PLUME_REPO_DIR があれば先頭に加えます。"
+          ],
+          [
+            537,
+            545,
+            "各ケースの case.toml から peak_fr_from_plot を取得し、ファイルがなければ NaN にします。response_row にピーク値と response_tables の指定を渡し、対象イベントの応答行を作ります。"
+          ],
+          [
+            546,
+            563,
+            "records を CSV に保存し、河口 Fr のピークを横軸、交換量・混合積分・層淡水量変化を縦軸とする3枚組の散布図を PNG に保存します。PNG のメタデータに参照した河口結果のパスを記録します。"
+          ]
+        ]
+      }
     }
   }
 }

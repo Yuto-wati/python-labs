@@ -54,7 +54,13 @@
         "plume.froude._mouth_csv_values",
         "plume.froude.load_mouth_fr_peaks"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "河口の流速から求めるフルード数と、基準格子上で塩分から判定した表層プルームのフルード数を扱う。",
+          "格子面の流速を格子中心に移す処理や、フルード数が 1 を超える面積の集計、保存済みの河口フルード数の最大値の読み込みを含む。"
+        ],
+        "translation": "基準格子上の河口および水柱のフルード数を診断する。"
+      }
     },
     "plume.froude.linear_eos": {
       "name": "plume.froude.linear_eos",
@@ -73,7 +79,25 @@
         "plume.fr_comparison.reduced_gravity",
         "plume.fr_comparison.collect_mouth"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "RUNINFO の parameters を読み、eq_of_state が 1 のときに線形状態方程式の塩分係数と重力加速度を辞書で返す。",
+          "設定が省略されたときは 8×10⁻⁴ /psu と 9.80665 m/s² を使う。値が有限の正数でなければ ValueError を出し、eq_of_state が 1 以外なら None を返す。"
+        ],
+        "translation": "確認済みの線形状態方程式と、文書に記載された既定値を読み込む。",
+        "sections": [
+          [
+            13,
+            17,
+            "f90nml で RUNINFO を読み、parameters の eq_of_state が 1 であることを確認する。"
+          ],
+          [
+            18,
+            22,
+            "塩分係数と重力加速度を浮動小数点数にして検証し、beta_per_psu と gravity_m_s2 で返す。"
+          ]
+        ]
+      }
     },
     "plume.froude.reduced_gravity": {
       "name": "plume.froude.reduced_gravity",
@@ -91,7 +115,20 @@
       "calledBy": [
         "plume.fr_comparison.reduced_gravity"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "線形状態方程式の係数を入れた辞書と海水・河川水の塩分を受け取り、重力加速度 × 塩分係数 × 塩分差を m/s² で返す。",
+          "海水から河川水を引いた塩分差が有限の正数でなければ ValueError を出す。"
+        ],
+        "translation": "g β (S_ocean − S_river) を m/s² で返す。",
+        "sections": [
+          [
+            27,
+            30,
+            "塩分を数値に変換して海水と河川水の差を検証し、辞書から g と β を取り出して掛ける。"
+          ]
+        ]
+      }
     },
     "plume.froude.salinity_ratio_gravity": {
       "name": "plume.froude.salinity_ratio_gravity",
@@ -117,7 +154,25 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "海水塩分、河川水塩分、重力加速度を受け取り、河口フルード数に使う換算重力を m/s² で返す。既定値では約 4.2043 m/s² になる。",
+          "3 つの値は有限で、海水塩分 > 河川水塩分 ≥ 0 と重力加速度 > 0 を満たす必要があり、条件を外れると ValueError を出す。"
+        ],
+        "translation": "河口フルード数に用いる換算重力 g (S_ocean − S_river)/S_ocean を m/s² で返す。\n\nこれは、既存の河口フルード数のピークと Fr_2 の較正で採用している定義で、9.81 × (35 − 20)/35 ≈ 4.2043 m/s² となる。reduced_gravity が返す線形状態方程式による値は別の選択肢で、β = 8×10⁻⁴ /psu のとき約 0.118 m/s² となる。",
+        "sections": [
+          [
+            39,
+            45,
+            "引数の既定値は海水塩分 35.0 psu、河川水塩分 20.0 psu、重力加速度 9.81 m/s²。冒頭の文書には Fr_2 の較正で採用した定義と計算例がある。"
+          ],
+          [
+            46,
+            49,
+            "3 つの入力を浮動小数点数に変換し、有限性・塩分の大小・重力加速度の正値を確認する。海水と河川水の塩分差を海水塩分で割り、重力加速度を掛ける。"
+          ]
+        ]
+      }
     },
     "plume.froude.mouth_statistics": {
       "name": "plume.froude.mouth_statistics",
@@ -136,7 +191,31 @@
         "plume.fr_comparison.mouth_statistics",
         "plume.mouth_calibration.mouth_history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "河口の流速、海域マスク、セル面積を受け取り、符号付き平均流速、流量、有限な流速が得られた面積の割合をタプルで返す。",
+          "河口の海域セルに非有限値が一つでもあると、平均流速と流量は NaN になり、面積割合だけが数値として残る。",
+          "配列の形、中身のある海域、有限で正のセル面積を検証する。すべての流速が有効な場合、average は area または cell を指定する。"
+        ],
+        "translation": "符号付き流速、基準流量、有限値を持つ面積の割合を返す。",
+        "sections": [
+          [
+            54,
+            60,
+            "流速・海域マスク・面積の配列形状をそろえ、海域セルの面積がすべて有限の正数であることを確かめる。"
+          ],
+          [
+            61,
+            64,
+            "有限な海域流速に対応する面積を全海域面積で割る。海域に欠損があれば、その割合と 2 つの NaN を返す。"
+          ],
+          [
+            65,
+            72,
+            "流量は流速と面積の積の総和で求める。area はその流量を面積で割り、cell は各セルの流速を単純平均する。"
+          ]
+        ]
+      }
     },
     "plume.froude.centered_velocity": {
       "name": "plume.froude.centered_velocity",
@@ -158,7 +237,25 @@
       "calledBy": [
         "plume.froude.write_layer_froude_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "格子面上の流速配列と海域マスクを受け取り、指定軸に沿って各格子中心を挟む 2 面の平均を返す。",
+          "格子面が軸の下側・上側のどちらに保存されているかと、端の開放境界の設定から面を配置する。無効な面は 0 として平均し、陸域の格子中心には NaN を返す。"
+        ],
+        "translation": "トレーサー格子の中心で、確認済みの隣接する C 格子面の値を平均する。",
+        "sections": [
+          [
+            77,
+            78,
+            "開放境界の指定を含めて有効な面を求め、省略されていた面を補った配列で無効な面を 0 に置き換える。"
+          ],
+          [
+            79,
+            81,
+            "対象の軸を末尾に移し、隣り合う面の平均を取って元の軸順に戻す。海域以外は NaN にする。"
+          ]
+        ]
+      }
     },
     "plume.froude.layer_froude": {
       "name": "plume.froude.layer_froude",
@@ -179,7 +276,31 @@
       "calledBy": [
         "plume.froude.write_layer_froude_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "塩分、海域マスク、格子中心の水平流速 U・V、鉛直格子境界、海水塩分から、プルームの底面・厚さ・層平均塩分・流速の大きさ・フルード数などの水平分布を辞書で返す。",
+          "U と V は符号を保ったまま層内で厚さ加重平均し、その 2 成分から速さを求める。層厚が有限の正値にならない列や、換算重力が正にならない列のフルード数は NaN になる。",
+          "塩分と流速の配列形状が異なる場合や、海水塩分が有限の正数でない場合は ValueError を出す。"
+        ],
+        "translation": "符号付き U・V を厚さで重み付けして平均し、固定格子上の分布を返す。",
+        "sections": [
+          [
+            86,
+            92,
+            "塩分と流速の形状、海水塩分の値を検証したうえで、目標塩分 target からプルーム底面と列の分類を得る。"
+          ],
+          [
+            93,
+            101,
+            "底面より上にある各海域セルの長さを重みとする。内部関数 mean が塩分・U・V の層平均を作り、hypot が平均流速ベクトルの大きさを求める。"
+          ],
+          [
+            102,
+            106,
+            "海水と層平均塩分の差から換算重力を求め、速さを換算重力と厚さの積の平方根で割る。底面や列分類なども辞書に収める。"
+          ]
+        ]
+      }
     },
     "plume.froude.supercritical_footprint": {
       "name": "plume.froude.supercritical_footprint",
@@ -197,7 +318,25 @@
       "calledBy": [
         "plume.froude.write_layer_froude_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "水平分布のフルード数、列分類、格子間隔、河口の位置から、Fr > 1 の面積、該当セル中心の河口からの最大距離、判定できなかった面積を返す。",
+          "Fr > 1 のセルがなければ最大距離は NaN になる。判定不能面積には、陸域とプルームのない列を除いた、フルード数が非有限のセルを数える。"
+        ],
+        "translation": "Fr > 1 と分かっているセルと、評価できなかった面積を集計する。",
+        "sections": [
+          [
+            111,
+            115,
+            "セル中心から河口までの直線距離を計算し、Fr > 1 のセルと、Fr が非有限かつ陸域・空の列以外のセルを抽出する。"
+          ],
+          [
+            116,
+            118,
+            "セル数に dx×dy を掛けて面積にする。Fr > 1 のセルに限って最大距離を取り、対象が空なら NaN を入れる。"
+          ]
+        ]
+      }
     },
     "plume.froude.layer_froude_output_dir": {
       "name": "plume.froude.layer_froude_output_dir",
@@ -219,7 +358,20 @@
         "plume.froude.load_layer_froude_snapshot",
         "plume.froude.write_layer_froude_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケースのディレクトリとプルーム底面を判定する目標塩分を受け取る。",
+          "layer_froude の下で、S_ に目標塩分と _salinity_ratio を続けた名前の結果ディレクトリを Path で返す。"
+        ],
+        "translation": "塩分比による定義に対応する結果ディレクトリを返す。",
+        "sections": [
+          [
+            123,
+            125,
+            "目標塩分を :g で表記し、塩分比方式を示す文字列と合わせて結果フォルダーの名前を組み立てる。"
+          ]
+        ]
+      }
     },
     "plume.froude.load_layer_froude_snapshot": {
       "name": "plume.froude.load_layer_froude_snapshot",
@@ -245,7 +397,25 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケース、目標塩分、出力時刻 stamp から保存済みの層フルード数の NPZ を探し、プルーム底面の b_m と froude を辞書で返す。",
+          "ファイルが存在しないと FileNotFoundError を出す。換算重力の出典 g_prime_source の値が salinity_ratio であることを確認できなければ ValueError を出す。"
+        ],
+        "translation": "指定の換算重力の出典情報を備えたスナップショットだけを読み込む。",
+        "sections": [
+          [
+            130,
+            135,
+            "指定の塩分閾値とケース番号から npz/layer_fr.<stamp>.npz の保存パスを決め、ファイルがなければ例外を出す。"
+          ],
+          [
+            136,
+            139,
+            "pickle を無効にして NPZ を開き、換算重力の定義を確認してから b_m と froude を取得する。"
+          ]
+        ]
+      }
     },
     "plume.froude.write_layer_froude_case": {
       "name": "plume.froude.write_layer_froude_case",
@@ -273,7 +443,31 @@
         "plume.froude.supercritical_footprint",
         "plume.salinity_budget.write_rows"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "参照格子のデータセットと出力時刻の列、ケース番号、U・V の保存方向、河口や塩分の設定を受け取る。",
+          "時刻ごとの層フルード数の分布を圧縮 NPZ に保存し、超臨界域の時系列 CSV と計算設定の JSON を書いて、結果ディレクトリを返す。",
+          "U と V の保存方向に lower または upper を指定しないと ValueError を出す。"
+        ],
+        "translation": "一時刻ずつ読み込み、水平分布の配列と分布範囲の時系列を書き出す。",
+        "sections": [
+          [
+            152,
+            160,
+            "U・V の保存方向を確認し、南側境界の塩分設定と海域マスクから河口を特定して、基準格子上の位置を求める。"
+          ],
+          [
+            161,
+            172,
+            "各時刻の塩分と流速を読み、開放境界を考慮して U・V を格子中心に移す。層の分布を計算し、超臨界域の面積と河口からの距離などを時系列に加える。"
+          ],
+          [
+            173,
+            185,
+            "浮動小数点の配列を float32 に変換して圧縮 NPZ に保存する。時系列 CSV と、換算重力の定義や格子形状などを記した設定 JSON を書き、結果フォルダーを返す。"
+          ]
+        ]
+      }
     },
     "plume.froude.response_row": {
       "name": "plume.froude.response_row",
@@ -294,7 +488,31 @@
       "calls": [
         "plume.salinity_budget.time_integral"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "指定したイベント名を基に、イベント表、層の淡水量の時系列、混合の時系列を読み込み、ケースの応答を表す辞書を返す。",
+          "辞書には河口ピークの差、表に記録されたプルーム底面からの流入量、イベント中の混合の時間積分、層の淡水量の終値と初値の差が入る。",
+          "イベントが 1 件に特定できない場合や、双方の時系列で同じ開始・終了時刻を確認できない場合は ValueError を出す。"
+        ],
+        "translation": "利用者が選んだ表を読み込み、共通する一つのイベントについて明示的に積分する。",
+        "sections": [
+          [
+            194,
+            202,
+            "内部関数 rows が UTF-8 の CSV を辞書のリストに読み込み、指定名に一致するイベントから開始秒・終了秒を取り出す。"
+          ],
+          [
+            203,
+            209,
+            "イベント区間で混合の行を絞り、層と混合の両方で端点を確認する。混合の時刻差の最小値を渡して mixing_total を時間積分する。"
+          ],
+          [
+            210,
+            217,
+            "2 種類の河口ピークとその差に加え、イベント表の流入量、混合積分、層の淡水量の変化を辞書にまとめる。"
+          ]
+        ]
+      }
     },
     "plume.froude.finite_mouth_fr_peak": {
       "name": "plume.froude.finite_mouth_fr_peak",
@@ -312,7 +530,20 @@
       "calledBy": [
         "plume.froude.load_mouth_fr_peaks"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "河口フルード数の値を浮動小数点配列に変換し、有限なサンプルだけから最大値を返す。",
+          "NaN や正負の無限大を除き、有限値が一つも残らなければ NaN を返す。"
+        ],
+        "translation": "有限な物理的河口フルード数のサンプルの最大値を返す。該当サンプルがなければ NaN を返す。",
+        "sections": [
+          [
+            222,
+            224,
+            "isfinite で有限値だけを選び、要素があれば最大値を float として返す。"
+          ]
+        ]
+      }
     },
     "plume.froude._mouth_csv_values": {
       "name": "plume.froude._mouth_csv_values",
@@ -330,7 +561,30 @@
       "calledBy": [
         "plume.froude.load_mouth_fr_peaks"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "河口比較 CSV のパスを受け取り、物理的なフルード数の値をケース番号ごとに並べた辞書を返す。",
+          "ケース番号は対応するメタデータの指定を優先し、なければ const や Exp 0～8 などのラベルから判定する。番号が分からない行は飛ばし、Fr の空欄は NaN にする。",
+          "Fr 列または case 列がなければ ValueError を出し、Fr_proxy 列だけの場合は物理的な Fr が必要であることを示す。"
+        ],
+        "sections": [
+          [
+            231,
+            238,
+            "CSV 名から比較結果の識別子を取り、対応する metadata_<識別子>.json があれば case_numbers を読み込む。"
+          ],
+          [
+            240,
+            247,
+            "BOM に対応する UTF-8 で CSV を開き、Fr 列と case 列を確認する。"
+          ],
+          [
+            248,
+            260,
+            "メタデータと既定のラベル形式からケース番号を決め、Fr を数値化してケース別のリストに加える。"
+          ]
+        ]
+      }
     },
     "plume.froude.load_mouth_fr_peaks": {
       "name": "plume.froude.load_mouth_fr_peaks",
@@ -360,7 +614,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "系列ディレクトリと対象ケース番号を受け取り、有限な物理的河口フルード数の最大値をケース別の辞書にまとめ、採用したファイルの絶対パスとともに返す。",
+          "パスを省略すると、更新日時の新しい比較 CSV から順に調べ、全ケースの有限な最大値を一つのファイルから採り、明示した NPZ を使うには、単一ケースの Fr と case_number に加えて Fr_is_proxy=False が必要になる。",
+          "候補が見つからなければ FileNotFoundError を出す。候補を調べても条件を満たせなければ、各ファイルの理由を含む ValueError を出す。"
+        ],
+        "translation": "物理的なフルード数のピークと、その出典ファイルのパスを返す。\n\n新しい CSV から順に調べ、全ケースを含み、ケースごとに有限な物理的フルード数のピークを得られる単一ファイルを選ぶ。明示的に選んだ NPZ が記述できるケースは一つで、代理指標を使っていないことを示すフラグがファイル内に必要になる。",
+        "sections": [
+          [
+            270,
+            282,
+            "対象ケース番号をそろえる。パスが未指定なら比較結果の CSV を更新時刻と名前の降順で並べ、指定があればそのファイルを候補にする。候補が空なら例外を出す。"
+          ],
+          [
+            284,
+            297,
+            "CSV はケース別に読み込む。NPZ は Fr_is_proxy が False であることと、Fr と case_number がそろうことを確認する。"
+          ],
+          [
+            298,
+            308,
+            "ケースの欠落と有限なピークの有無を確認し、最初に条件を満たしたファイルのピークと絶対パスを返す。すべて失敗したときは理由をまとめて報告する。"
+          ]
+        ]
+      }
     }
   }
 }

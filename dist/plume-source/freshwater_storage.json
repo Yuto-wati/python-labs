@@ -38,7 +38,14 @@
         "plume.freshwater_storage._thickness_map",
         "plume.freshwater_storage.freshwater_storage"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "呼び出し側が与える体積と格子の高さを使い、塩分から淡水相当の体積を計算します。",
+          "全水柱、指定深さの上下、塩分帯ごとの結果を返せます。",
+          "水平面積を与えると各列の淡水相当量を厚さ m に直した地図も作ります。"
+        ],
+        "translation": "呼び出し側が与えたトレーサーセルの幾何情報を使い、淡水相当の貯留量を求めます。"
+      }
     },
     "plume.freshwater_storage.Storage": {
       "name": "plume.freshwater_storage.Storage",
@@ -65,7 +72,13 @@
       "calledBy": [
         "plume.freshwater_storage._summarize"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "一つの範囲を積分した水の体積、塩分量、淡水相当量と、そのうち負に寄与した淡水相当量を保持します。",
+          "塩分が分かるセルの体積と体積割合も持つので、淡水相当量が NaN のときも塩分の欠測範囲を確かめられます。"
+        ],
+        "translation": "定められた体積内の貯留量の積分値と、塩分が分かっている部分の割合を保持します。"
+      }
     },
     "plume.freshwater_storage.SalinityBand": {
       "name": "plume.freshwater_storage.SalinityBand",
@@ -91,7 +104,13 @@
       "calledBy": [
         "plume.freshwater_storage._salinity_bands"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "一つの塩分帯の下限 lower_psu、上限 upper_psu、表示ラベル、水の体積、符号付きの淡水相当量を保持します。",
+          "例えば 32 ≤ S < 34 の帯には 32 psu のセルが入り、34 psu のセルは次の帯に入ります。"
+        ],
+        "translation": "トレーサー塩分の一つの半開区間に属するセルの貯留量です。"
+      }
     },
     "plume.freshwater_storage.FreshwaterStorage": {
       "name": "plume.freshwater_storage.FreshwaterStorage",
@@ -118,7 +137,13 @@
       "calledBy": [
         "plume.freshwater_storage.freshwater_storage"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "全水柱の集計 total と、各塩分帯の集計 salinity_bands をまとめます。",
+          "固定深さ depth_m を渡した場合は upper と lower、水平面積を渡した場合は freshwater_thickness_m を保持し、省いた項目には None が入ります。"
+        ],
+        "translation": "全水柱の合計、任意の固定深さによる上下の集計、塩分帯ごとの集計を保持します。"
+      }
     },
     "plume.freshwater_storage._broadcast": {
       "name": "plume.freshwater_storage._broadcast",
@@ -137,7 +162,13 @@
         "plume.freshwater_storage._thickness_map",
         "plume.freshwater_storage.freshwater_storage"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "体積や面積の値 values を浮動小数点の配列に変え、指定の shape にブロードキャストします。",
+          "例えば単一の面積値をすべての列に見せる配列を返せます。",
+          "指定形状に合わなければ、項目名 name と求める形を含む ValueError を出します。"
+        ]
+      }
     },
     "plume.freshwater_storage._summarize": {
       "name": "plume.freshwater_storage._summarize",
@@ -158,7 +189,13 @@
       "calledBy": [
         "plume.freshwater_storage.freshwater_storage"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "塩分 salt、淡水相当の割合 fraction、対象体積 volume、有効な塩分を示す valid を受け取り、積分結果を Storage にまとめます。",
+          "体積が正なのに有効な塩分が無いセルがあれば、塩分量と淡水相当量の欄は NaN になり、水の全体積と有効な体積は残ります。",
+          "対象体積が 0 なら量の合計は 0、塩分が分かる体積の割合は NaN です。"
+        ]
+      }
     },
     "plume.freshwater_storage._vertical_edges": {
       "name": "plume.freshwater_storage._vertical_edges",
@@ -176,7 +213,13 @@
       "calledBy": [
         "plume.freshwater_storage.freshwater_storage"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "セルの上下の境界 z_edges と湿りを表す wet を受け取り、各セルの下端 bottom と上端 top を返します。",
+          "共通の1次元配列は昇順で、すべての値が有限である必要があります。",
+          "列別の配列では湿ったセルの上下の高さを検査し、指定の形に合わない場合や湿ったセルの厚さが正でない場合などは ValueError です。"
+        ]
+      }
     },
     "plume.freshwater_storage._depth_volumes": {
       "name": "plume.freshwater_storage._depth_volumes",
@@ -194,7 +237,13 @@
       "calledBy": [
         "plume.freshwater_storage.freshwater_storage"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "各セルの体積と上下端から、固定面 z = -depth_m の上下に入る体積を二つの配列で返します。",
+          "例えば境界がセルの途中にあれば、上側の厚さの割合を全体積に掛け、残りを下側に入れます。",
+          "乾いたセルの体積は呼び出し側で 0 にされているため、どちらの配列にも 0 が入ります。"
+        ]
+      }
     },
     "plume.freshwater_storage._band_label": {
       "name": "plume.freshwater_storage._band_label",
@@ -212,7 +261,12 @@
       "calledBy": [
         "plume.freshwater_storage._salinity_bands"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "塩分帯の下限 low と上限 high から、表示用の文字列を返します。",
+          "例えば low が 32、high が無限大なら「S ≥ 32 psu」、両端が無限大なら「All finite S」です。"
+        ]
+      }
     },
     "plume.freshwater_storage._salinity_bands": {
       "name": "plume.freshwater_storage._salinity_bands",
@@ -234,7 +288,13 @@
       "calledBy": [
         "plume.freshwater_storage.freshwater_storage"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "塩分の区切り cuts と、各セルの塩分・淡水相当割合・体積・有効性を受け取り、帯別の SalinityBand をタプルで返します。",
+          "塩分が境目と等しいセルは高い側の帯に入れます。",
+          "湿ったセルに塩分の欠測が一つでもあれば、そのセルの所属が分からないため全帯の水量と淡水相当量を NaN にします。"
+        ]
+      }
     },
     "plume.freshwater_storage._thickness_map": {
       "name": "plume.freshwater_storage._thickness_map",
@@ -255,7 +315,13 @@
       "calledBy": [
         "plume.freshwater_storage.freshwater_storage"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "各セルの体積と淡水相当割合を掛けて列ごとに合計し、水平面積 column_area で割った (y, x) の厚さを返します。",
+          "乾いた列や湿ったセルに塩分の欠測がある列は NaN です。",
+          "湿った列の面積が有限かつ正でなければ ValueError です。"
+        ]
+      }
     },
     "plume.freshwater_storage.freshwater_storage": {
       "name": "plume.freshwater_storage.freshwater_storage",
@@ -283,7 +349,32 @@
         "plume.freshwater_transport.diagnose_snapshot",
         "plume.transient.summarize_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "一時刻の塩分 salt、湿りを表す wet、セル体積と上下の境界、基準塩分 s_ref を受け取り、FreshwaterStorage を返します。",
+          "湿ったセルで (1 - salt / s_ref) × 体積を合計し、全水柱、塩分帯、指定した場合は固定深さの上下で集計します。",
+          "湿ったセルに欠測があれば、影響を受ける塩分・淡水相当量と全塩分帯は NaN ですが、全体積と塩分の分かる体積は残ります。",
+          "配列の形、湿ったセルの体積、基準塩分、深さや塩分境界が条件を満たさなければ ValueError です。"
+        ],
+        "translation": "一時刻の塩分量を集計し、水の体積と淡水相当体積を求めます。\n\nsalt と真偽値の wet は、鉛直下端から上端へ並ぶ (z, y, x) のトレーサーセル配列です。この形にブロードキャストできる実際のセル体積 [m³]、正の基準塩分、位置が確認済みの物理的な層境界 z_edges [m] を渡します。層境界は共通の1次元配列、または水柱ごとの配列にできます。乾いたセルの幾何情報と塩分は集計から外します。この処理では、自由表面の補正を推定したり、公称の層厚からセル体積を求めたりすることはありません。\n\n符号付きの淡水相当体積は sum((1 - salt / s_ref) * volume) です。negative_freshwater_m3 は salt > s_ref のセルがこの合計に負の値として寄与する量です。湿ったセルの塩分が不明なら、そのセルを含む塩分量と淡水相当体積、およびすべての塩分帯の集計が無効になります。幾何情報から分かる水の体積と、有効な塩分値が覆う体積の割合は取得できます。空の層では水の体積・塩分量・淡水相当体積が 0 となり、割合は未定義です。厚さの地図上で、水を含まない列は NaN です。\n\ndepth_m は固定した基準面 z=0 より下の非負の深さです。z=-depth_m がセルを横切るときは、セル内の塩分と水平断面積が一定と仮定し、厚さの割合に応じて体積を配分します。salinity_edges には塩分帯を分ける有限な境界値を昇順で指定します。外側の帯は無限大まで続き、境界と等しい塩分は高い側の帯に入ります。column_area [m²] を指定すると、水柱の淡水相当体積を水平面積で割った (y, x) の淡水相当厚さを得られます。",
+        "sections": [
+          [
+            164,
+            180,
+            "salt と wet の形を比べ、基準塩分・区切り・深さを検査します。乾いたセルの体積を 0 にし、各セルの下端と上端を取り出します。"
+          ],
+          [
+            182,
+            191,
+            "有限な塩分を持つ湿ったセルに (s_ref - salt) / s_ref を入れて合計します。depth_m があれば体積を上下に分け、同じ方法で別々に合計します。"
+          ],
+          [
+            192,
+            196,
+            "塩分帯を集計し、column_area が指定された場合は淡水相当の厚さも計算して、FreshwaterStorage にまとめます。"
+          ]
+        ]
+      }
     }
   }
 }

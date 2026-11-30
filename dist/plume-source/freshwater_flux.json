@@ -50,7 +50,14 @@
         "plume.freshwater_flux.verified_face_fluxes",
         "plume.freshwater_flux.load_verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "モデルの格子面ごとに、流速・塩分・面積、または面を通る水と塩分の輸送量から淡水相当の輸送率を求めます。",
+          "結果は面ごとの m³/s で、東・北・上を正とし、陸の面は 0、湿った面で計算できない値は NaN です。",
+          "元のモデルの格子番号や正の方向を確認した面データを使います。"
+        ],
+        "translation": "配置を確認済みの論理格子面で、符号付きの淡水相当輸送を求めます。\n\n入力を用意する側は、元のモデルの格子番号、湿った面、各面で正とする方向、面積を確定する必要があります。このモジュールは KINACO の生の流速・塩分場の読み込みや再配置を行いません。"
+      }
     },
     "plume.freshwater_flux._real_array": {
       "name": "plume.freshwater_flux._real_array",
@@ -71,7 +78,12 @@
         "plume.freshwater_flux.freshwater_face_flux",
         "plume.freshwater_flux._vertical_components"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "入力値 value を配列にし、指定した shape と一致する数値配列か確かめます。",
+          "整数・浮動小数点なら float64 の配列として返し、真偽値や複素数、形の不一致などでは項目名 name を含む ValueError を出します。"
+        ]
+      }
     },
     "plume.freshwater_flux._face_geometry": {
       "name": "plume.freshwater_flux._face_geometry",
@@ -94,7 +106,13 @@
         "plume.freshwater_flux._vertical_components",
         "plume.freshwater_flux.verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "面の湿りを表す wet と面積 area を受け取り、両方の形が shape と一致するか確かめます。",
+          "wet が真偽値の配列で、True の位置の面積がすべて有限かつ正なら、wet と float64 の area を返します。",
+          "形、型、または湿った面の面積が条件を満たさなければ ValueError です。"
+        ]
+      }
     },
     "plume.freshwater_flux._positive_reference": {
       "name": "plume.freshwater_flux._positive_reference",
@@ -116,7 +134,12 @@
         "plume.freshwater_flux.freshwater_face_flux",
         "plume.freshwater_flux.verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "淡水相当量の基準にする塩分 s_ref を一つ受け取ります。",
+          "整数や浮動小数点のスカラーを float に変えて返し、配列の形や型が合わない場合や、0 以下または有限でない場合は ValueError です。"
+        ]
+      }
     },
     "plume.freshwater_flux._finish_flux": {
       "name": "plume.freshwater_flux._finish_flux",
@@ -135,7 +158,13 @@
         "plume.freshwater_flux.freshwater_face_flux",
         "plume.freshwater_flux._vertical_components"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "湿った面の位置を表す wet と、その位置だけの輸送率 wet_flux を受け取ります。",
+          "wet と同じ形の float64 配列を返し、乾いた面は 0 に、湿った面の非有限値は NaN にします。",
+          "wet_flux に NaN を一つ渡せば、すべての湿った面が NaN になります。"
+        ]
+      }
     },
     "plume.freshwater_flux.freshwater_face_flux": {
       "name": "plume.freshwater_flux.freshwater_face_flux",
@@ -160,7 +189,26 @@
         "plume.freshwater_flux._vertical_components",
         "plume.freshwater_flux.verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "基準塩分 s_ref、各面の wet と area、および輸送の入力を受け取り、各面の符号付き淡水相当輸送率を m³/s で返します。",
+          "流速・面塩分から計算する場合は任意の拡散項を差し引き、モデルが積分済みの量を使う場合は water_transport − salt_transport / s_ref を求めます。",
+          "乾いた面は 0、湿った面の非有限な結果は NaN になり、入力が片方だけ、2方式が混在、または形が一致しない場合などは ValueError です。"
+        ],
+        "translation": "各面の符号付き淡水相当輸送率を m³/s で返します。\n\n面流速 [m/s] と面塩分 [psu] を使う場合、結果は area * (velocity * (1 - salinity / s_ref) - salt_diffusion / s_ref) です。符号付きの salt_diffusion [psu m/s] は任意です。拡散の配列を省くと移流項だけになります。モデルが出力する面積分済みの値を使う場合は water_transport [m³/s] - salt_transport [psu m³/s] / s_ref です。すでに積分された塩分輸送量をそのまま式の塩分項に使います。乾いた面は 0 で、湿った面の欠測値は NaN のままです。利用できるデータが湿った面積のどれだけを占めるか調べるため、面積分済みの方式でも湿った面の面積が必要です。",
+        "sections": [
+          [
+            70,
+            82,
+            "基準塩分と面積を確認します。モデルが積分した水と塩分の輸送量が両方あれば、湿った面で water - salt / reference を計算します。"
+          ],
+          [
+            84,
+            94,
+            "speed に淡水相当の割合 1 - salt / reference を掛けます。salt_diffusion があれば基準塩分で割って差し引き、最後に面積を掛けます。"
+          ]
+        ]
+      }
     },
     "plume.freshwater_flux.HorizontalFaceFluxes": {
       "name": "plume.freshwater_flux.HorizontalFaceFluxes",
@@ -195,7 +243,14 @@
       "calledBy": [
         "plume.freshwater_flux.verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "東向きを正とする flux_x、北向きを正とする flux_y と、それぞれの湿った面の位置・面積をまとめるデータクラスです。",
+          "mode は使った入力方式を示し、diffusion_included は流速と塩分から求めた場合に拡散を含めたかを表し、モデルの積分済み輸送では None です。",
+          "指定深さのデータがあれば上向きの移流と拡散、その面積や深さも保持し、NPZ から読んだときは path に元のパスが入ります。"
+        ],
+        "translation": "配置を確認済みの面ごとの輸送率を m³/s で保持し、東・北・上を正とします。"
+      }
     },
     "plume.freshwater_flux._required": {
       "name": "plume.freshwater_flux._required",
@@ -214,7 +269,12 @@
         "plume.freshwater_flux._vertical_components",
         "plume.freshwater_flux.verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "面データの辞書などを data として受け取り、指定した key の値を返します。",
+          "key が無ければ、見つからなかった項目を示す ValueError を出します。"
+        ]
+      }
     },
     "plume.freshwater_flux._bounds_array": {
       "name": "plume.freshwater_flux._bounds_array",
@@ -232,7 +292,12 @@
       "calledBy": [
         "plume.freshwater_flux.verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "範囲を表す value を受け取り、4 個の整数 x0、x1、y0、y1 をタプルで返します。",
+          "開始が負、終点が開始以下、または4要素の整数配列にできない場合は、項目名 name を含む ValueError を出します。"
+        ]
+      }
     },
     "plume.freshwater_flux._vertical_components": {
       "name": "plume.freshwater_flux._vertical_components",
@@ -257,7 +322,26 @@
       "calledBy": [
         "plume.freshwater_flux.verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "指定深さにある面の流速・塩分・拡散・面積などを data から読み、移流と拡散の淡水相当輸送率を上向き正で辞書に返します。",
+          "depth_m を指定しないか鉛直面の入力が無ければ空の辞書を返し、記録された深さと要求した深さが一致しなければ ValueError です。",
+          "移流または拡散の入力一式が無い成分は湿った面で NaN、乾いた面で 0 にします。",
+          "移流の流速・塩分の片方だけを入れると ValueError です。"
+        ],
+        "sections": [
+          [
+            134,
+            142,
+            "鉛直面データを使うときは、記録された depth_m が要求値と一致するか確かめ、wet_z と area_z を読みます。"
+          ],
+          [
+            143,
+            157,
+            "velocity_z と salinity_z から移流を求め、salt_diffusion_z は -salt_flux / s_ref に面積を掛けて拡散の淡水相当輸送率に直します。"
+          ]
+        ]
+      }
     },
     "plume.freshwater_flux.verified_face_fluxes": {
       "name": "plume.freshwater_flux.verified_face_fluxes",
@@ -285,7 +369,31 @@
         "plume.freshwater_flux.load_verified_face_fluxes",
         "plume.freshwater_transport.diagnose_snapshot"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "位置を確認済みの面データ、対象範囲 bounds、鉛直層数 nz、基準塩分 s_ref を受け取り、水平方向の面輸送率をまとめた HorizontalFaceFluxes を返します。",
+          "depth_m とその深さの鉛直輸送入力があるときは、上向きの移流と拡散も含めます。",
+          "記録範囲が違う、sampling が instantaneous でない、X・Y 面で方式が混在する、または拡散入力が片軸だけなら ValueError です。"
+        ],
+        "translation": "対象領域の格子面について、配置を確認済みの瞬時データを輸送率に変換します。\n\n範囲 [x0, x1, y0, y1] は上限を含みません。X 面の配列の形は (nz, ny, nx+1)、Y 面は (nz, ny+1, nx) です。格子番号はそれぞれ東向きと北向きに増えます。指定した固定深さに正確に対応する鉛直面の配列は、与えられた場合は (ny, nx) で、上向きが正です。",
+        "sections": [
+          [
+            175,
+            185,
+            "bounds と sampling を照合し、水平セル数 nx、ny を上限と下限の差から求めます。"
+          ],
+          [
+            186,
+            205,
+            "X・Y の両方で同じ入力方式を使います。X 面は x 方向に nx+1 個、Y 面は y 方向に ny+1 個を持つ形で、面積と湿った面と輸送率を求めます。"
+          ],
+          [
+            207,
+            212,
+            "水平方向の輸送率と入力方式をまとめます。depth_m が指定されていれば、該当する鉛直面の辞書も追加します。"
+          ]
+        ]
+      }
     },
     "plume.freshwater_flux.load_verified_face_fluxes": {
       "name": "plume.freshwater_flux.load_verified_face_fluxes",
@@ -303,7 +411,21 @@
       "calls": [
         "plume.freshwater_flux.verified_face_fluxes"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "確認済みの面データを保存した NPZ の path と、対象範囲・層数・基準塩分を受け取ります。",
+          "pickle を無効にしてファイルを開き、検証・変換した HorizontalFaceFluxes に元の path を付けて返します。",
+          "ファイルが無ければ FileNotFoundError、範囲や必要な項目が合わなければ ValueError が伝わります。"
+        ],
+        "translation": "配置を確認済みの NPZ を pickle を使わずに開き、論理格子面の輸送率を読み込みます。",
+        "sections": [
+          [
+            224,
+            229,
+            "np.load に allow_pickle=False を渡し、開いている間に verified_face_fluxes で中身を処理します。dataclasses.replace で結果に元のファイル名を付けます。"
+          ]
+        ]
+      }
     }
   }
 }

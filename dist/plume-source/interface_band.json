@@ -68,7 +68,13 @@
         "plume.interface_band.collect_turbulence_cases",
         "plume.interface_band.draw_turbulence_cases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "指定した断面と時刻の塩分を調べ、閾値（通常は32 psu）に最も近いセルを可視化します。",
+          "鉛直塩分フラックスや乱流変数をそのセル付近の上下方向の帯で合計し、ケース間で軸をそろえた棒グラフや、設定に応じてGIF・NumPyファイルに保存します。"
+        ],
+        "translation": "32 psuの境界確認図と境界付近の帯のプロファイルを描画して保存します。"
+      }
     },
     "plume.interface_band.nearest_salinity_cells": {
       "name": "plume.interface_band.nearest_salinity_cells",
@@ -88,7 +94,24 @@
         "plume.interface_band.nearest_flux_band_sum",
         "plume.interface_band.check_case_interface"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "二次元の塩分断面 salt と有限な閾値 threshold を受け取り、各 y 列で閾値との差が最も小さいセルを最大1個選びます。",
+          "選択マスクと列ごとの絶対差を返し、閾値が列の有限な塩分範囲に入らないときは未選択で差は NaN です。同点では小さい z 番号を使い、断面が二次元でない場合や閾値が非有限の場合は ValueError を送出します。"
+        ],
+        "sections": [
+          [
+            16,
+            20,
+            "断面が二次元で閾値が有限であることを確認し、有限な塩分と閾値の絶対差を計算します。欠損などの非有限な塩分の差には無限大を置きます。列ごとに argmin で候補を求めるため、最小値が複数あるときは先に現れる z 番号が選ばれます。"
+          ],
+          [
+            21,
+            31,
+            "列内の有限な最小・最大塩分が閾値を挟むことと、候補の差が有限であることを確認します。条件を満たした列だけに True と絶対差を設定し、それ以外の列は False と NaN の初期値を保ちます。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.sum_selected_band": {
       "name": "plume.interface_band.sum_selected_band",
@@ -107,7 +130,24 @@
         "plume.interface_band.nearest_center_band_sum",
         "plume.interface_band.nearest_flux_band_sum"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "値の配列 values と同形状の選択マスク selected、0以上の整数の半幅 width を受け取り、選択セルの上下を含む帯を列ごとに作ります。",
+          "列ごとの符号付きの単純合計と帯の真偽値マスクを返します。選択がない列や帯に非有限値を含む列は NaN となり、形状や幅の条件に違反すると ValueError を送出します。"
+        ],
+        "sections": [
+          [
+            35,
+            42,
+            "形状と幅を確認してから、選ばれたセルの z 番号に −width から +width までの差を加えます。断面の外に出た番号は捨て、帯が重なるときは同じセルをマスクに一度だけ記録します。"
+          ],
+          [
+            43,
+            45,
+            "帯に含まれる有限な値だけをまず列方向に足し、空の列と非有限値を含む帯のある列を NaN に置き換えます。マスクには、集計対象として選んだ全セルが残ります。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.nearest_center_band_sum": {
       "name": "plume.interface_band.nearest_center_band_sum",
@@ -129,7 +169,12 @@
       "calledBy": [
         "plume.interface_band.collect_interface_turbulence"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "セル中心の塩分 salt と同形状の変数 values、閾値 threshold、帯の半幅 width を受け取ります。",
+          "閾値に最も近い塩分セルを中心として帯を集計し、列ごとの合計、塩分セルの選択マスク、帯のマスクを返します。形状が違うと ValueError となり、選択のない列または帯に非有限値がある列は NaN になります。"
+        ]
+      }
     },
     "plume.interface_band.nearest_flux_band_sum": {
       "name": "plume.interface_band.nearest_flux_band_sum",
@@ -151,7 +196,25 @@
       "calledBy": [
         "plume.interface_band.collect_interface_flux"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "塩分断面 salt、鉛直塩分フラックス flux、閾値 threshold、半幅 width、および下から上に昇順の塩分セル中心座標 z_center を受け取ります。",
+          "各列で選ばれた塩分セルの中心に最も近いフラックス位置を求め、帯の符号付き合計、塩分セルの選択マスク、フラックス格子の帯マスクを返します。",
+          "flux の鉛直長さが塩分より1小さくない場合や z_center の長さ・順序が違う場合は ValueError となり、帯を選べない列や帯内に非有限値がある列は NaN です。"
+        ],
+        "sections": [
+          [
+            57,
+            63,
+            "塩分の上下に隣接する中心の間へフラックスが置かれるので、flux の鉛直方向は salt より1要素少なくなります。塩分の中心座標の形状と順序を確認し、隣接する中心の平均からフラックスの高さ z_grad を作ります。"
+          ],
+          [
+            64,
+            70,
+            "列ごとに選んだ塩分セルと全フラックス高さの絶対差を比べ、距離が最小のフラックス位置を帯の基準にします。返り値の selected は塩分格子上のマスクで、band はフラックス格子上のマスクです。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.interface_band_sum": {
       "name": "plume.interface_band.interface_band_sum",
@@ -169,7 +232,25 @@
       "calledBy": [
         "plume.interface_band.center_interface_band_sum"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "二次元の塩分断面 salt、隣接する中心の間にあるフラックス flux、閾値 threshold、非負の整数半幅 width を受け取ります。",
+          "上下の塩分が有限で、片側が閾値以下、もう片側が閾値より大きい箇所の周囲を合計し、列ごとの符号付き合計、境界位置のマスク、帯のマスクを返します。",
+          "断面・フラックスの形状や幅が不適切だと ValueError となり、境界がない列や、帯内に非有限フラックスがある列は NaN です。"
+        ],
+        "sections": [
+          [
+            75,
+            87,
+            "入力形状を確認し、上下の行を1行ずらした二つの配列として比較します。両方の値が有限で、閾値以下と閾値より大きい側が一つずつある箇所を境界として記録します。"
+          ],
+          [
+            88,
+            99,
+            "境界の z 番号から上下に width ずつ広げ、格子内だけを帯にします。マスクで集計するため、交差が同じ列に複数あって帯が重なる場合も一位置につき一回足します。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.profile_paths": {
       "name": "plume.interface_band.profile_paths",
@@ -187,7 +268,12 @@
       "calledBy": [
         "plume.interface_band.collect_interface_flux"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "解析設定 settings とケースのディレクトリ case_dir を受け取ります。",
+          "既存の鉛直フラックスの NumPy 入力ディレクトリ、新しい帯解析の出力ディレクトリ、およびその下の PNG・NumPy ディレクトリをこの順に返します。出力パスには閾値、断面番号、帯の半幅が含まれます。"
+        ]
+      }
     },
     "plume.interface_band.profile_plot_limits": {
       "name": "plume.interface_band.profile_plot_limits",
@@ -209,7 +295,30 @@
         "plume.interface_band.draw_flux_cases",
         "plume.interface_band.draw_turbulence_cases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "各ケースの格子境界と時刻別プロファイルを含む records、表示に使う格子数 y_max_grid、縦軸の手動範囲 manual_ylim、軸の種類 scale を受け取ります。",
+          "選択した y 格子について全ケースで使う横軸範囲と縦軸範囲を返します。",
+          "ケース一覧が空、格子数が範囲外、軸の種類や手動範囲が無効の場合は ValueError を送出し、対数軸の対象に正値がなければ縦軸は 10⁻¹⁰ から 10⁻¹ です。"
+        ],
+        "sections": [
+          [
+            118,
+            136,
+            "各ケースに設定された格子番号の端があることを確認します。全ケースの最も小さい左端と最も大きい右端を共通の横軸範囲にし、下限と上限が有効な手動の縦軸範囲があればそのまま使います。"
+          ],
+          [
+            137,
+            150,
+            "線形軸では表示範囲内の有限な値を全時刻・全ケースで探し、ゼロを含めた最小値と最大値を求めます。全体の幅の5%を値のある側に追加し、範囲の幅がゼロなら (0.0, 1.0) を返します。"
+          ],
+          [
+            151,
+            165,
+            "対数軸では有限な正値だけを使い、10の整数乗になるよう下限を切り下げ、上限を切り上げます。両端が同じなら上下に一桁ずつ広げ、正値を見つけられない場合は固定範囲を使います。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.plot_interface_profile": {
       "name": "plume.interface_band.plot_interface_profile",
@@ -228,7 +337,12 @@
         "plume.interface_band.save_interface_flux",
         "plume.interface_band.save_interface_turbulence"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定、セル中心 y と幅 widths、列ごとの合計 summed、ケース名・時刻・処理番号、保存先、両軸の表示範囲を受け取ります。",
+          "有限な合計を高さとする棒グラフを指定の画像ファイルに保存し、戻り値は None です。対数軸では正値だけを描き、描ける合計が一つもなければ図中にその旨を表示します。"
+        ]
+      }
     },
     "plume.interface_band.save_interface_gif": {
       "name": "plume.interface_band.save_interface_gif",
@@ -251,7 +365,13 @@
         "plume.interface_band.save_interface_turbulence",
         "plume.interface_band.check_case_interface"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定とフレームディレクトリ、GIF の保存先、時刻の並び stamps、fps、ケース番号を受け取ります。",
+          "時刻の並びで指定されたPNGを読み込み、ループするGIFを作成して保存先を返します。",
+          "fps が正の有限値でない場合や時刻が空の場合は ValueError、対応するPNGが足りない場合は FileNotFoundError を送出します。"
+        ]
+      }
     },
     "plume.interface_band.collect_interface_flux": {
       "name": "plume.interface_band.collect_interface_flux",
@@ -280,7 +400,30 @@
         "plume.interface_band.run_interface_batch",
         "plume.interface_band.collect_flux_cases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定、ケースラベル、ケースディレクトリから、既存の鉛直塩分フラックスと塩分断面を選択時刻ごとに読み込みます。",
+          "最寄りのフラックス位置付近の符号付き合計を計算し、座標と時刻、設定に応じて時刻別の合計を保存したうえで、時刻別プロファイルと描画に必要な情報を辞書で返します。",
+          "前処理結果や対応ファイルがない場合は FileNotFoundError、時刻配列の形状や重複、座標・断面の不一致、不正な設定などでは ValueError を送出します。"
+        ],
+        "sections": [
+          [
+            236,
+            256,
+            "GIF の速度、帯の半幅、閾値を確認した後、前処理で記録された processed_times.npy を開きます。一次元かつ重複のない時刻を文字列として並べ替え、設定のスライスで今回処理する時刻を選びます。"
+          ],
+          [
+            257,
+            279,
+            "選択時刻ごとに塩分断面とフラックスがそろうことを調べます。フラックス側に保存されていた断面番号と中心・中間座標を現在の格子と比較した後、出力先を準備して今回の時刻と座標を保存します。"
+          ],
+          [
+            280,
+            297,
+            "時刻ごとに塩分断面とフラックスを読み、最も近いフラックス位置を基準に帯を合計します。記憶に残すのは y 列ごとの合計値で、時刻順に積んだ二次元配列をケース情報や格子とともに返します。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.save_interface_flux": {
       "name": "plume.interface_band.save_interface_flux",
@@ -305,7 +448,12 @@
         "plume.interface_band.run_interface_batch",
         "plume.interface_band.draw_flux_cases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定と1ケースの集計辞書 record、共通の横軸・縦軸範囲を受け取ります。",
+          "各時刻の符号付き合計を線形軸の棒グラフにして保存し、出力条件を metadata.json に書きます。GIF が有効なら今回の時刻に対応する画像でGIFを作成し、戻り値は None です。"
+        ]
+      }
     },
     "plume.interface_band.analyze_interface_flux": {
       "name": "plume.interface_band.analyze_interface_flux",
@@ -325,7 +473,12 @@
         "plume.interface_band.profile_plot_limits",
         "plume.interface_band.save_interface_flux"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定の case_dirs にある各ケースの鉛直塩分フラックスを集計します。",
+          "全ケースと選択時刻のプロファイルから線形軸の共通範囲を求め、各ケースにPNGとメタデータ、設定に応じてGIFを出力します。戻り値は None です。"
+        ]
+      }
     },
     "plume.interface_band.center_interface_band_sum": {
       "name": "plume.interface_band.center_interface_band_sum",
@@ -343,7 +496,13 @@
       "calls": [
         "plume.interface_band.interface_band_sum"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "同じ二次元形状の塩分 salt と変数 values、閾値 threshold、非負の整数半幅 width、境界の上側または下側を指定する anchor を受け取ります。",
+          "交差に接する指定側のセルから帯を作り、列ごとの合計、交差マスク、帯マスクを返します。",
+          "形状・anchor・width の指定が無効なときは ValueError、交差がない列や帯に非有限値が入る列の合計は NaN です。"
+        ]
+      }
     },
     "plume.interface_band.interface_turbulence_variables": {
       "name": "plume.interface_band.interface_turbulence_variables",
@@ -362,7 +521,12 @@
         "plume.interface_band.analyze_interface_turbulence",
         "plume.interface_band.run_interface_batch"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定から乱流解析変数の並びを取得し、元の順序でタプルを返します。",
+          "変数は TKE と GLS の中から重複なしで1つ以上を指定し、anchor は upper または lower、GIF 有効時の fps は正の有限値が必要です。いずれかに違反すると ValueError を送出します。"
+        ]
+      }
     },
     "plume.interface_band.collect_interface_turbulence": {
       "name": "plume.interface_band.collect_interface_turbulence",
@@ -390,7 +554,24 @@
         "plume.interface_band.run_interface_batch",
         "plume.interface_band.collect_turbulence_cases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定、ケースラベル、ケースディレクトリ、乱流変数名を受け取り、塩分と変数の共通時刻と同じマスク付き断面を使って、閾値に最も近いセルの周囲を合計します。",
+          "時刻と座標、設定に応じて時刻別合計を保存し、時刻別プロファイルと格子、ケース、出力先の情報を辞書で返します。"
+        ],
+        "sections": [
+          [
+            383,
+            393,
+            "塩分と指定変数の入力ファイルを時刻で対応付け、対象断面の格子を読みます。変数名、塩分閾値、断面番号、半幅を含む出力パスの下に PNG と NumPy 用のディレクトリを用意します。"
+          ],
+          [
+            394,
+            410,
+            "各時刻で同じ断面と水域マスクを塩分・変数に適用して読み込み、最寄りの塩分セルから指定幅の帯を合計します。集計値を時刻順に積み、描画で使うケース名や格子情報と一緒に返します。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.save_interface_turbulence": {
       "name": "plume.interface_band.save_interface_turbulence",
@@ -415,7 +596,12 @@
         "plume.interface_band.run_interface_batch",
         "plume.interface_band.draw_turbulence_cases"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定、1ケースの集計辞書、乱流変数名、共通の両軸範囲を受け取ります。",
+          "各時刻で有限な正値を対数軸に描いた棒グラフを保存し、メタデータを記録します。GIF が有効なら今回のフレームでGIFを作成し、戻り値は None です。"
+        ]
+      }
     },
     "plume.interface_band.analyze_interface_turbulence": {
       "name": "plume.interface_band.analyze_interface_turbulence",
@@ -436,7 +622,12 @@
         "plume.interface_band.profile_plot_limits",
         "plume.interface_band.save_interface_turbulence"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定から検証済みの乱流変数を順に取り出し、変数ごとに全ケースの帯の合計を計算します。",
+          "変数ごとに選択時刻とケースを通じた共通の対数軸範囲を求め、描画と保存を行います。戻り値は None で、変数名・anchor・GIF の速度の設定が無効なら最初の検証で ValueError が伝わります。"
+        ]
+      }
     },
     "plume.interface_band.plot_interface_check": {
       "name": "plume.interface_band.plot_interface_check",
@@ -454,7 +645,12 @@
       "calledBy": [
         "plume.interface_band.check_case_interface"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定、二次元の塩分、選択マスク、断面格子、ケース名、時刻、画像の保存先を受け取ります。",
+          "陸を灰色、選択セルを青に塗り、閾値が断面の有限な塩分の最小値と最大値の間にあるときは赤い等塩分線を描きます。選択セルがなければ図中に注記し、画像を保存して None を返します。"
+        ]
+      }
     },
     "plume.interface_band.check_case_interface": {
       "name": "plume.interface_band.check_case_interface",
@@ -482,7 +678,30 @@
         "plume.interface_band.analyze_interface_check",
         "plume.interface_band.run_interface_batch"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定、ケースラベル、ケースディレクトリを受け取り、選択された塩分断面を時刻順に確認します。",
+          "閾値との距離と確認PNGを保存し、設定に応じて選択マスクとGIFも作ります。時刻・格子・条件を記録し、戻り値は None です。",
+          "閾値が非有限、選択時刻が空、またはGIF有効時の fps が正の有限値でない場合は ValueError を送出します。"
+        ],
+        "sections": [
+          [
+            487,
+            502,
+            "設定を検証して選択時刻を求め、対象断面の格子とケース番号を読みます。閾値と断面番号を含む出力ディレクトリに PNG と NumPy の保存場所を作ります。"
+          ],
+          [
+            503,
+            517,
+            "塩分断面を時刻ごとに開き、各列で最も近いセルを選びます。距離と確認図は常に保存し、セルの真偽値マスクは設定で有効な場合に保存します。最後に今回の時刻と格子座標を書き出します。"
+          ],
+          [
+            518,
+            530,
+            "GIF が有効なら今回の時刻順と境界確認用のファイル名接頭辞を渡して作成します。メタデータに選択方法、凡例の意味、マスクの形状、GIF 設定を記録します。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.analyze_interface_check": {
       "name": "plume.interface_band.analyze_interface_check",
@@ -507,7 +726,19 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定 settings の case_dirs から、ケースラベルとディレクトリを登録順に取り出します。",
+          "各ケースの塩分を順に読み、境界確認PNGと塩分差を保存します。GIF と選択マスクの出力は設定に従い、戻り値は None です。"
+        ],
+        "sections": [
+          [
+            533,
+            536,
+            "この関数は case_dirs.items() でラベルとディレクトリの組を順に取得し、毎回同じ設定を check_case_interface に渡します。時刻の選択、閾値に最も近いセルの抽出、確認図と距離の保存は委譲先でケースごとに実行されます。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.run_interface_batch": {
       "name": "plume.interface_band.run_interface_batch",
@@ -531,7 +762,24 @@
         "plume.interface_band.save_interface_flux",
         "plume.interface_band.save_interface_turbulence"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "一つの設定から、境界確認、塩分フラックス、乱流変数のうち有効な解析をケース順に進めます。",
+          "集計型の解析では全ケースがそろった後で共通の軸範囲を計算し、ケース順に図を保存します。戻り値は None で、有効な解析がなければすぐ終了します。"
+        ],
+        "sections": [
+          [
+            541,
+            553,
+            "すべて無効ならその場で戻り、乱流解析が有効な場合だけ対象変数を検証します。各ケースではまず必要な境界確認図を保存し、フラックスと乱流のプロファイルは後続の描画に使えるよう辞書へ入れます。"
+          ],
+          [
+            555,
+            568,
+            "ケース横断の表示範囲は全時刻の集計が終わってから決めます。フラックスに線形目盛を指定し、乱流では変数ごとの範囲を求め、元のケース順に通って画像と付随ファイルを保存します。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.collect_flux_cases": {
       "name": "plume.interface_band.collect_flux_cases",
@@ -556,7 +804,20 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定 settings のケース一覧を順にたどり、各ケースで鉛直塩分フラックスの帯合計を計算します。",
+          "描画に必要な時刻別プロファイル、座標、出力先などを含む辞書をケース順のリストで返し、計算の過程で時刻・座標と設定に応じた合計ファイルを保存します。"
+        ],
+        "translation": "帯の合計を保存し、後で別に行う描画処理のためにプロファイルを保持します。",
+        "sections": [
+          [
+            570,
+            572,
+            "リスト内包表記で設定の case_dirs からラベルとディレクトリを一組ずつ取り出し、collect_interface_flux に渡します。各ケースの戻り値を順に並べるため、後続の描画では同じケース順で処理でき、共通軸を決めるときには全ケースの合計が手元にあります。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.draw_flux_cases": {
       "name": "plume.interface_band.draw_flux_cases",
@@ -582,7 +843,19 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定と、集計済みのフラックスプロファイルを持つケース辞書の並び records を受け取ります。",
+          "全ケースで使う線形軸範囲を求め、時刻別PNGやメタデータ、設定に応じてGIFを記録します。戻り値は None で、records が空なら範囲を計算する関数から ValueError が伝わります。"
+        ],
+        "sections": [
+          [
+            575,
+            578,
+            "先に profile_plot_limits へ全件と設定の表示格子数・縦軸指定を渡し、符号付き合計を表示するために線形軸を指定します。次に、それぞれのケースに同じ横軸と縦軸の範囲を渡して描画ファイルを保存します。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.collect_turbulence_cases": {
       "name": "plume.interface_band.collect_turbulence_cases",
@@ -612,7 +885,20 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定と1種類の変数名 variable を受け取り、全ケースで塩分に基づく帯の合計を順に計算します。",
+          "時刻や座標と設定に応じた時刻別の合計を保存し、後の描画に使うプロファイル入りの辞書をケース順のリストで返します。"
+        ],
+        "translation": "一つのトレーサー変数の帯の合計をケース順に保存します。",
+        "sections": [
+          [
+            581,
+            584,
+            "case_dirs からケースラベルとパスを取り出し、選んだ同じ変数名と設定を毎回 collect_interface_turbulence に渡します。戻り値のリストは設定のケース順を保ち、変数を切り替える場合は変数ごとにこの集計を呼びます。"
+          ]
+        ]
+      }
     },
     "plume.interface_band.draw_turbulence_cases": {
       "name": "plume.interface_band.draw_turbulence_cases",
@@ -643,7 +929,19 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定、乱流の帯合計を計算済みのケース記録、変数名を受け取ります。",
+          "指定した変数の縦軸設定と全ケースのプロファイルから共通の対数軸範囲を決め、時刻別PNGなどを保存します。戻り値は None で、記録が空なら範囲を求める関数から ValueError が伝わります。"
+        ],
+        "sections": [
+          [
+            587,
+            590,
+            "変数名で settings.turbulence_ylims の該当設定を取得し、全ケースの y 座標とプロファイルから共通範囲を求めます。各ケースの保存処理には同じ範囲と変数名を渡すため、変数の時刻変化とケース間の違いを同じ目盛で見比べられます。"
+          ]
+        ]
+      }
     }
   }
 }

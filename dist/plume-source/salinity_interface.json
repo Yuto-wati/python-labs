@@ -29,7 +29,13 @@
         "plume.salinity_interface._sample_at_base",
         "plume.salinity_interface.interface_exchange"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "固定された鉛直格子で、海面につながる低塩分層の底面を求める処理を収めています。",
+          "時刻ごとの底面と流速・鉛直拡散フラックスを使い、底面を基準とした交換を水平格子上で診断します。"
+        ],
+        "translation": "固定された鉛直レベルの格子上で、海面につながる等塩分面における交換を診断します。"
+      }
     },
     "plume.salinity_interface._increasing_coordinates": {
       "name": "plume.salinity_interface._increasing_coordinates",
@@ -48,7 +54,12 @@
         "plume.salinity_interface.plume_base",
         "plume.salinity_interface.interface_exchange"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "値 values を浮動小数点の NumPy 配列として読み取り、名前 name はエラーの表示に使います。",
+          "一次元で空ではなく、有限な値だけが狭義の昇順に並んでいれば配列を返します。いずれかの条件を満たさないと ValueError を送出します。"
+        ]
+      }
     },
     "plume.salinity_interface.LayerColumn": {
       "name": "plume.salinity_interface.LayerColumn",
@@ -65,7 +76,12 @@
       ],
       "fields": [],
       "members": [],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "海面につながる低塩分層の状態を水平格子の列ごとに表す整数列挙型です。",
+          "陸 LAND=0、等塩分面が見つかる INTERFACE=1、層の厚さがゼロの EMPTY=2、層が海底まで届く BED=3、情報が欠けるなどして判定できない UNDEFINED=4 を定義します。"
+        ]
+      }
     },
     "plume.salinity_interface.plume_base": {
       "name": "plume.salinity_interface.plume_base",
@@ -89,7 +105,31 @@
       "calls": [
         "plume.salinity_interface._increasing_coordinates"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "(z, y, x) の塩分と真偽値の海水マスク、上向き正で海面が0のセル境界座標、塩分の閾値を受け取ります。",
+          "海面から連続する閾値未満の層をたどり、塩分が閾値に達する位置を隣り合う中心から線形補間して、(y, x) の底面座標を返します。",
+          "classify=True では分類配列も返し、層のない列を0、海底まで届く列を海底座標、未定義・陸を NaN とします。形状や座標、閾値が無効な場合は ValueError を送出します。"
+        ],
+        "translation": "海面につながる低塩分層の底面の深さを (y, x) の配列で返します。\n\n最上部のセルは水域で、塩分 S が有限かつ target 未満である必要があります。下向きに隣り合うセルをたどり、S が有限で target 以上となる最初の水域セルを見つけて、そのセルと隣のセルの中心の間を線形補間します。S が target と一致する場合は、そのセルの中心が底面です。海面から分離した低塩分部、閾値をまたぐ位置に達する前に欠損や乾燥セルがある列、または閾値をまたがない低塩分列は、従来の返り値では NaN になります。classify=True のときは LayerColumn の分類コードも返します。海面付近が高塩分で、離れた低塩分水塊を含まない列の低塩分層の厚さはゼロです。低塩分水が連続した水域の海底まで達する場合は、その海底が底面です。欠損、分断、格子形状の不整合がある列は NaN のままです。座標は上向きが正で、固定された海面をゼロとします。",
+        "sections": [
+          [
+            42,
+            49,
+            "塩分と湿潤マスクの三次元形状がそろい、マスクが真偽値型であることを確認します。z_edges は有限で狭義の昇順であり、鉛直セル数より境界数が一つ多く、最後の境界が海面の0である必要があります。"
+          ],
+          [
+            51,
+            66,
+            "有効な水域で閾値より塩分が低いセルを真にし、上端からの累積論理積で海面とつながる部分だけを残します。その直下に有限で閾値以上の塩分がある位置で、上下の中心を結ぶ線から底面の鉛直座標を求めます。通常の返り値は NaN で初期化した水平配列です。"
+          ],
+          [
+            68,
+            81,
+            "分類を頼まれた場合は、陸、連続した水域、欠損、海面から分離した低塩分部を判定します。未定義な列を NaN に戻し、最上セルが閾値以上の有効な列は海面の0、全水域が低塩分なら最初の湿潤セルの下端を記録します。"
+          ]
+        ]
+      }
     },
     "plume.salinity_interface._horizontal_centers": {
       "name": "plume.salinity_interface._horizontal_centers",
@@ -107,7 +147,12 @@
       "calledBy": [
         "plume.salinity_interface.interface_exchange"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "幅 widths とセル数 count、エラー表示に使う名前 name を受け取ります。",
+          "単一の幅なら全セルに同じ値を繰り返し、幅の累積和から半分の幅を引いたセル中心座標を返します。幅の要素数が違う、または正の有限値でない場合は ValueError を送出します。"
+        ]
+      }
     },
     "plume.salinity_interface._sample_at_base": {
       "name": "plume.salinity_interface._sample_at_base",
@@ -126,7 +171,25 @@
         "plume.salinity_interface.interface_exchange",
         "plume.transient._sample_diffusive_flux"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "鉛直値 values と対応座標 coordinates、各列の底面 base、トレーサー中心座標 tracer_z、乾燥セル数の累積配列 dry_count を受け取ります。",
+          "底面と一致する測点の値を採るか、連続した水域にある隣接する有限な測点間を線形補間し、底面と同形状の配列を返します。測点範囲の外、欠損、乾燥セルをまたぐ箇所の結果は NaN のままです。"
+        ],
+        "translation": "連続した水域に支えられた隣り合う測点の間だけを補間します。",
+        "sections": [
+          [
+            95,
+            112,
+            "座標範囲に入る底面だけを対象にし、底面の座標を挟む上下の測点を検索します。その区間を覆うトレーサー中心の最初と最後を求め、乾燥セル数の累積値の差がゼロの区間だけを使います。"
+          ],
+          [
+            113,
+            127,
+            "測点の両端が有限であることも確認します。底面が測点に一致すればその値を取り、間にあれば高さの比率で二点の値を混ぜます。無効な列は初期値の NaN のまま残ります。"
+          ]
+        ]
+      }
     },
     "plume.salinity_interface.interface_exchange": {
       "name": "plume.salinity_interface.interface_exchange",
@@ -150,7 +213,31 @@
         "plume.salinity_interface._increasing_coordinates",
         "plume.salinity_interface._sample_at_base"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "2または3時刻の底面、対応する秒時刻と対象番号、現在時刻のトレーサー格子上の流速 u・v・w と湿潤マスク、独自の鉛直座標を持つ拡散フラックス fz、水平格子幅 dx・dy を受け取ります。",
+          "対象時刻で鉛直速度・底面の時間変化・水平斜面に沿う移流の寄与と、その符号付き合計 exchange、底面での diffusive_flux を辞書で返します。",
+          "補間や差分に必要な値を使えない箇所は NaN となり、分類を指定した場合の EMPTY と BED の列はすべて0に置き換わります。時刻・格子・分類の形状や座標指定が無効なら ValueError を送出します。"
+        ],
+        "translation": "2時刻または3時刻のうち一つを選び、底面を基準とした交換を評価します。\n\nb_neighbors は (time, y, x) で、seconds は狭義の昇順です。index で対象の時刻を選びます。u、v、w は確認済みのトレーサー位置 (z, y, x) における m/s の値、その時刻の水域マスクはトレーサー格子の真偽値配列として渡します。F_z は独自の昇順鉛直座標 z_flux 上の値で、上向きを正とし単位は psu m/s です。水平格子幅 dx、dy はそれぞれの側にある隣接セル1個分を含みます。水平面の最外周では出力はすべて NaN になります。\n\n符号付きの成分 w_b、−b_t、−u_b b_x、−v_b b_y と、それらの和 exchange（単位は m/s で上層へ入る向きが正）、および底面 b での diffusive_flux を返します。3時刻の微分では、間隔が不均等でも使える二次の差分を使い、両端の時刻では片側の差分を用います。2時刻の場合は二点間の傾きで求めます。差分に使う全時刻で底面が有限である必要があります。底面でのデータは、外挿や欠損箇所の飛び越しを行わずに補間します。",
+        "sections": [
+          [
+            149,
+            167,
+            "底面が2時刻または3時刻の三次元配列で、対象番号がその範囲にあるかを確認します。トレーサーの流速・マスクとフラックスでは鉛直座標が別なので、それぞれの形状を検証してから水平格子幅を中心位置へ変換します。"
+          ],
+          [
+            169,
+            185,
+            "分類がない場合はトレーサー中心の鉛直範囲外の底面を NaN に置き換えます。現在の底面から内側の有効な位置を取り出し、全時刻で有限な箇所の底面の時間微分、および水平両方向の底面の傾きを計算します。"
+          ],
+          [
+            187,
+            209,
+            "乾燥セルの累積数を作り、流速とフラックスを底面へ補間する際に乾燥セルを挟まないことを確認します。鉛直速度、底面移動、二方向の斜面移流を加えた値と個々の成分、拡散フラックスを格納し、分類があれば EMPTY と BED を0、UNDEFINED を NaN に置き換えます。"
+          ]
+        ]
+      }
     }
   }
 }

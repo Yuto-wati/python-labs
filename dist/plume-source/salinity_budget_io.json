@@ -57,7 +57,15 @@
         "plume.salinity_budget_io._map_field",
         "plume.salinity_budget_io.FixedReferenceCase"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "Fr のケースディレクトリを受け取り、RUNINFO の設定、固定した鉛直格子、海水マスクを使って塩分などの出力を読めるようにします。",
+          "時刻名から実行開始後の秒数を求め、複数のケースに共通するイベント端点を選ぶ処理も含みます。",
+          "時刻や格子・バイナリのサイズの不整合は例外で報告し、読み込んだ塩分の陸セルや有限でない値は NaN で表します。"
+        ],
+        "sections": [],
+        "translation": "塩分収支の診断に使う Fr の塩分データと固定の基準格子を読み込みます。"
+      }
     },
     "plume.salinity_budget_io._clock_seconds": {
       "name": "plume.salinity_budget_io._clock_seconds",
@@ -77,7 +85,21 @@
         "plume.salinity_budget_io._interval_seconds",
         "plume.salinity_budget_io.stamp_to_seconds"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "Fr 形式の時刻名 stamp から、相対日番号と日内時刻を合わせた秒数を整数で返します。",
+          "たとえば 0000002_010000 は2日と1時間に相当する 176400 秒です。",
+          "形式が合わない文字列や 24 時、60 分のような日内時刻は ValueError になります。"
+        ],
+        "sections": [
+          [
+            17,
+            23,
+            "先頭が 0000、続く日番号が3桁で、日内時刻があればアンダースコアに続いて6桁の形式を受け付けます。省略した時分秒は0として秒数に換算します。"
+          ]
+        ],
+        "translation": "Fr の相対日と日内時刻の書式を読み取ります。日番号に暦年の意味はありません。"
+      }
     },
     "plume.salinity_budget_io._interval_seconds": {
       "name": "plume.salinity_budget_io._interval_seconds",
@@ -103,7 +125,19 @@
       "calls": [
         "plume.salinity_budget_io._clock_seconds"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "出力間隔を示す interval を受け取り、秒数を整数で返します。",
+          "15M は 900 秒、2H は 7200 秒になります。S、M、H、D 付きの整数に当てはまらない入力は、Fr の相対時刻の書式として解析され、その書式にも合わなければ ValueError になります。"
+        ],
+        "sections": [
+          [
+            27,
+            31,
+            "数値と大文字の単位に分け、S、M、H、D をそれぞれ秒、分、時、日として換算します。合わなければ _clock_seconds に渡します。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget_io.stamp_to_seconds": {
       "name": "plume.salinity_budget_io.stamp_to_seconds",
@@ -128,7 +162,20 @@
       "calls": [
         "plume.salinity_budget_io._clock_seconds"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "出力の時刻名 stamp と RUNINFO の開始時刻名 start_stamp を受け取り、開始からの経過秒を整数で返します。",
+          "たとえば開始が 0000001_120000、出力が 0000002 なら 43200 秒です。時刻名が不正か、出力が開始より前なら ValueError になります。"
+        ],
+        "sections": [
+          [
+            36,
+            39,
+            "両方の時刻名を相対秒に換算して、出力時刻から開始時刻を引きます。差が0なら開始そのもので、負ならエラーになります。"
+          ]
+        ],
+        "translation": "RUNINFO に記載された実際の開始時刻からの経過秒数を返します。"
+      }
     },
     "plume.salinity_budget_io.OutputTime": {
       "name": "plume.salinity_budget_io.OutputTime",
@@ -163,7 +210,19 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "1件の出力時刻を、ファイル名に使われる文字列 stamp と実行開始後の整数秒 seconds の組で表します。",
+          "例えば OutputTime(\"0000001_010000\", 3600) と書くと、呼び出し側が指定した時刻名と秒数がそのまま保存されます。作成後はフィールドを書き換えられません。"
+        ],
+        "sections": [
+          [
+            42,
+            45,
+            "2つのフィールドを持つデータクラスです。時刻名の変換や検証は、このクラスを作る側で行います。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget_io.select_budget_events": {
       "name": "plume.salinity_budget_io.select_budget_events",
@@ -190,7 +249,36 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケースごとの OutputTime の並び available_by_case、イベント指定 events、時刻を絞るスライス time_selection を受け取り、イベント端点とケースごとの採用時刻を返します。",
+          "events=None なら全ケースの共通時刻の最初と最後を all の端点にし、各ケースにはスライスで選んだ時刻をすべて残し、空の辞書 {} なら集計用のイベントと時刻はどちらも空になります。",
+          "明示したイベントには全ケースで開始・終了の両方が必要で、残す履歴は全イベントの最も早い開始から最も遅い終了までです。ステップが0以下のスライスや共通端点が不足する場合などは ValueError になります。"
+        ],
+        "sections": [
+          [
+            55,
+            64,
+            "前向きのスライスかを確認します。イベントが空の辞書ならここで空の結果を2つ返します。通常はケースごとの時刻の並びをスライスして経過秒の集合を作ります。"
+          ],
+          [
+            65,
+            69,
+            "イベントの指定が None なら、全ケースに共通する経過秒を探します。ケース A の時刻が 0、10、20 秒、B が 10、15、20 秒なら all の端点は 10、20 秒です。履歴には A の 0 秒や B の 15 秒も残ります。"
+          ],
+          [
+            70,
+            76,
+            "イベントを明示した場合、開始と終了が有限で開始が先であること、スライス後の全ケースに両端の出力があることを確認します。"
+          ],
+          [
+            77,
+            83,
+            "履歴を各イベントの外側の端点でまとめて絞ります。例えば 10〜20 秒と 40〜60 秒を指定すれば、イベント間の時刻も含め 10〜60 秒の履歴を残します。"
+          ]
+        ],
+        "translation": "最初に時刻をスライスで絞り、その後、ケース間で共通に使うイベントの両端を、指定に従って選ぶか推定します。\n\nNone の場合は、共通する最初と最後の時刻を比較イベントの端点とし、各ケースの履歴用にはスライス内のすべての時刻を返します。空の辞書は一覧表示だけを指定します。イベントを明示した場合、履歴はそれら全体の最初の開始から最後の終了までに絞ります。"
+      }
     },
     "plume.salinity_budget_io.RunConfig": {
       "name": "plume.salinity_budget_io.RunConfig",
@@ -234,7 +322,25 @@
       "calledBy": [
         "plume.salinity_budget_io.read_run_config"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケースのファイルパス、格子の形と間隔、モデルの開始・終了時刻、出力間隔や境界設定をまとめる、作成後に値を変更できないデータクラスです。",
+          "read_run_config がケースの RUNINFO から作成します。出力間隔、開境界や周期境界のような任意項目は、設定がなければ None を保持します。"
+        ],
+        "sections": [
+          [
+            90,
+            104,
+            "RUNINFO やマスクへのパス、配列の (z, y, x) 形状、格子間隔、実行時刻と出力情報をまとめます。"
+          ],
+          [
+            105,
+            112,
+            "剛体蓋の使用、水平拡散係数、四方の開境界と水平の周期境界を任意設定として記録します。"
+          ]
+        ],
+        "translation": "選択された Fr ケースから読み取った設定を保持します。入力ファイルのパスは解決済みです。"
+      }
     },
     "plume.salinity_budget_io.read_run_config": {
       "name": "plume.salinity_budget_io.read_run_config",
@@ -257,7 +363,31 @@
       "calledBy": [
         "plume.salinity_budget_io.FixedReferenceCase.open"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "対象ケースのディレクトリ case_dir にある Fortran 形式の RUNINFO を読み、入力と出力のパス、格子と実行時刻、出力や境界の設定を RunConfig で返します。",
+          "必須項目が欠ける場合、格子寸法や時間刻みが正でない場合、または水平方向の格子幅を別ファイルで与えている場合は ValueError になります。",
+          "塩分用の出力間隔を優先し、なければ出力の既定値を使います。どちらもなければ出力間隔は None です。"
+        ],
+        "sections": [
+          [
+            118,
+            136,
+            "f90nml で対象ケースの RUNINFO を読み、実行設定と格子設定のグループから必須項目を取り出します。入力・出力のディレクトリを省略した場合はケース直下を使います。"
+          ],
+          [
+            138,
+            149,
+            "形状、間隔、時間刻み、開始と終了の順序を確認します。固定格子は dx と dy が一定の前提なので、水平方向のメトリック設定やファイルがあればエラーにします。"
+          ],
+          [
+            151,
+            175,
+            "塩分の出力間隔を秒に直し、パスを解決して RunConfig にまとめます。任意項目は設定されていれば読み取ります。"
+          ]
+        ],
+        "translation": "基準ケースの設定を流用せず、対象ケース自身の RUNINFO を読み込みます。"
+      }
     },
     "plume.salinity_budget_io._region_slice": {
       "name": "plume.salinity_budget_io._region_slice",
@@ -275,7 +405,19 @@
       "calledBy": [
         "plume.salinity_budget_io.FixedReferenceCase._selection"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "軸の切り出し指定 bounds、軸の長さ size、エラー表示用の軸名 axis を受け取り、有効な区間の slice を返します。",
+          "端点を省略した場合は 0 と size を使います。飛び飛びの指定、負の添字、空の区間、軸の外にはみ出す区間は ValueError になります。"
+        ],
+        "sections": [
+          [
+            179,
+            186,
+            "slice でステップが省略か1であることを確認します。開始と終了を補い、整数で 0 ≤ 開始 < 終了 ≤ size の条件を満たす区間だけ返します。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget_io._map_field": {
       "name": "plume.salinity_budget_io._map_field",
@@ -301,7 +443,20 @@
       "calls": [
         "plume.kinaco_io.map_raw_array"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "バイナリの path、全格子の形状 shape、候補のデータ型 allowed_dtypes を受け取り、ファイルの総バイト数と一致する型で読み取り専用のメモリマップを返します。",
+          "たとえば100要素の格子で候補が32ビットと64ビットの浮動小数点数なら、400バイトまたは800バイトが必要です。どの候補にも一致しなければ ValueError になります。"
+        ],
+        "sections": [
+          [
+            191,
+            196,
+            "全軸の長さの積に、各データ型1要素あたりのバイト数を掛けて候補表を作ります。実ファイルのサイズで型を選び、生データを読み取り専用で開きます。"
+          ]
+        ],
+        "translation": "全格子のデータ形状が分かってから、ファイルに保存された値の精度を判定します。"
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase": {
       "name": "plume.salinity_budget_io.FixedReferenceCase",
@@ -335,7 +490,21 @@
       "calledBy": [
         "plume.salinity_budget_io.FixedReferenceCase.open"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "実行設定 config、入力されたモデル版 model_version、基準海面を 0 m とする層境界 z_interfaces、固定の地形マスクを保持するデータクラスです。",
+          "open でケースを用意してから、出力時刻の一覧や領域の塩分、海水マスク、流速などを読みます。",
+          "格子を固定するため、SSH（海面の高さの変動）や時刻による格子の変化は基準格子に反映しません。"
+        ],
+        "sections": [
+          [
+            207,
+            210,
+            "設定、実行時に使ったモデル版、層境界、地形マスクを保持します。層境界とマスクは大きくなりうるため、データクラスの表示や比較の対象から外します。"
+          ]
+        ],
+        "translation": "基準の鉛直座標を使って Fr データにアクセスします。SSH と時刻とともに変化する格子メトリックは基準格子に含めません。\n\n呼び出し側が、実行に使ったモデルの版を指定します。このクラスはその情報を記録しますが、バイナリ自体からモデルの版を特定することはできません。"
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase.open": {
       "name": "plume.salinity_budget_io.FixedReferenceCase.open",
@@ -390,7 +559,30 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケースディレクトリ case_dir、実行に使ったモデル版 model_version、固定格子で SSH を反映しないことを確認する acknowledge_ssh_omission=True を受け取り、FixedReferenceCase を返します。",
+          "RUNINFO の基準層厚と鉛直メトリックから海面 0 m の層境界を作り、TOPOMASK を読み取り専用で開きます。",
+          "モデル版が空か確認値が True でない場合、層厚が有限の正数でない場合、浮動小数点のマスクが 0/1 以外を持つ場合などは ValueError になります。"
+        ],
+        "sections": [
+          [
+            220,
+            224,
+            "モデル版が空でない文字列で、acknowledge_ssh_omission が明示的に True であることを確かめてから、ケース固有の RUNINFO を読みます。"
+          ],
+          [
+            225,
+            234,
+            "鉛直メトリックと基準層厚を掛け、下から層厚を足し上げたあと合計の厚さを引きます。例えば下から 2、3 m なら、層境界は −5、−3、0 m です。"
+          ],
+          [
+            235,
+            240,
+            "サイズから TOPOMASK の型を判定します。浮動小数点型なら 0 と 1 だけであることを確認し、層境界とマスクを保持するケースを返します。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase._selection": {
       "name": "plume.salinity_budget_io.FixedReferenceCase._selection",
@@ -412,7 +604,19 @@
         "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask",
         "plume.salinity_budget_io.FixedReferenceCase.read_salinity"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "x_slice と y_slice を受け取り、塩分・マスク配列で使う (z, y, x) 順のスライスを返します。",
+          "z は全層を指定します。x または y に空の区間や軸外の区間を指定すると ValueError になります。"
+        ],
+        "sections": [
+          [
+            243,
+            244,
+            "ケース設定の ny と nx を使って水平範囲を検証し、全層を指す slice(None) を先頭に付けます。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask": {
       "name": "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask",
@@ -433,7 +637,20 @@
       "calledBy": [
         "plume.salinity_budget_io.FixedReferenceCase.read_field"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "x_slice、y_slice で指定した水平矩形の全層について、(z, y, x) 順の真偽値マスクを返します。",
+          "地形マスクが0なら陸を示す False、0以外なら海水セルを示す True です。水平範囲を省略すると全体を返し、不正な範囲なら ValueError になります。"
+        ],
+        "sections": [
+          [
+            246,
+            250,
+            "指定した範囲で TOPOMASK を切り出し、0 と比較して海水・陸を判別します。"
+          ]
+        ],
+        "translation": "指定した矩形について、固定トレーサー格子の海水セルのマスクを (z, y, x) 順で返します。"
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase.read_salinity": {
       "name": "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
@@ -455,7 +672,26 @@
         "plume.salinity_budget_io.FixedReferenceCase.field_path",
         "plume.salinity_budget_io._map_field"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "1時刻の名前 stamp と任意の水平切り出し範囲 x_slice、y_slice を受け取り、全水深の塩分配列と海水マスクを (z, y, x) 順で返します。",
+          "塩分は float64 に変換し、陸や NaN・無限大の値を NaN にします。海中の欠損では塩分が NaN でもマスクは True のままです。",
+          "指定時刻が実行期間外、水平範囲が不正、ファイルサイズが格子と合わない場合は ValueError になります。"
+        ],
+        "sections": [
+          [
+            256,
+            259,
+            "時刻と水平範囲を確認し、S のファイルを全格子形状で開きます。切り出し前の全格子の要素数とファイルサイズから精度を決めます。"
+          ],
+          [
+            260,
+            261,
+            "指定矩形だけを浮動小数点数に変換し、対応する固定マスクを使って陸や有限でない値を NaN にします。"
+          ]
+        ],
+        "translation": "1時刻について、指定した矩形の全水深の塩分を読み込みます。陸と欠損値は NaN で表します。"
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds": {
       "name": "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds",
@@ -478,7 +714,19 @@
       "calls": [
         "plume.salinity_budget_io.stamp_to_seconds"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "時刻名 stamp をケース開始からの秒数に直し、整数で返します。",
+          "RUNINFO の開始・終了時刻と照らし合わせ、期間外なら ValueError になります。開始と終了そのものは受け付けます。"
+        ],
+        "sections": [
+          [
+            264,
+            268,
+            "stamp_to_seconds で開始より前の時刻を検出し、終了時刻の経過秒を超える入力もエラーにします。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase.field_path": {
       "name": "plume.salinity_budget_io.FixedReferenceCase.field_path",
@@ -500,7 +748,20 @@
       "calls": [
         "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "変数名 variable と時刻名 stamp を受け取り、その生データの候補パスを返します。mean=True ならファイル名の末尾に _MEAN を付けます。",
+          "出力先の変数別ディレクトリに該当ファイルがあればそこを優先し、なければ出力先の直下の候補を返します。変数名が不正または時刻が期間外なら ValueError になります。"
+        ],
+        "sections": [
+          [
+            272,
+            278,
+            "変数名と時刻を検証し、変数名.時刻名に必要なら _MEAN を付けます。例えば S/S.0000001 がファイルとして存在しなければ、出力先の直下の S.0000001 を候補にします。"
+          ]
+        ],
+        "translation": "KINACO の生データファイルの場所を調べます。平均を取った期間の終了時刻を使う _MEAN 形式にも対応します。"
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase.read_field": {
       "name": "plume.salinity_budget_io.FixedReferenceCase.read_field",
@@ -522,7 +783,26 @@
         "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask",
         "plume.salinity_budget_io._map_field"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "変数名と出力時刻を受け取り、格子面の流速 U、V、W、トレーサー格子上の DIFFT、あるいは2次元の SSH を読み込みます。",
+          "DIFFT と SSH は対応する海水マスクで陸や非有限値を NaN にします。流速は face_side が未指定なら生のメモリマップを返し、lower または upper を指定すれば面のマスクを適用して返します。",
+          "未対応の変数名、流速での不正な face_side、格子と合わないファイルサイズは ValueError になります。"
+        ],
+        "sections": [
+          [
+            286,
+            296,
+            "種類を確認してから、SSH は (y, x)、それ以外は (z, y, x) として開きます。DIFFT は全層の海水マスク、SSH は海面のマスクを使い、面を指定しない流速は生データを返します。"
+          ],
+          [
+            297,
+            307,
+            "U は x、V は y、W は z の境界を対応付けます。lower と upper の指定に従って一方の端面を省き、コンパクトに保存した流速とマスクの形をそろえます。"
+          ]
+        ],
+        "translation": "ファイルサイズを確認し、簡略な配置で保存された U、V、W、トレーサー格子の DIFFT、または2次元の SSH を開きます。\n\nどちら側の格子面が保存されているかを診断するには、マスクを適用する前の流速が必要です。保存された面が判明したら、水を通さない境界を考慮して面のマスクを適用します。"
+      }
     },
     "plume.salinity_budget_io.FixedReferenceCase.output_times": {
       "name": "plume.salinity_budget_io.FixedReferenceCase.output_times",
@@ -541,7 +821,26 @@
         "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds",
         "plume.salinity_budget_io.OutputTime"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "変数名の組 variables を受け取り、該当するすべての変数に共通する出力時刻を OutputTime のタプルで返します。データ本体は読みません。",
+          "mean=True なら末尾が _MEAN のファイルを対象にし、require_same=False なら変数によって有無が異なる時刻を除き、共通部分を使います。",
+          "出力がない変数では FileNotFoundError、共通時刻がない場合や、異なる時刻名が同じ経過秒を表す場合などは ValueError になります。"
+        ],
+        "sections": [
+          [
+            317,
+            337,
+            "変数名の重複や書式を確認してから、変数別ディレクトリと出力先直下の両方でファイル名を探します。平均出力は _MEAN を外した時刻名で比較します。"
+          ],
+          [
+            339,
+            348,
+            "変数間の共通部分を作り、既定では各変数の時刻集合がその共通部分と一致することも確認します。時刻名と経過秒を組にして返す前に、同じ秒を表す複数の時刻名がないことを確認します。"
+          ]
+        ],
+        "translation": "実際に存在する出力のうち、指定した変数に共通する時刻を一覧にします。変数のデータファイルは開きません。"
+      }
     }
   }
 }

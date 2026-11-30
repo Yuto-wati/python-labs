@@ -56,7 +56,13 @@
         "plume.transient.pulse_metrics",
         "plume.transient.comparison_figures"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "KINACO の固定参照格子で出力時刻ごとの塩分場などを読み、プルームの層、混合、交換と Fr の応答を要約するモジュールです。",
+          "時刻と座標で整理した集計配列からケース別の G1〜G4 図を作り、強制流速パルスに対するピーク・遅れ・積分をケース間で比較する G5 図も作ります。"
+        ],
+        "translation": "KINACO の参照格子上で作る、簡潔なホフメラー図とパルス応答の要約。"
+      }
     },
     "plume.transient.pulse_scale": {
       "name": "plume.transient.pulse_scale",
@@ -74,7 +80,14 @@
       "calledBy": [
         "plume.transient.forcing_scale"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "seconds と speed から最大流速の時刻と、初期流速から最大流速までの差の半分を基準にしたパルス幅を、秒単位の2要素タプルで返します。",
+          "最大値の前後で基準を横切る時刻は隣り合う標本から線形補間します。",
+          "入力が同形の1次元配列で有限な3標本以上の昇順時刻を満たさない場合、ピークが初期値を超えない場合、または両側の交点を挟む時刻がない場合は ValueError を送出します。"
+        ],
+        "translation": "ピーク時刻と、最初の標本を基準とする半振幅での幅を補間して求めます。"
+      }
     },
     "plume.transient.forcing_scale": {
       "name": "plume.transient.forcing_scale",
@@ -100,7 +113,26 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "dataset.config の RUNINFO と南境界の V_SOUTH を読み、wet_mouth に含まれる河川セルで各時刻の北向き流速の符号付き最大値を取ります。",
+          "pulse_scale に時刻と最大値を渡し、流速ピークの時刻と半振幅幅を秒で返します。",
+          "マスク内の値に非有限値があればその時刻を NaN とし、pulse_scale の入力検証で ValueError になります。マスクが空の場合は最大値を求められず ValueError になります。"
+        ],
+        "translation": "有効な河川セルの北向き V_SOUTH の符号付き最大値を使います。",
+        "sections": [
+          [
+            42,
+            48,
+            "dataset.config の runinfo_path を f90nml で読み、south_velocity から各強制時刻の seconds と南境界流速 velocity を取得します。"
+          ],
+          [
+            49,
+            52,
+            "wet_mouth 内の流速がすべて有限なら符号付き最大値を speeds に加え、そうでなければ NaN を加えます。times と speeds からピーク時刻と幅を求めます。"
+          ]
+        ]
+      }
     },
     "plume.transient.front_distance": {
       "name": "plume.transient.front_distance",
@@ -118,7 +150,14 @@
       "calledBy": [
         "plume.transient.summarize_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "表層塩分 surface と水域マスク wet、セル中心の x・y、塩分閾値 target から、補間した等値線までの平面上の最短距離をセルごとに計算します。",
+          "塩分が target より低いセルでは距離を負にし、陸地・非有限値は NaN にします。線分を作れない場合は全要素が NaN の配列を返します。",
+          "水平方向のどちらかに2セルなければ ValueError を送出します。"
+        ],
+        "translation": "線形補間した等値線の線分までの、平面上の符号付き最短距離。"
+      }
     },
     "plume.transient.binned_mean": {
       "name": "plume.transient.binned_mean",
@@ -136,7 +175,13 @@
       "calledBy": [
         "plume.transient.summarize_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "values と座標 coordinate の両方が有限で active が真のセルを、edges が定める左端を含み右端を含まない区間に振り分け、区間別の算術平均を返します。",
+          "値がない区間の平均は NaN です。edges が1次元で有限かつ厳密に増加する2点以上の配列でなければ ValueError を送出します。"
+        ],
+        "translation": "座標の半開区間ごとに、有効な水柱の有限値を平均します。"
+      }
     },
     "plume.transient._sum_on_grid": {
       "name": "plume.transient._sum_on_grid",
@@ -154,7 +199,12 @@
       "calledBy": [
         "plume.transient.summarize_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "array のうち mask で選んだ要素の合計を float で返します。",
+          "選んだ要素に非有限値が含まれる場合は NaN、総和を取る要素がない場合は 0.0 を返します。"
+        ]
+      }
     },
     "plume.transient._sample_diffusive_flux": {
       "name": "plume.transient._sample_diffusive_flux",
@@ -175,7 +225,13 @@
       "calledBy": [
         "plume.transient.summarize_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "隣接する湿潤層について salt の鉛直差分に、非負の diffusivity の両層平均を負符号付きで掛けて上向きの拡散フラックスを求めます。",
+          "層中心間で求めたフラックスを、乾燥層の位置を考慮して base でサンプリングし、海底までプルーム層がある BED 列を0とした水平配列を返します。",
+          "centers が2点未満なら、BED 列を0、その他を NaN とします。"
+        ]
+      }
     },
     "plume.transient._layer_average": {
       "name": "plume.transient._layer_average",
@@ -193,7 +249,12 @@
       "calledBy": [
         "plume.transient.summarize_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "salt・wet・z_edges・base を使って、プルーム底面から海面までに含まれる各水域セル部分の厚さを求めます。",
+          "厚さで重み付けした塩分を合計し、プルーム厚さ h = −base で割った水平配列を返します。h が有限かつ正でない列は NaN になります。"
+        ]
+      }
     },
     "plume.transient.summarize_case": {
       "name": "plume.transient.summarize_case",
@@ -227,7 +288,41 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "dataset の stamps を順に処理し、塩分閾値 target のプルーム底面、固定 x_index 断面、cuts で分けた塩分帯の淡水量と混合、各時刻の応答指標を辞書の配列として返します。",
+          "mouth_xy と coordinate_bins を渡すと移動座標別の平均を追加し、layer_at と exchange_transport があれば層 Fr・界面交換を対応する時刻に組み込みます。",
+          "選択時刻が空または昇順でない場合、断面番号が範囲外の場合、座標ビン指定時に河口座標がない場合、層 Fr の格子や底面が一致しない場合は ValueError を送出します。"
+        ],
+        "translation": "選択した場を順に読み込み、G1〜G4 用の時刻×座標の配列を返します。",
+        "sections": [
+          [
+            128,
+            150,
+            "stamps・x_index・mouth_xy の条件を確認し、経過秒 seconds が昇順であることを検証します。固定格子のセル中心座標と面積を計算し、時刻・塩分境界・座標ビンのメタデータを output に格納します。"
+          ],
+          [
+            151,
+            176,
+            "各時刻の S と DIFFT からプルーム底面 base と分類 state を求め、上下層間の塩分分散の散逸率 chi を鉛直積分します。cuts で淡水量と混合を区分し、layer_at があれば底面の一致を確認して Fr を取り込みます。"
+          ],
+          [
+            178,
+            199,
+            "界面交換は、連続する最大3時刻の底面 base_cache と当該時刻の transport から計算します。間隔が max_gap_seconds を超えた場合は、EMPTY・BED の領域を0、他を NaN とします。"
+          ],
+          [
+            201,
+            219,
+            "指定 x の底面と拡散フラックスを断面として取り、mouth_xy があれば河口以北の plume を対象に面積・沖合到達距離・厚さ・Fr>1 の面積・混合・正味交換などを集計します。"
+          ],
+          [
+            220,
+            229,
+            "座標ビンを指定した場合は塩分前線への符号付き距離、層平均塩分、河口までの距離を求め、その座標ごとに各場の平均を計算します。各時刻の値を配列にまとめて output と結合します。"
+          ]
+        ]
+      }
     },
     "plume.transient._heatmap": {
       "name": "plume.transient._heatmap",
@@ -245,7 +340,12 @@
       "calledBy": [
         "plume.transient.summary_figures"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "t と coordinates を座標軸にして、時刻が先頭軸の field を転置して pcolormesh で描画します。",
+          "colors を描画に渡し、label 付きのカラーバーと経過時間の軸ラベルを追加します。返り値はありません。"
+        ]
+      }
     },
     "plume.transient.summary_figures": {
       "name": "plume.transient.summary_figures",
@@ -270,7 +370,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "summarize_case の data から、経過時間を横軸とする断面 G2 と塩分帯 G3 の図を作ります。",
+          "前線座標のビン境界がある場合は移動座標 G1 を追加し、phase にピークとパルス幅の組があれば無次元時間の6指標を描く G4 を追加します。",
+          "図名をキー、Matplotlib の Figure を値とする辞書を返します。"
+        ],
+        "translation": "時刻を横軸とする簡潔なケース別の図 G1〜G4 を返します。",
+        "sections": [
+          [
+            242,
+            263,
+            "seconds を時間に換算します。G1 では前線距離・層塩分・河口距離のビン中心を縦軸にして、同じ場には列間で同じ色範囲を使い、条件を満たす場合に Fr=1 の白い等値線を重ねます。"
+          ],
+          [
+            265,
+            281,
+            "G2 は y_m に沿う層底面と上向き拡散フラックス、G3 は salinity_cuts_psu で区切った帯別の淡水量と混合のヒートマップです。"
+          ],
+          [
+            283,
+            292,
+            "phase があれば (seconds−peak)/width を横軸として SCALES の6指標を描き、ピーク位置0に縦線を入れます。作成した Figure を辞書で返します。"
+          ]
+        ]
+      }
     },
     "plume.transient.pulse_metrics": {
       "name": "plume.transient.pulse_metrics",
@@ -295,7 +419,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "data の各 scale_ 系列から、有限値の最大、強制ピーク時刻 phase[0] からの遅れ（時間）、符号付きの台形積分を求め、3行×6列の配列を返します。",
+          "event を渡すとその両端を含む区間を対象にし、端点が実際の出力時刻に一致して時系列順になっていなければ ValueError を送出します。",
+          "有限値がなければピークと遅れは NaN です。選択時刻が1点以下の場合や、積分に使う間隔が上限を超えるか端点値に欠測がある場合は、積分が NaN になります。"
+        ],
+        "translation": "指標ごとにピーク、強制ピークからの遅れ、符号を保った時間積分を求めます。",
+        "sections": [
+          [
+            297,
+            305,
+            "event を指定したときは start と end の両方が seconds に実在し、start が先かどうかを検証します。両端を含む時刻だけを使います。"
+          ],
+          [
+            306,
+            316,
+            "SCALES の順に有限値だけを取り出し、その最大値と発生時刻を拾います。(times[i]−phase[0])/3600 で遅れを時間単位にします。"
+          ],
+          [
+            317,
+            319,
+            "max_gap_seconds を使って時刻間を台形積分し、取得したピーク・遅れ・積分を行に並べて返します。"
+          ]
+        ]
+      }
     },
     "plume.transient.comparison_figures": {
       "name": "plume.transient.comparison_figures",
@@ -317,7 +465,26 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "ケース ID の列 case_ids、各ケースの河口 Fr ピーク mouth_fr、ケース×統計量×指標の配列 metrics を受け取ります。",
+          "横軸を河口 Fr ピークとする散布図を各指標について描き、ピーク・遅れ・積分をそれぞれ6パネルの Figure にまとめた辞書を返します。",
+          "河口 Fr と応答値の両方が有限な点にはケース ID を添えます。"
+        ],
+        "translation": "G5 の図3枚。それぞれの図に、河口 Fr のピークに対する各指標の値を示します。",
+        "sections": [
+          [
+            326,
+            331,
+            "metrics の第2軸の index でピーク・遅れ・積分を選び、第3軸の column で SCALES の指標を選びます。横軸の mouth_fr と対応させて6パネルに散布図を描きます。"
+          ],
+          [
+            332,
+            337,
+            "fr と value が共に有限な点に case_id を注記し、G5_peak・G5_lag・G5_integral の各キーで Figure を返します。"
+          ]
+        ]
+      }
     }
   }
 }

@@ -41,7 +41,13 @@
         "plume.freshwater_transport._record_transport",
         "plume.freshwater_transport.diagnose_snapshot"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "Fr の決められた領域で、塩分場と確認済みの格子面データを使って淡水相当量を診断します。",
+          "各時刻の貯留量、外周や区画間の輸送率、各水柱の淡水相当厚さを求められます。"
+        ],
+        "translation": "固定した Fr 領域について、淡水の貯留と輸送の診断値をまとめます。"
+      }
     },
     "plume.freshwater_transport.Layout": {
       "name": "plume.freshwater_transport.Layout",
@@ -68,7 +74,13 @@
       "calledBy": [
         "plume.freshwater_transport.physical_layout"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "解析する範囲の絶対格子番号 bounds、x・y 方向の面座標 [m]、領域内で数えた区画の境界番号を保持します。",
+          "南端のどこを河口とみなすかを river のスライスに持ち、指定が無ければ None です。"
+        ],
+        "translation": "解析に使うトレーサーセル範囲の絶対格子番号と、領域内の面番号です。"
+      }
     },
     "plume.freshwater_transport.physical_layout": {
       "name": "plume.freshwater_transport.physical_layout",
@@ -101,7 +113,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "水平格子の形 shape_yx、格子幅 dx と dy、原点、領域の境界・内部断面・河口の座標を受け取り、対応する格子番号を Layout にまとめます。",
+          "bounds に元の格子上のセル範囲を入れ、x_cuts と y_cuts には領域先頭を 0 とした断面番号を入れます。",
+          "座標が格子面上にない、内部断面が領域の端に重なる、領域の幅がない場合などは ValueError です。"
+        ],
+        "translation": "要求されたすべての境界がモデルで x 方向や y 方向を区切る格子面に一致することを求めます。",
+        "sections": [
+          [
+            26,
+            39,
+            "x と y の格子幅・原点を検査します。内側の index は (座標 - 原点) / 格子幅を求め、格子面の整数番号から 1e-8 より離れていればエラーにします。"
+          ],
+          [
+            41,
+            56,
+            "bounds_m の4座標から絶対格子番号を求め、区画境界を領域内の相対番号に直します。Notebook のデモでは格子幅 100 m、x 断面 200 m と 400 m なので、x の内部断面番号は 2 と 4 です。"
+          ],
+          [
+            57,
+            66,
+            "南端の河口の区間を river に入れ、面座標を m 単位の配列にして返します。デモの河口 x=200～400 m は slice(2, 4) です。"
+          ]
+        ]
+      }
     },
     "plume.freshwater_transport._sum": {
       "name": "plume.freshwater_transport._sum",
@@ -122,7 +158,12 @@
         "plume.freshwater_transport._zone_rates",
         "plume.freshwater_transport.diagnose_snapshot"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "values の要素がすべて有限なら、float64 で合計して Python の float を返します。",
+          "値が一つでも NaN または無限大なら NaN を返し、空の配列の合計は 0 です。"
+        ]
+      }
     },
     "plume.freshwater_transport._transport_sum": {
       "name": "plume.freshwater_transport._transport_sum",
@@ -143,7 +184,13 @@
       "calledBy": [
         "plume.freshwater_transport._record_transport"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "面ごとの輸送率 values、面積 area、湿りを表す wet から、輸送率の合計、湿った面積の合計、有効な面積の割合を返します。",
+          "湿った面で計算できない輸送率があれば輸送の合計は NaN ですが、有効な面積の割合は計算できます。",
+          "湿った面積が 0 なら割合は 1.0 です。"
+        ]
+      }
     },
     "plume.freshwater_transport._outer_faces": {
       "name": "plume.freshwater_transport._outer_faces",
@@ -162,7 +209,12 @@
         "plume.freshwater_transport._outflow",
         "plume.freshwater_transport._record_transport"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "東向き正の fx と北向き正の fy から、領域の最も外側の西・東・南・北の面を返します。",
+          "西端と南端の符号だけを反転するので、4 辺とも領域から出る向きが正です。"
+        ]
+      }
     },
     "plume.freshwater_transport._outflow": {
       "name": "plume.freshwater_transport._outflow",
@@ -185,7 +237,12 @@
         "plume.freshwater_transport._zone_rates",
         "plume.freshwater_transport._record_transport"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "X・Y の格子面の輸送率 fx と fy を受け取り、4 辺を外向き正にそろえた輸送率の合計を返します。",
+          "いずれかの辺の配列に非有限値があれば、合計は NaN です。"
+        ]
+      }
     },
     "plume.freshwater_transport._zone_rates": {
       "name": "plume.freshwater_transport._zone_rates",
@@ -207,7 +264,25 @@
       "calledBy": [
         "plume.freshwater_transport._record_transport"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "各区画の外向き輸送率と、区画同士を分ける断面の軸正方向の通過率を計算して、渡された辞書 row に追加します。",
+          "例えば最初の x 区画の外向き輸送は x_zone_1_out に入り、最初の内部 x 面を通る輸送は cross_x_1 に入ります。",
+          "全区画の外向き輸送の和から領域全体の外向き輸送を引いた検算値も記録し、必要な面が欠測なら該当項目は NaN になります。"
+        ],
+        "sections": [
+          [
+            89,
+            99,
+            "隣り合う区画境界から、その区画に接する面を両端ごと取り出します。区画ごとの外向き輸送を足した値と、領域全体の外向き輸送との差を求めます。"
+          ],
+          [
+            100,
+            102,
+            "それぞれの内部面を横切る値を、x は東向き、y は北向きを正として合計します。"
+          ]
+        ]
+      }
     },
     "plume.freshwater_transport._upper_flux": {
       "name": "plume.freshwater_transport._upper_flux",
@@ -225,7 +300,13 @@
       "calledBy": [
         "plume.freshwater_transport._record_transport"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "各面の総輸送率 total、固定深さより上にある割合 fraction、面の湿りを表す wet を受け取り、上下それぞれの輸送率配列を返します。",
+          "例えば割合が 1 の面では、上層側が面全体の値、下層側が 0 です。",
+          "割合の形が total と違う場合や、湿った面の割合が有限な 0～1 の値でない場合は ValueError です。"
+        ]
+      }
     },
     "plume.freshwater_transport._record_transport": {
       "name": "plume.freshwater_transport._record_transport",
@@ -250,7 +331,26 @@
       "calledBy": [
         "plume.freshwater_transport.diagnose_snapshot"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "配置を確認済みの各面の輸送率と領域の設定を受け取り、四方の外向き輸送・湿った面積・有効面積の割合を row に追加します。",
+          "南端の河口だけは内向きを正とする river_in に書き、残りを south_rest_out に入れます。",
+          "固定深さと該当する補助データがあれば、その面の鉛直移流・拡散や上層・下層の側面輸送も追加します。",
+          "補助データの分割深さが指定と合わない場合は ValueError です。"
+        ],
+        "sections": [
+          [
+            117,
+            140,
+            "外周4辺と河口に分けて、輸送率、湿った面積、有限な値を持つ面積の割合を記録します。河口を南側外向きの値から取り出すときは符号を反転します。"
+          ],
+          [
+            142,
+            159,
+            "depth_m があれば鉛直移流と拡散を別々に積分します。upper_fraction_x と upper_fraction_y が与えられたときは、同じ深さか確かめて上下層の側面輸送も計算します。"
+          ]
+        ]
+      }
     },
     "plume.freshwater_transport.diagnose_snapshot": {
       "name": "plume.freshwater_transport.diagnose_snapshot",
@@ -278,7 +378,42 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "一時刻の塩分と湿ったセル、格子・領域・基準塩分を受け取り、診断値の辞書 row と淡水相当厚さ thickness の (y, x) 配列を返します。",
+          "辞書には淡水相当量・塩分量・有効体積、塩分帯と水平区画の集計が入り、指定があれば固定深さの上下も集計します。",
+          "格子面の補助データが無い基準格子では flux_mode が unavailable になり、verified を選んだ時刻に補助データが無い場合や、範囲が合わない場合は ValueError です。",
+          "海面供給が不明な湿った列の値は NaN として扱います。"
+        ],
+        "translation": "一つの時刻と領域について、数値をまとめたレコードと、形が (y, x) の淡水相当厚さ H_fw を返します。\n\n補助配列は物理単位を持ち、格子上での配置が確認済みです。基準格子を使い、ある時刻の補助データが欠けている場合、その時刻の輸送率は取得できません。",
+        "sections": [
+          [
+            170,
+            192,
+            "geometry_basis と surface_mode を検査し、補助データがあれば領域と sampling を照合します。Notebook のデモの reference では各層の厚さと水平面積を掛け、verified では補助ファイルの実際のセル体積を読みます。"
+          ],
+          [
+            194,
+            213,
+            "freshwater_storage を呼び、全体と SALINITY_EDGES で区切った塩分帯の量を辞書に入れます。identity_error_m3 は、淡水相当量から水の体積と塩分量による別計算の値を引いた差です。"
+          ],
+          [
+            215,
+            223,
+            "各列の thickness に水平面積を掛けて淡水相当体積に戻します。layout.x_cuts と layout.y_cuts の間ごとに足し、区画の和と全体の差を記録します。"
+          ],
+          [
+            225,
+            239,
+            "海面供給はモードによって 0、NaN、または surface_source の値になります。Notebook のデモのように depth が 2 m なら、z=-2 m より上と以下で海面供給の集計を分けます。"
+          ],
+          [
+            241,
+            250,
+            "確認済みの面データがあれば、輸送率を計算して row に追加します。最後に row と thickness を返し、Notebook の process_case は時刻付きの履歴と地図にそれぞれ使います。"
+          ]
+        ]
+      }
     }
   }
 }

@@ -92,6 +92,8 @@ def verify(checkout=None, require_notes=False):
             assert entry["start"] <= first <= last <= entry["end"] and reason, name
         if require_notes:
             assert notes.get("summary") and re.search(r"[ぁ-んァ-ン一-龯]", " ".join(notes["summary"])), name
+            if entry["kind"] != "module":
+                assert 2 <= " ".join(notes["summary"]).count("。") <= 4, name
             if entry["docstring"] and not re.search(r"[ぁ-んァ-ン一-龯]", entry["docstring"]):
                 assert notes.get("translation"), name
             if entry.get("notebooks") and entry["kind"] in {"function", "method"}:

@@ -63,7 +63,15 @@
         "plume.salinity_budget.event_budget",
         "plume.salinity_budget.write_rows"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "水平範囲と基準格子を固定し、塩分の貯留量と境界を通る輸送を計算するモジュールです。",
+          "格子の塩分と海水セルのマスク、必要に応じて流速や塩分フラックスを受け取り、時刻別の記録、イベント期間の積算値、収支の残差を作ります。",
+          "収支に必要な観測値が欠ける場合は、該当する量を NaN で表します。"
+        ],
+        "sections": [],
+        "translation": "水平範囲を固定し、基準格子上で塩分収支を計算します。\n\n内部の鉛直軸は海底側から海面側へ並びます。塩分貯留量の単位は psu m³、単位時間あたりの輸送量は psu m³/s です。水平輸送は領域から出る向きを、プルーム底面の交換はプルームへ入る向きを正とします。"
+      }
     },
     "plume.salinity_budget.Region": {
       "name": "plume.salinity_budget.Region",
@@ -107,7 +115,26 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "全体格子の中の矩形を x0、x1、y0、y1 の4つの添字で表す、作成後に値を変更できないデータクラスです。",
+          "たとえば x0=2、x1=5 なら x の添字 2、3、4 が対象で、終端の 5 は含みません。",
+          "矩形が全体格子に収まるかは with_halo を呼んだときに確認します。"
+        ],
+        "sections": [
+          [
+            29,
+            36,
+            "矩形の4つの境界を保持します。塩分配列は (z, y, x) 順ですが、Region の引数は x0、x1、y0、y1 順です。"
+          ],
+          [
+            38,
+            45,
+            "周囲のセルも読み込む場合は with_halo が全体格子用の切り出し範囲と、その中の元の矩形を取り出すための添字を計算します。"
+          ]
+        ],
+        "translation": "全体格子上でトレーサーセルの範囲を指定します。順序は x の開始・終了、y の開始・終了で、終了位置は範囲に含みません。"
+      }
     },
     "plume.salinity_budget.Region.with_halo": {
       "name": "plume.salinity_budget.Region.with_halo",
@@ -132,7 +159,30 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "全体格子の行数 ny と列数 nx を受け取り、領域を四方に1セル広げた切り出し範囲 y、x と、その切り出し結果の中で元の領域を指す core を返します。",
+          "Region(2, 5, 1, 4) を十分広い格子に指定すると、x は 1:6、y は 0:5 に広がり、core は (1:4, 1:4) になります。",
+          "元の領域が空か格子の外にはみ出す場合は ValueError になります。"
+        ],
+        "sections": [
+          [
+            38,
+            40,
+            "x と y の両方で開始位置が終了位置より小さく、元の矩形全体が格子内にあることを確認します。"
+          ],
+          [
+            41,
+            43,
+            "開始側を1つ引き、終了側を1つ足します。格子端を超える側は 0、nx、ny の該当する境界で止めます。"
+          ],
+          [
+            44,
+            45,
+            "広げた範囲の左下に相当する添字を元の範囲から引き、切り出し後の配列内で元の矩形を指す core を作ります。戻り値の順序は y、x、core です。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget._strict_sum": {
       "name": "plume.salinity_budget._strict_sum",
@@ -152,7 +202,20 @@
         "plume.salinity_budget.side_transport",
         "plume.salinity_budget.budget_history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "値の配列 values から used が真の要素を取り出し、すべて有限なら float64 で加算して float を返します。",
+          "選んだ値に NaN や無限大が1つでもあれば NaN になり、選んだ要素が0個なら 0.0 になります。"
+        ],
+        "sections": [
+          [
+            50,
+            51,
+            "used で対象を絞ったあとに有限性を調べます。範囲外の NaN は計算に影響しません。"
+          ]
+        ],
+        "translation": "指定された範囲の値を合計し、その範囲内の欠損を結果に反映します。"
+      }
     },
     "plume.salinity_budget._layer_thickness": {
       "name": "plume.salinity_budget._layer_thickness",
@@ -171,7 +234,20 @@
         "plume.salinity_budget.inventory",
         "plume.salinity_budget.layer_indicators"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "下から上に並んだ層境界 z_edges と任意の底面の高さ base から、各層のうち底面より上にある部分の厚さを求めます。",
+          "境界が −6、−2、0 m で底面が −3 m なら厚さは下から 1、2 m です。",
+          "base を省略すると、水平面に展開できる (nz, 1, 1) 形状の全層厚を返します。"
+        ],
+        "sections": [
+          [
+            55,
+            58,
+            "境界の差で各層の全厚を求めます。base があれば層上端から base を引き、0 から層の全厚までの範囲に収めます。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget.inventory": {
       "name": "plume.salinity_budget.inventory",
@@ -193,7 +269,31 @@
       "calledBy": [
         "plume.salinity_budget.budget_history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "同じ形状 (z, y, x) の塩分 salt と海水セルのマスク wet、層境界 z_edges、セル面積 area から、塩分貯留量と体積を返します。",
+          "base を渡すとセルのうち底面より上の厚さを使い、海面が海水の水柱で底面が欠けていれば両方を NaN にします。",
+          "対象セルの塩分が欠けていても、厚さが分かれば体積は計算できます。格子の形状や層境界が不正な場合や海水セルがない場合は ValueError になります。"
+        ],
+        "sections": [
+          [
+            67,
+            79,
+            "配列形状と面積を確認します。層境界は有限で下から上へ増加し、最後は基準海面の 0 m です。strict_columns=True では海水セルの上に陸セルがある水柱を拒みます。"
+          ],
+          [
+            80,
+            88,
+            "底面は水平方向の (y, x) で指定します。海面が海水の列で底面が欠けると (NaN, NaN) を返し、底面が海底より下か海面より上にあればエラーになります。"
+          ],
+          [
+            89,
+            91,
+            "正の厚さがある海水セルについて、厚さの合計と塩分×厚さの合計にセル面積を掛けます。"
+          ]
+        ],
+        "translation": "セル平均のトレーサー値を積分します。層の途中でセルが切られる場合は、その部分の厚さを使います。\n\n底面を指定する場合、対象領域で海面が海水のすべての水柱に有限な底面値が必要です。底面が1列でも欠けると、その時刻の貯留量は無効になります。"
+      }
     },
     "plume.salinity_budget.side_transport": {
       "name": "plume.salinity_budget.side_transport",
@@ -214,7 +314,26 @@
       "calledBy": [
         "plume.salinity_budget._horizontal_rates"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "横境界1面のフラックス密度 flux、同じ形状 (z, 境界に沿う方向) の真偽値マスク wet、層境界 z_edges、セル幅 width を受け取り、符号付き輸送量を返します。",
+          "base は境界に沿う水柱ごとにもセルごとにも指定でき、境界で濡れた部分の底面や積分対象のフラックスが欠けると NaN を返します。",
+          "配列形状やマスクの型が不正な場合、または指定した底面が海水部分の範囲外にある場合は ValueError になります。"
+        ],
+        "sections": [
+          [
+            100,
+            115,
+            "flux と海水マスクの配列形状を確認します。底面が2次元なら海水セルごとに、1次元なら海水セルを含む境界上の水柱ごとに確認します。"
+          ],
+          [
+            116,
+            122,
+            "底面が有限で水柱内にあることを確認し、底面から層上端までの有効な厚さで重み付けします。対象の合計にセル幅を掛け、塩分フラックスなら psu m³/s を得ます。"
+          ]
+        ],
+        "translation": "横境界の1面で、符号付きのフラックス密度（psu m/s）を積分します。配列の軸は鉛直方向、境界に沿う方向の順です。\n\n向きに応じて東向きまたは北向きを正とします。指定の底面が層を横切るときは、セル内のフラックス密度を一定として扱います。"
+      }
     },
     "plume.salinity_budget.load_transport": {
       "name": "plume.salinity_budget.load_transport",
@@ -236,7 +355,21 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "directory、時刻名 stamp、対象の region を受け取り、transport.<stamp>.npz に入った輸送用の配列を辞書で返します。",
+          "ファイルが見つからなければ None を返します。",
+          "保存された境界が選択領域と異なる場合、または sampling が instantaneous でない場合は ValueError になります。"
+        ],
+        "sections": [
+          [
+            127,
+            135,
+            "対応ファイルがある場合は pickle を無効にして開きます。bounds と sampling を確認したあと、その2項目を除く配列を返します。"
+          ]
+        ],
+        "translation": "ある出力時刻について、選択領域と対応していることを確認した輸送データの付属ファイルを読み込みます。"
+      }
     },
     "plume.salinity_budget.face_layer_base": {
       "name": "plume.salinity_budget.face_layer_base",
@@ -254,7 +387,26 @@
       "calledBy": [
         "plume.salinity_budget._horizontal_rates"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "周囲1セルを含む底面配列 base と core、境界の向き side、その境界の海水マスク wet、層境界 z_edges から、境界で使う層の底面を求めます。",
+          "centered は両隣の底面の平均を水柱ごとに返し、upwind は各セルの流向の上流側を選び、流速が0なら平均を使います。",
+          "濡れていない境界や、upwind で流速が欠けたセルの結果は NaN です。必要な周囲セルや流速配列がない場合は ValueError になります。"
+        ],
+        "sections": [
+          [
+            140,
+            151,
+            "各境界を挟む添字が小さい側と大きい側の2列を取り出し、境界で最も深い海水セルの下端を求めます。"
+          ],
+          [
+            152,
+            162,
+            "正の流速では添字の小さい側、負の流速では大きい側を選びます。選んだ高さが境界の海底より深い場合は境界の海底まで引き上げます。"
+          ]
+        ],
+        "translation": "海水がある各側面で、両隣の水柱の底面から使用する高さを決めます。"
+      }
     },
     "plume.salinity_budget._horizontal_rates": {
       "name": "plume.salinity_budget._horizontal_rates",
@@ -276,7 +428,25 @@
       "calledBy": [
         "plume.salinity_budget.budget_history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "四方の境界データとセル幅 dx、dy、対象領域の形状、層境界 z_edges を受け取り、x 方向と y 方向の正味の外向き輸送量を返します。",
+          "底面による積分範囲の制限を選べます。塩分フラックスの配列がなければ流速と面の塩分を掛け、water=True なら流速から体積輸送量を計算します。",
+          "境界データの形が合わない場合は ValueError、積分対象に欠損がある場合はその方向の結果が NaN になります。"
+        ],
+        "sections": [
+          [
+            167,
+            185,
+            "東西の境界は dy、南北の境界は dx を使います。境界ごとに保存済みフラックス、流速×塩分、あるいは流速そのものを用意します。"
+          ],
+          [
+            186,
+            195,
+            "必要なら底面を付属データから取得するか、隣接水柱から計算して、境界を個別に積分します。東−西と北−南を取ると、東・北向き正の値が外向き正の値にそろいます。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget._vertical_flux": {
       "name": "plume.salinity_budget._vertical_flux",
@@ -295,7 +465,25 @@
         "plume.salinity_budget.budget_history",
         "plume.transient.summarize_case"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "輸送データ transport、塩分 salt、海水セルのマスク wet、各層の中心高度 centers を受け取り、鉛直拡散フラックスとその高度を返します。",
+          "保存済みの fz があれば z_flux と組にして返し、なければ上下のセルがともに海水の場所で拡散係数と塩分勾配から計算します。",
+          "後者で係数の形状が不正か海水間で負なら ValueError になり、海水が上下に連続しない場所は NaN になります。"
+        ],
+        "sections": [
+          [
+            199,
+            204,
+            "保存済みフラックスがない場合、隣り合う層が両方とも海水の場所を見つけ、kz の形状と負の値の有無を確認します。"
+          ],
+          [
+            205,
+            207,
+            "塩分差を層中心の間隔で割って勾配を作り、−kz を掛けます。フラックスの高さには隣り合う層中心の中点を使います。"
+          ]
+        ]
+      }
     },
     "plume.salinity_budget.budget_history": {
       "name": "plume.salinity_budget.budget_history",
@@ -328,7 +516,57 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "時刻名 stamps、経過秒 seconds、塩分と海水マスクを読む関数 read_salinity、格子情報、対象領域 core を受け取り、1時刻につき1つの収支の辞書を順に返します。",
+          "各時刻の全水柱の塩分貯留量と体積を計算し、analyze_plume を有効にすると、しきい値 target（既定値 32.0）で決まるプルームの貯留量や底面交換も扱います。",
+          "輸送データがない時刻の輸送量は原則 NaN で、許容間隔 max_gap_seconds を超える区間は底面の移動を含む交換量や平均塩分の変化率の計算に使いません。",
+          "2点未満の時刻や増加しない経過秒、正でない格子間隔や許容間隔などを渡すと ValueError になります。"
+        ],
+        "sections": [
+          [
+            219,
+            237,
+            "時刻が2点以上あり、秒数が有限で増加していることを確認します。セル面積は dx×dy です。距離帯を指定する場合は河口の座標と正の距離境界を確認します。"
+          ],
+          [
+            238,
+            255,
+            "必要な時刻だけ塩分を読みます。プルーム解析では隣接時刻の底面を後の計算に使うため、同時に最大3時刻のデータを保持します。"
+          ],
+          [
+            256,
+            265,
+            "周囲の追加セルを除いた領域で全水柱の貯留量を計算します。輸送量は最初に NaN を設定し、付属データがあれば全水柱の水平輸送量を埋めます。"
+          ],
+          [
+            266,
+            288,
+            "底面より上の貯留量と体積から平均塩分を求めます。底面の被覆率は有限な底面が得られた海面水柱の割合で、底面の最大変動幅は時間間隔が許容範囲にある直前の出力と比較します。"
+          ],
+          [
+            289,
+            310,
+            "層分類が有効な場合は面積や体積の指標を加えます。界面を持つ水柱も判定不能な水柱もなければ、底面交換は 0 になります。"
+          ],
+          [
+            311,
+            326,
+            "底面より上を通る塩分の水平輸送を計算します。四方すべての流速があれば、体積の水平輸送も求めます。界面が存在しない場合は行を追加して次の時刻に進みます。"
+          ],
+          [
+            327,
+            352,
+            "底面移動と流速による交換、塩分の鉛直拡散を計算します。時刻間隔が許容範囲なら体積交換を集計し、しきい値塩分を掛けて移流の塩分交換を得ます。拡散はその間隔の条件と独立に集計します。"
+          ],
+          [
+            354,
+            372,
+            "層分類時は輸送と貯留から平均塩分の変化率の内訳を求めます。観測された変化率は隣接する時刻の平均塩分差を経過秒で割り、欠損や長い間隔があれば NaN にします。"
+          ]
+        ],
+        "translation": "1ケースのデータを時刻順に読み進め、固定領域で計算します。データ読み込み関数にはモデルの時刻名を渡します。\n\nread_salinity は (salt, wet) を返します。どちらも軸順は (z, y, x) で、格子内に存在する範囲で周囲1セルを含めます。core は Region.with_halo が返す (y, x) のスライスの組です。"
+      }
     },
     "plume.salinity_budget.layer_distance_zones": {
       "name": "plume.salinity_budget.layer_distance_zones",
@@ -354,7 +592,30 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "水平格子の形状 shape とセル間隔 dx、dy、河口の座標 mouth、メートル単位の距離境界 cuts から、各セル中心の距離帯を示す (y, x) の整数配列を返します。",
+          "距離が境界と等しいセルは外側の帯に入ります。cuts が空なら None を返します。"
+        ],
+        "sections": [
+          [
+            377,
+            378,
+            "距離境界が指定されていなければ、距離帯を作らず None を返します。"
+          ],
+          [
+            379,
+            380,
+            "セルの添字に 0.5 を足して中心の座標を計算し、河口の座標を引いて河口からの水平変位に直します。"
+          ],
+          [
+            381,
+            381,
+            "x と y の変位から直線距離を求めます。たとえば境界が 500 m と 1,000 m のとき、距離 499 m、500 m、1,000 m はそれぞれ帯 0、1、2 です。"
+          ]
+        ],
+        "translation": "セル中心ごとに、河口からの距離帯を整数で表します。距離帯の境界はメートルで指定します。"
+      }
     },
     "plume.salinity_budget.layer_indicators": {
       "name": "plume.salinity_budget.layer_indicators",
@@ -376,7 +637,31 @@
         "plume.salinity_budget._layer_thickness",
         "plume.salinity_budget.layer_distance_zones"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "塩分、海水セルのマスク、層境界とプルームの底面、水柱の状態、格子間隔、基準塩分 s_ref から、層の面積、体積、淡水量、平均塩分などを辞書で返します。",
+          "河口座標があれば沖向き・沿岸方向への到達距離を求め、distance_cuts を渡せば距離帯ごとの指標も返します。",
+          "状態を判定できない水柱がある範囲では体積と淡水量を NaN とし、層の存在が分かる範囲の面積と判定不能な面積を別々に報告します。"
+        ],
+        "sections": [
+          [
+            386,
+            397,
+            "界面のある水柱と海底まで層が続く水柱を対象に、厚さ×面積で体積を求めます。各セルの淡水量は体積に 1−塩分/s_ref を掛けた量です。"
+          ],
+          [
+            399,
+            418,
+            "分布面積から同じ面積の円の半径を求め、体積と淡水量から平均厚さや平均塩分を計算します。対象の層がなければ平均厚さは NaN、河口がなければ到達距離も NaN です。"
+          ],
+          [
+            419,
+            424,
+            "まず全領域を集計し、距離境界があれば帯ごとの集計を distance_0_ などの接頭辞付きで追加します。"
+          ]
+        ],
+        "translation": "層がどの水柱に広がるかを示す指標を返します。層の有無を判定できない海水部分の面積は別に数えます。"
+      }
     },
     "plume.salinity_budget.time_integral": {
       "name": "plume.salinity_budget.time_integral",
@@ -397,7 +682,26 @@
         "plume.salinity_budget.event_budget",
         "plume.transient.pulse_metrics"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "増加順の seconds、各時刻の瞬間値 values、許容間隔 max_gap_seconds を受け取り、符号付きの台形積分値と有効な時間の割合を返します。",
+          "各区間は長さが許容間隔以下で両端の値が有限なら有効です。1区間でも無効なら積分値は NaN になりますが、有効時間の割合は返します。",
+          "時刻が2点未満、入力の形が不一致、時刻が増加しない、または許容間隔が有限の正数でない場合は ValueError になります。"
+        ],
+        "sections": [
+          [
+            429,
+            436,
+            "経過秒の差が有限で正であり、対応する値が1時刻に1つあることを確認します。"
+          ],
+          [
+            437,
+            440,
+            "有効な区間の秒数を全期間の秒数で割ります。すべて有効なら、たとえば10秒区間の両端の値が 2 と 4 のとき、その区間の積分値は (2+4)÷2×10=30 です。"
+          ]
+        ],
+        "translation": "瞬間的な流量などを符号付きで台形積分し、有効な時間が全期間に占める割合も返します。"
+      }
     },
     "plume.salinity_budget.event_budget": {
       "name": "plume.salinity_budget.event_budget",
@@ -422,7 +726,36 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "予め計算した時刻別履歴 history から開始秒 start と終了秒 end の間の行を選び、塩分貯留量の変化、各輸送量の期間積算と有効時間割合、収支残差を辞書で返します。",
+          "開始・終了の秒数に対応する出力が必要で、端点が欠けている場合や期間の長さが正でない場合は ValueError になります。",
+          "欠測や長い出力間隔があれば該当する積算値は NaN になり、期間内に底面の被覆率が 100% 未満の時刻があればプルームの貯留量変化も NaN になります。"
+        ],
+        "sections": [
+          [
+            445,
+            451,
+            "開始と終了の順序を確認し、両端を含む履歴を選びます。開始秒・終了秒が実際に履歴にあることを確認します。"
+          ],
+          [
+            452,
+            457,
+            "値をすべて0とした積分を使い、出力間隔だけから時間被覆率を求めます。貯留量変化は「終了時の貯留量−開始時の貯留量」です。"
+          ],
+          [
+            458,
+            463,
+            "水平輸送、底面交換や履歴にある塩分変化率を項目ごとに積算します。項目ごとに値の欠損の有無が異なるので、時間被覆率も個別に記録します。"
+          ],
+          [
+            464,
+            474,
+            "全水柱では貯留量変化と正味流出量を足して残差を得ます。プルームではそこから底面の拡散と移流による塩分流入を引きます。target が0以外なら、貯留と輸送から推定した移流塩分を target で割って底面の体積交換も求めます。"
+          ]
+        ],
+        "translation": "実際の出力時刻と一致する端点で1つのイベントを評価し、各項の期間積算値を返します。"
+      }
     },
     "plume.salinity_budget.write_rows": {
       "name": "plume.salinity_budget.write_rows",
@@ -459,7 +792,25 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "保存先 path と1件以上の辞書の並び rows を受け取り、先頭の辞書のキーを列名にして UTF-8 の CSV ファイルを書きます。",
+          "戻り値は None です。rows が空だと先頭要素の参照で IndexError になり、後続行に先頭行にないキーがあると ValueError になります。"
+        ],
+        "sections": [
+          [
+            479,
+            480,
+            "保存先を上書きモードで開き、最初の行のキーの順序を列の順序に使います。"
+          ],
+          [
+            481,
+            482,
+            "列名の行を書いてからデータを1行ずつ出力します。たとえば最初の辞書が stamp、seconds の順なら、CSV の見出しも stamp,seconds です。"
+          ]
+        ],
+        "translation": "1件以上の収支レコードを CSV に書き出します。"
+      }
     }
   }
 }

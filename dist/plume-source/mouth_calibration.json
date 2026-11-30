@@ -56,7 +56,14 @@
       "calls": [
         "plume.mouth_calibration.main"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "Fr_2 の入力条件を決めるために、Fr と Fr_1 の出力から河口のフルード数 Fr の最大値を求め、入力流速の最大値との対応を直線で近似します。",
+          "河口の計算では固定した基準水深と南側流入口の断面を使います。",
+          "コマンドとして実行すると、各ケースの時系列、比較表、近似を示した図を書き出します。"
+        ],
+        "translation": "Fr_2 の設定に向けて、固定した基準格子で y 方向の面を診断し、入力振幅を近似します。"
+      }
     },
     "plume.mouth_calibration.inlet_grid": {
       "name": "plume.mouth_calibration.inlet_grid",
@@ -77,7 +84,21 @@
       "calledBy": [
         "plume.mouth_calibration.mouth_history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "データセットと南側の流速入力ファイル名を受け取り、(z, x) 形の基準流速・水中で正の流速がある場所のマスク・面積配列を返します。",
+          "面積は x 方向のセル幅×各層の厚さです。",
+          "流速が非有限か負の場合、陸地で非ゼロの場合、正の流速が1つもない場合は ValueError です。"
+        ],
+        "translation": "基準となる (z, x) の流速、水中の正の流入箇所を示すマスク、面の面積を返します。",
+        "sections": [
+          [
+            17,
+            27,
+            "V_SOUTH を (nz, nx) のビッグエンディアンの32ビット浮動小数点として読み、y=0 の海水マスクを確かめます。流速が正の水中のセルを選び、層の厚さ×delta_x を各 x 列の面積として並べます。"
+          ]
+        ]
+      }
     },
     "plume.mouth_calibration.mouth_history": {
       "name": "plume.mouth_calibration.mouth_history",
@@ -100,7 +121,31 @@
       "calledBy": [
         "plume.mouth_calibration.main"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "データセット、河口の面を選ぶ north_face_y、換算重力 g_prime、平常時の集計を終える秒数などを受け取ります。",
+          "南の流入口と同じ断面で流速を面積で平均し、その絶対値を √(g_prime×基準水深) で割って Fr を求め、時系列の行とピーク・平常時平均などの集計辞書を組で返します。",
+          "面が格子の内側にない、換算重力が有限な正の値でない、断面に水が通らない箇所がある、列ごとの基準水深が違う、または集計に使える Fr がない場合は ValueError です。"
+        ],
+        "translation": "南の流入口で水が入る位置に範囲をそろえ、j の北側の面にある V[:, j, :] を評価します。",
+        "sections": [
+          [
+            33,
+            50,
+            "north_face_y は北側にセルがもう1列ある位置を選びます。両隣が水であることを確認して、水深と換算重力から Fr の分母 √(g_prime×基準水深) を作ります。換算重力を省くと、海と川の塩分差を海の塩分で割り、重力加速度を掛けます。"
+          ],
+          [
+            51,
+            58,
+            "V が出力された時刻を順に読みます。断面内の流速が全て有限なら面積加重平均と流量を計算し、欠測があればその2つに NaN を入れ、有限値が得られた面積の割合を記録します。"
+          ],
+          [
+            59,
+            68,
+            "有限な Fr を持つ行から最大値とその時刻を取り、background_end_seconds より前の行から平常時の平均を求めます。南の入力をもとにした基準流速と基準流量も集計辞書に入れます。"
+          ]
+        ]
+      }
     },
     "plume.mouth_calibration.fit_amplitudes": {
       "name": "plume.mouth_calibration.fit_amplitudes",
@@ -118,7 +163,21 @@
       "calledBy": [
         "plume.mouth_calibration.main"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "各ケースの入力最大流速 inlet_peak_m_s と河口の最大 Fr を入れた行を受け取り、最小二乗法で直線を当てはめて傾きと切片を返します。",
+          "有限な値で異なる入力流速が2つ以上必要です。",
+          "入力がこの条件を満たさない場合、または傾きが正にならない場合は ValueError です。"
+        ],
+        "translation": "L=3時間の条件で Fr_max = m×U_in,max + b を当てはめ、右上がりの直線を求めます。",
+        "sections": [
+          [
+            73,
+            80,
+            "横軸に inlet_peak_m_s、縦軸に peak_fr を並べます。有限なデータがあり、横軸に異なる値が2つ以上あれば1次式を当てはめ、傾きが正のときに傾きと切片を返します。"
+          ]
+        ]
+      }
     },
     "plume.mouth_calibration.estimate_amplitude": {
       "name": "plume.mouth_calibration.estimate_amplitude",
@@ -133,7 +192,21 @@
       "signature": "(target_fr, base_speed, fit)",
       "returns": null,
       "hash": "6684b100c7719c0598af1cc2922cf54f1b1983f33f7a133ee960e5f8a3d4c6a5",
-      "notes": {}
+      "notes": {
+        "summary": [
+          "目標の Fr、基準流速、近似直線の傾きと切片を受け取り、必要な最大流速が基準の何倍かを求めてから1を引き、その増分を返します。",
+          "例えば必要な最大流速が基準の1.5倍なら、振幅は0.5です。",
+          "入力が非有限、基準流速や傾きが0以下、求めた振幅が0以下の場合は ValueError です。"
+        ],
+        "translation": "当てはめた曲線を逆に解き、入力流速を平常時の流速に対する倍率で表します。",
+        "sections": [
+          [
+            85,
+            91,
+            "近似式を逆に解くため、目標 Fr から切片を引いて傾きで割ります。その最大流速を基準流速で割ってから1を引き、基準を上回る分だけを返します。"
+          ]
+        ]
+      }
     },
     "plume.mouth_calibration._write_csv": {
       "name": "plume.mouth_calibration._write_csv",
@@ -151,7 +224,13 @@
       "calledBy": [
         "plume.mouth_calibration.main"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "保存先の Path と各行を表す辞書の列を受け取ります。",
+          "先頭の行のキーを見出しにして CSV に書き込み、戻り値は None です。",
+          "空の入力では先頭行を読めず IndexError になります。"
+        ]
+      }
     },
     "plume.mouth_calibration.main": {
       "name": "plume.mouth_calibration.main",
@@ -175,7 +254,30 @@
       "calledBy": [
         "plume.mouth_calibration"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "コマンドラインで Fr と Fr_1 がある親フォルダー、新しい出力フォルダー、モデルのバージョンなどを受け取り、2系列のケース1〜8を処理します。",
+          "ケース別の河口の時系列 CSV、全ケースの比較表 calibration.csv、系列別の直線近似を描いた calibration.png を保存し、戻り値は None です。",
+          "出力フォルダーが既にあると FileExistsError です。"
+        ],
+        "sections": [
+          [
+            102,
+            123,
+            "入力と出力のパスのほか、モデルのバージョン、選ぶ北側の面、換算重力、平常時の区切りを読みます。Fr と Fr_1 の各8ケースについて case.toml とモデル出力を読み、河口の Fr を集計します。"
+          ],
+          [
+            124,
+            139,
+            "基準流速に 1+bump を掛けて入力最大流速を出し、過去の図との差も集計します。新しい出力先を作り、ケース別の時系列と比較用の CSV を書きます。"
+          ],
+          [
+            140,
+            154,
+            "系列ごとに入力最大流速と河口の最大 Fr を点で描き、当てはめた直線をその系列の流速範囲に描きます。最後に処理した Fr_1 の過去の図の値を印で重ね、PNG を保存して描画を閉じます。"
+          ]
+        ]
+      }
     }
   }
 }

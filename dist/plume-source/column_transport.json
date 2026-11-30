@@ -46,7 +46,13 @@
         "plume.column_transport.display_column_events",
         "plume.column_transport.save_column_diagnostics"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "KINACOの固定格子で、領域内にある水・塩分・淡水と、各境界を通る量を同じ範囲で集計します。",
+          "流速の向きと保存位置を確かめ、時刻ごとの値からイベント期間の収支や残差を求めます。"
+        ],
+        "translation": "KINACOのC格子で、水・塩分・淡水の固定格子収支を共通の手順で計算します。\n\n面の値は座標軸の正方向を正とします。トレーサーの配列は (z, y, x) の順で、z は底から並びます。コンパクトな配列には、各セルの座標が小さい側か大きい側の面のうち、一方が格納されています。"
+      }
     },
     "plume.column_transport.Mouth": {
       "name": "plume.column_transport.Mouth",
@@ -70,7 +76,13 @@
       "calledBy": [
         "plume.column_transport.detect_mouth"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "河口を表すデータクラスです。",
+          "河口がある y 方向の面番号 y、表層で河口にあたる x の範囲、全 x 列について深さごとに河口が開いている位置を示す wet_zx を保持します。",
+          "生成後は属性に別の値を代入すると FrozenInstanceError になります。"
+        ]
+      }
     },
     "plume.column_transport.detect_mouth": {
       "name": "plume.column_transport.detect_mouth",
@@ -110,7 +122,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "海水セルの配列 wet と南の境界塩分 south_salinity を受け取り、河口面の番号・x の範囲・深さごとの開口部を Mouth にまとめて返します。",
+          "初期値では面番号20のすぐ南側を調べ、塩分が20から絶対誤差 1e-5 以内の場所と照合します。",
+          "河口位置や配列の形が無効、表層の水路が空または不連続、境界塩分が非有限、または開口部が一致しない場合は ValueError です。"
+        ],
+        "translation": "河口を横切る断面の連続した水路を、南側境界のトレーサー入力と照合します。",
+        "sections": [
+          [
+            23,
+            28,
+            "wet を真偽値にそろえ、(nz, ny, nx) の TOPOMASK と (nz, nx) の S_SOUTH を想定した形を確認します。mouth_y は0より大きく ny 未満の整数が必要です。"
+          ],
+          [
+            29,
+            32,
+            "面番号が20ならすぐ南側のセル列 wet[:, 19, :] を取ります。表層の x の水路が空でなく、途中に陸地を挟まず一続きであることを確かめます。"
+          ],
+          [
+            33,
+            38,
+            "有限な S_SOUTH から、river_salinity に絶対誤差 atol 以内で一致する場所を選びます。南側の水路と一致し、面の北側も海水なら、河口面の番号・右端を含む x のスライス・水路のマスクを Mouth に入れて返します。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.face_mask": {
       "name": "plume.column_transport.face_mask",
@@ -132,7 +168,21 @@
         "plume.froude.centered_velocity",
         "plume.salinity_budget_io.FixedReferenceCase.read_field"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "海水セルを True とする wet と軸番号を受け取り、流れが通れる面を True とする配列を返します。",
+          "その軸の内側では面の両隣が水なら True です。",
+          "外側の面は対応する open_lower または open_upper が True で、隣のセルが水のときに開きます。"
+        ],
+        "translation": "流れが通れる水中の面を示します。設定で開いている外側の面も含みます。",
+        "sections": [
+          [
+            43,
+            48,
+            "対象の軸を一番後ろに移し、その軸のセル数に1を足した形を用意します。内側の各面には隣り合う水のセル2つの AND を入れ、外側は設定を見てから軸を元に戻します。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.expand_compact": {
       "name": "plume.column_transport.expand_compact",
@@ -153,7 +203,26 @@
         "plume.column_transport.ColumnRun.layer_transport",
         "plume.froude.centered_velocity"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "各セルの片側だけが入った配列を axis に沿って1マス広げ、全ての面が並ぶ浮動小数点の配列を返します。",
+          "side='lower' なら座標が大きい端、'upper' なら小さい端に面を足し、omitted がなければ NaN のままにします。",
+          "side の指定や omitted の断面形状が合わない場合は ValueError です。"
+        ],
+        "translation": "検証済みの配列から、省略されていた外側の面を補います。補う値がなければ欠測とします。",
+        "sections": [
+          [
+            53,
+            60,
+            "axis を最後に移して各値を浮動小数点に変え、1マス多い配列を NaN で初期化します。例えば lower の [2, 3] は、外側の値を渡さなければ [2, 3, NaN] になります。"
+          ],
+          [
+            61,
+            67,
+            "upper の [2, 3] は、外側の値を渡さなければ [NaN, 2, 3] になります。省略面を指定した場合は該当する端に入れ、元の軸順に戻します。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.diagnose_compact_side": {
       "name": "plume.column_transport.diagnose_compact_side",
@@ -174,7 +243,20 @@
       "calledBy": [
         "plume.column_transport.diagnose_case_faces"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "流速配列 values と海水セルの配列 wet から、各セルが座標の小さい側の面を記録している場合と、大きい側を記録している場合の両方を調べます。",
+          "それぞれで流れを通さない面に当たる有限な値の個数と、そのうち絶対値が atol を超える個数を、lower と upper をキーにした辞書で返します。"
+        ],
+        "translation": "流れを通さないと定めた面にある、有限かつゼロとみなせない流速を数えます。",
+        "sections": [
+          [
+            72,
+            80,
+            "lower では末尾を除いた面、upper では先頭を除いた面を流速と対応させます。閉じた面にある有限な流速を数え、そのうち絶対値が atol より大きいものも数えます。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.face_transport": {
       "name": "plume.column_transport.face_transport",
@@ -197,7 +279,27 @@
         "plume.column_transport.ColumnRun.layer_transport",
         "plume.column_transport.ColumnRun.history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "セルの塩分・海水セルの位置・流速・面積を受け取り、axis の正方向を正とする全ての面の水輸送率と塩分輸送率を返します。",
+          "水輸送率は流速×面積です。",
+          "塩分輸送率には、両側の平均塩分か、流れの上流側の塩分、または全ての面が揃った model_salt を使います。",
+          "閉じた面は0とし、方式・格子・model_salt の形状が合わない場合は ValueError です。"
+        ],
+        "translation": "全ての面について、座標軸の正方向を正として水輸送率 [m³/s] と塩分輸送率 [psu m³/s] を返します。",
+        "sections": [
+          [
+            88,
+            99,
+            "流れる面だけで流速×面積を計算し、閉じた面の水輸送率を0にします。全ての面が揃った model_salt を渡した場合は、その配列の閉じた面を0にして、水輸送率と一緒に返します。"
+          ],
+          [
+            101,
+            110,
+            "各面をはさむ2つの塩分を用意し、境界の外側には outside の値か端のセルの塩分を置きます。centered なら2つの平均、upwind なら水輸送率が正の面で座標が小さい側、負の面で大きい側の塩分を選び、水輸送率を掛けます。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.column_snapshot": {
       "name": "plume.column_transport.column_snapshot",
@@ -218,7 +320,27 @@
       "calledBy": [
         "plume.column_transport.ColumnRun.history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "塩分・海水セルの位置・海面高度 SSH・格子寸法と、x・y の面ごとの輸送率を使い、1時刻の収支に必要な量を辞書で返します。",
+          "固定格子の体積と塩分量から淡水量を求め、水の体積には SSH による増減も加えます。",
+          "西・東・南・北の境界では外向きを正とし、河口では流入を正として個別に集計します。",
+          "領域の南端に河口が収まらない場合、基準塩分が有限な正の値でない場合、SSH の形が違う場合は ValueError です。"
+        ],
+        "translation": "同じ領域で、トレーサーの蓄積量と各境界面で外向きに通る量を積分します。",
+        "sections": [
+          [
+            116,
+            133,
+            "河口と領域の位置、基準塩分、SSH の形を確認します。濡れたセルの厚さ×面積を足して固定体積を出し、表層の SSH×面積を足すと水体積、固定体積から塩分量÷基準塩分を引くと淡水量になります。"
+          ],
+          [
+            134,
+            150,
+            "西と南の面では符号を反転して外向きを正にします。南面から河口のセルを外して south_out を直接足し、河口は北向きが正の river_in として足します。淡水輸送率は各境界の水輸送率から塩分輸送率÷s_ref を引いた値です。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.column_event": {
       "name": "plume.column_transport.column_event",
@@ -239,7 +361,37 @@
       "calledBy": [
         "plume.column_transport.column_events"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "1時刻ごとの収支の行と、期間の開始・終了秒、許容できる最大時刻間隔を受け取り、水・塩分・淡水の蓄積量の変化、各境界の積算輸送量、収支の残差などを辞書で返します。",
+          "瞬間値は台形則で積分し、mean_salt=True の塩分輸送率は各区間の終了時刻に記録された平均値を使います。",
+          "期間の両端と一致する行が揃わない場合、行が2件未満の場合、時刻が昇順でない場合は ValueError です。",
+          "積分に欠測や長すぎる間隔があれば該当する積算値は NaN になります。"
+        ],
+        "translation": "塩分輸送率の平均値は各区間の終了時刻に記録されています。水輸送率は瞬間値です。",
+        "sections": [
+          [
+            158,
+            172,
+            "開始秒と終了秒の両方の行をそろえ、時刻が順に増えていることを確かめます。終了時の貯蔵量から開始時の量を引き、水体積の変化と固定体積の変化の差も SSH の変化分として残します。"
+          ],
+          [
+            173,
+            184,
+            "水と瞬間値の塩分は台形則で積分します。例えば30秒離れた点の輸送率が2と4なら、その区間の積算量は30×(2+4)/2です。平均値の塩分は30秒の区間なら終点の平均値に30を掛け、設定間隔が実際の間隔に合わない場合などは NaN とします。"
+          ],
+          [
+            185,
+            205,
+            "残差は蓄積量の変化に四方の外向き輸送量を足し、河口流入量を引いたものです。河口輸送率の絶対値を積分し、その積算量が正のときに限って、残差の絶対値を割って相対残差を出します。"
+          ],
+          [
+            206,
+            212,
+            "水の収支から SSH による蓄積変化を除いた式を使って、水・塩分・淡水の残差が整合するかを identity_error_m3 に記録します。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.configured_boundary_salinity": {
       "name": "plume.column_transport.configured_boundary_salinity",
@@ -280,7 +432,26 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "設定 config と RUNINFO の内容 namelist、境界の向き side と断面形状 shape を受け取り、外側の塩分を返します。",
+          "例えば side='SOUTH' で S_SOUTH の指定が $20 なら断面全体を20にし、ファイル名なら指定の形に読み込み、指定がなければ None を返します。",
+          "設定が時刻に依存する方式かファイル名の指定が文字列でない場合は ValueError です。"
+        ],
+        "translation": "設定にある時間一定の境界外側の塩分を読みます。塩分の勾配をゼロとする場合は None を返します。",
+        "sections": [
+          [
+            219,
+            226,
+            "side='SOUTH' なら S_SOUTH を組み立てて RUNINFO の input 欄から探します。mode は省略時に CONSTANT と扱い、時間変化の指定や文字列以外の filename は ValueError にします。"
+          ],
+          [
+            227,
+            230,
+            "filename が $20 なら $ を外して20に変換し、shape 全体に入れます。ファイル名なら指定された形のビッグエンディアンの32ビットまたは64ビットの浮動小数点として読み、設定項目自体がなければ None になります。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.ColumnRun": {
       "name": "plume.column_transport.ColumnRun",
@@ -323,7 +494,35 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "Frのデータセットを受け取り、流速の保存位置、開放境界、河口、収支を取る領域を保持します。",
+          "同じ格子と領域を使い、history で各時刻の水・塩分・淡水の収支を、layer_transport で指定時刻の層の流速・拡散・側面の塩分輸送情報を組み立てます。"
+        ],
+        "translation": "Frの出力を1時刻ずつ読み、同じ収支領域の格子形状を再利用します。",
+        "sections": [
+          [
+            236,
+            268,
+            "初期化時に流速の格納面と RUNINFO の条件を確認し、開放面の設定と境界塩分を読みます。S_SOUTH を TOPOMASK と照合し、河口と集計領域を決めます。"
+          ],
+          [
+            270,
+            295,
+            "省略された外側の流速面や、モデルが直接出力した区間平均の塩分輸送率を読み込む処理です。平均ファイルは mean_sides の指定に従って全ての面が揃う形にします。"
+          ],
+          [
+            297,
+            340,
+            "指定時刻の U・V・W を各セルの中心に移し、層の計算に使う領域の側面で塩分フラックスと流速を取ります。隣接する層の DIFFT を平均した kz も返します。"
+          ],
+          [
+            342,
+            404,
+            "指定された時刻を順に読み、水・塩分・淡水の蓄積量と境界輸送率を辞書に積み上げます。塩分輸送率は使える出力に応じて、モデルの区間平均か中心法と風上法で求めます。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.ColumnRun.__init__": {
       "name": "plume.column_transport.ColumnRun.__init__",
@@ -343,7 +542,25 @@
         "plume.column_transport.detect_mouth",
         "plume.salinity_budget.Region"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "データセットと U・V の格納面を受け取り、格子の海水セル、RUNINFO の境界設定、河口、集計領域をインスタンスに保持します。",
+          "region を省くと河口面から北端までの全幅を選びます。",
+          "流速の格納面が未指定または不正、周期境界あり、水平拡散がゼロ以外、RADI_TRACERS が明示的に False でない、または S_SOUTH が設定されていない場合は ValueError です。"
+        ],
+        "sections": [
+          [
+            240,
+            253,
+            "海水マスクと格子を読み、U と V の格納面が lower または upper であることを確認します。RUNINFO に周期境界や水平拡散が設定されている場合や、RADI_TRACERS=F が明記されていない場合は止めます。"
+          ],
+          [
+            254,
+            268,
+            "W/E と S/N の開放フラグを軸ごとに保管し、四方の境界塩分を読みます。南の境界塩分から河口を照合し、region がなければ面番号 mouth_y から北端までを全幅で使います。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.ColumnRun._omitted_velocity": {
       "name": "plume.column_transport.ColumnRun._omitted_velocity",
@@ -362,7 +579,12 @@
         "plume.column_transport.ColumnRun.layer_transport",
         "plume.column_transport.ColumnRun.history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "変数名と時刻識別子 stamp を受け取り、boundary_velocity_dir の velocity.<stamp>.npz からその変数の外側の面の値を返します。",
+          "補助ファイルのフォルダー、ファイル、変数のいずれかが見つからなければ None です。"
+        ]
+      }
     },
     "plume.column_transport.ColumnRun._mean_flux": {
       "name": "plume.column_transport.ColumnRun._mean_flux",
@@ -384,7 +606,12 @@
       "calledBy": [
         "plume.column_transport.ColumnRun.history"
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "塩分輸送率の変数名・時刻・軸を受け取り、区間平均ファイルから全ての面を並べた配列を返します。",
+          "mean_sides が complete なら指定軸に面が1つ多い形で読み、lower や upper ならセルと同じ形で読んで、省略面を NaN で補います。"
+        ]
+      }
     },
     "plume.column_transport.ColumnRun.layer_transport": {
       "name": "plume.column_transport.ColumnRun.layer_transport",
@@ -417,7 +644,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "時刻識別子 stamp、領域 region、塩分輸送率を求める方法 method を受け取り、指定領域と周囲1セルの流速 u・v・w、隣接する中心間の拡散係数 kz、指定領域の各側面の塩分フラックス・水の有無・流速を辞書で返します。",
+          "セル中心の流速は両面の平均で、陸地には NaN が入ります。",
+          "W の格納面を未指定の場合や、領域が格子の水平外縁に接して周囲1セルを取れない場合は ValueError です。"
+        ],
+        "translation": "格子の内側の領域と、その周囲1セル分について、層の計算に使う瞬間値を組み立てます。\n\nDIFFT のモデル出力がどこに配置されるかを確認し、Notebook でこの処理を有効にした場合に限り、ここでは DIFFT がトレーサーのセル中心にあるものとして扱います。",
+        "sections": [
+          [
+            303,
+            311,
+            "W の格納面を確認し、四方に1セルずつ加えた範囲を選びます。指定時刻の塩分と、z の境界から計算した層厚を用意します。"
+          ],
+          [
+            312,
+            329,
+            "U・V・W ごとに閉じた面の流速を0にし、セルを挟む2つの面を平均して中心の流速に変換します。返す範囲の陸地には NaN を入れます。"
+          ],
+          [
+            330,
+            340,
+            "U と V の塩分輸送率を面積で割り、西・東・南・北で塩分フラックス、水の有無、面の流速を取ります。隣接する鉛直層の DIFFT を平均した値を kz に入れます。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.ColumnRun.history": {
       "name": "plume.column_transport.ColumnRun.history",
@@ -451,7 +702,31 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "時刻識別子のリスト stamps を受け取り、方法名をキー、時刻別の収支の行を値にした辞書を返します。",
+          "TX_S と TY_S の区間平均出力があれば model_mean を使い、両方ともなければ centered と upwind で瞬間の塩分輸送率を再計算します。",
+          "時刻リストが空、平均出力が片方または一部の時刻にしかない、両変数の面の配置や平均間隔を確認できない場合は ValueError です。"
+        ],
+        "translation": "中心法と風上法の時系列、および採用した輸送率の出どころを返します。",
+        "sections": [
+          [
+            346,
+            368,
+            "最初の時刻を除く全ての時刻で TX_S と TY_S を探します。どれかがあれば、両方の全時刻分、mean_sides の面配置、RUNINFO に記録した共通の平均間隔が揃うことを確認します。"
+          ],
+          [
+            370,
+            395,
+            "1時刻ずつ S・U・V・SSH を読み、面積を掛けて水輸送率を求めます。区間平均方式では TX_S と TY_S を読み、対応する区間がない先頭時刻の塩分輸送率には NaN の面配列を渡します。"
+          ],
+          [
+            396,
+            404,
+            "column_snapshot で x と y 方向の輸送率と領域内の量を1行にまとめます。時刻識別子・経過秒・方法名を足し、モデル平均を使った場合は区間秒数も記録して返します。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.diagnose_case_faces": {
       "name": "plume.column_transport.diagnose_case_faces",
@@ -481,7 +756,25 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "データセットと時刻識別子の並びを受け取り、U・V・W の各流速について、保存位置を lower と仮定した場合と upper と仮定した場合を比べます。",
+          "流れを通さない面にある有限値の総数と絶対値が atol を超える件数を、指定した全時刻分足して6件の辞書のリストで返します。"
+        ],
+        "translation": "指定した時刻について、U・V・W の流れを通さない面にある流速を集計します。",
+        "sections": [
+          [
+            409,
+            416,
+            "流速の成分ごとに軸番号と外側の開放条件を選びます。U は x、V は y、W は z 方向で、この診断では W の上下端を閉じた扱いにします。"
+          ],
+          [
+            417,
+            427,
+            "時刻ごとに lower と upper のそれぞれで、閉じた面にある有限値とそのうち絶対値が atol を超えた値を数えます。成分と格納面の候補を添え、全時刻分の合計を返します。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.column_events": {
       "name": "plume.column_transport.column_events",
@@ -511,7 +804,21 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "方法ごとの時系列 histories、イベント名から開始・終了秒を引く辞書 events、許容する最大時刻間隔と基準塩分を使って、全ての方法と期間の組み合わせごとに収支を計算します。",
+          "イベント名 event と方法名 source を付けた辞書のリストを返し、model_mean のときは塩分に区間平均値を使います。",
+          "指定期間の両端の行が揃わないなどのときは、column_event が出した ValueError が呼び出し元に届きます。"
+        ],
+        "translation": "同じイベントの定義を使って、全ての輸送率の求め方を評価します。",
+        "sections": [
+          [
+            432,
+            438,
+            "例えば centered と upwind の2方法で2イベントを指定すると4行を作ります。方法が model_mean の場合だけ mean_salt=True を渡し、結果に event と source を付けます。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.display_column_events": {
       "name": "plume.column_transport.display_column_events",
@@ -538,7 +845,26 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "期間別の収支のリスト records と警告のしきい値 threshold を受け取り、水・塩分・淡水ごとに蓄積量の変化・各境界の輸送量・収支の残差などを Notebook の Markdown 表に表示します。",
+          "残差が非有限か、有限な相対残差がしきい値を超えると警告を出します。",
+          "空のリストなら表の表示を省き、戻り値は None です。"
+        ],
+        "translation": "量・方法・イベントの組み合わせごとに、1行にまとめて表示します。",
+        "sections": [
+          [
+            445,
+            455,
+            "イベント名と方法名に続けて、水・塩分・淡水それぞれの蓄積量の変化、5つの境界項、残差、相対残差、恒等式の誤差を1行に並べます。値はおおむね有効数字5桁で表示します。"
+          ],
+          [
+            456,
+            465,
+            "残差が非有限なら期間や開放面の欠測を、相対残差が有限かつ threshold を超えれば超過を警告します。records に行があれば Markdown 表を表示します。"
+          ]
+        ]
+      }
     },
     "plume.column_transport.save_column_diagnostics": {
       "name": "plume.column_transport.save_column_diagnostics",
@@ -569,7 +895,26 @@
           "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
         }
       ],
-      "notes": {}
+      "notes": {
+        "summary": [
+          "出力フォルダーとケース番号、方法別の時系列 histories、イベントの結果 records、設定 metadata を受け取ります。",
+          "時系列とイベントの結果を CSV、設定を UTF-8 の JSON に保存し、戻り値は None です。",
+          "結果名にはケース番号が付き、CSV に渡す結果が空の場合は、見出しを作る先頭の行を読めず IndexError になります。"
+        ],
+        "translation": "呼び出し元の Notebook の出力先に、ケース番号付きの診断結果を書き出します。",
+        "sections": [
+          [
+            472,
+            477,
+            "方法名を入れた column_<方法>_history.csv を方法ごとに書き、イベント別の結果は column_events.csv を元にした名前で書きます。例えばケース3なら csv/column_events_3.csv になります。"
+          ],
+          [
+            478,
+            480,
+            "metadata を2スペースで字下げした JSON にし、日本語をそのまま読める UTF-8 で保存します。ケース3の例では json/column_settings_3.json です。"
+          ]
+        ]
+      }
     }
   }
 }
