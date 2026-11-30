@@ -49,7 +49,11 @@ const foundationOrder = ["execution", "comment", "names", "name-rules", "reserve
   "reraise", "raise-from", "custom-exception", "broad-except-pitfall", "with-protocol", "with-exit", "from-import", "import-as", "from-import-as", "dataclass-basic", "dataclass-frozen", "text-template", "fstring-decimals", "fstring-align", "fstring-width", "fstring-group", "fstring-debug", "imports", "api-map", "deep-copy",
   "write-text-file", "read-text-file", "files", "open-read-mode", "open-modes", "open-append-mode",
   "read-lines", "write-newline", "file-encoding", "own-module", "module-name", "main-guard", "list-sort-method", "sort-reverse-key", "sort-key",
-  "truthy-pitfall", "choose-value", "comprehension-ifelse", "contexts", "exit-stack", "ascii-text"];
+  "truthy-pitfall", "choose-value", "comprehension-ifelse", "contexts", "exit-stack", "ascii-text",
+  "next-default", "walrus", "assert-message", "ellipsis-pass", "with-several", "yield-from",
+  "bytes-literal", "bytes-encode", "encode-decode", "percent-format", "format-method-read", "if-name-after", "notebook-constants",
+  "coroutine-create", "async-run", "async-await-read", "async-yield", "async-for",
+  "type-hints-more", "type-hint-callable", "type-hint-typealias", "type-hint-tuple"];
 const stageOrders = {3: languageAndFiles, 6: arrayCourseOrder, 8: plotsAndOutput, 9: scientificPractice};
 
 function baseLessonStage(lesson) {

@@ -6,7 +6,8 @@ const fundamentalsIds = [
   "sorting", "exceptions", "imports", "files", "contexts", "indexing", "project"
 ];
 const foundationSteps = [...foundationWritingSteps, ...foundationArithmeticSteps, ...foundationComparisonSteps, ...foundationTupleSteps, ...foundationLoopSteps, ...foundationTextSteps, ...foundationMappingSteps, ...foundationValueSteps, ...foundationControlSteps, ...foundationCollectionSteps,
-  ...foundationFunctionSteps, ...foundationObjectSteps, ...foundationSelectionSteps, ...foundationCapstoneSteps];
+  ...foundationFunctionSteps, ...foundationObjectSteps, ...foundationSelectionSteps, ...foundationCapstoneSteps,
+  ...foundationAdvancedSteps];
 const foundationEntries = [...objectFoundations, ...foundationSteps];
 const foundationData = [...fundamentals, ...foundationEntries.map(lesson => lesson.data)];
 const newIds = new Map([

@@ -64,7 +64,7 @@ researchSyntaxStep({
   id:"grammar-assignment-expression",title:":=で値を覚えながら条件を調べる",
   rule:"name := 式 は、式の値を name に結び付け、その値を条件にも渡します。",
   values:"研究コードでは array_difference(...) が空文字なら分岐を飛ばし、説明の文字列なら difference として記録します。見本の strip() は空白を消し、空文字なら if の中を実行しません。",
-  prior:["fundamentals-conditions","条件で処理を選ぶ"],file:"experiments/Fr/tools/compare_result_trees.py",lines:"L28-L31",api:[],
+  prior:["fundamentals-walrus","条件の中で値を名前に入れる決まりを読む"],file:"experiments/Fr/tools/compare_result_trees.py",lines:"L28-L31",api:[],
   task:"text から両端の空白を除き、空でなければ notes に追加してください。条件に := を使います。",hint:"if cleaned := text.strip(): と書き、その中で cleaned を追加します。",
   before:"notes = []\nfor text in [' ', ' 差あり ']:\n    pass\n",fragment:"    if cleaned := text.strip():\n        notes.append(cleaned)",
   after:"answer = notes[0]\nprint(answer)",expected:"差あり",checks:"assert answer == '差あり' and notes == ['差あり']",

@@ -100,6 +100,7 @@ const prerequisiteSyntax = {
 };
 
 const prerequisiteLibraries = {
+  typing: "関数の入力や答えの型を説明するためのPython標準の道具です。Optional[int] なら整数か None を想定します。",
   observe_demo: "この見本の中で作る observe_demo.py です。4に2を足して返す adjusted() を収めています。",
   observed_tools: "この練習の中で保存する observed_tools.py です。8に3を足す correct() を用意します。",
   runpy: "Pythonファイルを別の名前で実行できる標準の道具です。この教材では、直接実行する場合を再現するために使います。",
@@ -696,6 +697,13 @@ const prerequisiteIntroductions = {
   "syntax:from-import": "fundamentals-from-import",
   "syntax:except": "fundamentals-exceptions",
   "syntax:with": "fundamentals-with-protocol",
+  "syntax:named-expression": "fundamentals-walrus",
+  "syntax:yield-from": "fundamentals-yield-from",
+  "syntax:async": "fundamentals-coroutine-create",
+  "syntax:bytes": "fundamentals-bytes-literal",
+  "syntax:ellipsis": "fundamentals-ellipsis-pass",
+  "api:builtins.str.encode": "fundamentals-bytes-encode",
+  "api:builtins.bytes.decode": "fundamentals-encode-decode",
   "special:__enter__": "fundamentals-with-protocol",
   "special:__exit__": "fundamentals-with-exit",
   "api:builtins.open": "fundamentals-open-read-mode"
@@ -711,6 +719,9 @@ const frApiPrerequisiteExplanations = {
   "attribute:__cause__": ["__cause__", "raise 新しい例外 from 元の例外 で結んだ原因を読みます。見本の outer は水深設定を読めない RuntimeError で、outer.__cause__ は int('欠測') の ValueError です。"],
   "api:observed_tools.correct": ["observed_tools.correct()", "練習で書く関数です。括弧に8が入ると、3を足した11を返します。"],
   "api:runpy.run_path": ["runpy.run_path()", "渡した .py ファイルを実行します。run_name='__main__' と指定すると、そのファイルの __name__ が '__main__' になり、直接実行時だけの条件も動きます。"],
+  "api:typing.Optional": ["Optional", "Optional[int] なら整数か None を渡す目安です。省略を認めるには型の後に既定値を書く必要があります。"],
+  "api:typing.Callable": ["Callable", "Callable[[int], float] は整数を一つ受け取り、小数を返す処理を想定します。内側の角括弧が受け取る型を並べる場所です。"],
+  "api:typing.TypeAlias": ["TypeAlias", "Depths: TypeAlias = list[float] で、Depths という名前を小数のリストを表す型の別名として用意します。"],
   "attribute:__doc__": ["__doc__", "関数の本体の最初に置いた説明の文字列を読みます。def correct の最初の行に「水深に2を足す。」と書いた場合、correct.__doc__ にはその文章が入ります。説明を付けていない Python 関数では None です。"],
   "attribute:__annotations__": ["__annotations__", "関数に添えた型の説明を、名前と型の辞書で読みます。def f(wet: bool) と書くと、f.__annotations__['wet'] は bool です。"],
   "api:PIL.Image.new": ["Image.new()", "たとえば Image.new('RGB', (3, 2), 'red') は、横3、縦2のすべての画素が赤い画像を作ります。"],
@@ -1000,7 +1011,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   }
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=24").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=25").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });
