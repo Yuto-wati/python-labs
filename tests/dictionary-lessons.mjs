@@ -127,7 +127,7 @@ env.panel = new Element("section");
 run("renderDictionary(panel, lesson, index)");
 assert.match(env.panel.textContent, /print\(3\)[\s\S]*print\(7\)[\s\S]*出力が合ったので次へ/);
 assert.doesNotMatch(env.panel.textContent, /callable\(\)|upper\(\)|None|補助つき|判定する|終了/);
-assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 232);
+assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 260);
 assert.ok(run('validApiLessonName("copy.copy") && validApiLessonName("copy.deepcopy")'));
 
 env.prerequisites = JSON.parse(read("lesson-prerequisites.json"));
