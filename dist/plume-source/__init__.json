@@ -1,0 +1,45 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume": {
+      "name": "plume",
+      "kind": "module",
+      "start": 1,
+      "end": 1,
+      "file": "experiments/Fr/analysis/src/plume/__init__.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/__init__.py#L1-L1",
+      "code": "\"\"\"Shared processes for river plume analysis.\"\"\"\n",
+      "docstring": "Shared processes for river plume analysis.",
+      "imports": [],
+      "constants": [],
+      "members": [
+        "plume.column_transport",
+        "plume.fr_comparison",
+        "plume.fr_forcing",
+        "plume.fr_paths",
+        "plume.freshwater_events",
+        "plume.freshwater_flux",
+        "plume.freshwater_storage",
+        "plume.freshwater_transport",
+        "plume.froude",
+        "plume.interface_band",
+        "plume.kinaco_io",
+        "plume.mouth_calibration",
+        "plume.particles",
+        "plume.salinity_budget",
+        "plume.salinity_budget_io",
+        "plume.salinity_interface",
+        "plume.section_views",
+        "plume.transient",
+        "plume.vertical_flux",
+        "plume.vertical_mixing"
+      ],
+      "notes": {
+        "summary": [
+          "河口から海に広がる流れの解析で共用する処理を集めたパッケージです。配下のモジュールから、ファイル読み込みや塩分の計算などを選べます。"
+        ],
+        "translation": "河川プルームの解析で共用する処理。"
+      }
+    }
+  }
+}

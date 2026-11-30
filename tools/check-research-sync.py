@@ -346,6 +346,8 @@ def is_private_plume(name):
 
 
 def main():
+    from plume_source import definition_changes, function_hashes
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--markdown", action="store_true")
@@ -382,6 +384,13 @@ def main():
         revision = subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True).strip()
     except subprocess.CalledProcessError:
         revision = "Gitの履歴なし"
+    source_manifest = ROOT / "dist/plume-source/manifest.json"
+    if source_manifest.is_file() and revision != "Gitの履歴なし":
+        manifest = read_json(source_manifest)
+        table("辞書の収録版から追加・変更・削除された plume の関数・メソッド",
+              ("名前", "差分"),
+              definition_changes(manifest["hashes"], function_hashes(checkout, revision)), args.markdown)
+        print(f"辞書の収録版 {manifest['revision']}／比較先 {revision}\n")
     print(f"研究コード {revision}／対象 {count} ファイル／未収録 {len(gaps)} 項目／古い参照 {len(obsolete)} 項目\n")
     if not args.include_private:
         print(f"未収録一覧から除外した plume 内部名 {len(private)} 件" +

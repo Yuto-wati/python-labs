@@ -1,0 +1,284 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.freshwater_transport": {
+      "name": "plume.freshwater_transport",
+      "kind": "module",
+      "start": 1,
+      "end": 250,
+      "file": "experiments/Fr/analysis/src/plume/freshwater_transport.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L1-L250",
+      "code": "\"\"\"Assemble freshwater storage and transport diagnostics for a fixed Fr region.\"\"\"\n\nfrom dataclasses import dataclass\n\nimport numpy as np\n\nfrom .freshwater_flux import verified_face_fluxes\nfrom .freshwater_storage import freshwater_storage\n\n\n@dataclass(frozen=True)\nclass Layout:\n    \"\"\"Absolute tracer bounds and local face indices for the analysis.\"\"\"\n\n    bounds: tuple\n    x_edges_m: np.ndarray\n    y_edges_m: np.ndarray\n    x_cuts: tuple\n    y_cuts: tuple\n    river: slice | None\n\n\ndef physical_layout(shape_yx, dx, dy, *, origin_m=(0., 0.), bounds_m=None,\n                    x_cuts_m=(), y_cuts_m=(), river_x_m=None):\n    \"\"\"Require all requested boundaries to coincide with native horizontal faces.\"\"\"\n    ny, nx = shape_yx\n    ox, oy = origin_m\n    spacing = np.array([dx, dy], dtype=float)\n    if not np.all(np.isfinite(spacing) & (spacing > 0)) or not np.isfinite([ox, oy]).all():\n        raise ValueError(\"The origin and positive grid spacings must be finite\")\n\n    def index(value, origin, width, size):\n        position = (float(value) - origin) / width\n        if not np.isfinite(position):\n            raise ValueError(f\"Face coordinate {value} m is not finite\")\n        nearest = round(position)\n        if not np.isclose(position, nearest, rtol=0, atol=1e-8) or not 0 <= nearest <= size:\n            raise ValueError(f\"Face coordinate {value} m must align with the native grid\")\n        return nearest\n\n    x0, x1, y0, y1 = 0, nx, 0, ny\n    if bounds_m is not None:\n        x_lower, x_upper, y_lower, y_upper = bounds_m\n        x0, x1 = (index(v, ox, dx, nx) for v in (x_lower, x_upper))\n        y0, y1 = (index(v, oy, dy, ny) for v in (y_lower, y_upper))\n    if x0 >= x1 or y0 >= y1:\n        raise ValueError(\"Requested physical region is empty or reversed\")\n\n    def cuts(values, origin, width, size, first, last):\n        faces = [index(v, origin, width, size) for v in values]\n        if faces != sorted(set(faces)) or any(not first < v < last for v in faces):\n            raise ValueError(\"Internal cut faces must be distinct, increasing, and inside the region\")\n        return tuple(v - first for v in (first, *faces, last))\n\n    x_cuts = cuts(x_cuts_m, ox, dx, nx, x0, x1)\n    y_cuts = cuts(y_cuts_m, oy, dy, ny, y0, y1)\n    river = None\n    if river_x_m is not None:\n        left, right = (index(v, ox, dx, nx) for v in river_x_m)\n        if not x0 <= left < right <= x1:\n            raise ValueError(\"The river mouth must be a nonempty interval on the southern side\")\n        river = slice(left - x0, right - x0)\n    return Layout(\n        (x0, x1, y0, y1), ox + np.arange(x0, x1 + 1) * dx, oy + np.arange(y0, y1 + 1) * dy,\n        x_cuts, y_cuts, river,\n    )\n\n\ndef _sum(values):\n    return float(np.sum(values, dtype=np.float64)) if np.isfinite(values).all() else np.nan\n\n\ndef _transport_sum(values, area, wet):\n    wet_area = area[wet]\n    total = float(np.sum(wet_area, dtype=np.float64))\n    valid = float(np.sum(wet_area[np.isfinite(values[wet])], dtype=np.float64))\n    return _sum(values[wet]), total, valid / total if total > 0 else 1.0\n\n\ndef _outer_faces(fx, fy):\n    return -fx[:, :, 0], fx[:, :, -1], -fy[:, 0, :], fy[:, -1, :]\n\n\ndef _outflow(fx, fy):\n    return sum(_sum(side) for side in _outer_faces(fx, fy))\n\n\ndef _zone_rates(row, x_flux, y_flux, layout):\n    for axis, cuts in ((\"x\", layout.x_cuts), (\"y\", layout.y_cuts)):\n        net = []\n        for i, (start, stop) in enumerate(zip(cuts[:-1], cuts[1:]), start=1):\n            if axis == \"x\":\n                fx, fy = x_flux[:, :, start:stop+1], y_flux[:, :, start:stop]\n            else:\n                fx, fy = x_flux[:, start:stop, :], y_flux[:, start:stop+1, :]\n            value = _outflow(fx, fy)\n            row[f\"{axis}_zone_{i}_out\"] = value\n            net.append(value)\n        row[f\"{axis}_zone_out_check_m3_s\"] = sum(net) - _outflow(x_flux, y_flux)\n        for i, face in enumerate(cuts[1:-1], start=1):\n            values = x_flux[:, :, face] if axis == \"x\" else y_flux[:, face, :]\n            row[f\"cross_{axis}_{i}\"] = _sum(values)\n\n\ndef _upper_flux(total, fraction, wet):\n    fraction = np.asarray(fraction)\n    if (fraction.shape != total.shape or not np.isfinite(fraction[wet]).all()\n            or np.any((fraction[wet] < 0) | (fraction[wet] > 1))):\n        raise ValueError(\"Upper face fractions must match the wet faces and lie in [0, 1]\")\n    fraction = np.where(wet, fraction, 0.)\n    upper = np.where(fraction > 0, total * fraction, 0.)\n    lower = np.where(fraction < 1, total * (1 - fraction), 0.)\n    return upper, lower\n\n\ndef _record_transport(row, faces, layout, auxiliary, depth_m):\n    fx, fy = faces.flux_x, faces.flux_y\n    values = _outer_faces(fx, fy)\n    # Area and masks have the face shapes, with no direction attached.\n    areas = tuple(abs(a) for a in _outer_faces(faces.area_x, faces.area_y))\n    masks = (faces.wet_x[:, :, 0], faces.wet_x[:, :, -1],\n             faces.wet_y[:, 0, :], faces.wet_y[:, -1, :])\n    for name, amount, area, wet in zip((\"west\", \"east\", \"south\", \"north\"), values, areas, masks):\n        row[f\"{name}_out\"], row[f\"{name}_wet_area_m2\"], row[f\"{name}_valid_area_fraction\"] = (\n            _transport_sum(amount, area, wet)\n        )\n\n    south = values[2]\n    river_mask = np.zeros(south.shape[-1], dtype=bool)\n    if layout.river is not None:\n        river_mask[layout.river] = True\n    for key, selection, direction in ((\"river_in\", river_mask, -1),\n                                      (\"south_rest_out\", ~river_mask, 1)):\n        amount, area, coverage = _transport_sum(\n            south[:, selection], areas[2][:, selection], masks[2][:, selection],\n        )\n        row[key] = direction * amount\n        row[f\"{key}_wet_area_m2\"] = area\n        row[f\"{key}_valid_area_fraction\"] = coverage\n    _zone_rates(row, fx, fy, layout)\n\n    if depth_m is None:\n        return\n    if faces.vertical_adv is not None:\n        for key, values in ((\"vertical_adv_up\", faces.vertical_adv),\n                            (\"vertical_diff_up\", faces.vertical_diff)):\n            amount, area, coverage = _transport_sum(values, faces.area_z, faces.wet_z)\n            row[key] = amount\n            row[f\"{key}_wet_area_m2\"] = area\n            row[f\"{key}_valid_area_fraction\"] = coverage\n    upper_fraction_keys = (\"upper_fraction_x\", \"upper_fraction_y\")\n    if any(key in auxiliary for key in upper_fraction_keys):\n        bounds = [auxiliary[key] for key in upper_fraction_keys]\n        if not np.isclose(float(auxiliary[\"depth_m\"]), depth_m, rtol=0, atol=1e-8):\n            raise ValueError(\"Upper face fractions must use the selected fixed depth\")\n        upper_x, lower_x = _upper_flux(fx, bounds[0], faces.wet_x)\n        upper_y, lower_y = _upper_flux(fy, bounds[1], faces.wet_y)\n        row[\"upper_lateral_out\"] = _outflow(upper_x, upper_y)\n        row[\"lower_lateral_out\"] = _outflow(lower_x, lower_y)\n\n\ndef diagnose_snapshot(salt, wet, reference_z_edges, column_area, layout, s_ref, *,\n                      geometry_basis=\"reference\", surface_mode=\"unknown\", auxiliary=None,\n                      depth_m=None, salinity_edges=(32.,)):\n    \"\"\"Return a scalar record and H_fw (y,x) for one snapshot and region.\n\n    Auxiliary arrays have physical units and verified placement. A missing\n    auxiliary frame on the reference grid leaves the rates unavailable.\n    \"\"\"\n    if geometry_basis not in (\"reference\", \"verified\"):\n        raise ValueError(\"geometry_basis must be reference or verified\")\n    if surface_mode not in (\"zero\", \"unknown\", \"provided\"):\n        raise ValueError(\"surface_mode must be zero, unknown or provided\")\n\n    auxiliary = {} if auxiliary is None else auxiliary\n    if len(auxiliary):\n        if not np.array_equal(auxiliary[\"bounds\"], layout.bounds):\n            raise ValueError(\"The auxiliary shape bounds differ from the selected physical region\")\n        if auxiliary[\"sampling\"].item() != \"instantaneous\":\n            raise ValueError(\"Auxiliary data must be instantaneous\")\n        if auxiliary[\"geometry_basis\"].item() != geometry_basis:\n            raise ValueError(\"Auxiliary and analysis geometry_basis differ\")\n\n    if geometry_basis == \"verified\":\n        if not len(auxiliary):\n            raise ValueError(\"Verified geometry requires a geometry file for every salinity timestamp\")\n        z_edges = auxiliary[\"z_edges\"]\n        cell_volume = auxiliary[\"cell_volume\"]\n        column_area = auxiliary[\"column_area\"]\n    else:\n        z_edges = np.asarray(reference_z_edges)\n        cell_volume = np.diff(z_edges)[:, None, None] * column_area\n\n    storage = freshwater_storage(\n        salt, wet, cell_volume, s_ref, z_edges=z_edges, depth_m=depth_m,\n        salinity_edges=salinity_edges, column_area=column_area,\n    )\n    total = storage.total\n    thickness = storage.freshwater_thickness_m\n    row = {\n        \"fw_m3\": total.freshwater_m3, \"water_m3\": total.water_volume_m3,\n        \"salt_psu_m3\": total.salt_content_psu_m3,\n        \"negative_fw_m3\": total.negative_freshwater_m3,\n        \"valid_volume_m3\": total.valid_volume_m3,\n        \"valid_volume_fraction\": total.valid_volume_fraction,\n        \"identity_error_m3\": total.freshwater_m3 - (\n            total.water_volume_m3 - total.salt_content_psu_m3 / s_ref\n        ),\n    }\n    for index, band in enumerate(storage.salinity_bands, start=1):\n        row[f\"band_{index}_fw_m3\"] = band.freshwater_m3\n        row[f\"band_{index}_water_m3\"] = band.water_volume_m3\n    row[\"band_sum_error_m3\"] = sum(band.freshwater_m3 for band in storage.salinity_bands) - row[\"fw_m3\"]\n\n    column_wet = wet.any(axis=0)\n    column_volume = np.where(column_wet, thickness * column_area, 0.)\n    for axis, cuts in ((\"x\", layout.x_cuts), (\"y\", layout.y_cuts)):\n        amounts = []\n        for index, (start, stop) in enumerate(zip(cuts[:-1], cuts[1:]), start=1):\n            zone = column_volume[:, start:stop] if axis == \"x\" else column_volume[start:stop, :]\n            amounts.append(_sum(zone))\n            row[f\"{axis}_zone_{index}_fw_m3\"] = amounts[-1]\n        row[f\"{axis}_zone_sum_error_m3\"] = sum(amounts) - row[\"fw_m3\"]\n\n    surface = np.full(column_wet.shape, 0. if surface_mode == \"zero\" else np.nan)\n    if surface_mode == \"provided\" and \"surface_source\" in auxiliary:\n        surface = auxiliary[\"surface_source\"]\n        if surface.shape != column_wet.shape:\n            raise ValueError(\"surface_source must have shape (ny,nx) and units m³/s per cell\")\n    row[\"surface_in\"] = _sum(surface[column_wet])\n    if depth_m is not None:\n        row[\"upper_fw_m3\"] = storage.upper.freshwater_m3\n        row[\"lower_fw_m3\"] = storage.lower.freshwater_m3\n        row[\"upper_valid_volume_fraction\"] = storage.upper.valid_volume_fraction\n        row[\"lower_valid_volume_fraction\"] = storage.lower.valid_volume_fraction\n        row[\"depth_sum_error_m3\"] = row[\"upper_fw_m3\"] + row[\"lower_fw_m3\"] - row[\"fw_m3\"]\n        surface_z = z_edges[-1]\n        row[\"upper_surface_in\"] = _sum(surface[column_wet & (surface_z > -depth_m)])\n        row[\"lower_surface_in\"] = _sum(surface[column_wet & (surface_z <= -depth_m)])\n\n    if any(key.endswith((\"_x\", \"_y\", \"_z\")) and key.startswith((\"wet_\", \"velocity_\", \"salt_transport_\"))\n           for key in auxiliary):\n        faces = verified_face_fluxes(auxiliary, bounds=layout.bounds, nz=salt.shape[0],\n                                     s_ref=s_ref, depth_m=depth_m)\n        row[\"flux_mode\"] = faces.mode\n        row[\"horizontal_diffusion_included\"] = faces.diffusion_included\n        _record_transport(row, faces, layout, auxiliary, depth_m)\n    else:\n        row[\"flux_mode\"] = \"unavailable\"\n    return row, thickness\n",
+      "docstring": "Assemble freshwater storage and transport diagnostics for a fixed Fr region.",
+      "imports": [
+        [
+          3,
+          "from dataclasses import dataclass"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ],
+        [
+          7,
+          "from .freshwater_flux import verified_face_fluxes"
+        ],
+        [
+          8,
+          "from .freshwater_storage import freshwater_storage"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.freshwater_transport.Layout",
+        "plume.freshwater_transport.physical_layout",
+        "plume.freshwater_transport._sum",
+        "plume.freshwater_transport._transport_sum",
+        "plume.freshwater_transport._outer_faces",
+        "plume.freshwater_transport._outflow",
+        "plume.freshwater_transport._zone_rates",
+        "plume.freshwater_transport._upper_flux",
+        "plume.freshwater_transport._record_transport",
+        "plume.freshwater_transport.diagnose_snapshot"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport.Layout": {
+      "name": "plume.freshwater_transport.Layout",
+      "kind": "class",
+      "start": 11,
+      "end": 20,
+      "code": "@dataclass(frozen=True)\nclass Layout:\n    \"\"\"Absolute tracer bounds and local face indices for the analysis.\"\"\"\n\n    bounds: tuple\n    x_edges_m: np.ndarray\n    y_edges_m: np.ndarray\n    x_cuts: tuple\n    y_cuts: tuple\n    river: slice | None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L11-L20",
+      "docstring": "Absolute tracer bounds and local face indices for the analysis.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "bounds: tuple",
+        "x_edges_m: np.ndarray",
+        "y_edges_m: np.ndarray",
+        "x_cuts: tuple",
+        "y_cuts: tuple",
+        "river: slice | None"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.freshwater_transport.physical_layout"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport.physical_layout": {
+      "name": "plume.freshwater_transport.physical_layout",
+      "kind": "function",
+      "start": 23,
+      "end": 66,
+      "code": "def physical_layout(shape_yx, dx, dy, *, origin_m=(0., 0.), bounds_m=None,\n                    x_cuts_m=(), y_cuts_m=(), river_x_m=None):\n    \"\"\"Require all requested boundaries to coincide with native horizontal faces.\"\"\"\n    ny, nx = shape_yx\n    ox, oy = origin_m\n    spacing = np.array([dx, dy], dtype=float)\n    if not np.all(np.isfinite(spacing) & (spacing > 0)) or not np.isfinite([ox, oy]).all():\n        raise ValueError(\"The origin and positive grid spacings must be finite\")\n\n    def index(value, origin, width, size):\n        position = (float(value) - origin) / width\n        if not np.isfinite(position):\n            raise ValueError(f\"Face coordinate {value} m is not finite\")\n        nearest = round(position)\n        if not np.isclose(position, nearest, rtol=0, atol=1e-8) or not 0 <= nearest <= size:\n            raise ValueError(f\"Face coordinate {value} m must align with the native grid\")\n        return nearest\n\n    x0, x1, y0, y1 = 0, nx, 0, ny\n    if bounds_m is not None:\n        x_lower, x_upper, y_lower, y_upper = bounds_m\n        x0, x1 = (index(v, ox, dx, nx) for v in (x_lower, x_upper))\n        y0, y1 = (index(v, oy, dy, ny) for v in (y_lower, y_upper))\n    if x0 >= x1 or y0 >= y1:\n        raise ValueError(\"Requested physical region is empty or reversed\")\n\n    def cuts(values, origin, width, size, first, last):\n        faces = [index(v, origin, width, size) for v in values]\n        if faces != sorted(set(faces)) or any(not first < v < last for v in faces):\n            raise ValueError(\"Internal cut faces must be distinct, increasing, and inside the region\")\n        return tuple(v - first for v in (first, *faces, last))\n\n    x_cuts = cuts(x_cuts_m, ox, dx, nx, x0, x1)\n    y_cuts = cuts(y_cuts_m, oy, dy, ny, y0, y1)\n    river = None\n    if river_x_m is not None:\n        left, right = (index(v, ox, dx, nx) for v in river_x_m)\n        if not x0 <= left < right <= x1:\n            raise ValueError(\"The river mouth must be a nonempty interval on the southern side\")\n        river = slice(left - x0, right - x0)\n    return Layout(\n        (x0, x1, y0, y1), ox + np.arange(x0, x1 + 1) * dx, oy + np.arange(y0, y1 + 1) * dy,\n        x_cuts, y_cuts, river,\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L23-L66",
+      "docstring": "Require all requested boundaries to coincide with native horizontal faces.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(shape_yx, dx, dy, *, origin_m=(0.0, 0.0), bounds_m=None, x_cuts_m=(), y_cuts_m=(), river_x_m=None)",
+      "returns": null,
+      "hash": "b7b82aaa8b45435d2d27253b516d568390bebb18d9b5610c4f96e193b518e2bf",
+      "calledBy": [
+        "plume.fr_forcing.fr1_mouth_layout"
+      ],
+      "calls": [
+        "plume.freshwater_transport.Layout"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport._sum": {
+      "name": "plume.freshwater_transport._sum",
+      "kind": "function",
+      "start": 69,
+      "end": 70,
+      "code": "def _sum(values):\n    return float(np.sum(values, dtype=np.float64)) if np.isfinite(values).all() else np.nan",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L69-L70",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(values)",
+      "returns": null,
+      "hash": "b9f6c486b9b98ffc9ae185410645cf542a20af69b7b21365267240f93586dff6",
+      "calledBy": [
+        "plume.freshwater_transport._transport_sum",
+        "plume.freshwater_transport._outflow",
+        "plume.freshwater_transport._zone_rates",
+        "plume.freshwater_transport.diagnose_snapshot"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport._transport_sum": {
+      "name": "plume.freshwater_transport._transport_sum",
+      "kind": "function",
+      "start": 73,
+      "end": 77,
+      "code": "def _transport_sum(values, area, wet):\n    wet_area = area[wet]\n    total = float(np.sum(wet_area, dtype=np.float64))\n    valid = float(np.sum(wet_area[np.isfinite(values[wet])], dtype=np.float64))\n    return _sum(values[wet]), total, valid / total if total > 0 else 1.0",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L73-L77",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(values, area, wet)",
+      "returns": null,
+      "hash": "9b6855ca14495eca5984451ac5a44e0ef6bfa4915d0b096f879d7045db75b698",
+      "calls": [
+        "plume.freshwater_transport._sum"
+      ],
+      "calledBy": [
+        "plume.freshwater_transport._record_transport"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport._outer_faces": {
+      "name": "plume.freshwater_transport._outer_faces",
+      "kind": "function",
+      "start": 80,
+      "end": 81,
+      "code": "def _outer_faces(fx, fy):\n    return -fx[:, :, 0], fx[:, :, -1], -fy[:, 0, :], fy[:, -1, :]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L80-L81",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(fx, fy)",
+      "returns": null,
+      "hash": "770effae0f00ada3235556d728d0cff54e6e4ceafe6a0deeeb5c42366b588e78",
+      "calledBy": [
+        "plume.freshwater_transport._outflow",
+        "plume.freshwater_transport._record_transport"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport._outflow": {
+      "name": "plume.freshwater_transport._outflow",
+      "kind": "function",
+      "start": 84,
+      "end": 85,
+      "code": "def _outflow(fx, fy):\n    return sum(_sum(side) for side in _outer_faces(fx, fy))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L84-L85",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(fx, fy)",
+      "returns": null,
+      "hash": "3925d440210bd5137085b152cea7f5cd66b88c834613b32155b82f9fb948b33a",
+      "calls": [
+        "plume.freshwater_transport._outer_faces",
+        "plume.freshwater_transport._sum"
+      ],
+      "calledBy": [
+        "plume.freshwater_transport._zone_rates",
+        "plume.freshwater_transport._record_transport"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport._zone_rates": {
+      "name": "plume.freshwater_transport._zone_rates",
+      "kind": "function",
+      "start": 88,
+      "end": 102,
+      "code": "def _zone_rates(row, x_flux, y_flux, layout):\n    for axis, cuts in ((\"x\", layout.x_cuts), (\"y\", layout.y_cuts)):\n        net = []\n        for i, (start, stop) in enumerate(zip(cuts[:-1], cuts[1:]), start=1):\n            if axis == \"x\":\n                fx, fy = x_flux[:, :, start:stop+1], y_flux[:, :, start:stop]\n            else:\n                fx, fy = x_flux[:, start:stop, :], y_flux[:, start:stop+1, :]\n            value = _outflow(fx, fy)\n            row[f\"{axis}_zone_{i}_out\"] = value\n            net.append(value)\n        row[f\"{axis}_zone_out_check_m3_s\"] = sum(net) - _outflow(x_flux, y_flux)\n        for i, face in enumerate(cuts[1:-1], start=1):\n            values = x_flux[:, :, face] if axis == \"x\" else y_flux[:, face, :]\n            row[f\"cross_{axis}_{i}\"] = _sum(values)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L88-L102",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(row, x_flux, y_flux, layout)",
+      "returns": null,
+      "hash": "9a16912282e8732ff1d72c5e12251ae2c4c06163365dde57a218f80d1accf46f",
+      "calls": [
+        "plume.freshwater_transport._outflow",
+        "plume.freshwater_transport._sum"
+      ],
+      "calledBy": [
+        "plume.freshwater_transport._record_transport"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport._upper_flux": {
+      "name": "plume.freshwater_transport._upper_flux",
+      "kind": "function",
+      "start": 105,
+      "end": 113,
+      "code": "def _upper_flux(total, fraction, wet):\n    fraction = np.asarray(fraction)\n    if (fraction.shape != total.shape or not np.isfinite(fraction[wet]).all()\n            or np.any((fraction[wet] < 0) | (fraction[wet] > 1))):\n        raise ValueError(\"Upper face fractions must match the wet faces and lie in [0, 1]\")\n    fraction = np.where(wet, fraction, 0.)\n    upper = np.where(fraction > 0, total * fraction, 0.)\n    lower = np.where(fraction < 1, total * (1 - fraction), 0.)\n    return upper, lower",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L105-L113",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(total, fraction, wet)",
+      "returns": null,
+      "hash": "796f2315fbf6ae4077eb32c4a528b23c1ecbe0716ccfb4bcd318fceb5c680cf8",
+      "calledBy": [
+        "plume.freshwater_transport._record_transport"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport._record_transport": {
+      "name": "plume.freshwater_transport._record_transport",
+      "kind": "function",
+      "start": 116,
+      "end": 159,
+      "code": "def _record_transport(row, faces, layout, auxiliary, depth_m):\n    fx, fy = faces.flux_x, faces.flux_y\n    values = _outer_faces(fx, fy)\n    # Area and masks have the face shapes, with no direction attached.\n    areas = tuple(abs(a) for a in _outer_faces(faces.area_x, faces.area_y))\n    masks = (faces.wet_x[:, :, 0], faces.wet_x[:, :, -1],\n             faces.wet_y[:, 0, :], faces.wet_y[:, -1, :])\n    for name, amount, area, wet in zip((\"west\", \"east\", \"south\", \"north\"), values, areas, masks):\n        row[f\"{name}_out\"], row[f\"{name}_wet_area_m2\"], row[f\"{name}_valid_area_fraction\"] = (\n            _transport_sum(amount, area, wet)\n        )\n\n    south = values[2]\n    river_mask = np.zeros(south.shape[-1], dtype=bool)\n    if layout.river is not None:\n        river_mask[layout.river] = True\n    for key, selection, direction in ((\"river_in\", river_mask, -1),\n                                      (\"south_rest_out\", ~river_mask, 1)):\n        amount, area, coverage = _transport_sum(\n            south[:, selection], areas[2][:, selection], masks[2][:, selection],\n        )\n        row[key] = direction * amount\n        row[f\"{key}_wet_area_m2\"] = area\n        row[f\"{key}_valid_area_fraction\"] = coverage\n    _zone_rates(row, fx, fy, layout)\n\n    if depth_m is None:\n        return\n    if faces.vertical_adv is not None:\n        for key, values in ((\"vertical_adv_up\", faces.vertical_adv),\n                            (\"vertical_diff_up\", faces.vertical_diff)):\n            amount, area, coverage = _transport_sum(values, faces.area_z, faces.wet_z)\n            row[key] = amount\n            row[f\"{key}_wet_area_m2\"] = area\n            row[f\"{key}_valid_area_fraction\"] = coverage\n    upper_fraction_keys = (\"upper_fraction_x\", \"upper_fraction_y\")\n    if any(key in auxiliary for key in upper_fraction_keys):\n        bounds = [auxiliary[key] for key in upper_fraction_keys]\n        if not np.isclose(float(auxiliary[\"depth_m\"]), depth_m, rtol=0, atol=1e-8):\n            raise ValueError(\"Upper face fractions must use the selected fixed depth\")\n        upper_x, lower_x = _upper_flux(fx, bounds[0], faces.wet_x)\n        upper_y, lower_y = _upper_flux(fy, bounds[1], faces.wet_y)\n        row[\"upper_lateral_out\"] = _outflow(upper_x, upper_y)\n        row[\"lower_lateral_out\"] = _outflow(lower_x, lower_y)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L116-L159",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(row, faces, layout, auxiliary, depth_m)",
+      "returns": null,
+      "hash": "268d4ea8ca3175a3ff1aa0c1473cc1b46b8b4c68c63eaaac207347ee3018c10b",
+      "calls": [
+        "plume.freshwater_transport._outer_faces",
+        "plume.freshwater_transport._outflow",
+        "plume.freshwater_transport._transport_sum",
+        "plume.freshwater_transport._upper_flux",
+        "plume.freshwater_transport._zone_rates"
+      ],
+      "calledBy": [
+        "plume.freshwater_transport.diagnose_snapshot"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_transport.diagnose_snapshot": {
+      "name": "plume.freshwater_transport.diagnose_snapshot",
+      "kind": "function",
+      "start": 162,
+      "end": 250,
+      "code": "def diagnose_snapshot(salt, wet, reference_z_edges, column_area, layout, s_ref, *,\n                      geometry_basis=\"reference\", surface_mode=\"unknown\", auxiliary=None,\n                      depth_m=None, salinity_edges=(32.,)):\n    \"\"\"Return a scalar record and H_fw (y,x) for one snapshot and region.\n\n    Auxiliary arrays have physical units and verified placement. A missing\n    auxiliary frame on the reference grid leaves the rates unavailable.\n    \"\"\"\n    if geometry_basis not in (\"reference\", \"verified\"):\n        raise ValueError(\"geometry_basis must be reference or verified\")\n    if surface_mode not in (\"zero\", \"unknown\", \"provided\"):\n        raise ValueError(\"surface_mode must be zero, unknown or provided\")\n\n    auxiliary = {} if auxiliary is None else auxiliary\n    if len(auxiliary):\n        if not np.array_equal(auxiliary[\"bounds\"], layout.bounds):\n            raise ValueError(\"The auxiliary shape bounds differ from the selected physical region\")\n        if auxiliary[\"sampling\"].item() != \"instantaneous\":\n            raise ValueError(\"Auxiliary data must be instantaneous\")\n        if auxiliary[\"geometry_basis\"].item() != geometry_basis:\n            raise ValueError(\"Auxiliary and analysis geometry_basis differ\")\n\n    if geometry_basis == \"verified\":\n        if not len(auxiliary):\n            raise ValueError(\"Verified geometry requires a geometry file for every salinity timestamp\")\n        z_edges = auxiliary[\"z_edges\"]\n        cell_volume = auxiliary[\"cell_volume\"]\n        column_area = auxiliary[\"column_area\"]\n    else:\n        z_edges = np.asarray(reference_z_edges)\n        cell_volume = np.diff(z_edges)[:, None, None] * column_area\n\n    storage = freshwater_storage(\n        salt, wet, cell_volume, s_ref, z_edges=z_edges, depth_m=depth_m,\n        salinity_edges=salinity_edges, column_area=column_area,\n    )\n    total = storage.total\n    thickness = storage.freshwater_thickness_m\n    row = {\n        \"fw_m3\": total.freshwater_m3, \"water_m3\": total.water_volume_m3,\n        \"salt_psu_m3\": total.salt_content_psu_m3,\n        \"negative_fw_m3\": total.negative_freshwater_m3,\n        \"valid_volume_m3\": total.valid_volume_m3,\n        \"valid_volume_fraction\": total.valid_volume_fraction,\n        \"identity_error_m3\": total.freshwater_m3 - (\n            total.water_volume_m3 - total.salt_content_psu_m3 / s_ref\n        ),\n    }\n    for index, band in enumerate(storage.salinity_bands, start=1):\n        row[f\"band_{index}_fw_m3\"] = band.freshwater_m3\n        row[f\"band_{index}_water_m3\"] = band.water_volume_m3\n    row[\"band_sum_error_m3\"] = sum(band.freshwater_m3 for band in storage.salinity_bands) - row[\"fw_m3\"]\n\n    column_wet = wet.any(axis=0)\n    column_volume = np.where(column_wet, thickness * column_area, 0.)\n    for axis, cuts in ((\"x\", layout.x_cuts), (\"y\", layout.y_cuts)):\n        amounts = []\n        for index, (start, stop) in enumerate(zip(cuts[:-1], cuts[1:]), start=1):\n            zone = column_volume[:, start:stop] if axis == \"x\" else column_volume[start:stop, :]\n            amounts.append(_sum(zone))\n            row[f\"{axis}_zone_{index}_fw_m3\"] = amounts[-1]\n        row[f\"{axis}_zone_sum_error_m3\"] = sum(amounts) - row[\"fw_m3\"]\n\n    surface = np.full(column_wet.shape, 0. if surface_mode == \"zero\" else np.nan)\n    if surface_mode == \"provided\" and \"surface_source\" in auxiliary:\n        surface = auxiliary[\"surface_source\"]\n        if surface.shape != column_wet.shape:\n            raise ValueError(\"surface_source must have shape (ny,nx) and units m³/s per cell\")\n    row[\"surface_in\"] = _sum(surface[column_wet])\n    if depth_m is not None:\n        row[\"upper_fw_m3\"] = storage.upper.freshwater_m3\n        row[\"lower_fw_m3\"] = storage.lower.freshwater_m3\n        row[\"upper_valid_volume_fraction\"] = storage.upper.valid_volume_fraction\n        row[\"lower_valid_volume_fraction\"] = storage.lower.valid_volume_fraction\n        row[\"depth_sum_error_m3\"] = row[\"upper_fw_m3\"] + row[\"lower_fw_m3\"] - row[\"fw_m3\"]\n        surface_z = z_edges[-1]\n        row[\"upper_surface_in\"] = _sum(surface[column_wet & (surface_z > -depth_m)])\n        row[\"lower_surface_in\"] = _sum(surface[column_wet & (surface_z <= -depth_m)])\n\n    if any(key.endswith((\"_x\", \"_y\", \"_z\")) and key.startswith((\"wet_\", \"velocity_\", \"salt_transport_\"))\n           for key in auxiliary):\n        faces = verified_face_fluxes(auxiliary, bounds=layout.bounds, nz=salt.shape[0],\n                                     s_ref=s_ref, depth_m=depth_m)\n        row[\"flux_mode\"] = faces.mode\n        row[\"horizontal_diffusion_included\"] = faces.diffusion_included\n        _record_transport(row, faces, layout, auxiliary, depth_m)\n    else:\n        row[\"flux_mode\"] = \"unavailable\"\n    return row, thickness",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_transport.py#L162-L250",
+      "docstring": "Return a scalar record and H_fw (y,x) for one snapshot and region.\n\nAuxiliary arrays have physical units and verified placement. A missing\nauxiliary frame on the reference grid leaves the rates unavailable.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, wet, reference_z_edges, column_area, layout, s_ref, *, geometry_basis='reference', surface_mode='unknown', auxiliary=None, depth_m=None, salinity_edges=(32.0,))",
+      "returns": null,
+      "hash": "4518aa576c004ba75b37ec78a11111341f3e95ba6f64493a1f3fe4b88ec569d8",
+      "calls": [
+        "plume.freshwater_flux.verified_face_fluxes",
+        "plume.freshwater_storage.freshwater_storage",
+        "plume.freshwater_transport._record_transport",
+        "plume.freshwater_transport._sum"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    }
+  }
+}

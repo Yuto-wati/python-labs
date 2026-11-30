@@ -1,0 +1,309 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.freshwater_flux": {
+      "name": "plume.freshwater_flux",
+      "kind": "module",
+      "start": 1,
+      "end": 229,
+      "file": "experiments/Fr/analysis/src/plume/freshwater_flux.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L1-L229",
+      "code": "\"\"\"Signed freshwater-equivalent transport on verified logical faces.\n\nThe input producer must establish native indexing, wet faces, positive face\ndirections, and areas. This module does not read or remap raw KINACO velocity\nor salt fields.\n\"\"\"\n\nfrom collections.abc import Mapping\nfrom dataclasses import dataclass\nfrom numbers import Integral\nfrom pathlib import Path\n\nimport numpy as np\nfrom numpy.typing import NDArray\n\n\ndef _real_array(value, name, shape):\n    array = np.asarray(value)\n    if array.shape != shape or array.dtype.kind not in \"fiu\":\n        raise ValueError(f\"{name} must be a real array with shape {shape}\")\n    return array.astype(np.float64, copy=False)\n\n\ndef _face_geometry(wet, area, shape):\n    wet = np.asarray(wet)\n    if wet.dtype != np.bool_ or wet.shape != shape:\n        raise ValueError(f\"wet must be a Boolean array with shape {shape}\")\n    area = _real_array(area, \"area\", shape)\n    wet_area = area[wet]\n    if not np.all(np.isfinite(wet_area) & (wet_area > 0)):\n        raise ValueError(\"Wet face areas must be positive and finite\")\n    return wet, area\n\n\ndef _positive_reference(s_ref):\n    value = _real_array(s_ref, \"s_ref\", ()).item()\n    if not np.isfinite(value) or value <= 0:\n        raise ValueError(\"s_ref must be a positive finite reference salinity\")\n    return value\n\n\ndef _finish_flux(wet, wet_flux):\n    result = np.zeros(wet.shape, dtype=np.float64)\n    result[wet] = np.where(np.isfinite(wet_flux), wet_flux, np.nan)\n    return result\n\n\ndef freshwater_face_flux(\n    *,\n    s_ref: float,\n    wet: NDArray[np.bool_],\n    area: NDArray,\n    velocity: NDArray | None = None,\n    salinity: NDArray | None = None,\n    salt_diffusion: NDArray | None = None,\n    water_transport: NDArray | None = None,\n    salt_transport: NDArray | None = None,\n) -> NDArray[np.float64]:\n    \"\"\"Return signed freshwater-equivalent transport in m³/s per face.\n\n    For face velocity [m/s] and face salinity [psu], the result is\n    area * (velocity * (1 - salinity / s_ref) - salt_diffusion / s_ref),\n    with optional signed salt_diffusion [psu m/s]. Without the diffusion\n    field this is the advective term alone. Integrated native inputs use\n    water_transport [m³/s] - salt_transport [psu m³/s] / s_ref. The\n    integrated salt transport already represents the salt term to be used.\n    Dry faces are zero and missing wet samples remain NaN. Wet areas must\n    be supplied even with native transport to permit coverage diagnostics.\n    \"\"\"\n    reference = _positive_reference(s_ref)\n    shape = np.shape(wet)\n    wet, area = _face_geometry(wet, area, shape)\n    if water_transport is not None or salt_transport is not None:\n        if water_transport is None or salt_transport is None:\n            raise ValueError(\"Supply both native water_transport and salt_transport\")\n        if velocity is not None or salinity is not None or salt_diffusion is not None:\n            raise ValueError(\"Native transport and reconstructed terms cannot be combined\")\n        water = _real_array(water_transport, \"water_transport\", shape)[wet]\n        salt = _real_array(salt_transport, \"salt_transport\", shape)[wet]\n        with np.errstate(over=\"ignore\", invalid=\"ignore\"):\n            flux = water - salt / reference\n        return _finish_flux(wet, flux)\n\n    if velocity is None or salinity is None:\n        raise ValueError(\"Supply both velocity and face salinity\")\n    speed = _real_array(velocity, \"velocity\", shape)[wet]\n    salt = _real_array(salinity, \"salinity\", shape)[wet]\n    with np.errstate(over=\"ignore\", invalid=\"ignore\"):\n        flux = speed * (1 - salt / reference)\n        if salt_diffusion is not None:\n            diffusion = _real_array(salt_diffusion, \"salt_diffusion\", shape)[wet]\n            flux -= diffusion / reference\n        flux *= area[wet]\n    return _finish_flux(wet, flux)\n\n\n@dataclass(frozen=True)\nclass HorizontalFaceFluxes:\n    \"\"\"Verified per-face transports in m³/s, positive east, north, and upward.\"\"\"\n\n    flux_x: NDArray[np.float64]\n    flux_y: NDArray[np.float64]\n    wet_x: NDArray[np.bool_]\n    wet_y: NDArray[np.bool_]\n    area_x: NDArray[np.float64]\n    area_y: NDArray[np.float64]\n    mode: str\n    diffusion_included: bool | None\n    vertical_adv: NDArray[np.float64] | None = None\n    vertical_diff: NDArray[np.float64] | None = None\n    wet_z: NDArray[np.bool_] | None = None\n    area_z: NDArray[np.float64] | None = None\n    depth_m: float | None = None\n    path: Path | None = None\n\n\ndef _required(data, key):\n    if key not in data:\n        raise ValueError(f\"Missing verified face field {key!r}\")\n    return data[key]\n\n\ndef _bounds_array(value, name):\n    array = np.asarray(value)\n    if array.shape != (4,) or array.dtype.kind not in \"iu\":\n        raise ValueError(f\"{name} must contain integer [x0, x1, y0, y1] bounds\")\n    x0, x1, y0, y1 = map(int, array)\n    if not (0 <= x0 < x1 and 0 <= y0 < y1):\n        raise ValueError(f\"{name} must specify nonempty intervals with nonnegative starts\")\n    return x0, x1, y0, y1\n\n\ndef _vertical_components(data, shape, s_ref, depth_m):\n    keys = {\"wet_z\", \"area_z\", \"velocity_z\", \"salinity_z\", \"salt_diffusion_z\"}\n    if depth_m is None or not any(key in data for key in keys):\n        return {}\n    requested = _real_array(depth_m, \"requested depth_m\", ()).item()\n    recorded = _real_array(_required(data, \"depth_m\"), \"depth_m\", ()).item()\n    if not np.isfinite(requested) or recorded != requested:\n        raise ValueError(f\"Verified depth_m {recorded!r} does not match {requested!r}\")\n\n    wet, area = _face_geometry(_required(data, \"wet_z\"), _required(data, \"area_z\"), shape)\n    if \"velocity_z\" in data or \"salinity_z\" in data:\n        adv = freshwater_face_flux(\n            s_ref=s_ref, wet=wet, area=area,\n            velocity=_required(data, \"velocity_z\"), salinity=_required(data, \"salinity_z\"),\n        )\n    else:\n        adv = _finish_flux(wet, np.nan)\n    if \"salt_diffusion_z\" in data:\n        salt_flux = _real_array(data[\"salt_diffusion_z\"], \"salt_diffusion_z\", shape)[wet]\n        with np.errstate(over=\"ignore\", invalid=\"ignore\"):\n            diff = _finish_flux(wet, -salt_flux / s_ref * area[wet])\n    else:\n        diff = _finish_flux(wet, np.nan)\n\n    return dict(vertical_adv=adv, vertical_diff=diff, wet_z=wet, area_z=area, depth_m=recorded)\n\n\ndef verified_face_fluxes(\n    data: Mapping[str, NDArray],\n    *,\n    bounds: tuple[int, int, int, int],\n    nz: int,\n    s_ref: float,\n    depth_m: float | None = None,\n) -> HorizontalFaceFluxes:\n    \"\"\"Convert a verified instantaneous ROI face mapping into transports.\n\n    Bounds are half-open [x0, x1, y0, y1]. X-face fields have shape\n    (nz, ny, nx+1), and Y-face fields have shape (nz, ny+1, nx). Logical\n    indices increase east and north, respectively. For a requested exact\n    fixed depth, optional Z-plane fields are (ny, nx) and positive upward.\n    \"\"\"\n    expected_bounds = _bounds_array(bounds, \"requested bounds\")\n    if _bounds_array(_required(data, \"bounds\"), \"bounds\") != expected_bounds:\n        raise ValueError(f\"Verified bounds do not match requested bounds {expected_bounds}\")\n    sampling = np.asarray(_required(data, \"sampling\"))\n    if sampling.shape != () or sampling.item() != \"instantaneous\":\n        raise ValueError('Verified transport sampling must be \"instantaneous\"')\n    if not isinstance(nz, Integral) or isinstance(nz, bool) or nz <= 0:\n        raise ValueError(\"nz must be a positive integer\")\n    reference = _positive_reference(s_ref)\n    x0, x1, y0, y1 = expected_bounds\n    nx, ny = x1 - x0, y1 - y0\n    native_fields = (\"water_transport\", \"salt_transport\")\n    reconstructed_fields = (\"velocity\", \"salinity\", \"salt_diffusion\")\n    native = any(f\"{key}_{axis}\" in data for key in native_fields for axis in \"xy\")\n    reconstructed = any(f\"{key}_{axis}\" in data for key in reconstructed_fields for axis in \"xy\")\n    if native == reconstructed:\n        raise ValueError(\"Use exactly one format for both face axes: native or reconstructed transport\")\n\n    has_diffusion = tuple(f\"salt_diffusion_{axis}\" in data for axis in \"xy\")\n    if has_diffusion[0] != has_diffusion[1]:\n        raise ValueError(\"Supply horizontal salt diffusion for both axes or omit both\")\n    fields = native_fields if native else reconstructed_fields[: 2 + has_diffusion[0]]\n    results = {}\n    for axis, shape in ((\"x\", (nz, ny, nx + 1)), (\"y\", (nz, ny + 1, nx))):\n        wet, area = _face_geometry(_required(data, f\"wet_{axis}\"), _required(data, f\"area_{axis}\"), shape)\n        components = {key: _required(data, f\"{key}_{axis}\") for key in fields}\n        results[f\"flux_{axis}\"] = freshwater_face_flux(\n            s_ref=reference, wet=wet, area=area, **components,\n        )\n        results[f\"wet_{axis}\"] = wet\n        results[f\"area_{axis}\"] = area\n\n    return HorizontalFaceFluxes(\n        **results,\n        mode=\"native_transport\" if native else \"velocity_salinity\",\n        diffusion_included=None if native else all(has_diffusion),\n        **_vertical_components(data, (ny, nx), reference, depth_m),\n    )\n\n\ndef load_verified_face_fluxes(\n    path: str | Path,\n    *,\n    bounds: tuple[int, int, int, int],\n    nz: int,\n    s_ref: float,\n    depth_m: float | None = None,\n) -> HorizontalFaceFluxes:\n    \"\"\"Open a verified NPZ without pickle and read logical face transports.\"\"\"\n    from dataclasses import replace\n\n    path = Path(path)\n    with np.load(path, allow_pickle=False) as data:\n        fluxes = verified_face_fluxes(data, bounds=bounds, nz=nz, s_ref=s_ref, depth_m=depth_m)\n    return replace(fluxes, path=path)\n",
+      "docstring": "Signed freshwater-equivalent transport on verified logical faces.\n\nThe input producer must establish native indexing, wet faces, positive face\ndirections, and areas. This module does not read or remap raw KINACO velocity\nor salt fields.",
+      "imports": [
+        [
+          8,
+          "from collections.abc import Mapping"
+        ],
+        [
+          9,
+          "from dataclasses import dataclass"
+        ],
+        [
+          10,
+          "from numbers import Integral"
+        ],
+        [
+          11,
+          "from pathlib import Path"
+        ],
+        [
+          13,
+          "import numpy as np"
+        ],
+        [
+          14,
+          "from numpy.typing import NDArray"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.freshwater_flux._real_array",
+        "plume.freshwater_flux._face_geometry",
+        "plume.freshwater_flux._positive_reference",
+        "plume.freshwater_flux._finish_flux",
+        "plume.freshwater_flux.freshwater_face_flux",
+        "plume.freshwater_flux.HorizontalFaceFluxes",
+        "plume.freshwater_flux._required",
+        "plume.freshwater_flux._bounds_array",
+        "plume.freshwater_flux._vertical_components",
+        "plume.freshwater_flux.verified_face_fluxes",
+        "plume.freshwater_flux.load_verified_face_fluxes"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux._real_array": {
+      "name": "plume.freshwater_flux._real_array",
+      "kind": "function",
+      "start": 17,
+      "end": 21,
+      "code": "def _real_array(value, name, shape):\n    array = np.asarray(value)\n    if array.shape != shape or array.dtype.kind not in \"fiu\":\n        raise ValueError(f\"{name} must be a real array with shape {shape}\")\n    return array.astype(np.float64, copy=False)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L17-L21",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(value, name, shape)",
+      "returns": null,
+      "hash": "ffc35eb600ccc9c978532126b0fe9c395ddecb10bf8ad6a1a2a7a42b7a075afa",
+      "calledBy": [
+        "plume.freshwater_flux._face_geometry",
+        "plume.freshwater_flux._positive_reference",
+        "plume.freshwater_flux.freshwater_face_flux",
+        "plume.freshwater_flux._vertical_components"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux._face_geometry": {
+      "name": "plume.freshwater_flux._face_geometry",
+      "kind": "function",
+      "start": 24,
+      "end": 32,
+      "code": "def _face_geometry(wet, area, shape):\n    wet = np.asarray(wet)\n    if wet.dtype != np.bool_ or wet.shape != shape:\n        raise ValueError(f\"wet must be a Boolean array with shape {shape}\")\n    area = _real_array(area, \"area\", shape)\n    wet_area = area[wet]\n    if not np.all(np.isfinite(wet_area) & (wet_area > 0)):\n        raise ValueError(\"Wet face areas must be positive and finite\")\n    return wet, area",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L24-L32",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(wet, area, shape)",
+      "returns": null,
+      "hash": "a53fb6bb88f9f8b16080cfb1cb7066a4c6df0a423deef018c6cf9885afdaab4b",
+      "calls": [
+        "plume.freshwater_flux._real_array"
+      ],
+      "calledBy": [
+        "plume.freshwater_flux.freshwater_face_flux",
+        "plume.freshwater_flux._vertical_components",
+        "plume.freshwater_flux.verified_face_fluxes"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux._positive_reference": {
+      "name": "plume.freshwater_flux._positive_reference",
+      "kind": "function",
+      "start": 35,
+      "end": 39,
+      "code": "def _positive_reference(s_ref):\n    value = _real_array(s_ref, \"s_ref\", ()).item()\n    if not np.isfinite(value) or value <= 0:\n        raise ValueError(\"s_ref must be a positive finite reference salinity\")\n    return value",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L35-L39",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(s_ref)",
+      "returns": null,
+      "hash": "14bc1443716b4c7b443624074b331461d1bf44314d06faef4b5b3cb42f768842",
+      "calls": [
+        "plume.freshwater_flux._real_array"
+      ],
+      "calledBy": [
+        "plume.freshwater_flux.freshwater_face_flux",
+        "plume.freshwater_flux.verified_face_fluxes"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux._finish_flux": {
+      "name": "plume.freshwater_flux._finish_flux",
+      "kind": "function",
+      "start": 42,
+      "end": 45,
+      "code": "def _finish_flux(wet, wet_flux):\n    result = np.zeros(wet.shape, dtype=np.float64)\n    result[wet] = np.where(np.isfinite(wet_flux), wet_flux, np.nan)\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L42-L45",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(wet, wet_flux)",
+      "returns": null,
+      "hash": "4542fc519613374e02387e6c328a870d6f3cbd0f894e77e327ddc1cb8aff3a17",
+      "calledBy": [
+        "plume.freshwater_flux.freshwater_face_flux",
+        "plume.freshwater_flux._vertical_components"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux.freshwater_face_flux": {
+      "name": "plume.freshwater_flux.freshwater_face_flux",
+      "kind": "function",
+      "start": 48,
+      "end": 94,
+      "code": "def freshwater_face_flux(\n    *,\n    s_ref: float,\n    wet: NDArray[np.bool_],\n    area: NDArray,\n    velocity: NDArray | None = None,\n    salinity: NDArray | None = None,\n    salt_diffusion: NDArray | None = None,\n    water_transport: NDArray | None = None,\n    salt_transport: NDArray | None = None,\n) -> NDArray[np.float64]:\n    \"\"\"Return signed freshwater-equivalent transport in m³/s per face.\n\n    For face velocity [m/s] and face salinity [psu], the result is\n    area * (velocity * (1 - salinity / s_ref) - salt_diffusion / s_ref),\n    with optional signed salt_diffusion [psu m/s]. Without the diffusion\n    field this is the advective term alone. Integrated native inputs use\n    water_transport [m³/s] - salt_transport [psu m³/s] / s_ref. The\n    integrated salt transport already represents the salt term to be used.\n    Dry faces are zero and missing wet samples remain NaN. Wet areas must\n    be supplied even with native transport to permit coverage diagnostics.\n    \"\"\"\n    reference = _positive_reference(s_ref)\n    shape = np.shape(wet)\n    wet, area = _face_geometry(wet, area, shape)\n    if water_transport is not None or salt_transport is not None:\n        if water_transport is None or salt_transport is None:\n            raise ValueError(\"Supply both native water_transport and salt_transport\")\n        if velocity is not None or salinity is not None or salt_diffusion is not None:\n            raise ValueError(\"Native transport and reconstructed terms cannot be combined\")\n        water = _real_array(water_transport, \"water_transport\", shape)[wet]\n        salt = _real_array(salt_transport, \"salt_transport\", shape)[wet]\n        with np.errstate(over=\"ignore\", invalid=\"ignore\"):\n            flux = water - salt / reference\n        return _finish_flux(wet, flux)\n\n    if velocity is None or salinity is None:\n        raise ValueError(\"Supply both velocity and face salinity\")\n    speed = _real_array(velocity, \"velocity\", shape)[wet]\n    salt = _real_array(salinity, \"salinity\", shape)[wet]\n    with np.errstate(over=\"ignore\", invalid=\"ignore\"):\n        flux = speed * (1 - salt / reference)\n        if salt_diffusion is not None:\n            diffusion = _real_array(salt_diffusion, \"salt_diffusion\", shape)[wet]\n            flux -= diffusion / reference\n        flux *= area[wet]\n    return _finish_flux(wet, flux)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L48-L94",
+      "docstring": "Return signed freshwater-equivalent transport in m³/s per face.\n\nFor face velocity [m/s] and face salinity [psu], the result is\narea * (velocity * (1 - salinity / s_ref) - salt_diffusion / s_ref),\nwith optional signed salt_diffusion [psu m/s]. Without the diffusion\nfield this is the advective term alone. Integrated native inputs use\nwater_transport [m³/s] - salt_transport [psu m³/s] / s_ref. The\nintegrated salt transport already represents the salt term to be used.\nDry faces are zero and missing wet samples remain NaN. Wet areas must\nbe supplied even with native transport to permit coverage diagnostics.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(*, s_ref: float, wet: NDArray[np.bool_], area: NDArray, velocity: NDArray | None=None, salinity: NDArray | None=None, salt_diffusion: NDArray | None=None, water_transport: NDArray | None=None, salt_transport: NDArray | None=None)",
+      "returns": "NDArray[np.float64]",
+      "hash": "7341621658061b59c175c264a2b59b1e4331cf8cde7e61ee0530a172dd627651",
+      "calls": [
+        "plume.freshwater_flux._face_geometry",
+        "plume.freshwater_flux._finish_flux",
+        "plume.freshwater_flux._positive_reference",
+        "plume.freshwater_flux._real_array"
+      ],
+      "calledBy": [
+        "plume.freshwater_flux._vertical_components",
+        "plume.freshwater_flux.verified_face_fluxes"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux.HorizontalFaceFluxes": {
+      "name": "plume.freshwater_flux.HorizontalFaceFluxes",
+      "kind": "class",
+      "start": 97,
+      "end": 114,
+      "code": "@dataclass(frozen=True)\nclass HorizontalFaceFluxes:\n    \"\"\"Verified per-face transports in m³/s, positive east, north, and upward.\"\"\"\n\n    flux_x: NDArray[np.float64]\n    flux_y: NDArray[np.float64]\n    wet_x: NDArray[np.bool_]\n    wet_y: NDArray[np.bool_]\n    area_x: NDArray[np.float64]\n    area_y: NDArray[np.float64]\n    mode: str\n    diffusion_included: bool | None\n    vertical_adv: NDArray[np.float64] | None = None\n    vertical_diff: NDArray[np.float64] | None = None\n    wet_z: NDArray[np.bool_] | None = None\n    area_z: NDArray[np.float64] | None = None\n    depth_m: float | None = None\n    path: Path | None = None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L97-L114",
+      "docstring": "Verified per-face transports in m³/s, positive east, north, and upward.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "flux_x: NDArray[np.float64]",
+        "flux_y: NDArray[np.float64]",
+        "wet_x: NDArray[np.bool_]",
+        "wet_y: NDArray[np.bool_]",
+        "area_x: NDArray[np.float64]",
+        "area_y: NDArray[np.float64]",
+        "mode: str",
+        "diffusion_included: bool | None",
+        "vertical_adv: NDArray[np.float64] | None = None",
+        "vertical_diff: NDArray[np.float64] | None = None",
+        "wet_z: NDArray[np.bool_] | None = None",
+        "area_z: NDArray[np.float64] | None = None",
+        "depth_m: float | None = None",
+        "path: Path | None = None"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.freshwater_flux.verified_face_fluxes"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux._required": {
+      "name": "plume.freshwater_flux._required",
+      "kind": "function",
+      "start": 117,
+      "end": 120,
+      "code": "def _required(data, key):\n    if key not in data:\n        raise ValueError(f\"Missing verified face field {key!r}\")\n    return data[key]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L117-L120",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(data, key)",
+      "returns": null,
+      "hash": "813435ba5360f39760a8fc14fe78653a63a74a3adcadb02564e425b955aac90c",
+      "calledBy": [
+        "plume.freshwater_flux._vertical_components",
+        "plume.freshwater_flux.verified_face_fluxes"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux._bounds_array": {
+      "name": "plume.freshwater_flux._bounds_array",
+      "kind": "function",
+      "start": 123,
+      "end": 130,
+      "code": "def _bounds_array(value, name):\n    array = np.asarray(value)\n    if array.shape != (4,) or array.dtype.kind not in \"iu\":\n        raise ValueError(f\"{name} must contain integer [x0, x1, y0, y1] bounds\")\n    x0, x1, y0, y1 = map(int, array)\n    if not (0 <= x0 < x1 and 0 <= y0 < y1):\n        raise ValueError(f\"{name} must specify nonempty intervals with nonnegative starts\")\n    return x0, x1, y0, y1",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L123-L130",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(value, name)",
+      "returns": null,
+      "hash": "e02c81fe73c22ff7d9f7c6f4a0b2e96b0b3ca64460b532070aae002f30407e81",
+      "calledBy": [
+        "plume.freshwater_flux.verified_face_fluxes"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux._vertical_components": {
+      "name": "plume.freshwater_flux._vertical_components",
+      "kind": "function",
+      "start": 133,
+      "end": 157,
+      "code": "def _vertical_components(data, shape, s_ref, depth_m):\n    keys = {\"wet_z\", \"area_z\", \"velocity_z\", \"salinity_z\", \"salt_diffusion_z\"}\n    if depth_m is None or not any(key in data for key in keys):\n        return {}\n    requested = _real_array(depth_m, \"requested depth_m\", ()).item()\n    recorded = _real_array(_required(data, \"depth_m\"), \"depth_m\", ()).item()\n    if not np.isfinite(requested) or recorded != requested:\n        raise ValueError(f\"Verified depth_m {recorded!r} does not match {requested!r}\")\n\n    wet, area = _face_geometry(_required(data, \"wet_z\"), _required(data, \"area_z\"), shape)\n    if \"velocity_z\" in data or \"salinity_z\" in data:\n        adv = freshwater_face_flux(\n            s_ref=s_ref, wet=wet, area=area,\n            velocity=_required(data, \"velocity_z\"), salinity=_required(data, \"salinity_z\"),\n        )\n    else:\n        adv = _finish_flux(wet, np.nan)\n    if \"salt_diffusion_z\" in data:\n        salt_flux = _real_array(data[\"salt_diffusion_z\"], \"salt_diffusion_z\", shape)[wet]\n        with np.errstate(over=\"ignore\", invalid=\"ignore\"):\n            diff = _finish_flux(wet, -salt_flux / s_ref * area[wet])\n    else:\n        diff = _finish_flux(wet, np.nan)\n\n    return dict(vertical_adv=adv, vertical_diff=diff, wet_z=wet, area_z=area, depth_m=recorded)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L133-L157",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(data, shape, s_ref, depth_m)",
+      "returns": null,
+      "hash": "d3d7ed0f5b5c92d9e52ca4e08cf661f0044ce2266aea3ee594ff5aee177b760f",
+      "calls": [
+        "plume.freshwater_flux._face_geometry",
+        "plume.freshwater_flux._finish_flux",
+        "plume.freshwater_flux._real_array",
+        "plume.freshwater_flux._required",
+        "plume.freshwater_flux.freshwater_face_flux"
+      ],
+      "calledBy": [
+        "plume.freshwater_flux.verified_face_fluxes"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux.verified_face_fluxes": {
+      "name": "plume.freshwater_flux.verified_face_fluxes",
+      "kind": "function",
+      "start": 160,
+      "end": 212,
+      "code": "def verified_face_fluxes(\n    data: Mapping[str, NDArray],\n    *,\n    bounds: tuple[int, int, int, int],\n    nz: int,\n    s_ref: float,\n    depth_m: float | None = None,\n) -> HorizontalFaceFluxes:\n    \"\"\"Convert a verified instantaneous ROI face mapping into transports.\n\n    Bounds are half-open [x0, x1, y0, y1]. X-face fields have shape\n    (nz, ny, nx+1), and Y-face fields have shape (nz, ny+1, nx). Logical\n    indices increase east and north, respectively. For a requested exact\n    fixed depth, optional Z-plane fields are (ny, nx) and positive upward.\n    \"\"\"\n    expected_bounds = _bounds_array(bounds, \"requested bounds\")\n    if _bounds_array(_required(data, \"bounds\"), \"bounds\") != expected_bounds:\n        raise ValueError(f\"Verified bounds do not match requested bounds {expected_bounds}\")\n    sampling = np.asarray(_required(data, \"sampling\"))\n    if sampling.shape != () or sampling.item() != \"instantaneous\":\n        raise ValueError('Verified transport sampling must be \"instantaneous\"')\n    if not isinstance(nz, Integral) or isinstance(nz, bool) or nz <= 0:\n        raise ValueError(\"nz must be a positive integer\")\n    reference = _positive_reference(s_ref)\n    x0, x1, y0, y1 = expected_bounds\n    nx, ny = x1 - x0, y1 - y0\n    native_fields = (\"water_transport\", \"salt_transport\")\n    reconstructed_fields = (\"velocity\", \"salinity\", \"salt_diffusion\")\n    native = any(f\"{key}_{axis}\" in data for key in native_fields for axis in \"xy\")\n    reconstructed = any(f\"{key}_{axis}\" in data for key in reconstructed_fields for axis in \"xy\")\n    if native == reconstructed:\n        raise ValueError(\"Use exactly one format for both face axes: native or reconstructed transport\")\n\n    has_diffusion = tuple(f\"salt_diffusion_{axis}\" in data for axis in \"xy\")\n    if has_diffusion[0] != has_diffusion[1]:\n        raise ValueError(\"Supply horizontal salt diffusion for both axes or omit both\")\n    fields = native_fields if native else reconstructed_fields[: 2 + has_diffusion[0]]\n    results = {}\n    for axis, shape in ((\"x\", (nz, ny, nx + 1)), (\"y\", (nz, ny + 1, nx))):\n        wet, area = _face_geometry(_required(data, f\"wet_{axis}\"), _required(data, f\"area_{axis}\"), shape)\n        components = {key: _required(data, f\"{key}_{axis}\") for key in fields}\n        results[f\"flux_{axis}\"] = freshwater_face_flux(\n            s_ref=reference, wet=wet, area=area, **components,\n        )\n        results[f\"wet_{axis}\"] = wet\n        results[f\"area_{axis}\"] = area\n\n    return HorizontalFaceFluxes(\n        **results,\n        mode=\"native_transport\" if native else \"velocity_salinity\",\n        diffusion_included=None if native else all(has_diffusion),\n        **_vertical_components(data, (ny, nx), reference, depth_m),\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L160-L212",
+      "docstring": "Convert a verified instantaneous ROI face mapping into transports.\n\nBounds are half-open [x0, x1, y0, y1]. X-face fields have shape\n(nz, ny, nx+1), and Y-face fields have shape (nz, ny+1, nx). Logical\nindices increase east and north, respectively. For a requested exact\nfixed depth, optional Z-plane fields are (ny, nx) and positive upward.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(data: Mapping[str, NDArray], *, bounds: tuple[int, int, int, int], nz: int, s_ref: float, depth_m: float | None=None)",
+      "returns": "HorizontalFaceFluxes",
+      "hash": "6d890eee01386cf332ae6f5c7a3dcdfdb983ddfb6a645d26d6a7e1b2b7b87454",
+      "calls": [
+        "plume.freshwater_flux.HorizontalFaceFluxes",
+        "plume.freshwater_flux._bounds_array",
+        "plume.freshwater_flux._face_geometry",
+        "plume.freshwater_flux._positive_reference",
+        "plume.freshwater_flux._required",
+        "plume.freshwater_flux._vertical_components",
+        "plume.freshwater_flux.freshwater_face_flux"
+      ],
+      "calledBy": [
+        "plume.freshwater_flux.load_verified_face_fluxes",
+        "plume.freshwater_transport.diagnose_snapshot"
+      ],
+      "notes": {}
+    },
+    "plume.freshwater_flux.load_verified_face_fluxes": {
+      "name": "plume.freshwater_flux.load_verified_face_fluxes",
+      "kind": "function",
+      "start": 215,
+      "end": 229,
+      "code": "def load_verified_face_fluxes(\n    path: str | Path,\n    *,\n    bounds: tuple[int, int, int, int],\n    nz: int,\n    s_ref: float,\n    depth_m: float | None = None,\n) -> HorizontalFaceFluxes:\n    \"\"\"Open a verified NPZ without pickle and read logical face transports.\"\"\"\n    from dataclasses import replace\n\n    path = Path(path)\n    with np.load(path, allow_pickle=False) as data:\n        fluxes = verified_face_fluxes(data, bounds=bounds, nz=nz, s_ref=s_ref, depth_m=depth_m)\n    return replace(fluxes, path=path)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_flux.py#L215-L229",
+      "docstring": "Open a verified NPZ without pickle and read logical face transports.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path: str | Path, *, bounds: tuple[int, int, int, int], nz: int, s_ref: float, depth_m: float | None=None)",
+      "returns": "HorizontalFaceFluxes",
+      "hash": "e1dd144ac96bfc12899f8fb23b3da8580fb4ae93f06c72e7881221397e756d74",
+      "calls": [
+        "plume.freshwater_flux.verified_face_fluxes"
+      ],
+      "notes": {}
+    }
+  }
+}

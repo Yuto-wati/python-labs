@@ -684,20 +684,12 @@ function renderApiDictionary(panel, lesson, searchIndex) {
     ["何をするか", fallback], ["書く前の準備", reviewed?.setup || (sample?.checks && name.startsWith("kinaco.")
       ? "この教材が準備した模擬モジュール kinaco を使います。" : apiPreparation(name, category, searchIndex?.notes))]
   ]));
-  if (plumeItem) {
+  if (plumeItem?.id) {
     const practice = dictionaryElement("a", "関連する解析のレッスンを開く");
     practice.href = "index.html?lesson=" + plumeItem.id;
     panel.append(practice);
-    const members = Object.entries(plumeCatalog).filter(([member]) => member.slice(0, member.lastIndexOf(".")) === name);
-    if (members.length) {
-      const rows = members.map(([member, item]) => {
-        const link = dictionaryElement("a", member);
-        link.href = "index.html?lesson=api-lesson&api=" + encodeURIComponent(member) + "&kind=" + item.kind;
-        return [link, item.purpose];
-      });
-      panel.append(dictionaryTable(["調べられる名前", "役割"], rows));
-    }
   }
+  appendPlumeSource(panel, name);
   if (domain) {
     const background = dictionaryDetails("はじめて使うときに知っておくこと");
     background.append(dictionaryElement("p", domain));

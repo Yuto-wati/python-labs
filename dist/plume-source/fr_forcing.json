@@ -1,0 +1,338 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.fr_forcing": {
+      "name": "plume.fr_forcing",
+      "kind": "module",
+      "start": 1,
+      "end": 155,
+      "file": "experiments/Fr/analysis/src/plume/fr_forcing.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L1-L155",
+      "code": "\"\"\"Check initial conditions and documented southern forcing of the Fr series.\"\"\"\n\nfrom hashlib import file_digest\n\nimport numpy as np\n\nfrom .column_transport import configured_boundary_salinity, detect_mouth\nfrom .freshwater_transport import physical_layout\nfrom .salinity_budget_io import _clock_seconds, _interval_seconds, _map_field\n\n\ndef _groups(namelist, name):\n    value = namelist.get(name, [])\n    return value if isinstance(value, list) else [value]\n\n\ndef _input(namelist, variable):\n    found = [group for group in _groups(namelist, \"input\") if group.get(\"varname\", \"\").upper() == variable]\n    if len(found) != 1:\n        raise ValueError(f\"RUNINFO must specify one {variable} input\")\n    return found[0]\n\n\ndef _filename(group):\n    value = group.get(\"filename\")\n    if isinstance(value, list) and len(value) == 1:\n        value, = value\n    if not isinstance(value, str) or not value:\n        raise ValueError(\"Expected one RUNINFO input file or uniform value\")\n    return value\n\n\ndef _profile(config, filename):\n    nz, _, nx = config.shape_zyx\n    if filename.startswith(\"$\"):\n        return np.full((nz, nx), float(filename[1:]))\n    return _map_field(config.input_dir / filename, (nz, nx), (\">f4\", \">f8\"))\n\n\ndef south_velocity(config, settings, *, stop_seconds=None):\n    \"\"\"Yield (elapsed seconds, z/x profile) from a CONSTANT or LINEAR V_SOUTH input.\"\"\"\n    group = _input(settings, \"V_SOUTH\")\n    filename = _filename(group)\n    mode = group.get(\"mode\", \"CONSTANT\").upper()\n    if mode == \"CONSTANT\":\n        yield 0, _profile(config, filename)\n        return\n    if mode != \"LINEAR\" or filename.count(\"$n\") != 1:\n        raise ValueError(\"V_SOUTH must use CONSTANT or the LINEAR filename containing one $n\")\n    start = _clock_seconds(group.get(\"start\", config.start_stamp)) - _clock_seconds(config.start_stamp)\n    period = _interval_seconds(group[\"interval\"])\n    count = group[\"periods\"]\n    if start != 0 or period <= 0 or type(count) is not int or count < 2:\n        raise ValueError(\"LINEAR forcing must start with the model and specify at least two frames\")\n    for index in range(count):\n        elapsed = index * period\n        if stop_seconds is not None and elapsed >= stop_seconds:\n            break\n        yield elapsed, _profile(config, filename.replace(\"$n\", str(index)))\n\n\ndef _initial_signatures(config, settings):\n    records = {}\n    for group in _groups(settings, \"initial\"):\n        name = group[\"varname\"].upper()\n        filename = _filename(group)\n        if name in records:\n            raise ValueError(f\"Duplicate INITIAL group for {name}\")\n        options = {key: value for key, value in group.items() if key not in {\"filename\", \"varname\"}}\n        if filename.startswith(\"$\"):\n            identity = (\"constant\", float(filename[1:]))\n        else:\n            # KINACO's filename@Z etc. carry input shape semantics.\n            path, _, axis = filename.partition(\"@\")\n            with (config.input_dir / path).open(\"rb\") as stream:\n                identity = (axis, file_digest(stream, \"sha256\").hexdigest())\n        records[name] = (options, identity)\n    return records\n\n\ndef compare_control_forcing(pulse, control, *, pre_pulse_end_s, atol=1e-7):\n    \"\"\"Require matching grid, initial conditions and pre-pulse forcing.\"\"\"\n    import f90nml\n\n    pc, cc = pulse.config, control.config\n    data_p, data_c = (f90nml.read(config.runinfo_path) for config in (pc, cc))\n    if (pc.shape_zyx != cc.shape_zyx or (pc.delta_x, pc.delta_y) != (cc.delta_x, cc.delta_y)\n            or pc.start_stamp != cc.start_stamp or not np.array_equal(pulse.z_interfaces, control.z_interfaces)\n            or not np.array_equal(pulse.read_wet_mask(), control.read_wet_mask())):\n        raise ValueError(\"Control and pulse grid, mask or start time differs\")\n    first = _initial_signatures(pc, data_p)\n    second = _initial_signatures(cc, data_c)\n    if not first or first != second:\n        raise ValueError(\"Control and pulse INITIAL inputs differ or are not declared\")\n    nz, _, nx = pc.shape_zyx\n    salts = [configured_boundary_salinity(config, data, \"SOUTH\", (nz, nx))\n             for config, data in ((pc, data_p), (cc, data_c))]\n    if any(item is None or not np.isfinite(item).all() for item in salts) or not np.array_equal(*salts):\n        raise ValueError(\"Control and pulse S_SOUTH differ or are missing\")\n    if not np.isfinite(pre_pulse_end_s) or pre_pulse_end_s <= 0:\n        raise ValueError(\"Specify a positive pre-pulse comparison window\")\n    first_control = None\n    for _, profile in south_velocity(cc, data_c):\n        if first_control is None:\n            first_control = np.array(profile)\n        if not np.allclose(profile, first_control, rtol=0, atol=atol):\n            raise ValueError(\"Control V_SOUTH is not steady or is missing\")\n    pulse_count = 0\n    pulse_interval = _input(data_p, \"V_SOUTH\").get(\"interval\")\n    if _input(data_p, \"V_SOUTH\").get(\"mode\", \"CONSTANT\").upper() == \"LINEAR\":\n        expected = int(np.ceil(pre_pulse_end_s / _interval_seconds(pulse_interval)))\n    else:\n        expected = 1\n    for tick, profile in south_velocity(pc, data_p, stop_seconds=pre_pulse_end_s):\n        if not np.allclose(first_control, profile, rtol=0, atol=atol):\n            raise ValueError(f\"Pre-pulse V_SOUTH differs from control at {tick} s\")\n        pulse_count += 1\n    if pulse_count != expected:\n        raise ValueError(\"Pulse V_SOUTH does not cover the full pre-pulse window\")\n    return {\"pre_pulse_end_s\": pre_pulse_end_s, \"pre_pulse_samples\": pulse_count,\n            \"velocity_atol_m_s\": atol, \"matching_initial_variables\": sorted(first)}\n\n\ndef fr1_mouth_layout(dataset, *, origin_m, mouth_y, river_salinity, bounds_m=None,\n                     x_cuts_m=(), y_cuts_m=(), offshore_distances_m=(), river_x_m=None):\n    \"\"\"Use native grid faces at the mouth and at specified offshore distances.\"\"\"\n    import f90nml\n\n    cfg = dataset.config\n    nz, ny, nx = cfg.shape_zyx\n    ox, oy = origin_m\n    south = configured_boundary_salinity(cfg, f90nml.read(cfg.runinfo_path), \"SOUTH\", (nz, nx))\n    mouth = detect_mouth(dataset.read_wet_mask(), south, mouth_y=mouth_y, river_salinity=river_salinity)\n    y_m = oy + mouth.y*cfg.delta_y\n    if bounds_m is None:\n        bounds_m = (ox, ox+nx*cfg.delta_x, y_m, oy+ny*cfg.delta_y)\n    if river_x_m is None:\n        if not np.isclose(bounds_m[2], y_m, rtol=0, atol=1e-8):\n            raise ValueError(\"An automatically detected river must lie on the analysis's south face\")\n        river_x_m = (ox+mouth.x.start*cfg.delta_x, ox+mouth.x.stop*cfg.delta_x)\n    if not y_cuts_m:\n        if any(not np.isfinite(distance) or distance <= 0 for distance in offshore_distances_m):\n            raise ValueError(\"Offshore cut distances must be positive and finite\")\n        y_cuts_m = tuple(y_m + distance for distance in offshore_distances_m)\n    return physical_layout(cfg.shape_zyx[1:], cfg.delta_x, cfg.delta_y, origin_m=origin_m,\n                           bounds_m=bounds_m, x_cuts_m=x_cuts_m, y_cuts_m=y_cuts_m, river_x_m=river_x_m)\n\n\ndef check_depth_face(z_edges, depth_m):\n    \"\"\"Diagnose the chosen projection depth before calculating partitions.\"\"\"\n    import warnings\n\n    if depth_m is not None and not np.any(np.isclose(z_edges, -depth_m, rtol=0, atol=1e-8)):\n        warnings.warn(f\"Depth {depth_m:g} m is between native faces; \"\n                      \"freshwater storage will divide the crossing cells by thickness\", stacklevel=2)\n",
+      "docstring": "Check initial conditions and documented southern forcing of the Fr series.",
+      "imports": [
+        [
+          3,
+          "from hashlib import file_digest"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ],
+        [
+          7,
+          "from .column_transport import configured_boundary_salinity, detect_mouth"
+        ],
+        [
+          8,
+          "from .freshwater_transport import physical_layout"
+        ],
+        [
+          9,
+          "from .salinity_budget_io import _clock_seconds, _interval_seconds, _map_field"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.fr_forcing._groups",
+        "plume.fr_forcing._input",
+        "plume.fr_forcing._filename",
+        "plume.fr_forcing._profile",
+        "plume.fr_forcing.south_velocity",
+        "plume.fr_forcing._initial_signatures",
+        "plume.fr_forcing.compare_control_forcing",
+        "plume.fr_forcing.fr1_mouth_layout",
+        "plume.fr_forcing.check_depth_face"
+      ],
+      "notes": {
+        "summary": [
+          "Fr系列の計算開始条件と河口から与える流速を読みます。変動するケースを定常対照と比べる前に、同じ条件から始めたことを確かめます。"
+        ],
+        "translation": "Fr系列の初期条件と、設定に記録された南側の境界条件を確認します。"
+      }
+    },
+    "plume.fr_forcing._groups": {
+      "name": "plume.fr_forcing._groups",
+      "kind": "function",
+      "start": 12,
+      "end": 14,
+      "code": "def _groups(namelist, name):\n    value = namelist.get(name, [])\n    return value if isinstance(value, list) else [value]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L12-L14",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(namelist, name)",
+      "returns": null,
+      "hash": "e7376b9ac8f1e8153f57f2a888c69904fca854d9b675e0eb612539eaa8d2a357",
+      "calledBy": [
+        "plume.fr_forcing._input",
+        "plume.fr_forcing._initial_signatures"
+      ],
+      "notes": {
+        "summary": [
+          "設定と項目名を受け取ります。項目が1件ならリストに包み、設定になければ空のリストを返します。"
+        ]
+      }
+    },
+    "plume.fr_forcing._input": {
+      "name": "plume.fr_forcing._input",
+      "kind": "function",
+      "start": 17,
+      "end": 21,
+      "code": "def _input(namelist, variable):\n    found = [group for group in _groups(namelist, \"input\") if group.get(\"varname\", \"\").upper() == variable]\n    if len(found) != 1:\n        raise ValueError(f\"RUNINFO must specify one {variable} input\")\n    return found[0]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L17-L21",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(namelist, variable)",
+      "returns": null,
+      "hash": "947a8fbc69b7eeb7aca9a252cb0905b7f1d60b6ef656ae86f2c95047fe00883f",
+      "calls": [
+        "plume.fr_forcing._groups"
+      ],
+      "calledBy": [
+        "plume.fr_forcing.south_velocity",
+        "plume.fr_forcing.compare_control_forcing"
+      ],
+      "notes": {
+        "summary": [
+          "設定と変数名を受け取ります。input 欄から変数名を大文字にそろえて照合し、1件だけ見つかった設定を返します。0件や複数件なら ValueError です。"
+        ]
+      }
+    },
+    "plume.fr_forcing._filename": {
+      "name": "plume.fr_forcing._filename",
+      "kind": "function",
+      "start": 24,
+      "end": 30,
+      "code": "def _filename(group):\n    value = group.get(\"filename\")\n    if isinstance(value, list) and len(value) == 1:\n        value, = value\n    if not isinstance(value, str) or not value:\n        raise ValueError(\"Expected one RUNINFO input file or uniform value\")\n    return value",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L24-L30",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(group)",
+      "returns": null,
+      "hash": "3ba3827dc51142a61e0adebddab90942f685e5888dbb6111b468c2fac61c5ab4",
+      "calledBy": [
+        "plume.fr_forcing.south_velocity",
+        "plume.fr_forcing._initial_signatures"
+      ],
+      "notes": {
+        "summary": [
+          "設定の一まとまりを受け取り、filename にあるファイル名または一様値の指定を文字列で返します。単独の要素が入ったリストも読めます。空や文字列以外は ValueError です。"
+        ]
+      }
+    },
+    "plume.fr_forcing._profile": {
+      "name": "plume.fr_forcing._profile",
+      "kind": "function",
+      "start": 33,
+      "end": 37,
+      "code": "def _profile(config, filename):\n    nz, _, nx = config.shape_zyx\n    if filename.startswith(\"$\"):\n        return np.full((nz, nx), float(filename[1:]))\n    return _map_field(config.input_dir / filename, (nz, nx), (\">f4\", \">f8\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L33-L37",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(config, filename)",
+      "returns": null,
+      "hash": "51e7af03f94e7c07e621871bf64cc6817c9bab24433a01bd29357eed7d3fea15",
+      "calls": [
+        "plume.salinity_budget_io._map_field"
+      ],
+      "calledBy": [
+        "plume.fr_forcing.south_velocity"
+      ],
+      "notes": {
+        "summary": [
+          "格子設定と名前を受け取ります。例えば '$0.2' なら高さ×横方向の配列を0.2で満たし、名前がファイルならその形で読みます。数に直らない一様値は ValueError です。"
+        ]
+      }
+    },
+    "plume.fr_forcing.south_velocity": {
+      "name": "plume.fr_forcing.south_velocity",
+      "kind": "function",
+      "start": 40,
+      "end": 59,
+      "code": "def south_velocity(config, settings, *, stop_seconds=None):\n    \"\"\"Yield (elapsed seconds, z/x profile) from a CONSTANT or LINEAR V_SOUTH input.\"\"\"\n    group = _input(settings, \"V_SOUTH\")\n    filename = _filename(group)\n    mode = group.get(\"mode\", \"CONSTANT\").upper()\n    if mode == \"CONSTANT\":\n        yield 0, _profile(config, filename)\n        return\n    if mode != \"LINEAR\" or filename.count(\"$n\") != 1:\n        raise ValueError(\"V_SOUTH must use CONSTANT or the LINEAR filename containing one $n\")\n    start = _clock_seconds(group.get(\"start\", config.start_stamp)) - _clock_seconds(config.start_stamp)\n    period = _interval_seconds(group[\"interval\"])\n    count = group[\"periods\"]\n    if start != 0 or period <= 0 or type(count) is not int or count < 2:\n        raise ValueError(\"LINEAR forcing must start with the model and specify at least two frames\")\n    for index in range(count):\n        elapsed = index * period\n        if stop_seconds is not None and elapsed >= stop_seconds:\n            break\n        yield elapsed, _profile(config, filename.replace(\"$n\", str(index)))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L40-L59",
+      "docstring": "Yield (elapsed seconds, z/x profile) from a CONSTANT or LINEAR V_SOUTH input.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(config, settings, *, stop_seconds=None)",
+      "returns": null,
+      "hash": "c488802f7608ac6304cbb1613fa48f23730ed047b869205ae9e890c413e7a1f3",
+      "calls": [
+        "plume.fr_forcing._filename",
+        "plume.fr_forcing._input",
+        "plume.fr_forcing._profile",
+        "plume.salinity_budget_io._clock_seconds",
+        "plume.salinity_budget_io._interval_seconds"
+      ],
+      "calledBy": [
+        "plume.fr_forcing.compare_control_forcing",
+        "plume.transient.forcing_scale"
+      ],
+      "notes": {
+        "summary": [
+          "RUNINFOの格子設定と境界設定を使い、南側の流速を時刻と (z, x) 配列の組で一件ずつ渡します。CONSTANT は0秒だけを渡し、LINEAR は名前の $n に時刻の通し番号を入れます。モード、開始時刻、間隔、枚数が規則に合わなければ ValueError です。"
+        ],
+        "translation": "CONSTANT または LINEAR の V_SOUTH 入力から、経過秒と z/x の流速分布を一組ずつ渡します。"
+      }
+    },
+    "plume.fr_forcing._initial_signatures": {
+      "name": "plume.fr_forcing._initial_signatures",
+      "kind": "function",
+      "start": 62,
+      "end": 78,
+      "code": "def _initial_signatures(config, settings):\n    records = {}\n    for group in _groups(settings, \"initial\"):\n        name = group[\"varname\"].upper()\n        filename = _filename(group)\n        if name in records:\n            raise ValueError(f\"Duplicate INITIAL group for {name}\")\n        options = {key: value for key, value in group.items() if key not in {\"filename\", \"varname\"}}\n        if filename.startswith(\"$\"):\n            identity = (\"constant\", float(filename[1:]))\n        else:\n            # KINACO's filename@Z etc. carry input shape semantics.\n            path, _, axis = filename.partition(\"@\")\n            with (config.input_dir / path).open(\"rb\") as stream:\n                identity = (axis, file_digest(stream, \"sha256\").hexdigest())\n        records[name] = (options, identity)\n    return records",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L62-L78",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(config, settings)",
+      "returns": null,
+      "hash": "a719954c461e38e595929166d438c8e585a2ca4eaf1d26dbc72308424261c42d",
+      "calls": [
+        "plume.fr_forcing._filename",
+        "plume.fr_forcing._groups"
+      ],
+      "calledBy": [
+        "plume.fr_forcing.compare_control_forcing"
+      ],
+      "notes": {
+        "summary": [
+          "格子と初期条件を読み、変数ごとに設定の選択肢と入力の識別情報を辞書にします。同じファイルの内容かは SHA-256 という内容から作る短い識別値で照合でき、重複した変数は ValueError です。"
+        ]
+      }
+    },
+    "plume.fr_forcing.compare_control_forcing": {
+      "name": "plume.fr_forcing.compare_control_forcing",
+      "kind": "function",
+      "start": 81,
+      "end": 121,
+      "code": "def compare_control_forcing(pulse, control, *, pre_pulse_end_s, atol=1e-7):\n    \"\"\"Require matching grid, initial conditions and pre-pulse forcing.\"\"\"\n    import f90nml\n\n    pc, cc = pulse.config, control.config\n    data_p, data_c = (f90nml.read(config.runinfo_path) for config in (pc, cc))\n    if (pc.shape_zyx != cc.shape_zyx or (pc.delta_x, pc.delta_y) != (cc.delta_x, cc.delta_y)\n            or pc.start_stamp != cc.start_stamp or not np.array_equal(pulse.z_interfaces, control.z_interfaces)\n            or not np.array_equal(pulse.read_wet_mask(), control.read_wet_mask())):\n        raise ValueError(\"Control and pulse grid, mask or start time differs\")\n    first = _initial_signatures(pc, data_p)\n    second = _initial_signatures(cc, data_c)\n    if not first or first != second:\n        raise ValueError(\"Control and pulse INITIAL inputs differ or are not declared\")\n    nz, _, nx = pc.shape_zyx\n    salts = [configured_boundary_salinity(config, data, \"SOUTH\", (nz, nx))\n             for config, data in ((pc, data_p), (cc, data_c))]\n    if any(item is None or not np.isfinite(item).all() for item in salts) or not np.array_equal(*salts):\n        raise ValueError(\"Control and pulse S_SOUTH differ or are missing\")\n    if not np.isfinite(pre_pulse_end_s) or pre_pulse_end_s <= 0:\n        raise ValueError(\"Specify a positive pre-pulse comparison window\")\n    first_control = None\n    for _, profile in south_velocity(cc, data_c):\n        if first_control is None:\n            first_control = np.array(profile)\n        if not np.allclose(profile, first_control, rtol=0, atol=atol):\n            raise ValueError(\"Control V_SOUTH is not steady or is missing\")\n    pulse_count = 0\n    pulse_interval = _input(data_p, \"V_SOUTH\").get(\"interval\")\n    if _input(data_p, \"V_SOUTH\").get(\"mode\", \"CONSTANT\").upper() == \"LINEAR\":\n        expected = int(np.ceil(pre_pulse_end_s / _interval_seconds(pulse_interval)))\n    else:\n        expected = 1\n    for tick, profile in south_velocity(pc, data_p, stop_seconds=pre_pulse_end_s):\n        if not np.allclose(first_control, profile, rtol=0, atol=atol):\n            raise ValueError(f\"Pre-pulse V_SOUTH differs from control at {tick} s\")\n        pulse_count += 1\n    if pulse_count != expected:\n        raise ValueError(\"Pulse V_SOUTH does not cover the full pre-pulse window\")\n    return {\"pre_pulse_end_s\": pre_pulse_end_s, \"pre_pulse_samples\": pulse_count,\n            \"velocity_atol_m_s\": atol, \"matching_initial_variables\": sorted(first)}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L81-L121",
+      "docstring": "Require matching grid, initial conditions and pre-pulse forcing.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(pulse, control, *, pre_pulse_end_s, atol=1e-07)",
+      "returns": null,
+      "hash": "278d267285b11831db67ade0225ad5cb37549065a57088390825c82298208fc0",
+      "calls": [
+        "plume.column_transport.configured_boundary_salinity",
+        "plume.fr_forcing._initial_signatures",
+        "plume.fr_forcing._input",
+        "plume.fr_forcing.south_velocity",
+        "plume.salinity_budget_io._interval_seconds"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "変動ケースと定常対照、変動前の比較秒数を受け取り、格子、初期値、境界塩分、変動前の流速が一致するかを確認します。異なるか必要な記録が不足すると ValueError、一致すれば比べた時間や枚数を辞書で返します。"
+        ],
+        "translation": "格子、初期条件、変動が始まる前の強制条件が一致することを要求します。",
+        "sections": [
+          [
+            83,
+            98,
+            "両ケースの RUNINFO を読み、格子の形、幅、高さ、海のセル、開始時刻を照合します。初期条件の設定と入力、南側から入る塩分も一致する必要があります。"
+          ],
+          [
+            99,
+            108,
+            "比較する秒数を検査し、対照側の流速が最初の配列から許容差 atol を超えて変わらないかを確認します。"
+          ],
+          [
+            109,
+            121,
+            "変動前に必要な枚数を決め、対象ケースの各枚を定常対照の配列と比較します。足りない枚数や違う値があれば止め、合えば確認結果を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_forcing.fr1_mouth_layout": {
+      "name": "plume.fr_forcing.fr1_mouth_layout",
+      "kind": "function",
+      "start": 124,
+      "end": 146,
+      "code": "def fr1_mouth_layout(dataset, *, origin_m, mouth_y, river_salinity, bounds_m=None,\n                     x_cuts_m=(), y_cuts_m=(), offshore_distances_m=(), river_x_m=None):\n    \"\"\"Use native grid faces at the mouth and at specified offshore distances.\"\"\"\n    import f90nml\n\n    cfg = dataset.config\n    nz, ny, nx = cfg.shape_zyx\n    ox, oy = origin_m\n    south = configured_boundary_salinity(cfg, f90nml.read(cfg.runinfo_path), \"SOUTH\", (nz, nx))\n    mouth = detect_mouth(dataset.read_wet_mask(), south, mouth_y=mouth_y, river_salinity=river_salinity)\n    y_m = oy + mouth.y*cfg.delta_y\n    if bounds_m is None:\n        bounds_m = (ox, ox+nx*cfg.delta_x, y_m, oy+ny*cfg.delta_y)\n    if river_x_m is None:\n        if not np.isclose(bounds_m[2], y_m, rtol=0, atol=1e-8):\n            raise ValueError(\"An automatically detected river must lie on the analysis's south face\")\n        river_x_m = (ox+mouth.x.start*cfg.delta_x, ox+mouth.x.stop*cfg.delta_x)\n    if not y_cuts_m:\n        if any(not np.isfinite(distance) or distance <= 0 for distance in offshore_distances_m):\n            raise ValueError(\"Offshore cut distances must be positive and finite\")\n        y_cuts_m = tuple(y_m + distance for distance in offshore_distances_m)\n    return physical_layout(cfg.shape_zyx[1:], cfg.delta_x, cfg.delta_y, origin_m=origin_m,\n                           bounds_m=bounds_m, x_cuts_m=x_cuts_m, y_cuts_m=y_cuts_m, river_x_m=river_x_m)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L124-L146",
+      "docstring": "Use native grid faces at the mouth and at specified offshore distances.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(dataset, *, origin_m, mouth_y, river_salinity, bounds_m=None, x_cuts_m=(), y_cuts_m=(), offshore_distances_m=(), river_x_m=None)",
+      "returns": null,
+      "hash": "7a1450076dfbb41456e1b85a644f217bdae044bd013a23394b8bd532b27eb23f",
+      "calls": [
+        "plume.column_transport.configured_boundary_salinity",
+        "plume.column_transport.detect_mouth",
+        "plume.freshwater_transport.physical_layout"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "格子、基準点、河口の位置・塩分、区切りの距離を受け取り、格子の面に基づく解析範囲を返します。自動検出した河口が南側の面に乗らない場合や、沖合の距離が正の有限値でなければ ValueError です。"
+        ],
+        "translation": "河口と指定された沖合距離で、もとの格子の面を使います。",
+        "sections": [
+          [
+            126,
+            138,
+            "RUNINFO と海水の位置から河口を探し、基準点に格子幅を足して物理座標に直します。指定がない場合は河口が南境界上にあることを確認します。"
+          ],
+          [
+            139,
+            146,
+            "横断線が未指定なら、河口の y 座標に正の沖合距離を足します。格子幅と区切りを渡して、格子の面に基づく範囲を作ります。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_forcing.check_depth_face": {
+      "name": "plume.fr_forcing.check_depth_face",
+      "kind": "function",
+      "start": 149,
+      "end": 155,
+      "code": "def check_depth_face(z_edges, depth_m):\n    \"\"\"Diagnose the chosen projection depth before calculating partitions.\"\"\"\n    import warnings\n\n    if depth_m is not None and not np.any(np.isclose(z_edges, -depth_m, rtol=0, atol=1e-8)):\n        warnings.warn(f\"Depth {depth_m:g} m is between native faces; \"\n                      \"freshwater storage will divide the crossing cells by thickness\", stacklevel=2)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_forcing.py#L149-L155",
+      "docstring": "Diagnose the chosen projection depth before calculating partitions.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(z_edges, depth_m)",
+      "returns": null,
+      "hash": "603fd38a306fb77f34665735222c865cff2d97757a32f0d833593ce6dc0f2aa4",
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "高さの境目と分けたい水深を受け取ります。水深の位置が格子の境目ではなくセルの途中なら、厚さで分けることを警告します。値は返さないので、戻り値は None です。"
+        ],
+        "translation": "領域を分ける計算の前に、指定した深さを確認します。",
+        "sections": [
+          [
+            151,
+            155,
+            "例えば水深3 m なら高さ -3 m を探します。格子の境目にその位置がなければ警告を出します。"
+          ]
+        ]
+      }
+    }
+  }
+}

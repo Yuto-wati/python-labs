@@ -1,0 +1,757 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.fr_comparison": {
+      "name": "plume.fr_comparison",
+      "kind": "module",
+      "start": 1,
+      "end": 563,
+      "file": "experiments/Fr/analysis/src/plume/fr_comparison.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L1-L563",
+      "code": "\"\"\"Shared fixed-grid comparisons of mouth flow and salinity contours.\"\"\"\n\nfrom collections.abc import Mapping\nfrom contextlib import nullcontext\nimport csv\nfrom dataclasses import dataclass, field\nimport json\nimport os\nfrom pathlib import Path\nimport sys\nimport tomllib\nfrom types import MappingProxyType\nimport warnings\n\nimport imageio.v2 as imageio\nimport matplotlib.pyplot as plt\nfrom matplotlib.lines import Line2D\nimport numpy as np\n\nfrom .fr_paths import (\n    analysis_result_dir, analysis_result_path, comparison_case_tag, resolve_control_dir, result_path,\n)\nfrom .froude import (\n    linear_eos, load_mouth_fr_peaks, mouth_statistics as section_statistics,\n    reduced_gravity as eos_reduced_gravity, response_row, salinity_ratio_gravity, write_layer_froude_case,\n)\nfrom .salinity_budget import write_rows\nfrom .salinity_budget_io import FixedReferenceCase\n\n\n@dataclass(frozen=True)\nclass FrComparisonSettings:\n    \"\"\"Case paths, fixed grid, time selection and output options for Fr comparisons.\"\"\"\n\n    nx: int = 500\n    ny: int = 150\n    nz: int = 40\n    raw_dtype: str = \">f4\"\n    run_delta_includes_metric: bool = False\n    x_index: int = 73\n    surface_index: int = 39\n    mouth_x: slice = field(default_factory=lambda: slice(70, 76))  # river columns x=70..75 (setup, S_SOUTH)\n    mouth_z: slice = field(default_factory=lambda: slice(30, 40))\n    mouth_y: int = 19          # V[:, j, :] is the north face of j; 19|20 is the river mouth\n    mouth_face: str = \"positive\"\n    mouth_average: str = \"area\"\n    h: float = 2.0\n    mouth_river_salinity: float = 20.0\n    mouth_ocean_salinity: float = 35.0\n    g_prime: float | None = None   # None: g(S_ocean-S_river)/S_ocean unless use_linear_eos\n    use_linear_eos: bool = False\n    time_selection: slice = field(default_factory=lambda: slice(None))\n    strict_times: bool = True\n    do_interface_flux: bool = True\n    contour_salinity: float = 32.0\n    make_png: bool = True\n    make_gif: bool = True\n    save_s_slices: bool = False\n    show_figures: bool = True\n    fps: float = 10\n    dpi: int = 150\n    figsize: tuple = (12, 7)\n    case_colors: tuple = (\"red\", \"blue\", \"green\", \"orange\", \"purple\", \"brown\", \"hotpink\", \"black\")\n    reference_color: str = \"magenta\"\n    case_linewidth: float = 1.6\n    reference_linewidth: float = 2.5\n    legend_columns: int = 3\n    surface_xlim: tuple | None = None\n    surface_ylim: tuple | None = None\n    cross_ylim: tuple | None = None\n    cross_zlim: tuple | None = None\n    interface_s: float = 32.0\n    band_width: int = 3\n    save_profile_npy: bool = True\n    profile_y_max_grid: int = 150\n    profile_ylim: tuple | None = None\n    do_interface_turbulence: bool = True\n    interface_turbulence_variables: tuple = (\"TKE\", \"GLS\")\n    turbulence_anchor: str = \"upper\"\n    turbulence_ylims: Mapping = field(default_factory=lambda: {\"TKE\": None, \"GLS\": None})\n    do_interface_check: bool = True\n    save_interface_masks: bool = True\n    case_dirs: Mapping = field(default_factory=dict)\n    case_number_by_label: Mapping = field(default_factory=lambda: {\"const\": 0})\n    reference_label: str = \"const\"\n    reference_dir: str | Path | None = None\n    use_reference: bool = True\n    root_dir: Path = Path(\".\")\n    output_dir: Path = Path(\"comparison_results/Fr\")\n    kinaco_python_dir: str | None = None\n\n    def __post_init__(self):\n        for name in (\"case_dirs\", \"case_number_by_label\", \"turbulence_ylims\"):\n            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))\n        object.__setattr__(self, \"case_colors\", tuple(self.case_colors))\n\n\ndef list_files(case_dir, variable):\n    prefix = variable + \".\"\n    files = {}\n    for path in (case_dir / variable).glob(prefix + \"*\"):\n        stamp = path.name[len(prefix):]\n        if (path.is_file() and stamp and stamp[0].isdigit()\n                and all(c.isdigit() or c == \"_\" for c in stamp)):\n            files[stamp] = path\n    if not files:\n        raise FileNotFoundError(f\"{case_dir / variable}: 出力がありません\")\n    return files\n\n\ndef align_times(settings: FrComparisonSettings, file_maps):\n    sets = {label: set(files) for label, files in file_maps.items()}\n    labels = list(sets)\n    first = sets[labels[0]]\n    if settings.strict_times and any(times != first for times in sets.values()):\n        details = {label: {\"missing_vs_first\": sorted(first - times)[:5],\n                           \"extra_vs_first\": sorted(times - first)[:5]}\n                   for label, times in sets.items() if times != first}\n        raise ValueError(f\"時刻集合が一致しません: {details}\")\n    common = set.intersection(*sets.values())\n    for label, times in sets.items():\n        if times - common:\n            print(f\"{label}: 共通時刻にない {len(times-common)} 出力を除外\")\n    stamps = sorted(common)[settings.time_selection]\n    if not stamps:\n        raise ValueError(\"共通する処理対象時刻がありません\")\n    return stamps\n\n\ndef open_raw(settings: FrComparisonSettings, path, shape, dtype=None):\n    dtype = settings.raw_dtype if dtype is None else dtype\n    expected = int(np.prod(shape)) * np.dtype(dtype).itemsize\n    if path.stat().st_size != expected:\n        raise ValueError(f\"{path}: サイズ不一致 expected={expected}, actual={path.stat().st_size}\")\n    return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape)\n\n\ndef prepare_folder(settings: FrComparisonSettings, name):\n    folder = settings.output_dir / name\n    for kind in (\"png\", \"gif\", \"npy\", \"csv\"):\n        (folder / kind).mkdir(parents=True, exist_ok=True)\n    return folder\n\n\ndef metric_vector(settings: FrComparisonSettings, case_dir, axis, size):\n    path = case_dir / f\"METRIC_{axis.upper()}\"\n    if not path.exists():\n        return np.ones(size)\n    data = np.fromfile(path, dtype=\">f8\")\n    if data.size == size:\n        return data\n    if axis in (\"x\", \"y\") and data.size == settings.nx * settings.ny:\n        field = data.reshape(settings.ny, settings.nx)\n        line = field[0, :] if axis == \"x\" else field[:, 0]\n        reference = line[None, :] if axis == \"x\" else line[:, None]\n        if np.allclose(field, reference, rtol=1e-10, atol=1e-12):\n            return line.copy()\n        raise ValueError(f\"{path}: 2D曲線座標を1D座標へ分離できません\")\n    raise ValueError(f\"{path}: metricの要素数が不正です\")\n\n\ndef validate_selection(settings: FrComparisonSettings):\n    if not (0 <= settings.x_index < settings.nx and 0 <= settings.surface_index < settings.nz and 0 <= settings.mouth_y < settings.ny):\n        raise ValueError(\"断面・層・河口y番号が範囲外です\")\n    for selection, count in ((settings.mouth_x, settings.nx), (settings.mouth_z, settings.nz)):\n        if (selection.start is None or selection.stop is None\n                or not 0 <= selection.start < selection.stop <= count\n                or selection.step not in (None, 1)):\n            raise ValueError(\"河口sliceは範囲内の連続する区間にしてください\")\n\n\ndef load_geometry(settings: FrComparisonSettings, case_dir):\n    validate_selection(settings)\n    if not (case_dir / \"RUNINFO\").is_file():\n        raise FileNotFoundError(case_dir / \"RUNINFO\")\n    if settings.kinaco_python_dir:\n        module_dir = str(Path(settings.kinaco_python_dir).expanduser())\n        if module_dir not in sys.path:\n            sys.path.append(module_dir)\n    import kinaco\n    run = kinaco.Run(str(case_dir / \"RUNINFO\"))\n    geo = {}\n    for axis, count in ((\"x\", settings.nx), (\"y\", settings.ny), (\"z\", settings.nz)):\n        width = np.asarray(getattr(run, f\"delta_{axis}\"), dtype=float).reshape(-1)\n        if width.size == 1:\n            width = np.full(count, width.item())\n        if width.size != count:\n            raise ValueError(f\"{case_dir}: delta_{axis}の長さが不正です\")\n        if not settings.run_delta_includes_metric:\n            width = width * metric_vector(settings, case_dir, axis, count)\n        if not np.all(np.isfinite(width) & (width > 0)):\n            raise ValueError(f\"{case_dir}: {axis}方向の格子幅が不正です\")\n        edges = np.r_[0., np.cumsum(width)]\n        if axis == \"z\":\n            edges -= edges[-1]\n        geo[f\"d{axis}\"] = width\n        geo[f\"{axis}_edges\"] = edges\n        geo[f\"{axis}_center\"] = (edges[:-1] + edges[1:]) / 2\n    mask = open_raw(settings, case_dir / \"TOPOMASK\", (settings.nz, settings.ny, settings.nx), np.int8)\n    geo[\"wet_surface\"] = np.array(mask[settings.surface_index] != 0, copy=True)\n    geo[\"wet_cross\"] = np.array(mask[:, :, settings.x_index] != 0, copy=True)\n    wet = np.array(mask[settings.mouth_z, settings.mouth_y, settings.mouth_x] != 0, copy=True)\n    if settings.mouth_face == \"positive\":\n        if settings.mouth_y + 1 >= settings.ny:\n            raise ValueError(\"河口Vの正側隣接セルが範囲外です\")\n        wet &= mask[settings.mouth_z, settings.mouth_y + 1, settings.mouth_x] != 0\n    elif settings.mouth_face == \"negative\":\n        if settings.mouth_y == 0:\n            raise ValueError(\"河口Vの負側隣接セルが範囲外です\")\n        wet &= mask[settings.mouth_z, settings.mouth_y - 1, settings.mouth_x] != 0\n    elif settings.mouth_face != \"center_like\":\n        raise ValueError(\"MOUTH_FACEはcenter_like/positive/negativeから選びます\")\n    geo[\"wet_mouth\"] = wet\n    geo[\"mouth_area\"] = geo[\"dz\"][settings.mouth_z, None] * geo[\"dx\"][None, settings.mouth_x]\n    del mask\n    return geo\n\n\ndef save_geometry(settings: FrComparisonSettings, folder, label, geo):\n    safe_label = label.replace(\" \", \"_\")\n    np.savez(result_path(folder / \"npy\" / f\"coordinates.{safe_label}.npz\",\n                         settings.case_number_by_label[label]), **geo)\n\n\ndef save_metadata(settings: FrComparisonSettings, folder, paths, stamps, extra=None):\n    case_numbers = {label: settings.case_number_by_label[label] for label in paths}\n    tag = comparison_case_tag(case_numbers.values())\n    metadata = {\n        \"root_dir\": str(settings.root_dir.resolve()), \"labels\": list(paths),\n        \"case_numbers\": case_numbers,\n        \"case_dirs\": {label: str(path) for label, path in paths.items()},\n        \"reference_dir\": str(paths[settings.reference_label]) if settings.reference_label in paths else None,\n        \"shape_3d\": [settings.nz, settings.ny, settings.nx], \"raw_dtype\": settings.raw_dtype,\n        \"x_index\": settings.x_index, \"surface_index\": settings.surface_index,\n        \"mouth_x\": [settings.mouth_x.start, settings.mouth_x.stop],\n        \"mouth_z\": [settings.mouth_z.start, settings.mouth_z.stop], \"mouth_y\": settings.mouth_y,\n        \"mouth_face\": settings.mouth_face, \"mouth_average\": settings.mouth_average,\n        \"h_m\": settings.h, \"g_prime\": settings.g_prime, \"use_linear_eos\": settings.use_linear_eos,\n        \"run_delta_includes_metric\": settings.run_delta_includes_metric,\n        \"strict_times\": settings.strict_times, \"timestamps\": list(stamps),\n        \"contour_salinity\": settings.contour_salinity,\n        \"fps\": settings.fps, \"fixed_reference_geometry\": True,\n    }\n    if extra:\n        metadata.update(extra)\n    result_path(folder / \"metadata.json\", tag).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))\n\n\ndef reduced_gravity(settings: FrComparisonSettings, case_dir=None):\n    \"\"\"Return (g′ [m/s²], source) for the mouth Fr.\n\n    The default is the salinity-ratio convention g(S_ocean−S_river)/S_ocean\n    (4.2043 m/s² for 35/20 psu), the same as mouth_calibration. The linear EOS\n    gβΔS is used only with use_linear_eos=True; G_PRIME overrides both.\n    \"\"\"\n    if settings.g_prime is not None:\n        if settings.use_linear_eos:\n            raise ValueError(\"G_PRIME指定とUSE_LINEAR_EOS=Trueは同時に使わないでください\")\n        if not (np.isfinite(settings.g_prime) and settings.g_prime > 0):\n            raise ValueError(\"G_PRIMEは正の有限値にしてください\")\n        return float(settings.g_prime), \"manual\"\n    if settings.use_linear_eos:\n        if case_dir is None:\n            raise ValueError(\"USE_LINEAR_EOS=TrueにはケースのRUNINFOが必要です\")\n        eos = linear_eos(Path(case_dir) / \"RUNINFO\")\n        if eos is None:\n            raise ValueError(f\"{case_dir}: RUNINFOがEQ_OF_STATE=1ではないため線形EOSのg′を計算できません\")\n        return eos_reduced_gravity(eos, settings.mouth_ocean_salinity, settings.mouth_river_salinity), \"linear_eos\"\n    return salinity_ratio_gravity(settings.mouth_ocean_salinity, settings.mouth_river_salinity), \"salinity_ratio\"\n\n\ndef mouth_statistics(settings: FrComparisonSettings, values, geo):\n    return section_statistics(values, geo[\"wet_mouth\"], geo[\"mouth_area\"], average=settings.mouth_average)\n\n\ndef draw_comparison(settings: FrComparisonSettings, folder, results, stamps, key, ylabel, filename, reference=None):\n    fig, ax = plt.subplots(figsize=settings.figsize)\n    try:\n        for i, (label, fields) in enumerate(results.items()):\n            ax.plot(np.arange(len(stamps)), fields[key], label=label,\n                    color=settings.case_colors[i % len(settings.case_colors)], linewidth=2)\n        if reference is not None:\n            ax.axhline(reference, color=\"gray\", linestyle=\"--\", label=f\"Reference = {reference:g}\")\n        ax.set(xlabel=\"Selected output step\", ylabel=ylabel, title=filename.replace(\"_\", \" \"))\n        ax.grid(alpha=.3)\n        ax.legend(ncol=settings.legend_columns)\n        fig.tight_layout()\n        if settings.make_png:\n            tag = comparison_case_tag(settings.case_number_by_label[label] for label in results)\n            fig.savefig(result_path(folder / \"png\" / f\"{filename}.png\", tag), dpi=settings.dpi)\n        if settings.show_figures:\n            plt.show()\n    finally:\n        plt.close(fig)\n\n\n@dataclass(frozen=True)\nclass MouthComparison:\n    folder: Path\n    results: dict\n    stamps: list\n    is_proxy: bool\n\n\ndef collect_mouth(settings: FrComparisonSettings):\n    \"\"\"Read the selected raw V and save the existing mouth statistics.\"\"\"\n    if not (np.isfinite(settings.h) and settings.h > 0):\n        raise ValueError(\"Hは正の有限値にしてください\")\n    gravity_by_case, gravity_source_by_case, eos_by_case = {}, {}, {}\n    file_maps = {label: list_files(path, \"V\") for label, path in settings.case_dirs.items()}\n    stamps = align_times(settings, file_maps)\n    folder = prepare_folder(settings, \"mouth\")\n    results, rows = {}, []\n    for label, case_dir in settings.case_dirs.items():\n        g_prime, g_prime_source = reduced_gravity(settings, case_dir)\n        is_proxy = False\n        gravity_by_case[label] = g_prime\n        gravity_source_by_case[label] = g_prime_source\n        eos_by_case[label] = linear_eos(Path(case_dir) / \"RUNINFO\")\n        geo = load_geometry(settings, case_dir)\n        save_geometry(settings, folder, label, geo)\n        fields = {\"mean_V\": [], \"Q_ref\": [], \"coverage\": [], \"Fr\": []}\n        for step, stamp in enumerate(stamps):\n            raw = open_raw(settings, file_maps[label][stamp], (settings.nz, settings.ny, settings.nx))\n            v = np.array(raw[settings.mouth_z, settings.mouth_y, settings.mouth_x], dtype=float, copy=True)\n            del raw\n            mean_v, q, coverage = mouth_statistics(settings, v, geo)\n            fields[\"mean_V\"].append(mean_v)\n            fields[\"Q_ref\"].append(q)\n            fields[\"coverage\"].append(coverage)\n            row = {\"case\": label, \"step\": step, \"stamp\": stamp,\n                   \"mean_V_m_s\": mean_v, \"Q_ref_m3_s\": q,\n                   \"finite_area_fraction\": coverage}\n            fr = abs(mean_v) / np.sqrt(g_prime * settings.h)\n            fields[\"Fr\"].append(fr)\n            row.update(Fr=fr, g_prime_m_s2=g_prime, g_prime_source=g_prime_source,\n                       mouth_v_y_index=settings.mouth_y, h_m=settings.h)\n            rows.append(row)\n            del v\n        results[label] = {key: np.asarray(value) for key, value in fields.items()}\n        np.savez(result_path(folder / \"npy\" / f\"mouth.{label.replace(' ', '_')}.npz\",\n                             settings.case_number_by_label[label]),\n                 stamps=np.asarray(stamps), Fr_is_proxy=is_proxy,\n                 case_number=settings.case_number_by_label[label], g_prime_m_s2=g_prime,\n                 g_prime_source=g_prime_source, mouth_v_y_index=settings.mouth_y, h_m=settings.h,\n                 **results[label])\n        print(f\"{label}: 河口の{len(stamps)}時刻を保存\")\n    tag = comparison_case_tag(settings.case_number_by_label[label] for label in results)\n    with result_path(folder / \"csv\" / \"mouth_comparison.csv\", tag).open(\"w\", newline=\"\") as f:\n        writer = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for row in rows for k in row)))\n        writer.writeheader()\n        writer.writerows(rows)\n    np.save(result_path(folder / \"npy\" / \"processed_times.npy\", tag), np.asarray(stamps))\n    save_metadata(settings, folder, settings.case_dirs, stamps, {\"g_prime_used\": g_prime if len(set(gravity_by_case.values())) == 1 else None,\n                  \"g_prime_by_case\": gravity_by_case, \"g_prime_source_by_case\": gravity_source_by_case,\n                  \"eos_by_case\": eos_by_case, \"mouth_v_y_index\": settings.mouth_y,\n                  \"mouth_v_face\": f\"north face of j={settings.mouth_y} (between y={settings.mouth_y} and {settings.mouth_y + 1})\",\n                  \"mouth_river_salinity_psu\": settings.mouth_river_salinity,\n                  \"mouth_ocean_salinity_psu\": settings.mouth_ocean_salinity,\n                  \"Fr_is_proxy\": is_proxy, \"area\": \"fixed reference dx*dz\"})\n    return MouthComparison(folder, results, stamps, is_proxy)\n\n\ndef load_mouth_comparison(settings: FrComparisonSettings):\n    \"\"\"Load saved time series for plotting without reading model V again.\"\"\"\n    folder = settings.output_dir / \"mouth\"\n    tag = comparison_case_tag(settings.case_number_by_label[label] for label in settings.case_dirs)\n    stamps = np.load(result_path(folder / \"npy\" / \"processed_times.npy\", tag), allow_pickle=False).tolist()\n    results = {}\n    for label in settings.case_dirs:\n        name = f\"mouth.{label.replace(' ', '_')}.npz\"\n        path = result_path(folder / \"npy\" / name, settings.case_number_by_label[label])\n        with np.load(path, allow_pickle=False) as data:\n            if data[\"stamps\"].tolist() != stamps:\n                raise ValueError(f\"{path}: 保存済み時刻が揃っていません。同じ設定で河口計算セルを実行してください。\")\n            results[label] = {key: data[key] for key in (\"mean_V\", \"Q_ref\", \"coverage\", \"Fr\") if key in data}\n            is_proxy = bool(data[\"Fr_is_proxy\"].item())\n    return MouthComparison(folder, results, stamps, is_proxy)\n\n\ndef draw_mouth_result(settings: FrComparisonSettings, comparison: MouthComparison, key):\n    \"\"\"Draw one comparison using the same plot settings as the original notebook.\"\"\"\n    folder, results, stamps = comparison.folder, comparison.results, comparison.stamps\n    if key == \"mean_V\":\n        draw_comparison(settings, folder, results, stamps, key, \"Mouth mean V [m/s]\",\n                        \"Mouth_velocity_comparison\")\n    elif key == \"Q_ref\":\n        draw_comparison(settings, folder, results, stamps, key, \"Reference discharge [m3/s]\",\n                        \"Mouth_discharge_comparison\")\n    elif key == \"Fr\":\n        fr_cases = {label: fields for label, fields in results.items() if \"Fr\" in fields}\n        if fr_cases:\n            proxy = comparison.is_proxy\n            draw_comparison(settings, folder, fr_cases, stamps, key,\n                            \"Legacy proxy (not physical Fr)\" if proxy else \"Mouth Froude number Fr\",\n                            \"Mouth_Fr_proxy_comparison\" if proxy else \"Mouth_Froude_number_comparison\",\n                            reference=1.)\n        else:\n            print(\"保存済みの結果にFrがありません。河口計算セルを実行し直してください。\")\n    else:\n        raise ValueError(f\"Unknown mouth comparison: {key}\")\n\n\n\ndef read_salinity_view(settings: FrComparisonSettings, path, view, geo):\n    raw = open_raw(settings, path, (settings.nz, settings.ny, settings.nx))\n    if view == \"surface\":\n        values = np.array(raw[settings.surface_index], dtype=float, copy=True)\n    elif view == \"cross\":\n        values = np.array(raw[:, :, settings.x_index], dtype=float, copy=True)\n    else:\n        raise ValueError(\"viewはsurfaceまたはcrossです\")\n    del raw\n    values[~geo[f\"wet_{view}\"] | ~np.isfinite(values)] = np.nan\n    return values\n\n\ndef compare_salinity(settings: FrComparisonSettings, view):\n    paths = dict(settings.case_dirs)\n    if settings.use_reference and settings.reference_label not in paths:\n        paths[settings.reference_label] = reference_case_dir(settings)\n    tag = comparison_case_tag(settings.case_number_by_label[label] for label in paths)\n    file_maps = {label: list_files(path, \"S\") for label, path in paths.items()}\n    stamps = align_times(settings, file_maps)\n    geometries = {label: load_geometry(settings, path) for label, path in paths.items()}\n    folder = prepare_folder(settings, \"S_surface\" if view == \"surface\" else f\"S_cross_x_{settings.x_index}\")\n    first_label = next(iter(settings.case_dirs))\n    base = geometries[first_label]\n    for label, geo in geometries.items():\n        save_geometry(settings, folder, label, geo)\n        if not np.array_equal(geo[f\"wet_{view}\"], base[f\"wet_{view}\"]):\n            warnings.warn(f\"{label}: {first_label}とマスクが異なります。灰色背景は{first_label}だけの地形です。\")\n    handles = []\n    for i, label in enumerate(paths):\n        is_reference = label == settings.reference_label\n        color = settings.reference_color if is_reference else settings.case_colors[i % len(settings.case_colors)]\n        width = settings.reference_linewidth if is_reference else settings.case_linewidth\n        handles.append(Line2D([], [], color=color, linewidth=width, label=label))\n    if settings.fps <= 0:\n        raise ValueError(\"FPSは正の値にしてください\")\n    writer_context = (imageio.get_writer(str(result_path(folder / \"gif\" / f\"{view}.gif\", tag)),\n                      format=\"GIF-PIL\", mode=\"I\", duration=1./settings.fps, loop=0)\n                      if settings.make_gif else nullcontext(None))\n    contour_rows = []\n    with writer_context as writer:\n        for step, stamp in enumerate(stamps):\n            fig, ax = plt.subplots(figsize=settings.figsize)\n            try:\n                ax.set_facecolor(\"white\")\n                # マスクだけを使い、データ欠測と陸地を区別する。\n                land = np.ma.masked_where(base[f\"wet_{view}\"], np.ones(base[f\"wet_{view}\"].shape))\n                if view == \"surface\":\n                    ax.pcolormesh(base[\"x_edges\"], base[\"y_edges\"], land, cmap=\"Greys\", vmin=0, vmax=2, shading=\"flat\")\n                else:\n                    ax.pcolormesh(base[\"y_edges\"], base[\"z_edges\"], land, cmap=\"Greys\", vmin=0, vmax=2, shading=\"flat\")\n                for i, (label, path) in enumerate(paths.items()):\n                    geo = geometries[label]\n                    values = read_salinity_view(settings, file_maps[label][stamp], view, geo)\n                    if settings.save_s_slices:\n                        np.save(result_path(folder / \"npy\" / f\"S.{label.replace(' ', '_')}.{stamp}.npy\",\n                                            settings.case_number_by_label[label]), values)\n                    finite = values[np.isfinite(values)]\n                    within_range = bool(finite.size and finite.min() < settings.contour_salinity < finite.max())\n                    contour_rows.append({\"step\": step, \"stamp\": stamp, \"case\": label,\n                                         \"valid_count\": int(finite.size),\n                                         \"min_S\": float(finite.min()) if finite.size else np.nan,\n                                         \"max_S\": float(finite.max()) if finite.size else np.nan,\n                                         \"threshold_inside_range\": within_range})\n                    if within_range:\n                        is_reference = label == settings.reference_label\n                        color = settings.reference_color if is_reference else settings.case_colors[i % len(settings.case_colors)]\n                        width = settings.reference_linewidth if is_reference else settings.case_linewidth\n                        horizontal = geo[\"x_center\"] if view == \"surface\" else geo[\"y_center\"]\n                        vertical = geo[\"y_center\"] if view == \"surface\" else geo[\"z_center\"]\n                        ax.contour(horizontal, vertical, np.ma.masked_invalid(values),\n                                   levels=[settings.contour_salinity], colors=[color], linewidths=width)\n                    del values, finite\n                ax.legend(handles=handles, ncol=settings.legend_columns, fontsize=10)\n                if view == \"surface\":\n                    ax.set(xlabel=\"X [m]\", ylabel=\"Y [m]\", xlim=settings.surface_xlim, ylim=settings.surface_ylim)\n                else:\n                    ax.set(xlabel=\"Y [m]\", ylabel=\"Z reference [m]\", xlim=settings.cross_ylim, ylim=settings.cross_zlim)\n                ax.set_title(f\"Salinity {settings.contour_salinity:g} psu | {view} | {stamp}\")\n                ax.text(.01, .01, f\"Gray land mask: {first_label}\", transform=ax.transAxes, fontsize=9)\n                fig.tight_layout()\n                if settings.make_png:\n                    fig.savefig(result_path(folder / \"png\" / f\"S.{stamp}.png\", tag), dpi=settings.dpi)\n                if writer is not None:\n                    fig.canvas.draw()\n                    writer.append_data(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())\n                if settings.show_figures and step + 1 == len(stamps):\n                    plt.show()\n            finally:\n                plt.close(fig)\n            if step == 0 or (step+1)%20 == 0 or step+1 == len(stamps):\n                print(f\"S/{view}: {step+1}/{len(stamps)}  {stamp}\")\n    with result_path(folder / \"csv\" / \"contour_status.csv\", tag).open(\"w\", newline=\"\") as f:\n        out = csv.DictWriter(f, fieldnames=list(contour_rows[0]))\n        out.writeheader()\n        out.writerows(contour_rows)\n    np.save(result_path(folder / \"npy\" / \"processed_times.npy\", tag), np.asarray(stamps))\n    save_metadata(settings, folder, paths, stamps, {\"view\": view, \"gray_land_mask_case\": first_label,\n                  \"reference_included\": settings.reference_label in paths})\n    print(f\"保存先: {folder}\")\n\n\ndef reference_case_dir(settings: FrComparisonSettings):\n    return Path(settings.reference_dir).expanduser() if settings.reference_dir is not None else resolve_control_dir(settings.root_dir)\n\n\ndef analyze_layer_froude(case_dirs, case_numbers, time_selection, *, stored_sides, target,\n                         mouth_y, river_salinity, ocean_salinity):\n    \"\"\"Write each case's fixed-grid layer Fr using the mouth salinity-ratio convention.\"\"\"\n    for label, case_dir in case_dirs.items():\n        ds = FixedReferenceCase.open(case_dir, model_version=\"see RUNINFO\", acknowledge_ssh_omission=True)\n        stamps = [sample.stamp for sample in ds.output_times((\"S\", \"U\", \"V\"))][time_selection]\n        if not stamps:\n            raise ValueError(\"No overlapping time selection for layer Froude\")\n        print(write_layer_froude_case(\n            ds, stamps, case_numbers[label], stored_sides=stored_sides,\n            target=target, mouth_y=mouth_y,\n            river_salinity=river_salinity, ocean_salinity=ocean_salinity,\n        ))\n\n\ndef compare_layer_response(root, case_numbers, case_dirs, response_tables, *, mouth_csv=None,\n                           dpi=150, show_figures=True):\n    \"\"\"Read peak Fr from a completed mouth analysis and write response CSV/PNG.\"\"\"\n    selected = [case_numbers[label] for label in case_dirs if case_numbers[label] in response_tables]\n    if not selected:\n        return\n    peaks, source = load_mouth_fr_peaks(root, selected, path=mouth_csv)\n    records = []\n    starts = [Path.cwd(), *Path.cwd().parents, Path.home() / \"river-plume-research\"]\n    if os.environ.get(\"PLUME_REPO_DIR\"):\n        starts.insert(0, Path(os.environ[\"PLUME_REPO_DIR\"]))\n    for label in case_dirs:\n        number = case_numbers[label]\n        if number not in response_tables:\n            continue\n        peak = peaks[number]\n        relative = Path(\"experiments/Fr\") / str(number) / \"case.toml\"\n        spec = next((root / relative for root in starts if (root / relative).is_file()), None)\n        previous = np.nan if spec is None else tomllib.loads(spec.read_text())[\"peak_fr_from_plot\"]\n        records.append(response_row(number, peak, previous, *response_tables[number]))\n    if records:\n        tag = comparison_case_tag(row[\"case\"] for row in records)\n        output = analysis_result_dir(root, \"layer_froude\", \"mouth_peak_response\")\n        write_rows(analysis_result_path(output, \"case_response.csv\", tag), records)\n        fig, axes = plt.subplots(1, 3, figsize=(13, 4), layout=\"constrained\")\n        for axis, (key, label) in zip(axes, (\n            (\"event_exchange_m3\", \"Exchange [m³]\"), (\"event_mixing_psu2_m3\", \"Mixing [psu² m³]\"),\n            (\"layer_freshwater_change_m3\", \"Layer freshwater change [m³]\"),\n        )):\n            for row in records:\n                axis.scatter(row[\"mouth_fr_peak\"], row[key], label=str(row[\"case\"]))\n            axis.set(xlabel=\"Peak mouth Fr\", ylabel=label)\n        axes[0].legend(title=\"Case\")\n        fig.savefig(analysis_result_path(output, \"case_response.png\", tag), dpi=dpi,\n                    metadata={\"Mouth Fr CSV\": str(source)})\n        if show_figures:\n            plt.show()\n        plt.close(fig)\n",
+      "docstring": "Shared fixed-grid comparisons of mouth flow and salinity contours.",
+      "imports": [
+        [
+          3,
+          "from collections.abc import Mapping"
+        ],
+        [
+          4,
+          "from contextlib import nullcontext"
+        ],
+        [
+          5,
+          "import csv"
+        ],
+        [
+          6,
+          "from dataclasses import dataclass, field"
+        ],
+        [
+          7,
+          "import json"
+        ],
+        [
+          8,
+          "import os"
+        ],
+        [
+          9,
+          "from pathlib import Path"
+        ],
+        [
+          10,
+          "import sys"
+        ],
+        [
+          11,
+          "import tomllib"
+        ],
+        [
+          12,
+          "from types import MappingProxyType"
+        ],
+        [
+          13,
+          "import warnings"
+        ],
+        [
+          15,
+          "import imageio.v2 as imageio"
+        ],
+        [
+          16,
+          "import matplotlib.pyplot as plt"
+        ],
+        [
+          17,
+          "from matplotlib.lines import Line2D"
+        ],
+        [
+          18,
+          "import numpy as np"
+        ],
+        [
+          20,
+          "from .fr_paths import (\n    analysis_result_dir, analysis_result_path, comparison_case_tag, resolve_control_dir, result_path,\n)"
+        ],
+        [
+          23,
+          "from .froude import (\n    linear_eos, load_mouth_fr_peaks, mouth_statistics as section_statistics,\n    reduced_gravity as eos_reduced_gravity, response_row, salinity_ratio_gravity, write_layer_froude_case,\n)"
+        ],
+        [
+          27,
+          "from .salinity_budget import write_rows"
+        ],
+        [
+          28,
+          "from .salinity_budget_io import FixedReferenceCase"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.fr_comparison.FrComparisonSettings",
+        "plume.fr_comparison.list_files",
+        "plume.fr_comparison.align_times",
+        "plume.fr_comparison.open_raw",
+        "plume.fr_comparison.prepare_folder",
+        "plume.fr_comparison.metric_vector",
+        "plume.fr_comparison.validate_selection",
+        "plume.fr_comparison.load_geometry",
+        "plume.fr_comparison.save_geometry",
+        "plume.fr_comparison.save_metadata",
+        "plume.fr_comparison.reduced_gravity",
+        "plume.fr_comparison.mouth_statistics",
+        "plume.fr_comparison.draw_comparison",
+        "plume.fr_comparison.MouthComparison",
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.load_mouth_comparison",
+        "plume.fr_comparison.draw_mouth_result",
+        "plume.fr_comparison.read_salinity_view",
+        "plume.fr_comparison.compare_salinity",
+        "plume.fr_comparison.reference_case_dir",
+        "plume.fr_comparison.analyze_layer_froude",
+        "plume.fr_comparison.compare_layer_response"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.FrComparisonSettings": {
+      "name": "plume.fr_comparison.FrComparisonSettings",
+      "kind": "class",
+      "start": 31,
+      "end": 95,
+      "code": "@dataclass(frozen=True)\nclass FrComparisonSettings:\n    \"\"\"Case paths, fixed grid, time selection and output options for Fr comparisons.\"\"\"\n\n    nx: int = 500\n    ny: int = 150\n    nz: int = 40\n    raw_dtype: str = \">f4\"\n    run_delta_includes_metric: bool = False\n    x_index: int = 73\n    surface_index: int = 39\n    mouth_x: slice = field(default_factory=lambda: slice(70, 76))  # river columns x=70..75 (setup, S_SOUTH)\n    mouth_z: slice = field(default_factory=lambda: slice(30, 40))\n    mouth_y: int = 19          # V[:, j, :] is the north face of j; 19|20 is the river mouth\n    mouth_face: str = \"positive\"\n    mouth_average: str = \"area\"\n    h: float = 2.0\n    mouth_river_salinity: float = 20.0\n    mouth_ocean_salinity: float = 35.0\n    g_prime: float | None = None   # None: g(S_ocean-S_river)/S_ocean unless use_linear_eos\n    use_linear_eos: bool = False\n    time_selection: slice = field(default_factory=lambda: slice(None))\n    strict_times: bool = True\n    do_interface_flux: bool = True\n    contour_salinity: float = 32.0\n    make_png: bool = True\n    make_gif: bool = True\n    save_s_slices: bool = False\n    show_figures: bool = True\n    fps: float = 10\n    dpi: int = 150\n    figsize: tuple = (12, 7)\n    case_colors: tuple = (\"red\", \"blue\", \"green\", \"orange\", \"purple\", \"brown\", \"hotpink\", \"black\")\n    reference_color: str = \"magenta\"\n    case_linewidth: float = 1.6\n    reference_linewidth: float = 2.5\n    legend_columns: int = 3\n    surface_xlim: tuple | None = None\n    surface_ylim: tuple | None = None\n    cross_ylim: tuple | None = None\n    cross_zlim: tuple | None = None\n    interface_s: float = 32.0\n    band_width: int = 3\n    save_profile_npy: bool = True\n    profile_y_max_grid: int = 150\n    profile_ylim: tuple | None = None\n    do_interface_turbulence: bool = True\n    interface_turbulence_variables: tuple = (\"TKE\", \"GLS\")\n    turbulence_anchor: str = \"upper\"\n    turbulence_ylims: Mapping = field(default_factory=lambda: {\"TKE\": None, \"GLS\": None})\n    do_interface_check: bool = True\n    save_interface_masks: bool = True\n    case_dirs: Mapping = field(default_factory=dict)\n    case_number_by_label: Mapping = field(default_factory=lambda: {\"const\": 0})\n    reference_label: str = \"const\"\n    reference_dir: str | Path | None = None\n    use_reference: bool = True\n    root_dir: Path = Path(\".\")\n    output_dir: Path = Path(\"comparison_results/Fr\")\n    kinaco_python_dir: str | None = None\n\n    def __post_init__(self):\n        for name in (\"case_dirs\", \"case_number_by_label\", \"turbulence_ylims\"):\n            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))\n        object.__setattr__(self, \"case_colors\", tuple(self.case_colors))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L31-L95",
+      "docstring": "Case paths, fixed grid, time selection and output options for Fr comparisons.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "nx: int = 500",
+        "ny: int = 150",
+        "nz: int = 40",
+        "raw_dtype: str = \">f4\"",
+        "run_delta_includes_metric: bool = False",
+        "x_index: int = 73",
+        "surface_index: int = 39",
+        "mouth_x: slice = field(default_factory=lambda: slice(70, 76))",
+        "mouth_z: slice = field(default_factory=lambda: slice(30, 40))",
+        "mouth_y: int = 19",
+        "mouth_face: str = \"positive\"",
+        "mouth_average: str = \"area\"",
+        "h: float = 2.0",
+        "mouth_river_salinity: float = 20.0",
+        "mouth_ocean_salinity: float = 35.0",
+        "g_prime: float | None = None",
+        "use_linear_eos: bool = False",
+        "time_selection: slice = field(default_factory=lambda: slice(None))",
+        "strict_times: bool = True",
+        "do_interface_flux: bool = True",
+        "contour_salinity: float = 32.0",
+        "make_png: bool = True",
+        "make_gif: bool = True",
+        "save_s_slices: bool = False",
+        "show_figures: bool = True",
+        "fps: float = 10",
+        "dpi: int = 150",
+        "figsize: tuple = (12, 7)",
+        "case_colors: tuple = (\"red\", \"blue\", \"green\", \"orange\", \"purple\", \"brown\", \"hotpink\", \"black\")",
+        "reference_color: str = \"magenta\"",
+        "case_linewidth: float = 1.6",
+        "reference_linewidth: float = 2.5",
+        "legend_columns: int = 3",
+        "surface_xlim: tuple | None = None",
+        "surface_ylim: tuple | None = None",
+        "cross_ylim: tuple | None = None",
+        "cross_zlim: tuple | None = None",
+        "interface_s: float = 32.0",
+        "band_width: int = 3",
+        "save_profile_npy: bool = True",
+        "profile_y_max_grid: int = 150",
+        "profile_ylim: tuple | None = None",
+        "do_interface_turbulence: bool = True",
+        "interface_turbulence_variables: tuple = (\"TKE\", \"GLS\")",
+        "turbulence_anchor: str = \"upper\"",
+        "turbulence_ylims: Mapping = field(default_factory=lambda: {\"TKE\": None, \"GLS\": None})",
+        "do_interface_check: bool = True",
+        "save_interface_masks: bool = True",
+        "case_dirs: Mapping = field(default_factory=dict)",
+        "case_number_by_label: Mapping = field(default_factory=lambda: {\"const\": 0})",
+        "reference_label: str = \"const\"",
+        "reference_dir: str | Path | None = None",
+        "use_reference: bool = True",
+        "root_dir: Path = Path(\".\")",
+        "output_dir: Path = Path(\"comparison_results/Fr\")",
+        "kinaco_python_dir: str | None = None"
+      ],
+      "members": [
+        "plume.fr_comparison.FrComparisonSettings.__post_init__"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/isohaline_comparison_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/isohaline_comparison_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.FrComparisonSettings.__post_init__": {
+      "name": "plume.fr_comparison.FrComparisonSettings.__post_init__",
+      "kind": "method",
+      "start": 92,
+      "end": 95,
+      "code": "    def __post_init__(self):\n        for name in (\"case_dirs\", \"case_number_by_label\", \"turbulence_ylims\"):\n            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))\n        object.__setattr__(self, \"case_colors\", tuple(self.case_colors))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L92-L95",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "8a46a58e3ab8ae1dc2ee337aabdffb2691ba5835180afd81aca5538d3cd695df",
+      "notes": {}
+    },
+    "plume.fr_comparison.list_files": {
+      "name": "plume.fr_comparison.list_files",
+      "kind": "function",
+      "start": 98,
+      "end": 108,
+      "code": "def list_files(case_dir, variable):\n    prefix = variable + \".\"\n    files = {}\n    for path in (case_dir / variable).glob(prefix + \"*\"):\n        stamp = path.name[len(prefix):]\n        if (path.is_file() and stamp and stamp[0].isdigit()\n                and all(c.isdigit() or c == \"_\" for c in stamp)):\n            files[stamp] = path\n    if not files:\n        raise FileNotFoundError(f\"{case_dir / variable}: 出力がありません\")\n    return files",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L98-L108",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, variable)",
+      "returns": null,
+      "hash": "1550e58801127342036aa1557d83e4837c79cdc362558b0aaf91f35621bee655",
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.compare_salinity",
+        "plume.interface_band.collect_interface_flux",
+        "plume.interface_band.collect_interface_turbulence",
+        "plume.interface_band.check_case_interface"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.align_times": {
+      "name": "plume.fr_comparison.align_times",
+      "kind": "function",
+      "start": 111,
+      "end": 127,
+      "code": "def align_times(settings: FrComparisonSettings, file_maps):\n    sets = {label: set(files) for label, files in file_maps.items()}\n    labels = list(sets)\n    first = sets[labels[0]]\n    if settings.strict_times and any(times != first for times in sets.values()):\n        details = {label: {\"missing_vs_first\": sorted(first - times)[:5],\n                           \"extra_vs_first\": sorted(times - first)[:5]}\n                   for label, times in sets.items() if times != first}\n        raise ValueError(f\"時刻集合が一致しません: {details}\")\n    common = set.intersection(*sets.values())\n    for label, times in sets.items():\n        if times - common:\n            print(f\"{label}: 共通時刻にない {len(times-common)} 出力を除外\")\n    stamps = sorted(common)[settings.time_selection]\n    if not stamps:\n        raise ValueError(\"共通する処理対象時刻がありません\")\n    return stamps",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L111-L127",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, file_maps)",
+      "returns": null,
+      "hash": "4eb318f556eeecca74c8aec665ab6ccdc60045cc1017158121745bb9cdd75da2",
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.compare_salinity",
+        "plume.interface_band.collect_interface_turbulence"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.open_raw": {
+      "name": "plume.fr_comparison.open_raw",
+      "kind": "function",
+      "start": 130,
+      "end": 135,
+      "code": "def open_raw(settings: FrComparisonSettings, path, shape, dtype=None):\n    dtype = settings.raw_dtype if dtype is None else dtype\n    expected = int(np.prod(shape)) * np.dtype(dtype).itemsize\n    if path.stat().st_size != expected:\n        raise ValueError(f\"{path}: サイズ不一致 expected={expected}, actual={path.stat().st_size}\")\n    return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L130-L135",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, path, shape, dtype=None)",
+      "returns": null,
+      "hash": "e2a9ba5a3672e7959eca23f09876a110b7cba1a3889b2eb61dffbc4d22d5af04",
+      "calledBy": [
+        "plume.fr_comparison.load_geometry",
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.read_salinity_view"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.prepare_folder": {
+      "name": "plume.fr_comparison.prepare_folder",
+      "kind": "function",
+      "start": 138,
+      "end": 142,
+      "code": "def prepare_folder(settings: FrComparisonSettings, name):\n    folder = settings.output_dir / name\n    for kind in (\"png\", \"gif\", \"npy\", \"csv\"):\n        (folder / kind).mkdir(parents=True, exist_ok=True)\n    return folder",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L138-L142",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, name)",
+      "returns": null,
+      "hash": "8eeec9df0fd72e0b297d2072834b10c1174ec3f8d782aed593a3e05cbf5c8767",
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.compare_salinity"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.metric_vector": {
+      "name": "plume.fr_comparison.metric_vector",
+      "kind": "function",
+      "start": 145,
+      "end": 159,
+      "code": "def metric_vector(settings: FrComparisonSettings, case_dir, axis, size):\n    path = case_dir / f\"METRIC_{axis.upper()}\"\n    if not path.exists():\n        return np.ones(size)\n    data = np.fromfile(path, dtype=\">f8\")\n    if data.size == size:\n        return data\n    if axis in (\"x\", \"y\") and data.size == settings.nx * settings.ny:\n        field = data.reshape(settings.ny, settings.nx)\n        line = field[0, :] if axis == \"x\" else field[:, 0]\n        reference = line[None, :] if axis == \"x\" else line[:, None]\n        if np.allclose(field, reference, rtol=1e-10, atol=1e-12):\n            return line.copy()\n        raise ValueError(f\"{path}: 2D曲線座標を1D座標へ分離できません\")\n    raise ValueError(f\"{path}: metricの要素数が不正です\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L145-L159",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, case_dir, axis, size)",
+      "returns": null,
+      "hash": "c983824f9face0fdc03f87508e7b2431248ffe37e3fa9d0f2cfa188e5e2e4dac",
+      "calledBy": [
+        "plume.fr_comparison.load_geometry"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.validate_selection": {
+      "name": "plume.fr_comparison.validate_selection",
+      "kind": "function",
+      "start": 162,
+      "end": 169,
+      "code": "def validate_selection(settings: FrComparisonSettings):\n    if not (0 <= settings.x_index < settings.nx and 0 <= settings.surface_index < settings.nz and 0 <= settings.mouth_y < settings.ny):\n        raise ValueError(\"断面・層・河口y番号が範囲外です\")\n    for selection, count in ((settings.mouth_x, settings.nx), (settings.mouth_z, settings.nz)):\n        if (selection.start is None or selection.stop is None\n                or not 0 <= selection.start < selection.stop <= count\n                or selection.step not in (None, 1)):\n            raise ValueError(\"河口sliceは範囲内の連続する区間にしてください\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L162-L169",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "433474d616f92a80a47b4834bea82ed2d92b2319de1c9e44e881d2036889bafe",
+      "calledBy": [
+        "plume.fr_comparison.load_geometry"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.load_geometry": {
+      "name": "plume.fr_comparison.load_geometry",
+      "kind": "function",
+      "start": 172,
+      "end": 216,
+      "code": "def load_geometry(settings: FrComparisonSettings, case_dir):\n    validate_selection(settings)\n    if not (case_dir / \"RUNINFO\").is_file():\n        raise FileNotFoundError(case_dir / \"RUNINFO\")\n    if settings.kinaco_python_dir:\n        module_dir = str(Path(settings.kinaco_python_dir).expanduser())\n        if module_dir not in sys.path:\n            sys.path.append(module_dir)\n    import kinaco\n    run = kinaco.Run(str(case_dir / \"RUNINFO\"))\n    geo = {}\n    for axis, count in ((\"x\", settings.nx), (\"y\", settings.ny), (\"z\", settings.nz)):\n        width = np.asarray(getattr(run, f\"delta_{axis}\"), dtype=float).reshape(-1)\n        if width.size == 1:\n            width = np.full(count, width.item())\n        if width.size != count:\n            raise ValueError(f\"{case_dir}: delta_{axis}の長さが不正です\")\n        if not settings.run_delta_includes_metric:\n            width = width * metric_vector(settings, case_dir, axis, count)\n        if not np.all(np.isfinite(width) & (width > 0)):\n            raise ValueError(f\"{case_dir}: {axis}方向の格子幅が不正です\")\n        edges = np.r_[0., np.cumsum(width)]\n        if axis == \"z\":\n            edges -= edges[-1]\n        geo[f\"d{axis}\"] = width\n        geo[f\"{axis}_edges\"] = edges\n        geo[f\"{axis}_center\"] = (edges[:-1] + edges[1:]) / 2\n    mask = open_raw(settings, case_dir / \"TOPOMASK\", (settings.nz, settings.ny, settings.nx), np.int8)\n    geo[\"wet_surface\"] = np.array(mask[settings.surface_index] != 0, copy=True)\n    geo[\"wet_cross\"] = np.array(mask[:, :, settings.x_index] != 0, copy=True)\n    wet = np.array(mask[settings.mouth_z, settings.mouth_y, settings.mouth_x] != 0, copy=True)\n    if settings.mouth_face == \"positive\":\n        if settings.mouth_y + 1 >= settings.ny:\n            raise ValueError(\"河口Vの正側隣接セルが範囲外です\")\n        wet &= mask[settings.mouth_z, settings.mouth_y + 1, settings.mouth_x] != 0\n    elif settings.mouth_face == \"negative\":\n        if settings.mouth_y == 0:\n            raise ValueError(\"河口Vの負側隣接セルが範囲外です\")\n        wet &= mask[settings.mouth_z, settings.mouth_y - 1, settings.mouth_x] != 0\n    elif settings.mouth_face != \"center_like\":\n        raise ValueError(\"MOUTH_FACEはcenter_like/positive/negativeから選びます\")\n    geo[\"wet_mouth\"] = wet\n    geo[\"mouth_area\"] = geo[\"dz\"][settings.mouth_z, None] * geo[\"dx\"][None, settings.mouth_x]\n    del mask\n    return geo",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L172-L216",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, case_dir)",
+      "returns": null,
+      "hash": "53238b1e86c7e0f550f0289bb97258b22b41a9857657d35d506fb01f872ebd2d",
+      "calls": [
+        "plume.fr_comparison.metric_vector",
+        "plume.fr_comparison.open_raw",
+        "plume.fr_comparison.validate_selection"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.compare_salinity",
+        "plume.interface_band.collect_interface_flux",
+        "plume.interface_band.collect_interface_turbulence",
+        "plume.interface_band.check_case_interface"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.save_geometry": {
+      "name": "plume.fr_comparison.save_geometry",
+      "kind": "function",
+      "start": 219,
+      "end": 222,
+      "code": "def save_geometry(settings: FrComparisonSettings, folder, label, geo):\n    safe_label = label.replace(\" \", \"_\")\n    np.savez(result_path(folder / \"npy\" / f\"coordinates.{safe_label}.npz\",\n                         settings.case_number_by_label[label]), **geo)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L219-L222",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, folder, label, geo)",
+      "returns": null,
+      "hash": "554ed259e5d79c3cc7593fb83d476a6ccda9fb1445da65dc047477076e6a20ab",
+      "calls": [
+        "plume.fr_paths.result_path"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.compare_salinity"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.save_metadata": {
+      "name": "plume.fr_comparison.save_metadata",
+      "kind": "function",
+      "start": 225,
+      "end": 246,
+      "code": "def save_metadata(settings: FrComparisonSettings, folder, paths, stamps, extra=None):\n    case_numbers = {label: settings.case_number_by_label[label] for label in paths}\n    tag = comparison_case_tag(case_numbers.values())\n    metadata = {\n        \"root_dir\": str(settings.root_dir.resolve()), \"labels\": list(paths),\n        \"case_numbers\": case_numbers,\n        \"case_dirs\": {label: str(path) for label, path in paths.items()},\n        \"reference_dir\": str(paths[settings.reference_label]) if settings.reference_label in paths else None,\n        \"shape_3d\": [settings.nz, settings.ny, settings.nx], \"raw_dtype\": settings.raw_dtype,\n        \"x_index\": settings.x_index, \"surface_index\": settings.surface_index,\n        \"mouth_x\": [settings.mouth_x.start, settings.mouth_x.stop],\n        \"mouth_z\": [settings.mouth_z.start, settings.mouth_z.stop], \"mouth_y\": settings.mouth_y,\n        \"mouth_face\": settings.mouth_face, \"mouth_average\": settings.mouth_average,\n        \"h_m\": settings.h, \"g_prime\": settings.g_prime, \"use_linear_eos\": settings.use_linear_eos,\n        \"run_delta_includes_metric\": settings.run_delta_includes_metric,\n        \"strict_times\": settings.strict_times, \"timestamps\": list(stamps),\n        \"contour_salinity\": settings.contour_salinity,\n        \"fps\": settings.fps, \"fixed_reference_geometry\": True,\n    }\n    if extra:\n        metadata.update(extra)\n    result_path(folder / \"metadata.json\", tag).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L225-L246",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, folder, paths, stamps, extra=None)",
+      "returns": null,
+      "hash": "192bf87c98f573600a7b25c6b50e946926adf4b96576af0fadc5b0ae8fde48f9",
+      "calls": [
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.result_path"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.compare_salinity"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.reduced_gravity": {
+      "name": "plume.fr_comparison.reduced_gravity",
+      "kind": "function",
+      "start": 249,
+      "end": 269,
+      "code": "def reduced_gravity(settings: FrComparisonSettings, case_dir=None):\n    \"\"\"Return (g′ [m/s²], source) for the mouth Fr.\n\n    The default is the salinity-ratio convention g(S_ocean−S_river)/S_ocean\n    (4.2043 m/s² for 35/20 psu), the same as mouth_calibration. The linear EOS\n    gβΔS is used only with use_linear_eos=True; G_PRIME overrides both.\n    \"\"\"\n    if settings.g_prime is not None:\n        if settings.use_linear_eos:\n            raise ValueError(\"G_PRIME指定とUSE_LINEAR_EOS=Trueは同時に使わないでください\")\n        if not (np.isfinite(settings.g_prime) and settings.g_prime > 0):\n            raise ValueError(\"G_PRIMEは正の有限値にしてください\")\n        return float(settings.g_prime), \"manual\"\n    if settings.use_linear_eos:\n        if case_dir is None:\n            raise ValueError(\"USE_LINEAR_EOS=TrueにはケースのRUNINFOが必要です\")\n        eos = linear_eos(Path(case_dir) / \"RUNINFO\")\n        if eos is None:\n            raise ValueError(f\"{case_dir}: RUNINFOがEQ_OF_STATE=1ではないため線形EOSのg′を計算できません\")\n        return eos_reduced_gravity(eos, settings.mouth_ocean_salinity, settings.mouth_river_salinity), \"linear_eos\"\n    return salinity_ratio_gravity(settings.mouth_ocean_salinity, settings.mouth_river_salinity), \"salinity_ratio\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L249-L269",
+      "docstring": "Return (g′ [m/s²], source) for the mouth Fr.\n\nThe default is the salinity-ratio convention g(S_ocean−S_river)/S_ocean\n(4.2043 m/s² for 35/20 psu), the same as mouth_calibration. The linear EOS\ngβΔS is used only with use_linear_eos=True; G_PRIME overrides both.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, case_dir=None)",
+      "returns": null,
+      "hash": "3c13fe7aaf3c53ca833a01fa9eee603f4d9a65f6ddfae37902da095870903990",
+      "calls": [
+        "plume.froude.linear_eos",
+        "plume.froude.reduced_gravity",
+        "plume.froude.salinity_ratio_gravity"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.mouth_statistics": {
+      "name": "plume.fr_comparison.mouth_statistics",
+      "kind": "function",
+      "start": 272,
+      "end": 273,
+      "code": "def mouth_statistics(settings: FrComparisonSettings, values, geo):\n    return section_statistics(values, geo[\"wet_mouth\"], geo[\"mouth_area\"], average=settings.mouth_average)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L272-L273",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, values, geo)",
+      "returns": null,
+      "hash": "86c1565a37609695851c100fd596e94f8323c5c81a05b8e878f4ab716585dcdd",
+      "calls": [
+        "plume.froude.mouth_statistics"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.draw_comparison": {
+      "name": "plume.fr_comparison.draw_comparison",
+      "kind": "function",
+      "start": 276,
+      "end": 294,
+      "code": "def draw_comparison(settings: FrComparisonSettings, folder, results, stamps, key, ylabel, filename, reference=None):\n    fig, ax = plt.subplots(figsize=settings.figsize)\n    try:\n        for i, (label, fields) in enumerate(results.items()):\n            ax.plot(np.arange(len(stamps)), fields[key], label=label,\n                    color=settings.case_colors[i % len(settings.case_colors)], linewidth=2)\n        if reference is not None:\n            ax.axhline(reference, color=\"gray\", linestyle=\"--\", label=f\"Reference = {reference:g}\")\n        ax.set(xlabel=\"Selected output step\", ylabel=ylabel, title=filename.replace(\"_\", \" \"))\n        ax.grid(alpha=.3)\n        ax.legend(ncol=settings.legend_columns)\n        fig.tight_layout()\n        if settings.make_png:\n            tag = comparison_case_tag(settings.case_number_by_label[label] for label in results)\n            fig.savefig(result_path(folder / \"png\" / f\"{filename}.png\", tag), dpi=settings.dpi)\n        if settings.show_figures:\n            plt.show()\n    finally:\n        plt.close(fig)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L276-L294",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, folder, results, stamps, key, ylabel, filename, reference=None)",
+      "returns": null,
+      "hash": "167fce7f369786b4a84ed5bbffaa797804e14376807a2ec456a27208114b884d",
+      "calls": [
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.result_path"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.draw_mouth_result"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.MouthComparison": {
+      "name": "plume.fr_comparison.MouthComparison",
+      "kind": "class",
+      "start": 297,
+      "end": 302,
+      "code": "@dataclass(frozen=True)\nclass MouthComparison:\n    folder: Path\n    results: dict\n    stamps: list\n    is_proxy: bool",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L297-L302",
+      "docstring": null,
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "folder: Path",
+        "results: dict",
+        "stamps: list",
+        "is_proxy: bool"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.load_mouth_comparison"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.collect_mouth": {
+      "name": "plume.fr_comparison.collect_mouth",
+      "kind": "function",
+      "start": 305,
+      "end": 361,
+      "code": "def collect_mouth(settings: FrComparisonSettings):\n    \"\"\"Read the selected raw V and save the existing mouth statistics.\"\"\"\n    if not (np.isfinite(settings.h) and settings.h > 0):\n        raise ValueError(\"Hは正の有限値にしてください\")\n    gravity_by_case, gravity_source_by_case, eos_by_case = {}, {}, {}\n    file_maps = {label: list_files(path, \"V\") for label, path in settings.case_dirs.items()}\n    stamps = align_times(settings, file_maps)\n    folder = prepare_folder(settings, \"mouth\")\n    results, rows = {}, []\n    for label, case_dir in settings.case_dirs.items():\n        g_prime, g_prime_source = reduced_gravity(settings, case_dir)\n        is_proxy = False\n        gravity_by_case[label] = g_prime\n        gravity_source_by_case[label] = g_prime_source\n        eos_by_case[label] = linear_eos(Path(case_dir) / \"RUNINFO\")\n        geo = load_geometry(settings, case_dir)\n        save_geometry(settings, folder, label, geo)\n        fields = {\"mean_V\": [], \"Q_ref\": [], \"coverage\": [], \"Fr\": []}\n        for step, stamp in enumerate(stamps):\n            raw = open_raw(settings, file_maps[label][stamp], (settings.nz, settings.ny, settings.nx))\n            v = np.array(raw[settings.mouth_z, settings.mouth_y, settings.mouth_x], dtype=float, copy=True)\n            del raw\n            mean_v, q, coverage = mouth_statistics(settings, v, geo)\n            fields[\"mean_V\"].append(mean_v)\n            fields[\"Q_ref\"].append(q)\n            fields[\"coverage\"].append(coverage)\n            row = {\"case\": label, \"step\": step, \"stamp\": stamp,\n                   \"mean_V_m_s\": mean_v, \"Q_ref_m3_s\": q,\n                   \"finite_area_fraction\": coverage}\n            fr = abs(mean_v) / np.sqrt(g_prime * settings.h)\n            fields[\"Fr\"].append(fr)\n            row.update(Fr=fr, g_prime_m_s2=g_prime, g_prime_source=g_prime_source,\n                       mouth_v_y_index=settings.mouth_y, h_m=settings.h)\n            rows.append(row)\n            del v\n        results[label] = {key: np.asarray(value) for key, value in fields.items()}\n        np.savez(result_path(folder / \"npy\" / f\"mouth.{label.replace(' ', '_')}.npz\",\n                             settings.case_number_by_label[label]),\n                 stamps=np.asarray(stamps), Fr_is_proxy=is_proxy,\n                 case_number=settings.case_number_by_label[label], g_prime_m_s2=g_prime,\n                 g_prime_source=g_prime_source, mouth_v_y_index=settings.mouth_y, h_m=settings.h,\n                 **results[label])\n        print(f\"{label}: 河口の{len(stamps)}時刻を保存\")\n    tag = comparison_case_tag(settings.case_number_by_label[label] for label in results)\n    with result_path(folder / \"csv\" / \"mouth_comparison.csv\", tag).open(\"w\", newline=\"\") as f:\n        writer = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for row in rows for k in row)))\n        writer.writeheader()\n        writer.writerows(rows)\n    np.save(result_path(folder / \"npy\" / \"processed_times.npy\", tag), np.asarray(stamps))\n    save_metadata(settings, folder, settings.case_dirs, stamps, {\"g_prime_used\": g_prime if len(set(gravity_by_case.values())) == 1 else None,\n                  \"g_prime_by_case\": gravity_by_case, \"g_prime_source_by_case\": gravity_source_by_case,\n                  \"eos_by_case\": eos_by_case, \"mouth_v_y_index\": settings.mouth_y,\n                  \"mouth_v_face\": f\"north face of j={settings.mouth_y} (between y={settings.mouth_y} and {settings.mouth_y + 1})\",\n                  \"mouth_river_salinity_psu\": settings.mouth_river_salinity,\n                  \"mouth_ocean_salinity_psu\": settings.mouth_ocean_salinity,\n                  \"Fr_is_proxy\": is_proxy, \"area\": \"fixed reference dx*dz\"})\n    return MouthComparison(folder, results, stamps, is_proxy)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L305-L361",
+      "docstring": "Read the selected raw V and save the existing mouth statistics.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "e0a0790e7872ca804483a41ec2b8308ecbd9730188b9cfe2a166888488a92cde",
+      "calls": [
+        "plume.fr_comparison.MouthComparison",
+        "plume.fr_comparison.align_times",
+        "plume.fr_comparison.list_files",
+        "plume.fr_comparison.load_geometry",
+        "plume.fr_comparison.mouth_statistics",
+        "plume.fr_comparison.open_raw",
+        "plume.fr_comparison.prepare_folder",
+        "plume.fr_comparison.reduced_gravity",
+        "plume.fr_comparison.save_geometry",
+        "plume.fr_comparison.save_metadata",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.result_path",
+        "plume.froude.linear_eos"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.load_mouth_comparison": {
+      "name": "plume.fr_comparison.load_mouth_comparison",
+      "kind": "function",
+      "start": 364,
+      "end": 378,
+      "code": "def load_mouth_comparison(settings: FrComparisonSettings):\n    \"\"\"Load saved time series for plotting without reading model V again.\"\"\"\n    folder = settings.output_dir / \"mouth\"\n    tag = comparison_case_tag(settings.case_number_by_label[label] for label in settings.case_dirs)\n    stamps = np.load(result_path(folder / \"npy\" / \"processed_times.npy\", tag), allow_pickle=False).tolist()\n    results = {}\n    for label in settings.case_dirs:\n        name = f\"mouth.{label.replace(' ', '_')}.npz\"\n        path = result_path(folder / \"npy\" / name, settings.case_number_by_label[label])\n        with np.load(path, allow_pickle=False) as data:\n            if data[\"stamps\"].tolist() != stamps:\n                raise ValueError(f\"{path}: 保存済み時刻が揃っていません。同じ設定で河口計算セルを実行してください。\")\n            results[label] = {key: data[key] for key in (\"mean_V\", \"Q_ref\", \"coverage\", \"Fr\") if key in data}\n            is_proxy = bool(data[\"Fr_is_proxy\"].item())\n    return MouthComparison(folder, results, stamps, is_proxy)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L364-L378",
+      "docstring": "Load saved time series for plotting without reading model V again.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "b2e9525d6d4dd06255d2c75bd359fba3f23ae6ed36d12612b4e7947c9448fd4b",
+      "calls": [
+        "plume.fr_comparison.MouthComparison",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.result_path"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.draw_mouth_result": {
+      "name": "plume.fr_comparison.draw_mouth_result",
+      "kind": "function",
+      "start": 381,
+      "end": 401,
+      "code": "def draw_mouth_result(settings: FrComparisonSettings, comparison: MouthComparison, key):\n    \"\"\"Draw one comparison using the same plot settings as the original notebook.\"\"\"\n    folder, results, stamps = comparison.folder, comparison.results, comparison.stamps\n    if key == \"mean_V\":\n        draw_comparison(settings, folder, results, stamps, key, \"Mouth mean V [m/s]\",\n                        \"Mouth_velocity_comparison\")\n    elif key == \"Q_ref\":\n        draw_comparison(settings, folder, results, stamps, key, \"Reference discharge [m3/s]\",\n                        \"Mouth_discharge_comparison\")\n    elif key == \"Fr\":\n        fr_cases = {label: fields for label, fields in results.items() if \"Fr\" in fields}\n        if fr_cases:\n            proxy = comparison.is_proxy\n            draw_comparison(settings, folder, fr_cases, stamps, key,\n                            \"Legacy proxy (not physical Fr)\" if proxy else \"Mouth Froude number Fr\",\n                            \"Mouth_Fr_proxy_comparison\" if proxy else \"Mouth_Froude_number_comparison\",\n                            reference=1.)\n        else:\n            print(\"保存済みの結果にFrがありません。河口計算セルを実行し直してください。\")\n    else:\n        raise ValueError(f\"Unknown mouth comparison: {key}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L381-L401",
+      "docstring": "Draw one comparison using the same plot settings as the original notebook.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, comparison: MouthComparison, key)",
+      "returns": null,
+      "hash": "edf902ab5c7de493cb409695cdaef13a09bdecdbdd91f0f11b418441a80cbe46",
+      "calls": [
+        "plume.fr_comparison.draw_comparison"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.read_salinity_view": {
+      "name": "plume.fr_comparison.read_salinity_view",
+      "kind": "function",
+      "start": 405,
+      "end": 415,
+      "code": "def read_salinity_view(settings: FrComparisonSettings, path, view, geo):\n    raw = open_raw(settings, path, (settings.nz, settings.ny, settings.nx))\n    if view == \"surface\":\n        values = np.array(raw[settings.surface_index], dtype=float, copy=True)\n    elif view == \"cross\":\n        values = np.array(raw[:, :, settings.x_index], dtype=float, copy=True)\n    else:\n        raise ValueError(\"viewはsurfaceまたはcrossです\")\n    del raw\n    values[~geo[f\"wet_{view}\"] | ~np.isfinite(values)] = np.nan\n    return values",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L405-L415",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, path, view, geo)",
+      "returns": null,
+      "hash": "21d89a8c32ca78b54507e07cfc1cc24fc7f5f581ef445eee0f119e7abac88de4",
+      "calls": [
+        "plume.fr_comparison.open_raw"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.compare_salinity",
+        "plume.interface_band.collect_interface_flux",
+        "plume.interface_band.collect_interface_turbulence",
+        "plume.interface_band.check_case_interface"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.compare_salinity": {
+      "name": "plume.fr_comparison.compare_salinity",
+      "kind": "function",
+      "start": 418,
+      "end": 504,
+      "code": "def compare_salinity(settings: FrComparisonSettings, view):\n    paths = dict(settings.case_dirs)\n    if settings.use_reference and settings.reference_label not in paths:\n        paths[settings.reference_label] = reference_case_dir(settings)\n    tag = comparison_case_tag(settings.case_number_by_label[label] for label in paths)\n    file_maps = {label: list_files(path, \"S\") for label, path in paths.items()}\n    stamps = align_times(settings, file_maps)\n    geometries = {label: load_geometry(settings, path) for label, path in paths.items()}\n    folder = prepare_folder(settings, \"S_surface\" if view == \"surface\" else f\"S_cross_x_{settings.x_index}\")\n    first_label = next(iter(settings.case_dirs))\n    base = geometries[first_label]\n    for label, geo in geometries.items():\n        save_geometry(settings, folder, label, geo)\n        if not np.array_equal(geo[f\"wet_{view}\"], base[f\"wet_{view}\"]):\n            warnings.warn(f\"{label}: {first_label}とマスクが異なります。灰色背景は{first_label}だけの地形です。\")\n    handles = []\n    for i, label in enumerate(paths):\n        is_reference = label == settings.reference_label\n        color = settings.reference_color if is_reference else settings.case_colors[i % len(settings.case_colors)]\n        width = settings.reference_linewidth if is_reference else settings.case_linewidth\n        handles.append(Line2D([], [], color=color, linewidth=width, label=label))\n    if settings.fps <= 0:\n        raise ValueError(\"FPSは正の値にしてください\")\n    writer_context = (imageio.get_writer(str(result_path(folder / \"gif\" / f\"{view}.gif\", tag)),\n                      format=\"GIF-PIL\", mode=\"I\", duration=1./settings.fps, loop=0)\n                      if settings.make_gif else nullcontext(None))\n    contour_rows = []\n    with writer_context as writer:\n        for step, stamp in enumerate(stamps):\n            fig, ax = plt.subplots(figsize=settings.figsize)\n            try:\n                ax.set_facecolor(\"white\")\n                # マスクだけを使い、データ欠測と陸地を区別する。\n                land = np.ma.masked_where(base[f\"wet_{view}\"], np.ones(base[f\"wet_{view}\"].shape))\n                if view == \"surface\":\n                    ax.pcolormesh(base[\"x_edges\"], base[\"y_edges\"], land, cmap=\"Greys\", vmin=0, vmax=2, shading=\"flat\")\n                else:\n                    ax.pcolormesh(base[\"y_edges\"], base[\"z_edges\"], land, cmap=\"Greys\", vmin=0, vmax=2, shading=\"flat\")\n                for i, (label, path) in enumerate(paths.items()):\n                    geo = geometries[label]\n                    values = read_salinity_view(settings, file_maps[label][stamp], view, geo)\n                    if settings.save_s_slices:\n                        np.save(result_path(folder / \"npy\" / f\"S.{label.replace(' ', '_')}.{stamp}.npy\",\n                                            settings.case_number_by_label[label]), values)\n                    finite = values[np.isfinite(values)]\n                    within_range = bool(finite.size and finite.min() < settings.contour_salinity < finite.max())\n                    contour_rows.append({\"step\": step, \"stamp\": stamp, \"case\": label,\n                                         \"valid_count\": int(finite.size),\n                                         \"min_S\": float(finite.min()) if finite.size else np.nan,\n                                         \"max_S\": float(finite.max()) if finite.size else np.nan,\n                                         \"threshold_inside_range\": within_range})\n                    if within_range:\n                        is_reference = label == settings.reference_label\n                        color = settings.reference_color if is_reference else settings.case_colors[i % len(settings.case_colors)]\n                        width = settings.reference_linewidth if is_reference else settings.case_linewidth\n                        horizontal = geo[\"x_center\"] if view == \"surface\" else geo[\"y_center\"]\n                        vertical = geo[\"y_center\"] if view == \"surface\" else geo[\"z_center\"]\n                        ax.contour(horizontal, vertical, np.ma.masked_invalid(values),\n                                   levels=[settings.contour_salinity], colors=[color], linewidths=width)\n                    del values, finite\n                ax.legend(handles=handles, ncol=settings.legend_columns, fontsize=10)\n                if view == \"surface\":\n                    ax.set(xlabel=\"X [m]\", ylabel=\"Y [m]\", xlim=settings.surface_xlim, ylim=settings.surface_ylim)\n                else:\n                    ax.set(xlabel=\"Y [m]\", ylabel=\"Z reference [m]\", xlim=settings.cross_ylim, ylim=settings.cross_zlim)\n                ax.set_title(f\"Salinity {settings.contour_salinity:g} psu | {view} | {stamp}\")\n                ax.text(.01, .01, f\"Gray land mask: {first_label}\", transform=ax.transAxes, fontsize=9)\n                fig.tight_layout()\n                if settings.make_png:\n                    fig.savefig(result_path(folder / \"png\" / f\"S.{stamp}.png\", tag), dpi=settings.dpi)\n                if writer is not None:\n                    fig.canvas.draw()\n                    writer.append_data(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())\n                if settings.show_figures and step + 1 == len(stamps):\n                    plt.show()\n            finally:\n                plt.close(fig)\n            if step == 0 or (step+1)%20 == 0 or step+1 == len(stamps):\n                print(f\"S/{view}: {step+1}/{len(stamps)}  {stamp}\")\n    with result_path(folder / \"csv\" / \"contour_status.csv\", tag).open(\"w\", newline=\"\") as f:\n        out = csv.DictWriter(f, fieldnames=list(contour_rows[0]))\n        out.writeheader()\n        out.writerows(contour_rows)\n    np.save(result_path(folder / \"npy\" / \"processed_times.npy\", tag), np.asarray(stamps))\n    save_metadata(settings, folder, paths, stamps, {\"view\": view, \"gray_land_mask_case\": first_label,\n                  \"reference_included\": settings.reference_label in paths})\n    print(f\"保存先: {folder}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L418-L504",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, view)",
+      "returns": null,
+      "hash": "813e83c46b84c17746d5d16f50840313df7f89419092d0b5ff73be9b7ff79961",
+      "calls": [
+        "plume.fr_comparison.align_times",
+        "plume.fr_comparison.list_files",
+        "plume.fr_comparison.load_geometry",
+        "plume.fr_comparison.prepare_folder",
+        "plume.fr_comparison.read_salinity_view",
+        "plume.fr_comparison.reference_case_dir",
+        "plume.fr_comparison.save_geometry",
+        "plume.fr_comparison.save_metadata",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.result_path"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/isohaline_comparison_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/isohaline_comparison_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/isohaline_comparison_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/isohaline_comparison_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.reference_case_dir": {
+      "name": "plume.fr_comparison.reference_case_dir",
+      "kind": "function",
+      "start": 507,
+      "end": 508,
+      "code": "def reference_case_dir(settings: FrComparisonSettings):\n    return Path(settings.reference_dir).expanduser() if settings.reference_dir is not None else resolve_control_dir(settings.root_dir)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L507-L508",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "c3ba7128389574c3246af3197e5e92483944955cbb6d5d0a63c010c4826b489f",
+      "calledBy": [
+        "plume.fr_comparison.compare_salinity"
+      ],
+      "calls": [
+        "plume.fr_paths.resolve_control_dir"
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.analyze_layer_froude": {
+      "name": "plume.fr_comparison.analyze_layer_froude",
+      "kind": "function",
+      "start": 511,
+      "end": 523,
+      "code": "def analyze_layer_froude(case_dirs, case_numbers, time_selection, *, stored_sides, target,\n                         mouth_y, river_salinity, ocean_salinity):\n    \"\"\"Write each case's fixed-grid layer Fr using the mouth salinity-ratio convention.\"\"\"\n    for label, case_dir in case_dirs.items():\n        ds = FixedReferenceCase.open(case_dir, model_version=\"see RUNINFO\", acknowledge_ssh_omission=True)\n        stamps = [sample.stamp for sample in ds.output_times((\"S\", \"U\", \"V\"))][time_selection]\n        if not stamps:\n            raise ValueError(\"No overlapping time selection for layer Froude\")\n        print(write_layer_froude_case(\n            ds, stamps, case_numbers[label], stored_sides=stored_sides,\n            target=target, mouth_y=mouth_y,\n            river_salinity=river_salinity, ocean_salinity=ocean_salinity,\n        ))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L511-L523",
+      "docstring": "Write each case's fixed-grid layer Fr using the mouth salinity-ratio convention.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dirs, case_numbers, time_selection, *, stored_sides, target, mouth_y, river_salinity, ocean_salinity)",
+      "returns": null,
+      "hash": "2e68cd56ace81dcff0121aba37b113c18c494fc900a875365ee679367f250454",
+      "calls": [
+        "plume.froude.write_layer_froude_case",
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/layer_froude_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/layer_froude_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.fr_comparison.compare_layer_response": {
+      "name": "plume.fr_comparison.compare_layer_response",
+      "kind": "function",
+      "start": 526,
+      "end": 563,
+      "code": "def compare_layer_response(root, case_numbers, case_dirs, response_tables, *, mouth_csv=None,\n                           dpi=150, show_figures=True):\n    \"\"\"Read peak Fr from a completed mouth analysis and write response CSV/PNG.\"\"\"\n    selected = [case_numbers[label] for label in case_dirs if case_numbers[label] in response_tables]\n    if not selected:\n        return\n    peaks, source = load_mouth_fr_peaks(root, selected, path=mouth_csv)\n    records = []\n    starts = [Path.cwd(), *Path.cwd().parents, Path.home() / \"river-plume-research\"]\n    if os.environ.get(\"PLUME_REPO_DIR\"):\n        starts.insert(0, Path(os.environ[\"PLUME_REPO_DIR\"]))\n    for label in case_dirs:\n        number = case_numbers[label]\n        if number not in response_tables:\n            continue\n        peak = peaks[number]\n        relative = Path(\"experiments/Fr\") / str(number) / \"case.toml\"\n        spec = next((root / relative for root in starts if (root / relative).is_file()), None)\n        previous = np.nan if spec is None else tomllib.loads(spec.read_text())[\"peak_fr_from_plot\"]\n        records.append(response_row(number, peak, previous, *response_tables[number]))\n    if records:\n        tag = comparison_case_tag(row[\"case\"] for row in records)\n        output = analysis_result_dir(root, \"layer_froude\", \"mouth_peak_response\")\n        write_rows(analysis_result_path(output, \"case_response.csv\", tag), records)\n        fig, axes = plt.subplots(1, 3, figsize=(13, 4), layout=\"constrained\")\n        for axis, (key, label) in zip(axes, (\n            (\"event_exchange_m3\", \"Exchange [m³]\"), (\"event_mixing_psu2_m3\", \"Mixing [psu² m³]\"),\n            (\"layer_freshwater_change_m3\", \"Layer freshwater change [m³]\"),\n        )):\n            for row in records:\n                axis.scatter(row[\"mouth_fr_peak\"], row[key], label=str(row[\"case\"]))\n            axis.set(xlabel=\"Peak mouth Fr\", ylabel=label)\n        axes[0].legend(title=\"Case\")\n        fig.savefig(analysis_result_path(output, \"case_response.png\", tag), dpi=dpi,\n                    metadata={\"Mouth Fr CSV\": str(source)})\n        if show_figures:\n            plt.show()\n        plt.close(fig)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_comparison.py#L526-L563",
+      "docstring": "Read peak Fr from a completed mouth analysis and write response CSV/PNG.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, case_numbers, case_dirs, response_tables, *, mouth_csv=None, dpi=150, show_figures=True)",
+      "returns": null,
+      "hash": "f5601b79416611d154be7bcc0de6a333f65e15b3252bbd0a7161b922cd4cf3ab",
+      "calls": [
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.froude.load_mouth_fr_peaks",
+        "plume.froude.response_row",
+        "plume.salinity_budget.write_rows"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/layer_froude_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/layer_froude_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    }
+  }
+}

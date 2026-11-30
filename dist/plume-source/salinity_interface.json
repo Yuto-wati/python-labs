@@ -1,0 +1,156 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.salinity_interface": {
+      "name": "plume.salinity_interface",
+      "kind": "module",
+      "start": 1,
+      "end": 209,
+      "file": "experiments/Fr/analysis/src/plume/salinity_interface.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_interface.py#L1-L209",
+      "code": "\"\"\"Diagnose exchange at a surface-connected isohaline on a fixed level grid.\"\"\"\n\nfrom enum import IntEnum\n\nimport numpy as np\n\n\ndef _increasing_coordinates(values, name):\n    coordinates = np.asarray(values, dtype=float)\n    if (\n        coordinates.ndim != 1\n        or not coordinates.size\n        or not np.isfinite(coordinates).all()\n        or np.any(np.diff(coordinates) <= 0)\n    ):\n        raise ValueError(f\"{name} must be a finite, strictly increasing vector\")\n    return coordinates\n\n\nclass LayerColumn(IntEnum):\n    LAND = 0\n    INTERFACE = 1\n    EMPTY = 2\n    BED = 3\n    UNDEFINED = 4\n\n\ndef plume_base(salinity, wet, z_edges, target=32.0, *, classify=False):\n    \"\"\"Return the depth of the surface-connected low-salinity base as `(y, x)`.\n\n    The top cell must be wet with finite S < target. Follow adjoining cells\n    downward until the first wet, finite cell with S >= target and linearly\n    interpolate between those adjacent centers. Equality fixes the base at\n    the center of that cell. A disconnected branch, a missing or dry cell\n    before the crossing, or a low-salinity column without a crossing yields\n    NaN in the legacy result. With classify=True, also return LayerColumn codes.\n    Saline surface columns without a disconnected fresh body have thickness zero.\n    Fresh water to a contiguous wet bed has its base at that bed. Missing,\n    disconnected or geometrically invalid columns stay NaN. Coordinates are\n    upward positive, with the fixed sea surface at zero.\n    \"\"\"\n    salinity, wet = np.asarray(salinity, dtype=float), np.asarray(wet)\n    if salinity.ndim != 3 or wet.shape != salinity.shape or wet.dtype != np.bool_:\n        raise ValueError(\"salinity and the Boolean wet mask must have shape (z, y, x)\")\n    edges = _increasing_coordinates(z_edges, \"z_edges\")\n    if edges.size != salinity.shape[0] + 1 or edges[-1] != 0.0:\n        raise ValueError(\"z_edges must have one more element than z and end at the surface (0 m)\")\n    if np.ndim(target) != 0 or not np.isfinite(target):\n        raise ValueError(\"target must be a finite scalar\")\n\n    centers = (edges[:-1] + edges[1:]) / 2.0\n    valid = wet & np.isfinite(salinity)\n    fresh = valid & (salinity < target)\n    connected = np.logical_and.accumulate(fresh[::-1], axis=0)[::-1]\n    lower, row, column = np.nonzero(\n        connected[1:] & valid[:-1] & (salinity[:-1] >= target)\n    )\n    upper = lower + 1\n    below = salinity[lower, row, column]\n    above = salinity[upper, row, column]\n    fraction = (below - target) / (below - above)\n\n    base = np.full(salinity.shape[1:], np.nan)\n    base[row, column] = centers[lower] + fraction * (centers[upper] - centers[lower])\n    if not classify:\n        return base\n\n    state = np.full(base.shape, LayerColumn.UNDEFINED, dtype=np.uint8)\n    state[~wet.any(axis=0)] = LayerColumn.LAND\n    contiguous = ~np.any(wet[:-1] & ~wet[1:], axis=0)\n    known = wet[-1] & contiguous & np.all(~wet | valid, axis=0)\n    known &= ~np.any(fresh & ~connected, axis=0)\n    state[known & np.isfinite(base)] = LayerColumn.INTERFACE\n    empty = known & (salinity[-1] >= target)\n    state[empty] = LayerColumn.EMPTY\n    base[empty] = 0.0\n    bed = known & ~empty & np.all(~wet | fresh, axis=0)\n    state[bed] = LayerColumn.BED\n    base[bed] = edges[np.argmax(wet, axis=0)[bed]]\n    base[state == LayerColumn.UNDEFINED] = np.nan\n    return base, state\n\n\ndef _horizontal_centers(widths, count, name):\n    widths = np.asarray(widths, dtype=float)\n    if widths.ndim == 0:\n        widths = np.full(count, widths.item())\n    if widths.shape != (count,) or not np.all(np.isfinite(widths) & (widths > 0)):\n        raise ValueError(f\"{name} must be a positive finite scalar or a vector of {count} widths\")\n    return np.cumsum(widths) - widths / 2.0\n\n\ndef _sample_at_base(values, coordinates, base, tracer_z, dry_count):\n    \"\"\"Interpolate across adjacent samples only, requiring continuous wet support.\"\"\"\n    row, column = np.nonzero((base >= coordinates[0]) & (base <= coordinates[-1]))\n    locations = base[row, column]\n    upper = np.searchsorted(coordinates, locations, side=\"left\")\n    exact = locations == coordinates[upper]\n    lower = upper - (~exact)\n\n    # For each interpolating span, include the tracer centers that enclose\n    # it. A supplied boundary flux outside the extreme tracer centers uses\n    # the neighboring end cell as wet support.\n    first = np.clip(\n        np.searchsorted(tracer_z, coordinates[lower], side=\"right\") - 1,\n        0, len(tracer_z) - 1,\n    )\n    last = np.clip(\n        np.searchsorted(tracer_z, coordinates[upper], side=\"left\"),\n        0, len(tracer_z) - 1,\n    )\n    wet_span = dry_count[first, row, column] == dry_count[last + 1, row, column]\n    below = values[lower, row, column].astype(float)\n    above = values[upper, row, column].astype(float)\n    finite = wet_span & np.isfinite(below) & np.isfinite(above)\n\n    result = np.full(base.shape, np.nan)\n    at_sample = finite & exact\n    result[row[at_sample], column[at_sample]] = below[at_sample]\n    between = finite & ~exact\n    z0 = coordinates[lower[between]]\n    z1 = coordinates[upper[between]]\n    fraction = (locations[between] - z0) / (z1 - z0)\n    result[row[between], column[between]] = (\n        (1.0 - fraction) * below[between] + fraction * above[between]\n    )\n    return result\n\n\ndef interface_exchange(\n    b_neighbors, seconds, index, u, v, w, fz, z_centers, z_flux, wet, dx, dy, *, state=None,\n):\n    \"\"\"Evaluate exchange relative to the base at one of two or three times.\n\n    `b_neighbors` is `(time, y, x)` in strictly increasing `seconds`. `index`\n    selects the snapshot. Supply u/v/w in m/s on verified tracer positions\n    `(z, y, x)`, a tracer Boolean wet mask at that time, and F_z on its own\n    increasing `z_flux` with upward-positive sign and units psu m/s. The\n    horizontal grid widths dx/dy include one neighboring cell on every side.\n    All outputs are NaN on the horizontal outer ring.\n\n    Return signed components w_b, -b_t, -u_b b_x, -v_b b_y, their sum\n    `exchange` (m/s, positive into the upper layer), and `diffusive_flux`\n    at b. Three-time derivatives use quadratic differences on possibly\n    unequal intervals, using one-sided stencils at the ends. Two times use\n    a secant. The derivative requires a finite base at every stencil point.\n    Data at b are interpolated without extrapolation or skipping gaps.\n    \"\"\"\n    series = np.asarray(b_neighbors, dtype=float)\n    times = _increasing_coordinates(seconds, \"seconds\")\n    if series.ndim != 3 or times.size not in (2, 3) or series.shape[0] != times.size:\n        raise ValueError(\"supply two or three base snapshots (time, y, x) at matching seconds\")\n    if not isinstance(index, (int, np.integer)) or not 0 <= index < times.size:\n        raise ValueError(\"index must select one of the base snapshots\")\n    centers = _increasing_coordinates(z_centers, \"z_centers\")\n    flux_z = _increasing_coordinates(z_flux, \"z_flux\")\n    ny, nx = series.shape[1:]\n    shape = (centers.size, ny, nx)\n    u, v, w, fz, wet = map(np.asarray, (u, v, w, fz, wet))\n    if any(component.shape != shape for component in (u, v, w)):\n        raise ValueError(\"u, v and w must match the current tracer grid (z, y, x)\")\n    if wet.shape != shape or wet.dtype != np.bool_:\n        raise ValueError(\"wet must be a Boolean mask on the current tracer grid\")\n    if fz.shape != (flux_z.size, ny, nx):\n        raise ValueError(\"fz must use z_flux and the same horizontal grid\")\n    x = _horizontal_centers(dx, nx, \"dx\")\n    y = _horizontal_centers(dy, ny, \"dy\")\n\n    if state is None:\n        series = np.where((series >= centers[0]) & (series <= centers[-1]), series, np.nan)\n    elif np.shape(state) != (ny, nx):\n        raise ValueError(\"Layer column classification must match the horizontal grid\")\n    current = series[index]\n    inner = np.zeros(current.shape, dtype=bool)\n    inner[1:-1, 1:-1] = True\n    active = inner if state is None else inner & (state == LayerColumn.INTERFACE)\n    base = np.where(active, current, np.nan)\n\n    bt = np.gradient(series - current, times, axis=0, edge_order=times.size - 1)[index]\n    base_motion = np.where(inner & np.isfinite(series).all(axis=0), -bt, np.nan)\n    bx = np.full(current.shape, np.nan)\n    by = np.full(current.shape, np.nan)\n    if min(current.shape) >= 3:\n        bx[1:-1, 1:-1] = np.gradient(current, x, axis=1)[1:-1, 1:-1]\n        by[1:-1, 1:-1] = np.gradient(current, y, axis=0)[1:-1, 1:-1]\n\n    # Count dry cells in a vertical prefix to check an entire interpolation span.\n    dry_count = np.zeros((centers.size + 1, ny, nx), dtype=np.int32)\n    np.cumsum(~wet, axis=0, dtype=np.int32, out=dry_count[1:])\n    u_b = _sample_at_base(u, centers, base, centers, dry_count)\n    v_b = _sample_at_base(v, centers, base, centers, dry_count)\n    w_b = _sample_at_base(w, centers, base, centers, dry_count)\n    fz_b = _sample_at_base(fz, flux_z, base, centers, dry_count)\n    x_slope_advection = -u_b * bx\n    y_slope_advection = -v_b * by\n    result = {\n        \"exchange\": w_b + base_motion + x_slope_advection + y_slope_advection,\n        \"diffusive_flux\": fz_b,\n        \"vertical_velocity\": w_b,\n        \"base_motion\": base_motion,\n        \"x_slope_advection\": x_slope_advection,\n        \"y_slope_advection\": y_slope_advection,\n    }\n    if state is not None:\n        inactive = (state == LayerColumn.EMPTY) | (state == LayerColumn.BED)\n        for values in result.values():\n            values[inactive] = 0.0\n            values[state == LayerColumn.UNDEFINED] = np.nan\n    return result\n",
+      "docstring": "Diagnose exchange at a surface-connected isohaline on a fixed level grid.",
+      "imports": [
+        [
+          3,
+          "from enum import IntEnum"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.salinity_interface._increasing_coordinates",
+        "plume.salinity_interface.LayerColumn",
+        "plume.salinity_interface.plume_base",
+        "plume.salinity_interface._horizontal_centers",
+        "plume.salinity_interface._sample_at_base",
+        "plume.salinity_interface.interface_exchange"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_interface._increasing_coordinates": {
+      "name": "plume.salinity_interface._increasing_coordinates",
+      "kind": "function",
+      "start": 8,
+      "end": 17,
+      "code": "def _increasing_coordinates(values, name):\n    coordinates = np.asarray(values, dtype=float)\n    if (\n        coordinates.ndim != 1\n        or not coordinates.size\n        or not np.isfinite(coordinates).all()\n        or np.any(np.diff(coordinates) <= 0)\n    ):\n        raise ValueError(f\"{name} must be a finite, strictly increasing vector\")\n    return coordinates",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_interface.py#L8-L17",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(values, name)",
+      "returns": null,
+      "hash": "8e131b2538348b1e92817f4167657172b109323cfa195e4e89f609c4fb30c452",
+      "calledBy": [
+        "plume.salinity_interface.plume_base",
+        "plume.salinity_interface.interface_exchange"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_interface.LayerColumn": {
+      "name": "plume.salinity_interface.LayerColumn",
+      "kind": "class",
+      "start": 20,
+      "end": 25,
+      "code": "class LayerColumn(IntEnum):\n    LAND = 0\n    INTERFACE = 1\n    EMPTY = 2\n    BED = 3\n    UNDEFINED = 4",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_interface.py#L20-L25",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "bases": [
+        "IntEnum"
+      ],
+      "fields": [],
+      "members": [],
+      "notes": {}
+    },
+    "plume.salinity_interface.plume_base": {
+      "name": "plume.salinity_interface.plume_base",
+      "kind": "function",
+      "start": 28,
+      "end": 81,
+      "code": "def plume_base(salinity, wet, z_edges, target=32.0, *, classify=False):\n    \"\"\"Return the depth of the surface-connected low-salinity base as `(y, x)`.\n\n    The top cell must be wet with finite S < target. Follow adjoining cells\n    downward until the first wet, finite cell with S >= target and linearly\n    interpolate between those adjacent centers. Equality fixes the base at\n    the center of that cell. A disconnected branch, a missing or dry cell\n    before the crossing, or a low-salinity column without a crossing yields\n    NaN in the legacy result. With classify=True, also return LayerColumn codes.\n    Saline surface columns without a disconnected fresh body have thickness zero.\n    Fresh water to a contiguous wet bed has its base at that bed. Missing,\n    disconnected or geometrically invalid columns stay NaN. Coordinates are\n    upward positive, with the fixed sea surface at zero.\n    \"\"\"\n    salinity, wet = np.asarray(salinity, dtype=float), np.asarray(wet)\n    if salinity.ndim != 3 or wet.shape != salinity.shape or wet.dtype != np.bool_:\n        raise ValueError(\"salinity and the Boolean wet mask must have shape (z, y, x)\")\n    edges = _increasing_coordinates(z_edges, \"z_edges\")\n    if edges.size != salinity.shape[0] + 1 or edges[-1] != 0.0:\n        raise ValueError(\"z_edges must have one more element than z and end at the surface (0 m)\")\n    if np.ndim(target) != 0 or not np.isfinite(target):\n        raise ValueError(\"target must be a finite scalar\")\n\n    centers = (edges[:-1] + edges[1:]) / 2.0\n    valid = wet & np.isfinite(salinity)\n    fresh = valid & (salinity < target)\n    connected = np.logical_and.accumulate(fresh[::-1], axis=0)[::-1]\n    lower, row, column = np.nonzero(\n        connected[1:] & valid[:-1] & (salinity[:-1] >= target)\n    )\n    upper = lower + 1\n    below = salinity[lower, row, column]\n    above = salinity[upper, row, column]\n    fraction = (below - target) / (below - above)\n\n    base = np.full(salinity.shape[1:], np.nan)\n    base[row, column] = centers[lower] + fraction * (centers[upper] - centers[lower])\n    if not classify:\n        return base\n\n    state = np.full(base.shape, LayerColumn.UNDEFINED, dtype=np.uint8)\n    state[~wet.any(axis=0)] = LayerColumn.LAND\n    contiguous = ~np.any(wet[:-1] & ~wet[1:], axis=0)\n    known = wet[-1] & contiguous & np.all(~wet | valid, axis=0)\n    known &= ~np.any(fresh & ~connected, axis=0)\n    state[known & np.isfinite(base)] = LayerColumn.INTERFACE\n    empty = known & (salinity[-1] >= target)\n    state[empty] = LayerColumn.EMPTY\n    base[empty] = 0.0\n    bed = known & ~empty & np.all(~wet | fresh, axis=0)\n    state[bed] = LayerColumn.BED\n    base[bed] = edges[np.argmax(wet, axis=0)[bed]]\n    base[state == LayerColumn.UNDEFINED] = np.nan\n    return base, state",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_interface.py#L28-L81",
+      "docstring": "Return the depth of the surface-connected low-salinity base as `(y, x)`.\n\nThe top cell must be wet with finite S < target. Follow adjoining cells\ndownward until the first wet, finite cell with S >= target and linearly\ninterpolate between those adjacent centers. Equality fixes the base at\nthe center of that cell. A disconnected branch, a missing or dry cell\nbefore the crossing, or a low-salinity column without a crossing yields\nNaN in the legacy result. With classify=True, also return LayerColumn codes.\nSaline surface columns without a disconnected fresh body have thickness zero.\nFresh water to a contiguous wet bed has its base at that bed. Missing,\ndisconnected or geometrically invalid columns stay NaN. Coordinates are\nupward positive, with the fixed sea surface at zero.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salinity, wet, z_edges, target=32.0, *, classify=False)",
+      "returns": null,
+      "hash": "bb336e9eab2355669302a58e28855ee126037f225b1a937508cdf0b174e68349",
+      "calledBy": [
+        "plume.froude.layer_froude",
+        "plume.salinity_budget.budget_history",
+        "plume.transient.summarize_case",
+        "plume.vertical_mixing.mixing_snapshot"
+      ],
+      "calls": [
+        "plume.salinity_interface._increasing_coordinates"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_interface._horizontal_centers": {
+      "name": "plume.salinity_interface._horizontal_centers",
+      "kind": "function",
+      "start": 84,
+      "end": 90,
+      "code": "def _horizontal_centers(widths, count, name):\n    widths = np.asarray(widths, dtype=float)\n    if widths.ndim == 0:\n        widths = np.full(count, widths.item())\n    if widths.shape != (count,) or not np.all(np.isfinite(widths) & (widths > 0)):\n        raise ValueError(f\"{name} must be a positive finite scalar or a vector of {count} widths\")\n    return np.cumsum(widths) - widths / 2.0",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_interface.py#L84-L90",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(widths, count, name)",
+      "returns": null,
+      "hash": "36172258ccae3ba0b8db955cc68714328215c85e3ab8b6605d41d171dc3ed9b6",
+      "calledBy": [
+        "plume.salinity_interface.interface_exchange"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_interface._sample_at_base": {
+      "name": "plume.salinity_interface._sample_at_base",
+      "kind": "function",
+      "start": 93,
+      "end": 127,
+      "code": "def _sample_at_base(values, coordinates, base, tracer_z, dry_count):\n    \"\"\"Interpolate across adjacent samples only, requiring continuous wet support.\"\"\"\n    row, column = np.nonzero((base >= coordinates[0]) & (base <= coordinates[-1]))\n    locations = base[row, column]\n    upper = np.searchsorted(coordinates, locations, side=\"left\")\n    exact = locations == coordinates[upper]\n    lower = upper - (~exact)\n\n    # For each interpolating span, include the tracer centers that enclose\n    # it. A supplied boundary flux outside the extreme tracer centers uses\n    # the neighboring end cell as wet support.\n    first = np.clip(\n        np.searchsorted(tracer_z, coordinates[lower], side=\"right\") - 1,\n        0, len(tracer_z) - 1,\n    )\n    last = np.clip(\n        np.searchsorted(tracer_z, coordinates[upper], side=\"left\"),\n        0, len(tracer_z) - 1,\n    )\n    wet_span = dry_count[first, row, column] == dry_count[last + 1, row, column]\n    below = values[lower, row, column].astype(float)\n    above = values[upper, row, column].astype(float)\n    finite = wet_span & np.isfinite(below) & np.isfinite(above)\n\n    result = np.full(base.shape, np.nan)\n    at_sample = finite & exact\n    result[row[at_sample], column[at_sample]] = below[at_sample]\n    between = finite & ~exact\n    z0 = coordinates[lower[between]]\n    z1 = coordinates[upper[between]]\n    fraction = (locations[between] - z0) / (z1 - z0)\n    result[row[between], column[between]] = (\n        (1.0 - fraction) * below[between] + fraction * above[between]\n    )\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_interface.py#L93-L127",
+      "docstring": "Interpolate across adjacent samples only, requiring continuous wet support.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(values, coordinates, base, tracer_z, dry_count)",
+      "returns": null,
+      "hash": "9adf6c2da1db44a9870319d4f61cc08c75c188ba182a090756d433b9b46e5875",
+      "calledBy": [
+        "plume.salinity_interface.interface_exchange",
+        "plume.transient._sample_diffusive_flux"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_interface.interface_exchange": {
+      "name": "plume.salinity_interface.interface_exchange",
+      "kind": "function",
+      "start": 130,
+      "end": 209,
+      "code": "def interface_exchange(\n    b_neighbors, seconds, index, u, v, w, fz, z_centers, z_flux, wet, dx, dy, *, state=None,\n):\n    \"\"\"Evaluate exchange relative to the base at one of two or three times.\n\n    `b_neighbors` is `(time, y, x)` in strictly increasing `seconds`. `index`\n    selects the snapshot. Supply u/v/w in m/s on verified tracer positions\n    `(z, y, x)`, a tracer Boolean wet mask at that time, and F_z on its own\n    increasing `z_flux` with upward-positive sign and units psu m/s. The\n    horizontal grid widths dx/dy include one neighboring cell on every side.\n    All outputs are NaN on the horizontal outer ring.\n\n    Return signed components w_b, -b_t, -u_b b_x, -v_b b_y, their sum\n    `exchange` (m/s, positive into the upper layer), and `diffusive_flux`\n    at b. Three-time derivatives use quadratic differences on possibly\n    unequal intervals, using one-sided stencils at the ends. Two times use\n    a secant. The derivative requires a finite base at every stencil point.\n    Data at b are interpolated without extrapolation or skipping gaps.\n    \"\"\"\n    series = np.asarray(b_neighbors, dtype=float)\n    times = _increasing_coordinates(seconds, \"seconds\")\n    if series.ndim != 3 or times.size not in (2, 3) or series.shape[0] != times.size:\n        raise ValueError(\"supply two or three base snapshots (time, y, x) at matching seconds\")\n    if not isinstance(index, (int, np.integer)) or not 0 <= index < times.size:\n        raise ValueError(\"index must select one of the base snapshots\")\n    centers = _increasing_coordinates(z_centers, \"z_centers\")\n    flux_z = _increasing_coordinates(z_flux, \"z_flux\")\n    ny, nx = series.shape[1:]\n    shape = (centers.size, ny, nx)\n    u, v, w, fz, wet = map(np.asarray, (u, v, w, fz, wet))\n    if any(component.shape != shape for component in (u, v, w)):\n        raise ValueError(\"u, v and w must match the current tracer grid (z, y, x)\")\n    if wet.shape != shape or wet.dtype != np.bool_:\n        raise ValueError(\"wet must be a Boolean mask on the current tracer grid\")\n    if fz.shape != (flux_z.size, ny, nx):\n        raise ValueError(\"fz must use z_flux and the same horizontal grid\")\n    x = _horizontal_centers(dx, nx, \"dx\")\n    y = _horizontal_centers(dy, ny, \"dy\")\n\n    if state is None:\n        series = np.where((series >= centers[0]) & (series <= centers[-1]), series, np.nan)\n    elif np.shape(state) != (ny, nx):\n        raise ValueError(\"Layer column classification must match the horizontal grid\")\n    current = series[index]\n    inner = np.zeros(current.shape, dtype=bool)\n    inner[1:-1, 1:-1] = True\n    active = inner if state is None else inner & (state == LayerColumn.INTERFACE)\n    base = np.where(active, current, np.nan)\n\n    bt = np.gradient(series - current, times, axis=0, edge_order=times.size - 1)[index]\n    base_motion = np.where(inner & np.isfinite(series).all(axis=0), -bt, np.nan)\n    bx = np.full(current.shape, np.nan)\n    by = np.full(current.shape, np.nan)\n    if min(current.shape) >= 3:\n        bx[1:-1, 1:-1] = np.gradient(current, x, axis=1)[1:-1, 1:-1]\n        by[1:-1, 1:-1] = np.gradient(current, y, axis=0)[1:-1, 1:-1]\n\n    # Count dry cells in a vertical prefix to check an entire interpolation span.\n    dry_count = np.zeros((centers.size + 1, ny, nx), dtype=np.int32)\n    np.cumsum(~wet, axis=0, dtype=np.int32, out=dry_count[1:])\n    u_b = _sample_at_base(u, centers, base, centers, dry_count)\n    v_b = _sample_at_base(v, centers, base, centers, dry_count)\n    w_b = _sample_at_base(w, centers, base, centers, dry_count)\n    fz_b = _sample_at_base(fz, flux_z, base, centers, dry_count)\n    x_slope_advection = -u_b * bx\n    y_slope_advection = -v_b * by\n    result = {\n        \"exchange\": w_b + base_motion + x_slope_advection + y_slope_advection,\n        \"diffusive_flux\": fz_b,\n        \"vertical_velocity\": w_b,\n        \"base_motion\": base_motion,\n        \"x_slope_advection\": x_slope_advection,\n        \"y_slope_advection\": y_slope_advection,\n    }\n    if state is not None:\n        inactive = (state == LayerColumn.EMPTY) | (state == LayerColumn.BED)\n        for values in result.values():\n            values[inactive] = 0.0\n            values[state == LayerColumn.UNDEFINED] = np.nan\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_interface.py#L130-L209",
+      "docstring": "Evaluate exchange relative to the base at one of two or three times.\n\n`b_neighbors` is `(time, y, x)` in strictly increasing `seconds`. `index`\nselects the snapshot. Supply u/v/w in m/s on verified tracer positions\n`(z, y, x)`, a tracer Boolean wet mask at that time, and F_z on its own\nincreasing `z_flux` with upward-positive sign and units psu m/s. The\nhorizontal grid widths dx/dy include one neighboring cell on every side.\nAll outputs are NaN on the horizontal outer ring.\n\nReturn signed components w_b, -b_t, -u_b b_x, -v_b b_y, their sum\n`exchange` (m/s, positive into the upper layer), and `diffusive_flux`\nat b. Three-time derivatives use quadratic differences on possibly\nunequal intervals, using one-sided stencils at the ends. Two times use\na secant. The derivative requires a finite base at every stencil point.\nData at b are interpolated without extrapolation or skipping gaps.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(b_neighbors, seconds, index, u, v, w, fz, z_centers, z_flux, wet, dx, dy, *, state=None)",
+      "returns": null,
+      "hash": "554bc7bbf18c8e7b18f22229436a821bb73e9b192c38071086e17a8426f00015",
+      "calledBy": [
+        "plume.salinity_budget.budget_history",
+        "plume.transient.summarize_case"
+      ],
+      "calls": [
+        "plume.salinity_interface._horizontal_centers",
+        "plume.salinity_interface._increasing_coordinates",
+        "plume.salinity_interface._sample_at_base"
+      ],
+      "notes": {}
+    }
+  }
+}

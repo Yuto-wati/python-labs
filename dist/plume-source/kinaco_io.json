@@ -1,0 +1,142 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.kinaco_io": {
+      "name": "plume.kinaco_io",
+      "kind": "module",
+      "start": 1,
+      "end": 58,
+      "file": "experiments/Fr/analysis/src/plume/kinaco_io.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/kinaco_io.py#L1-L58",
+      "code": "\"\"\"Read the raw array layout used by the existing KINACO analysis notebooks.\"\"\"\n\nimport re\nfrom math import prod\nfrom pathlib import Path\n\nimport numpy as np\nfrom numpy.typing import NDArray\n\n\ndef map_raw_array(path: str | Path, shape: tuple[int, ...], dtype: str) -> np.memmap:\n    \"\"\"Map a headerless array read-only after checking its exact byte count.\"\"\"\n    if not shape or any(size <= 0 for size in shape):\n        raise ValueError(f\"Expected positive array dimensions, got {shape}\")\n    path = Path(path)\n    expected = prod(shape) * np.dtype(dtype).itemsize\n    actual = path.stat().st_size\n    if actual != expected:\n        raise ValueError(f\"{path}: size mismatch, expected {expected} bytes, found {actual}\")\n    return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape, order=\"C\")\n\n\ndef mask_values(values: NDArray[np.floating], wet: NDArray[np.bool_]) -> NDArray[np.floating]:\n    \"\"\"Copy values, setting land and nonfinite samples to NaN.\"\"\"\n    if values.shape != wet.shape:\n        raise ValueError(f\"Values and wet mask must have the same shape: {values.shape}, {wet.shape}\")\n    result = values.copy()\n    result[~wet | ~np.isfinite(result)] = np.nan\n    return result\n\n\ndef read_surface_salinity(\n    case_dir: str | Path,\n    stamp: str,\n    *,\n    shape_zyx: tuple[int, int, int],\n    layer: int | None = None,\n) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:\n    \"\"\"Read one (y, x) salinity plane and its wet mask from a case directory.\n\n    S is big-endian float32. TOPOMASK is int8 on the same tracer grid,\n    with zero on land. In the notebook's bottom-to-top ordering, the\n    surface is the last layer. The returned values use float64 like the\n    notebook, while the Boolean mask distinguishes land from missing water.\n    \"\"\"\n    if re.fullmatch(r\"[0-9][0-9_]*\", stamp) is None:\n        raise ValueError(f\"Invalid KINACO output stamp: {stamp!r}\")\n    nz, _, _ = shape_zyx\n    if layer is None:\n        layer = nz - 1\n    if not 0 <= layer < nz:\n        raise ValueError(f\"Layer {layer} is outside [0, {nz})\")\n\n    case_dir = Path(case_dir)\n    raw = map_raw_array(case_dir / \"S\" / f\"S.{stamp}\", shape_zyx, \">f4\")\n    topomask = map_raw_array(case_dir / \"TOPOMASK\", shape_zyx, \"i1\")\n    wet = topomask[layer] != 0\n    return mask_values(raw[layer].astype(np.float64), wet), wet\n",
+      "docstring": "Read the raw array layout used by the existing KINACO analysis notebooks.",
+      "imports": [
+        [
+          3,
+          "import re"
+        ],
+        [
+          4,
+          "from math import prod"
+        ],
+        [
+          5,
+          "from pathlib import Path"
+        ],
+        [
+          7,
+          "import numpy as np"
+        ],
+        [
+          8,
+          "from numpy.typing import NDArray"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.kinaco_io.map_raw_array",
+        "plume.kinaco_io.mask_values",
+        "plume.kinaco_io.read_surface_salinity"
+      ],
+      "notes": {
+        "summary": [
+          "KINACOが保存した数値だけのファイルから、配列を読みます。陸地のセルと読み取れない水中の値を扱う方法もまとめています。"
+        ],
+        "translation": "既存のKINACO解析Notebookで使う、生の配列の配置を読み取ります。"
+      }
+    },
+    "plume.kinaco_io.map_raw_array": {
+      "name": "plume.kinaco_io.map_raw_array",
+      "kind": "function",
+      "start": 11,
+      "end": 20,
+      "code": "def map_raw_array(path: str | Path, shape: tuple[int, ...], dtype: str) -> np.memmap:\n    \"\"\"Map a headerless array read-only after checking its exact byte count.\"\"\"\n    if not shape or any(size <= 0 for size in shape):\n        raise ValueError(f\"Expected positive array dimensions, got {shape}\")\n    path = Path(path)\n    expected = prod(shape) * np.dtype(dtype).itemsize\n    actual = path.stat().st_size\n    if actual != expected:\n        raise ValueError(f\"{path}: size mismatch, expected {expected} bytes, found {actual}\")\n    return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape, order=\"C\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/kinaco_io.py#L11-L20",
+      "docstring": "Map a headerless array read-only after checking its exact byte count.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path: str | Path, shape: tuple[int, ...], dtype: str)",
+      "returns": "np.memmap",
+      "hash": "e0ff3084c248157749dd232e9c3c1a3bf29ac3251f94c0472fa2499dd249b42a",
+      "calledBy": [
+        "plume.kinaco_io.read_surface_salinity",
+        "plume.mouth_calibration.inlet_grid",
+        "plume.salinity_budget_io._map_field",
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "notes": {
+        "summary": [
+          "ファイルの場所、配列の形、1個の値の記録形式を受け取ります。例えば形が (2, 3) で1個4バイトなら、ファイルが24バイトであることを確かめてから、読み取り専用のメモリマップを返します。形が空、各方向の個数が0以下、またはバイト数が不一致なら ValueError です。"
+        ],
+        "translation": "ヘッダーのない配列のバイト数を厳密に検証し、読み取り専用でメモリマップします。",
+        "sections": [
+          [
+            13,
+            14,
+            "形を先に確認します。例えば (2, 0) では個数が0の方向があるので、ファイルを開く前に ValueError で止まります。"
+          ],
+          [
+            15,
+            19,
+            "shape の個数をすべて掛け、型の1個分のバイト数をさらに掛けます。計算した期待サイズと実際のファイルサイズが一致するか確かめます。"
+          ],
+          [
+            20,
+            20,
+            "mode=\"r\" で読み取り専用にし、最後の軸の値がファイル内で連続する C 順で扱います。"
+          ]
+        ]
+      }
+    },
+    "plume.kinaco_io.mask_values": {
+      "name": "plume.kinaco_io.mask_values",
+      "kind": "function",
+      "start": 23,
+      "end": 29,
+      "code": "def mask_values(values: NDArray[np.floating], wet: NDArray[np.bool_]) -> NDArray[np.floating]:\n    \"\"\"Copy values, setting land and nonfinite samples to NaN.\"\"\"\n    if values.shape != wet.shape:\n        raise ValueError(f\"Values and wet mask must have the same shape: {values.shape}, {wet.shape}\")\n    result = values.copy()\n    result[~wet | ~np.isfinite(result)] = np.nan\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/kinaco_io.py#L23-L29",
+      "docstring": "Copy values, setting land and nonfinite samples to NaN.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(values: NDArray[np.floating], wet: NDArray[np.bool_])",
+      "returns": "NDArray[np.floating]",
+      "hash": "f763160c878934c67600f6b4953bbedce1394ac5101ec4beb8f7f6914d13122d",
+      "calledBy": [
+        "plume.kinaco_io.read_surface_salinity",
+        "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
+        "plume.salinity_budget_io.FixedReferenceCase.read_field",
+        "plume.section_views.SectionViews.mask_values"
+      ],
+      "notes": {
+        "summary": [
+          "数値の配列と、セルが海水なら True の配列を受け取ります。元の値をコピーし、陸地と有限でない値を NaN（値を利用できない印）に置き換えて返します。2つの配列の形が違うと ValueError です。"
+        ],
+        "translation": "値をコピーし、陸地と有限でない測定値を NaN にします。"
+      }
+    },
+    "plume.kinaco_io.read_surface_salinity": {
+      "name": "plume.kinaco_io.read_surface_salinity",
+      "kind": "function",
+      "start": 32,
+      "end": 58,
+      "code": "def read_surface_salinity(\n    case_dir: str | Path,\n    stamp: str,\n    *,\n    shape_zyx: tuple[int, int, int],\n    layer: int | None = None,\n) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:\n    \"\"\"Read one (y, x) salinity plane and its wet mask from a case directory.\n\n    S is big-endian float32. TOPOMASK is int8 on the same tracer grid,\n    with zero on land. In the notebook's bottom-to-top ordering, the\n    surface is the last layer. The returned values use float64 like the\n    notebook, while the Boolean mask distinguishes land from missing water.\n    \"\"\"\n    if re.fullmatch(r\"[0-9][0-9_]*\", stamp) is None:\n        raise ValueError(f\"Invalid KINACO output stamp: {stamp!r}\")\n    nz, _, _ = shape_zyx\n    if layer is None:\n        layer = nz - 1\n    if not 0 <= layer < nz:\n        raise ValueError(f\"Layer {layer} is outside [0, {nz})\")\n\n    case_dir = Path(case_dir)\n    raw = map_raw_array(case_dir / \"S\" / f\"S.{stamp}\", shape_zyx, \">f4\")\n    topomask = map_raw_array(case_dir / \"TOPOMASK\", shape_zyx, \"i1\")\n    wet = topomask[layer] != 0\n    return mask_values(raw[layer].astype(np.float64), wet), wet",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/kinaco_io.py#L32-L58",
+      "docstring": "Read one (y, x) salinity plane and its wet mask from a case directory.\n\nS is big-endian float32. TOPOMASK is int8 on the same tracer grid,\nwith zero on land. In the notebook's bottom-to-top ordering, the\nsurface is the last layer. The returned values use float64 like the\nnotebook, while the Boolean mask distinguishes land from missing water.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir: str | Path, stamp: str, *, shape_zyx: tuple[int, int, int], layer: int | None=None)",
+      "returns": "tuple[NDArray[np.float64], NDArray[np.bool_]]",
+      "hash": "6df7b2c71efd55b34c08733f209ed0fb816d710f1fdaac3aa356100cbbdf1161",
+      "calls": [
+        "plume.kinaco_io.map_raw_array",
+        "plume.kinaco_io.mask_values"
+      ],
+      "notes": {
+        "summary": [
+          "ケースのフォルダー、ファイル名に入る時刻、(z, y, x) の形を受け取り、選んだ高さの (y, x) の塩分と海水の位置を返します。高さの指定を省くと最後の層です。時刻に数字・アンダースコア以外が混じるか、層番号が範囲外なら ValueError です。"
+        ],
+        "translation": "ケースフォルダーから、(y, x) の塩分面を1枚と濡れたセルを表すマスクを読みます。\n\nS はビッグエンディアンの float32 です。TOPOMASK は同じ格子の int8 で、陸はゼロです。Notebookは下から上に並ぶため、最後の層が表層です。戻り値はNotebookと同じ float64 で、真偽値のマスクによって陸と水中の欠測を区別できます。"
+      }
+    }
+  }
+}

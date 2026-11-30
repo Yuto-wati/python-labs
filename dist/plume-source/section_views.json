@@ -1,0 +1,1103 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.section_views": {
+      "name": "plume.section_views",
+      "kind": "module",
+      "start": 1,
+      "end": 342,
+      "file": "experiments/Fr/analysis/src/plume/section_views.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L1-L342",
+      "code": "\"\"\"Read, plot and save the shared KINACO tracer and diagnostic views.\"\"\"\n\nimport csv\nimport json\nimport sys\nfrom contextlib import nullcontext\nfrom dataclasses import dataclass\nfrom pathlib import Path\n\nimport imageio.v2 as imageio\nimport matplotlib.pyplot as plt\nfrom matplotlib.colors import LogNorm, Normalize, SymLogNorm\nfrom matplotlib.ticker import FixedLocator, LogFormatterMathtext\nimport numpy as np\n\nfrom .fr_paths import result_path\nfrom .kinaco_io import mask_values as mask_wet_values\n\n\n@dataclass(frozen=True)\nclass SectionViews:\n    \"\"\"One notebook's grid, selection and plotting options.\"\"\"\n\n    nx: int\n    ny: int\n    nz: int\n    x_index: int\n    surface_index: int\n    raw_dtype: str\n    kinaco_python_dir: str | Path | None\n    run_delta_includes_metric: bool\n    time_selection: slice\n    grid_layout: dict\n    plot_settings: dict\n    shear2_min: float\n    ri_reference: float\n    fps: float\n    figsize: tuple[float, float]\n    dpi: int\n    contour_salinity: float\n    make_png: bool\n    make_gif: bool\n    save_arrays: bool\n    decade_colorbar_ticks: bool = False\n    ri_contour_color: str = \"black\"\n    ri_contour_linewidth: float = 1.2\n\n    @staticmethod\n    def list_files(variable, case_dir):\n        \"\"\"数値配列は読まず、時刻→ファイルの辞書だけを作る。\"\"\"\n        prefix = variable + \".\"\n        result = {}\n        for path in (case_dir / variable).glob(prefix + \"*\"):\n            stamp = path.name[len(prefix):]\n            if (path.is_file() and stamp and stamp[0].isdigit()\n                    and all(c.isdigit() or c == \"_\" for c in stamp)):\n                result[stamp] = path\n        if not result:\n            raise FileNotFoundError(f\"{case_dir / variable}: 生の出力がありません\")\n        return result\n\n    def map_file(self, path, shape, dtype=None):\n        dtype = self.raw_dtype if dtype is None else dtype\n        expected = int(np.prod(shape)) * np.dtype(dtype).itemsize\n        if path.stat().st_size != expected:\n            raise ValueError(f\"{path.name}: サイズ不一致 expected={expected}, actual={path.stat().st_size}\")\n        return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape)\n\n    def read_view(self, path, variable, view):\n        \"\"\"必要な面だけをコピー。SSHは元データ自体が二次元。\"\"\"\n        shape = (self.ny, self.nx) if variable == \"SSH\" else (self.nz, self.ny, self.nx)\n        raw = self.map_file(path, shape)\n        if variable == \"SSH\":\n            if view != \"surface\":\n                raise ValueError(\"SSHはsurface表示のみ\")\n            result = np.array(raw, dtype=float, copy=True)\n        elif view == \"surface\":\n            result = np.array(raw[self.surface_index], dtype=float, copy=True)\n        elif view == \"cross\":\n            result = np.array(raw[:, :, self.x_index], dtype=float, copy=True)\n        else:\n            raise ValueError(f\"未知のview: {view}\")\n        del raw\n        return result\n\n    def metric_vector(self, axis, count, case_dir):\n        \"\"\"1D metricと、方向に分離できる2D水平metricに対応。\"\"\"\n        path = case_dir / f\"METRIC_{axis.upper()}\"\n        if not path.exists():\n            return np.ones(count)\n        data = np.fromfile(path, dtype=\">f8\")\n        if data.size == count:\n            return data\n        if axis in (\"x\", \"y\") and data.size == self.nx * self.ny:\n            field = data.reshape(self.ny, self.nx)\n            line = field[0, :] if axis == \"x\" else field[:, 0]\n            reference = line[None, :] if axis == \"x\" else line[:, None]\n            if np.allclose(field, reference, rtol=1e-10, atol=1e-12):\n                return line.copy()\n            raise ValueError(\n                f\"{path.name}は二次元的に変化します。直交した1D実座標に分離できません。\"\n                \"曲線座標用の描画が必要です。\"\n            )\n        raise ValueError(f\"{path.name}: 要素数を確認してください ({data.size})\")\n\n    def geometry(self, case_dir):\n        \"\"\"必要になった時点で初めてRUNINFO、metric、固定マスクを読む。\"\"\"\n        if not (0 <= self.x_index < self.nx and 0 <= self.surface_index < self.nz):\n            raise ValueError(\"X_INDEX / SURFACE_INDEXが範囲外です\")\n        if not (case_dir / \"RUNINFO\").is_file():\n            raise FileNotFoundError(f\"{case_dir}: RUNINFOがありません。FR_DIRとCASE_NUMBERを確認してください\")\n        if self.kinaco_python_dir:\n            module_dir = str(Path(self.kinaco_python_dir).expanduser())\n            if module_dir not in sys.path:\n                sys.path.append(module_dir)\n        import kinaco\n        run = kinaco.Run(str(case_dir / \"RUNINFO\"))\n        result = {}\n        for axis, count in ((\"x\", self.nx), (\"y\", self.ny), (\"z\", self.nz)):\n            base = np.asarray(getattr(run, f\"delta_{axis}\"), dtype=float).reshape(-1)\n            if base.size == 1:\n                base = np.full(count, base.item())\n            if base.size != count:\n                raise ValueError(f\"delta_{axis}: 要素数が{count}ではありません\")\n            width = base if self.run_delta_includes_metric else base * self.metric_vector(axis, count, case_dir)\n            if not np.all(np.isfinite(width) & (width > 0)):\n                raise ValueError(f\"{axis}方向のセル幅に異常があります\")\n            edges = np.r_[0., np.cumsum(width)]\n            if axis == \"z\":\n                edges -= edges[-1]\n            result[f\"d{axis}\"] = width\n            result[f\"{axis}_edges\"] = edges\n            result[f\"{axis}_center\"] = (edges[:-1] + edges[1:]) / 2\n        raw = self.map_file(case_dir / \"TOPOMASK\", (self.nz, self.ny, self.nx), np.int8)\n        result[\"wet_cross\"] = np.array(raw[:, :, self.x_index] != 0, copy=True)\n        result[\"wet_surface\"] = np.array(raw[self.surface_index] != 0, copy=True)\n        del raw\n        return result\n\n    @staticmethod\n    def wet_for_view(view, geo):\n        # 基本マスクはトレーサーのTOPOMASK。面変数の境界は別途配置確認が必要。\n        return geo[f\"wet_{view}\"]\n\n    def view_coordinates(self, variable, view, geo):\n        layout = self.grid_layout[variable]\n        if layout == \"index\":\n            if view == \"surface\":\n                return np.arange(self.nx), np.arange(self.ny), \"X index\", \"Y index\"\n            return np.arange(self.ny), np.arange(self.nz), \"Y index\", \"Z index (bottom to top)\"\n        if layout not in (\"center\", \"x_face_upper\", \"y_face_upper\", \"z_face_upper\"):\n            raise ValueError(f\"GRID_LAYOUT[{variable}]が不正です\")\n        coords = {}\n        for axis in \"xyz\":\n            coords[axis] = geo[f\"{axis}_edges\"][1:] if layout == f\"{axis}_face_upper\" else geo[f\"{axis}_center\"]\n        if view == \"surface\":\n            return coords[\"x\"], coords[\"y\"], \"X [m]\", \"Y [m]\"\n        return coords[\"y\"], coords[\"z\"], \"Y [m]\", \"Z reference [m]\"\n\n    @staticmethod\n    def mask_values(values, view, geo):\n        return mask_wet_values(values, SectionViews.wet_for_view(view, geo))\n\n    def selected_stamps(self, files):\n        stamps = sorted(files)[self.time_selection]\n        if not stamps:\n            raise ValueError(\"処理対象の時刻がありません\")\n        return stamps\n\n    def output_folder(self, variable, view, analysis_dir):\n        return analysis_dir / variable / (\n            f\"cross_x_{self.x_index}\" if view == \"cross\" else f\"surface_k_{self.surface_index}\"\n        )\n\n    def prepare_output(self, variable, view, geo, case_dir, analysis_dir, case_number):\n        folder = self.output_folder(variable, view, analysis_dir)\n        folder.mkdir(parents=True, exist_ok=True)\n        for kind in (\"png\", \"gif\", \"npy\", \"csv\"):\n            (folder / kind).mkdir(parents=True, exist_ok=True)\n        a, b, xlabel, ylabel = self.view_coordinates(variable, view, geo)\n        np.savez(result_path(folder / \"npy\" / \"coordinates.npz\", case_number), horizontal=a, vertical=b,\n                 xlabel=xlabel, ylabel=ylabel, layout=self.grid_layout[variable],\n                 x_index=self.x_index, surface_index=self.surface_index,\n                 x_edges=geo[\"x_edges\"], y_edges=geo[\"y_edges\"], z_edges=geo[\"z_edges\"])\n        metadata = {\n            \"case_dir\": str(case_dir.resolve()), \"variable\": variable, \"view\": view,\n            \"shape_3d\": [self.nz, self.ny, self.nx], \"raw_dtype\": self.raw_dtype,\n            \"grid_layout\": self.grid_layout[variable], \"x_index\": self.x_index,\n            \"surface_index\": self.surface_index,\n            \"run_delta_includes_metric\": self.run_delta_includes_metric,\n            \"metric_dtype\": \">f8\", \"fixed_reference_z\": True,\n            \"mask\": \"tracer TOPOMASK; face-specific masks are not reconstructed\",\n            \"summary\": \"unweighted mean of finite grid samples, not transport\",\n            \"time_axis\": \"selected output sequence index; original timestamp preserved\",\n            \"shear2_min\": self.shear2_min if variable == \"Ri\" else None,\n            \"ri_reference\": self.ri_reference if variable == \"Ri\" else None,\n            \"plot\": self.plot_settings[variable], \"fps\": self.fps,\n        }\n        result_path(folder / \"metadata.json\", case_number).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))\n        return folder\n\n    def color_settings(self, variable):\n        setting = self.plot_settings[variable]\n        low, high = setting[\"limits\"]\n        if setting[\"scale\"] == \"log\":\n            if not 0 < low < high:\n                raise ValueError(f\"{variable}: logの表示範囲は正にしてください\")\n            return np.geomspace(low, high, 61), LogNorm(low, high)\n        if not low < high:\n            raise ValueError(f\"{variable}: 表示範囲が不正です\")\n        if setting[\"scale\"] == \"symlog\":\n            threshold = setting[\"linthresh\"]\n            positive = np.geomspace(threshold, high, 50)\n            if low != -high or not 0 < threshold < high:\n                raise ValueError(f\"{variable}: symlogは対称範囲と正のlinthreshを設定してください\")\n            return np.r_[-positive[::-1], 0., positive], SymLogNorm(threshold, vmin=low, vmax=high, base=10)\n        return np.linspace(low, high, 61), Normalize(low, high)\n\n    def draw_frame(self, variable, view, values, stamp, geo, folder, writer, case_number):\n        if not (self.make_png or self.make_gif):\n            return\n        settings = self.plot_settings[variable]\n        levels, norm = self.color_settings(variable)\n        plotted = values.copy()\n        if settings[\"scale\"] == \"log\":\n            plotted[plotted <= 0] = np.nan  # 保存する数値配列は変更しない\n        a, b, xlabel, ylabel = self.view_coordinates(variable, view, geo)\n        fig, ax = plt.subplots(figsize=self.figsize, dpi=self.dpi)\n        try:\n            ax.set_facecolor(\"lightgray\")\n            if np.any(np.isfinite(plotted)):\n                contour = ax.contourf(a, b, np.ma.masked_invalid(plotted), levels=levels,\n                                     norm=norm, cmap=settings[\"cmap\"], extend=\"both\", corner_mask=False)\n                finite = plotted[np.isfinite(plotted)]\n                if variable == \"S\" and finite.min() < self.contour_salinity < finite.max():\n                    ax.contour(a, b, np.ma.masked_invalid(plotted), levels=[self.contour_salinity],\n                               colors=\"green\", linewidths=1.2)\n                if variable == \"Ri\" and finite.min() < self.ri_reference < finite.max():\n                    ax.contour(a, b, np.ma.masked_invalid(plotted), levels=[self.ri_reference],\n                               colors=self.ri_contour_color, linewidths=self.ri_contour_linewidth)\n            else:\n                contour = plt.cm.ScalarMappable(norm=norm, cmap=settings[\"cmap\"])\n                ax.text(.5, .5, \"No valid data\", transform=ax.transAxes, ha=\"center\")\n            cbar = fig.colorbar(contour, ax=ax, label=settings[\"label\"])\n            if self.decade_colorbar_ticks and settings[\"scale\"] == \"log\":\n                low, high = settings[\"limits\"]\n                ticks = 10.0 ** np.arange(np.ceil(np.log10(low)), np.floor(np.log10(high)) + 1)\n                cbar.locator = FixedLocator(ticks)\n                cbar.formatter = LogFormatterMathtext(base=10)\n                cbar.update_ticks()\n            ax.set(title=f\"{variable} | {view} | {stamp}\", xlabel=xlabel, ylabel=ylabel)\n            fig.tight_layout()\n            if self.make_png:\n                fig.savefig(result_path(folder / \"png\" / f\"{variable}.{stamp}.png\", case_number), dpi=self.dpi)\n            if writer is not None:\n                fig.canvas.draw()\n                writer.append_data(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())\n        finally:\n            plt.close(fig)\n\n    def writer_for(self, folder, variable, case_number):\n        if not self.make_gif:\n            return nullcontext(None)\n        if self.fps <= 0:\n            raise ValueError(\"FPSは正の値にしてください\")\n        return imageio.get_writer(str(result_path(folder / \"gif\" / f\"{variable}.gif\", case_number)), format=\"GIF-PIL\",\n                                  mode=\"I\", duration=1. / self.fps, loop=0)\n\n    @staticmethod\n    def summary_row(i, stamp, values):\n        finite = values[np.isfinite(values)]\n        return {\"step\": i, \"stamp\": stamp, \"valid_count\": finite.size,\n                \"sample_mean\": float(finite.mean()) if finite.size else np.nan,\n                \"min\": float(finite.min()) if finite.size else np.nan,\n                \"max\": float(finite.max()) if finite.size else np.nan}\n\n    @staticmethod\n    def analysis_path(case_dir, analysis_name, analysis_dir=None):\n        return case_dir / \"analysis_results\" / analysis_name if analysis_dir is None else Path(analysis_dir)\n\n    def process_cases(self, variable, view, case_dirs, analysis_name, analysis_dir=None):\n        \"\"\"Process one variable and view in the already resolved case order.\"\"\"\n        for case_number, case_dir in case_dirs.items():\n            folder = self.analysis_path(case_dir, analysis_name, analysis_dir)\n            self.process_variable(variable, (view,), case_dir, folder, case_number)\n\n    def finish_summary(self, folder, variable, stamps, rows, case_number, *, draw_mean=True):\n        # 数値の小さな集計表だけを保持。全時刻の場や画像は保持しない。\n        with result_path(folder / \"csv\" / \"summary.csv\", case_number).open(\"w\", newline=\"\") as f:\n            writer = csv.DictWriter(f, fieldnames=list(rows[0]))\n            writer.writeheader()\n            writer.writerows(rows)\n        np.save(result_path(folder / \"npy\" / \"processed_times.npy\", case_number), np.asarray(stamps))\n        if draw_mean:\n            self.draw_summary(folder, variable, rows, case_number)\n        print(f\"保存先: {folder}\")\n\n    def draw_summary(self, folder, variable, rows, case_number):\n        fig, ax = plt.subplots(figsize=(9, 4))\n        try:\n            ax.plot([r[\"step\"] for r in rows], [r[\"sample_mean\"] for r in rows])\n            ax.set(xlabel=\"Selected output step\", ylabel=self.plot_settings[variable][\"label\"],\n                   title=f\"{variable}: unweighted sample mean\")\n            ax.grid(alpha=.3)\n            fig.tight_layout()\n            fig.savefig(result_path(folder / \"png\" / \"sample_mean_timeseries.png\", case_number), dpi=self.dpi)\n        finally:\n            plt.close(fig)\n\n    def draw_saved_variable(self, variable, view, case_dir, analysis_dir, case_number):\n        \"\"\"Draw one result from the selected, saved arrays and summary CSV.\"\"\"\n        folder = self.output_folder(variable, view, analysis_dir)\n        geo = self.geometry(case_dir)\n        stamps = np.load(result_path(folder / \"npy\" / \"processed_times.npy\", case_number), allow_pickle=False)\n        with self.writer_for(folder, variable, case_number) as writer:\n            for stamp in stamps:\n                values = np.load(result_path(folder / \"npy\" / f\"{variable}.{stamp}.npy\", case_number),\n                                 allow_pickle=False)\n                self.draw_frame(variable, view, values, stamp, geo, folder, writer, case_number)\n        with result_path(folder / \"csv\" / \"summary.csv\", case_number).open(newline=\"\") as stream:\n            rows = [{\"step\": int(row[\"step\"]), \"sample_mean\": float(row[\"sample_mean\"])}\n                    for row in csv.DictReader(stream)]\n        self.draw_summary(folder, variable, rows, case_number)\n\n    def process_variable(self, variable, views, case_dir, analysis_dir, case_number):\n        files = self.list_files(variable, case_dir)\n        stamps = self.selected_stamps(files)\n        geo = self.geometry(case_dir)\n        for view in views:\n            folder = self.prepare_output(variable, view, geo, case_dir, analysis_dir, case_number)\n            rows = []\n            with self.writer_for(folder, variable, case_number) as writer:\n                for i, stamp in enumerate(stamps):\n                    values = self.mask_values(self.read_view(files[stamp], variable, view), view, geo)\n                    if self.save_arrays:\n                        np.save(result_path(folder / \"npy\" / f\"{variable}.{stamp}.npy\", case_number), values)\n                    rows.append(self.summary_row(i, stamp, values))\n                    self.draw_frame(variable, view, values, stamp, geo, folder, writer, case_number)\n                    del values\n                    if i == 0 or (i + 1) % 20 == 0 or i + 1 == len(stamps):\n                        print(f\"{variable}/{view}: {i + 1}/{len(stamps)}  {stamp}\")\n            self.finish_summary(folder, variable, stamps, rows, case_number)\n",
+      "docstring": "Read, plot and save the shared KINACO tracer and diagnostic views.",
+      "imports": [
+        [
+          3,
+          "import csv"
+        ],
+        [
+          4,
+          "import json"
+        ],
+        [
+          5,
+          "import sys"
+        ],
+        [
+          6,
+          "from contextlib import nullcontext"
+        ],
+        [
+          7,
+          "from dataclasses import dataclass"
+        ],
+        [
+          8,
+          "from pathlib import Path"
+        ],
+        [
+          10,
+          "import imageio.v2 as imageio"
+        ],
+        [
+          11,
+          "import matplotlib.pyplot as plt"
+        ],
+        [
+          12,
+          "from matplotlib.colors import LogNorm, Normalize, SymLogNorm"
+        ],
+        [
+          13,
+          "from matplotlib.ticker import FixedLocator, LogFormatterMathtext"
+        ],
+        [
+          14,
+          "import numpy as np"
+        ],
+        [
+          16,
+          "from .fr_paths import result_path"
+        ],
+        [
+          17,
+          "from .kinaco_io import mask_values as mask_wet_values"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.section_views.SectionViews"
+      ],
+      "notes": {
+        "summary": [
+          "KINACOの表層や鉛直断面を読んで、時刻ごとの図・GIF・数値配列・CSVに整理します。"
+        ],
+        "translation": "KINACOのトレーサーと診断量に共通する面を、読み込み、描画し、保存します。"
+      }
+    },
+    "plume.section_views.SectionViews": {
+      "name": "plume.section_views.SectionViews",
+      "kind": "class",
+      "start": 20,
+      "end": 342,
+      "code": "@dataclass(frozen=True)\nclass SectionViews:\n    \"\"\"One notebook's grid, selection and plotting options.\"\"\"\n\n    nx: int\n    ny: int\n    nz: int\n    x_index: int\n    surface_index: int\n    raw_dtype: str\n    kinaco_python_dir: str | Path | None\n    run_delta_includes_metric: bool\n    time_selection: slice\n    grid_layout: dict\n    plot_settings: dict\n    shear2_min: float\n    ri_reference: float\n    fps: float\n    figsize: tuple[float, float]\n    dpi: int\n    contour_salinity: float\n    make_png: bool\n    make_gif: bool\n    save_arrays: bool\n    decade_colorbar_ticks: bool = False\n    ri_contour_color: str = \"black\"\n    ri_contour_linewidth: float = 1.2\n\n    @staticmethod\n    def list_files(variable, case_dir):\n        \"\"\"数値配列は読まず、時刻→ファイルの辞書だけを作る。\"\"\"\n        prefix = variable + \".\"\n        result = {}\n        for path in (case_dir / variable).glob(prefix + \"*\"):\n            stamp = path.name[len(prefix):]\n            if (path.is_file() and stamp and stamp[0].isdigit()\n                    and all(c.isdigit() or c == \"_\" for c in stamp)):\n                result[stamp] = path\n        if not result:\n            raise FileNotFoundError(f\"{case_dir / variable}: 生の出力がありません\")\n        return result\n\n    def map_file(self, path, shape, dtype=None):\n        dtype = self.raw_dtype if dtype is None else dtype\n        expected = int(np.prod(shape)) * np.dtype(dtype).itemsize\n        if path.stat().st_size != expected:\n            raise ValueError(f\"{path.name}: サイズ不一致 expected={expected}, actual={path.stat().st_size}\")\n        return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape)\n\n    def read_view(self, path, variable, view):\n        \"\"\"必要な面だけをコピー。SSHは元データ自体が二次元。\"\"\"\n        shape = (self.ny, self.nx) if variable == \"SSH\" else (self.nz, self.ny, self.nx)\n        raw = self.map_file(path, shape)\n        if variable == \"SSH\":\n            if view != \"surface\":\n                raise ValueError(\"SSHはsurface表示のみ\")\n            result = np.array(raw, dtype=float, copy=True)\n        elif view == \"surface\":\n            result = np.array(raw[self.surface_index], dtype=float, copy=True)\n        elif view == \"cross\":\n            result = np.array(raw[:, :, self.x_index], dtype=float, copy=True)\n        else:\n            raise ValueError(f\"未知のview: {view}\")\n        del raw\n        return result\n\n    def metric_vector(self, axis, count, case_dir):\n        \"\"\"1D metricと、方向に分離できる2D水平metricに対応。\"\"\"\n        path = case_dir / f\"METRIC_{axis.upper()}\"\n        if not path.exists():\n            return np.ones(count)\n        data = np.fromfile(path, dtype=\">f8\")\n        if data.size == count:\n            return data\n        if axis in (\"x\", \"y\") and data.size == self.nx * self.ny:\n            field = data.reshape(self.ny, self.nx)\n            line = field[0, :] if axis == \"x\" else field[:, 0]\n            reference = line[None, :] if axis == \"x\" else line[:, None]\n            if np.allclose(field, reference, rtol=1e-10, atol=1e-12):\n                return line.copy()\n            raise ValueError(\n                f\"{path.name}は二次元的に変化します。直交した1D実座標に分離できません。\"\n                \"曲線座標用の描画が必要です。\"\n            )\n        raise ValueError(f\"{path.name}: 要素数を確認してください ({data.size})\")\n\n    def geometry(self, case_dir):\n        \"\"\"必要になった時点で初めてRUNINFO、metric、固定マスクを読む。\"\"\"\n        if not (0 <= self.x_index < self.nx and 0 <= self.surface_index < self.nz):\n            raise ValueError(\"X_INDEX / SURFACE_INDEXが範囲外です\")\n        if not (case_dir / \"RUNINFO\").is_file():\n            raise FileNotFoundError(f\"{case_dir}: RUNINFOがありません。FR_DIRとCASE_NUMBERを確認してください\")\n        if self.kinaco_python_dir:\n            module_dir = str(Path(self.kinaco_python_dir).expanduser())\n            if module_dir not in sys.path:\n                sys.path.append(module_dir)\n        import kinaco\n        run = kinaco.Run(str(case_dir / \"RUNINFO\"))\n        result = {}\n        for axis, count in ((\"x\", self.nx), (\"y\", self.ny), (\"z\", self.nz)):\n            base = np.asarray(getattr(run, f\"delta_{axis}\"), dtype=float).reshape(-1)\n            if base.size == 1:\n                base = np.full(count, base.item())\n            if base.size != count:\n                raise ValueError(f\"delta_{axis}: 要素数が{count}ではありません\")\n            width = base if self.run_delta_includes_metric else base * self.metric_vector(axis, count, case_dir)\n            if not np.all(np.isfinite(width) & (width > 0)):\n                raise ValueError(f\"{axis}方向のセル幅に異常があります\")\n            edges = np.r_[0., np.cumsum(width)]\n            if axis == \"z\":\n                edges -= edges[-1]\n            result[f\"d{axis}\"] = width\n            result[f\"{axis}_edges\"] = edges\n            result[f\"{axis}_center\"] = (edges[:-1] + edges[1:]) / 2\n        raw = self.map_file(case_dir / \"TOPOMASK\", (self.nz, self.ny, self.nx), np.int8)\n        result[\"wet_cross\"] = np.array(raw[:, :, self.x_index] != 0, copy=True)\n        result[\"wet_surface\"] = np.array(raw[self.surface_index] != 0, copy=True)\n        del raw\n        return result\n\n    @staticmethod\n    def wet_for_view(view, geo):\n        # 基本マスクはトレーサーのTOPOMASK。面変数の境界は別途配置確認が必要。\n        return geo[f\"wet_{view}\"]\n\n    def view_coordinates(self, variable, view, geo):\n        layout = self.grid_layout[variable]\n        if layout == \"index\":\n            if view == \"surface\":\n                return np.arange(self.nx), np.arange(self.ny), \"X index\", \"Y index\"\n            return np.arange(self.ny), np.arange(self.nz), \"Y index\", \"Z index (bottom to top)\"\n        if layout not in (\"center\", \"x_face_upper\", \"y_face_upper\", \"z_face_upper\"):\n            raise ValueError(f\"GRID_LAYOUT[{variable}]が不正です\")\n        coords = {}\n        for axis in \"xyz\":\n            coords[axis] = geo[f\"{axis}_edges\"][1:] if layout == f\"{axis}_face_upper\" else geo[f\"{axis}_center\"]\n        if view == \"surface\":\n            return coords[\"x\"], coords[\"y\"], \"X [m]\", \"Y [m]\"\n        return coords[\"y\"], coords[\"z\"], \"Y [m]\", \"Z reference [m]\"\n\n    @staticmethod\n    def mask_values(values, view, geo):\n        return mask_wet_values(values, SectionViews.wet_for_view(view, geo))\n\n    def selected_stamps(self, files):\n        stamps = sorted(files)[self.time_selection]\n        if not stamps:\n            raise ValueError(\"処理対象の時刻がありません\")\n        return stamps\n\n    def output_folder(self, variable, view, analysis_dir):\n        return analysis_dir / variable / (\n            f\"cross_x_{self.x_index}\" if view == \"cross\" else f\"surface_k_{self.surface_index}\"\n        )\n\n    def prepare_output(self, variable, view, geo, case_dir, analysis_dir, case_number):\n        folder = self.output_folder(variable, view, analysis_dir)\n        folder.mkdir(parents=True, exist_ok=True)\n        for kind in (\"png\", \"gif\", \"npy\", \"csv\"):\n            (folder / kind).mkdir(parents=True, exist_ok=True)\n        a, b, xlabel, ylabel = self.view_coordinates(variable, view, geo)\n        np.savez(result_path(folder / \"npy\" / \"coordinates.npz\", case_number), horizontal=a, vertical=b,\n                 xlabel=xlabel, ylabel=ylabel, layout=self.grid_layout[variable],\n                 x_index=self.x_index, surface_index=self.surface_index,\n                 x_edges=geo[\"x_edges\"], y_edges=geo[\"y_edges\"], z_edges=geo[\"z_edges\"])\n        metadata = {\n            \"case_dir\": str(case_dir.resolve()), \"variable\": variable, \"view\": view,\n            \"shape_3d\": [self.nz, self.ny, self.nx], \"raw_dtype\": self.raw_dtype,\n            \"grid_layout\": self.grid_layout[variable], \"x_index\": self.x_index,\n            \"surface_index\": self.surface_index,\n            \"run_delta_includes_metric\": self.run_delta_includes_metric,\n            \"metric_dtype\": \">f8\", \"fixed_reference_z\": True,\n            \"mask\": \"tracer TOPOMASK; face-specific masks are not reconstructed\",\n            \"summary\": \"unweighted mean of finite grid samples, not transport\",\n            \"time_axis\": \"selected output sequence index; original timestamp preserved\",\n            \"shear2_min\": self.shear2_min if variable == \"Ri\" else None,\n            \"ri_reference\": self.ri_reference if variable == \"Ri\" else None,\n            \"plot\": self.plot_settings[variable], \"fps\": self.fps,\n        }\n        result_path(folder / \"metadata.json\", case_number).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))\n        return folder\n\n    def color_settings(self, variable):\n        setting = self.plot_settings[variable]\n        low, high = setting[\"limits\"]\n        if setting[\"scale\"] == \"log\":\n            if not 0 < low < high:\n                raise ValueError(f\"{variable}: logの表示範囲は正にしてください\")\n            return np.geomspace(low, high, 61), LogNorm(low, high)\n        if not low < high:\n            raise ValueError(f\"{variable}: 表示範囲が不正です\")\n        if setting[\"scale\"] == \"symlog\":\n            threshold = setting[\"linthresh\"]\n            positive = np.geomspace(threshold, high, 50)\n            if low != -high or not 0 < threshold < high:\n                raise ValueError(f\"{variable}: symlogは対称範囲と正のlinthreshを設定してください\")\n            return np.r_[-positive[::-1], 0., positive], SymLogNorm(threshold, vmin=low, vmax=high, base=10)\n        return np.linspace(low, high, 61), Normalize(low, high)\n\n    def draw_frame(self, variable, view, values, stamp, geo, folder, writer, case_number):\n        if not (self.make_png or self.make_gif):\n            return\n        settings = self.plot_settings[variable]\n        levels, norm = self.color_settings(variable)\n        plotted = values.copy()\n        if settings[\"scale\"] == \"log\":\n            plotted[plotted <= 0] = np.nan  # 保存する数値配列は変更しない\n        a, b, xlabel, ylabel = self.view_coordinates(variable, view, geo)\n        fig, ax = plt.subplots(figsize=self.figsize, dpi=self.dpi)\n        try:\n            ax.set_facecolor(\"lightgray\")\n            if np.any(np.isfinite(plotted)):\n                contour = ax.contourf(a, b, np.ma.masked_invalid(plotted), levels=levels,\n                                     norm=norm, cmap=settings[\"cmap\"], extend=\"both\", corner_mask=False)\n                finite = plotted[np.isfinite(plotted)]\n                if variable == \"S\" and finite.min() < self.contour_salinity < finite.max():\n                    ax.contour(a, b, np.ma.masked_invalid(plotted), levels=[self.contour_salinity],\n                               colors=\"green\", linewidths=1.2)\n                if variable == \"Ri\" and finite.min() < self.ri_reference < finite.max():\n                    ax.contour(a, b, np.ma.masked_invalid(plotted), levels=[self.ri_reference],\n                               colors=self.ri_contour_color, linewidths=self.ri_contour_linewidth)\n            else:\n                contour = plt.cm.ScalarMappable(norm=norm, cmap=settings[\"cmap\"])\n                ax.text(.5, .5, \"No valid data\", transform=ax.transAxes, ha=\"center\")\n            cbar = fig.colorbar(contour, ax=ax, label=settings[\"label\"])\n            if self.decade_colorbar_ticks and settings[\"scale\"] == \"log\":\n                low, high = settings[\"limits\"]\n                ticks = 10.0 ** np.arange(np.ceil(np.log10(low)), np.floor(np.log10(high)) + 1)\n                cbar.locator = FixedLocator(ticks)\n                cbar.formatter = LogFormatterMathtext(base=10)\n                cbar.update_ticks()\n            ax.set(title=f\"{variable} | {view} | {stamp}\", xlabel=xlabel, ylabel=ylabel)\n            fig.tight_layout()\n            if self.make_png:\n                fig.savefig(result_path(folder / \"png\" / f\"{variable}.{stamp}.png\", case_number), dpi=self.dpi)\n            if writer is not None:\n                fig.canvas.draw()\n                writer.append_data(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())\n        finally:\n            plt.close(fig)\n\n    def writer_for(self, folder, variable, case_number):\n        if not self.make_gif:\n            return nullcontext(None)\n        if self.fps <= 0:\n            raise ValueError(\"FPSは正の値にしてください\")\n        return imageio.get_writer(str(result_path(folder / \"gif\" / f\"{variable}.gif\", case_number)), format=\"GIF-PIL\",\n                                  mode=\"I\", duration=1. / self.fps, loop=0)\n\n    @staticmethod\n    def summary_row(i, stamp, values):\n        finite = values[np.isfinite(values)]\n        return {\"step\": i, \"stamp\": stamp, \"valid_count\": finite.size,\n                \"sample_mean\": float(finite.mean()) if finite.size else np.nan,\n                \"min\": float(finite.min()) if finite.size else np.nan,\n                \"max\": float(finite.max()) if finite.size else np.nan}\n\n    @staticmethod\n    def analysis_path(case_dir, analysis_name, analysis_dir=None):\n        return case_dir / \"analysis_results\" / analysis_name if analysis_dir is None else Path(analysis_dir)\n\n    def process_cases(self, variable, view, case_dirs, analysis_name, analysis_dir=None):\n        \"\"\"Process one variable and view in the already resolved case order.\"\"\"\n        for case_number, case_dir in case_dirs.items():\n            folder = self.analysis_path(case_dir, analysis_name, analysis_dir)\n            self.process_variable(variable, (view,), case_dir, folder, case_number)\n\n    def finish_summary(self, folder, variable, stamps, rows, case_number, *, draw_mean=True):\n        # 数値の小さな集計表だけを保持。全時刻の場や画像は保持しない。\n        with result_path(folder / \"csv\" / \"summary.csv\", case_number).open(\"w\", newline=\"\") as f:\n            writer = csv.DictWriter(f, fieldnames=list(rows[0]))\n            writer.writeheader()\n            writer.writerows(rows)\n        np.save(result_path(folder / \"npy\" / \"processed_times.npy\", case_number), np.asarray(stamps))\n        if draw_mean:\n            self.draw_summary(folder, variable, rows, case_number)\n        print(f\"保存先: {folder}\")\n\n    def draw_summary(self, folder, variable, rows, case_number):\n        fig, ax = plt.subplots(figsize=(9, 4))\n        try:\n            ax.plot([r[\"step\"] for r in rows], [r[\"sample_mean\"] for r in rows])\n            ax.set(xlabel=\"Selected output step\", ylabel=self.plot_settings[variable][\"label\"],\n                   title=f\"{variable}: unweighted sample mean\")\n            ax.grid(alpha=.3)\n            fig.tight_layout()\n            fig.savefig(result_path(folder / \"png\" / \"sample_mean_timeseries.png\", case_number), dpi=self.dpi)\n        finally:\n            plt.close(fig)\n\n    def draw_saved_variable(self, variable, view, case_dir, analysis_dir, case_number):\n        \"\"\"Draw one result from the selected, saved arrays and summary CSV.\"\"\"\n        folder = self.output_folder(variable, view, analysis_dir)\n        geo = self.geometry(case_dir)\n        stamps = np.load(result_path(folder / \"npy\" / \"processed_times.npy\", case_number), allow_pickle=False)\n        with self.writer_for(folder, variable, case_number) as writer:\n            for stamp in stamps:\n                values = np.load(result_path(folder / \"npy\" / f\"{variable}.{stamp}.npy\", case_number),\n                                 allow_pickle=False)\n                self.draw_frame(variable, view, values, stamp, geo, folder, writer, case_number)\n        with result_path(folder / \"csv\" / \"summary.csv\", case_number).open(newline=\"\") as stream:\n            rows = [{\"step\": int(row[\"step\"]), \"sample_mean\": float(row[\"sample_mean\"])}\n                    for row in csv.DictReader(stream)]\n        self.draw_summary(folder, variable, rows, case_number)\n\n    def process_variable(self, variable, views, case_dir, analysis_dir, case_number):\n        files = self.list_files(variable, case_dir)\n        stamps = self.selected_stamps(files)\n        geo = self.geometry(case_dir)\n        for view in views:\n            folder = self.prepare_output(variable, view, geo, case_dir, analysis_dir, case_number)\n            rows = []\n            with self.writer_for(folder, variable, case_number) as writer:\n                for i, stamp in enumerate(stamps):\n                    values = self.mask_values(self.read_view(files[stamp], variable, view), view, geo)\n                    if self.save_arrays:\n                        np.save(result_path(folder / \"npy\" / f\"{variable}.{stamp}.npy\", case_number), values)\n                    rows.append(self.summary_row(i, stamp, values))\n                    self.draw_frame(variable, view, values, stamp, geo, folder, writer, case_number)\n                    del values\n                    if i == 0 or (i + 1) % 20 == 0 or i + 1 == len(stamps):\n                        print(f\"{variable}/{view}: {i + 1}/{len(stamps)}  {stamp}\")\n            self.finish_summary(folder, variable, stamps, rows, case_number)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L20-L342",
+      "docstring": "One notebook's grid, selection and plotting options.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "nx: int",
+        "ny: int",
+        "nz: int",
+        "x_index: int",
+        "surface_index: int",
+        "raw_dtype: str",
+        "kinaco_python_dir: str | Path | None",
+        "run_delta_includes_metric: bool",
+        "time_selection: slice",
+        "grid_layout: dict",
+        "plot_settings: dict",
+        "shear2_min: float",
+        "ri_reference: float",
+        "fps: float",
+        "figsize: tuple[float, float]",
+        "dpi: int",
+        "contour_salinity: float",
+        "make_png: bool",
+        "make_gif: bool",
+        "save_arrays: bool",
+        "decade_colorbar_ticks: bool = False",
+        "ri_contour_color: str = \"black\"",
+        "ri_contour_linewidth: float = 1.2"
+      ],
+      "members": [
+        "plume.section_views.SectionViews.list_files",
+        "plume.section_views.SectionViews.map_file",
+        "plume.section_views.SectionViews.read_view",
+        "plume.section_views.SectionViews.metric_vector",
+        "plume.section_views.SectionViews.geometry",
+        "plume.section_views.SectionViews.wet_for_view",
+        "plume.section_views.SectionViews.view_coordinates",
+        "plume.section_views.SectionViews.mask_values",
+        "plume.section_views.SectionViews.selected_stamps",
+        "plume.section_views.SectionViews.output_folder",
+        "plume.section_views.SectionViews.prepare_output",
+        "plume.section_views.SectionViews.color_settings",
+        "plume.section_views.SectionViews.draw_frame",
+        "plume.section_views.SectionViews.writer_for",
+        "plume.section_views.SectionViews.summary_row",
+        "plume.section_views.SectionViews.analysis_path",
+        "plume.section_views.SectionViews.process_cases",
+        "plume.section_views.SectionViews.finish_summary",
+        "plume.section_views.SectionViews.draw_summary",
+        "plume.section_views.SectionViews.draw_saved_variable",
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/SSH_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/SSH_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/turbulence_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "格子の大きさ、取り出す面の位置、出力する時刻、色や保存形式をまとめて持つクラスです。作成すると設定を持つ SectionViews の値ができ、同じ条件で複数ケースのファイルを読めます。範囲外の面は、実際に格子を読む geometry() で検査します。"
+        ],
+        "translation": "一つのNotebookで使う格子、データの選び方、描画の設定。"
+      }
+    },
+    "plume.section_views.SectionViews.list_files": {
+      "name": "plume.section_views.SectionViews.list_files",
+      "kind": "method",
+      "start": 48,
+      "end": 60,
+      "code": "    @staticmethod\n    def list_files(variable, case_dir):\n        \"\"\"数値配列は読まず、時刻→ファイルの辞書だけを作る。\"\"\"\n        prefix = variable + \".\"\n        result = {}\n        for path in (case_dir / variable).glob(prefix + \"*\"):\n            stamp = path.name[len(prefix):]\n            if (path.is_file() and stamp and stamp[0].isdigit()\n                    and all(c.isdigit() or c == \"_\" for c in stamp)):\n                result[stamp] = path\n        if not result:\n            raise FileNotFoundError(f\"{case_dir / variable}: 生の出力がありません\")\n        return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L48-L60",
+      "docstring": "数値配列は読まず、時刻→ファイルの辞書だけを作る。",
+      "decorators": [
+        "staticmethod"
+      ],
+      "internal": false,
+      "signature": "(variable, case_dir)",
+      "returns": null,
+      "hash": "cd79c4d55932a856e920e3134b1480a9aedd882091c142eaf322c71b13d5818f",
+      "calledBy": [
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "変数名とケースの場所を受け取り、名前の末尾から読んだ時刻をキー、ファイルの Path を値にした辞書を返します。該当するファイルがなければ FileNotFoundError です。"
+        ],
+        "sections": [
+          [
+            51,
+            57,
+            "例えば変数が S なら S フォルダーの S. で始まる名前を探し、残りが数字で始まり数字と _ だけでできたファイルを登録します。"
+          ],
+          [
+            58,
+            60,
+            "時刻の辞書が空なら FileNotFoundError とし、1件でもあればその辞書を返します。この時点で中の配列は読みません。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.map_file": {
+      "name": "plume.section_views.SectionViews.map_file",
+      "kind": "method",
+      "start": 62,
+      "end": 67,
+      "code": "    def map_file(self, path, shape, dtype=None):\n        dtype = self.raw_dtype if dtype is None else dtype\n        expected = int(np.prod(shape)) * np.dtype(dtype).itemsize\n        if path.stat().st_size != expected:\n            raise ValueError(f\"{path.name}: サイズ不一致 expected={expected}, actual={path.stat().st_size}\")\n        return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L62-L67",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, path, shape, dtype=None)",
+      "returns": null,
+      "hash": "91d68155803969e9bf00f836beb1d9ff2be616fc259bef47f3c94719574550d0",
+      "calledBy": [
+        "plume.section_views.SectionViews.read_view",
+        "plume.section_views.SectionViews.geometry"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ファイルの場所と配列の形、必要なら数値の形式を受け取ります。ファイルのサイズが指定の形と型から計算したバイト数に合えば読み取り専用のメモリマップを返し、違えば ValueError です。"
+        ],
+        "sections": [
+          [
+            63,
+            66,
+            "型を省くと設定の raw_dtype を使います。例えば (2, 3) で1個4バイトなら、24バイトかを検査します。"
+          ],
+          [
+            67,
+            67,
+            "一致したファイルを、読み取りモード r、指定した形で開きます。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.read_view": {
+      "name": "plume.section_views.SectionViews.read_view",
+      "kind": "method",
+      "start": 69,
+      "end": 84,
+      "code": "    def read_view(self, path, variable, view):\n        \"\"\"必要な面だけをコピー。SSHは元データ自体が二次元。\"\"\"\n        shape = (self.ny, self.nx) if variable == \"SSH\" else (self.nz, self.ny, self.nx)\n        raw = self.map_file(path, shape)\n        if variable == \"SSH\":\n            if view != \"surface\":\n                raise ValueError(\"SSHはsurface表示のみ\")\n            result = np.array(raw, dtype=float, copy=True)\n        elif view == \"surface\":\n            result = np.array(raw[self.surface_index], dtype=float, copy=True)\n        elif view == \"cross\":\n            result = np.array(raw[:, :, self.x_index], dtype=float, copy=True)\n        else:\n            raise ValueError(f\"未知のview: {view}\")\n        del raw\n        return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L69-L84",
+      "docstring": "必要な面だけをコピー。SSHは元データ自体が二次元。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, path, variable, view)",
+      "returns": null,
+      "hash": "f7c5a96443de74b05aae57586e0c6226d251ac15a6be82bfb6b54ea7d79eb70a",
+      "calls": [
+        "plume.section_views.SectionViews.map_file"
+      ],
+      "calledBy": [
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ファイルの場所、変数名、見たい面を受け取ります。表層なら指定の高さの (y, x)、断面なら指定した x の (z, y) の配列を新たに作って返します。SSH で断面を要求したり、未知の面を指定したりすると ValueError です。"
+        ],
+        "sections": [
+          [
+            71,
+            76,
+            "まず SSH は (y, x)、ほかは (z, y, x) として開きます。SSH なら surface の指定だけを認め、面全体をコピーします。"
+          ],
+          [
+            77,
+            84,
+            "ほかの変数は、表層では z を一つ選び、断面では x を一つ選びます。選んだ面を float の配列として返します。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.metric_vector": {
+      "name": "plume.section_views.SectionViews.metric_vector",
+      "kind": "method",
+      "start": 86,
+      "end": 104,
+      "code": "    def metric_vector(self, axis, count, case_dir):\n        \"\"\"1D metricと、方向に分離できる2D水平metricに対応。\"\"\"\n        path = case_dir / f\"METRIC_{axis.upper()}\"\n        if not path.exists():\n            return np.ones(count)\n        data = np.fromfile(path, dtype=\">f8\")\n        if data.size == count:\n            return data\n        if axis in (\"x\", \"y\") and data.size == self.nx * self.ny:\n            field = data.reshape(self.ny, self.nx)\n            line = field[0, :] if axis == \"x\" else field[:, 0]\n            reference = line[None, :] if axis == \"x\" else line[:, None]\n            if np.allclose(field, reference, rtol=1e-10, atol=1e-12):\n                return line.copy()\n            raise ValueError(\n                f\"{path.name}は二次元的に変化します。直交した1D実座標に分離できません。\"\n                \"曲線座標用の描画が必要です。\"\n            )\n        raise ValueError(f\"{path.name}: 要素数を確認してください ({data.size})\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L86-L104",
+      "docstring": "1D metricと、方向に分離できる2D水平metricに対応。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, axis, count, case_dir)",
+      "returns": null,
+      "hash": "3f336f01b6e9da9523c686c406509dea34bdc52b86d85fd62d0fe10646afea12",
+      "calledBy": [
+        "plume.section_views.SectionViews.geometry"
+      ],
+      "notes": {
+        "summary": [
+          "方向、セル数、ケースの場所を受け取り、その方向の格子幅の倍率を返します。ファイルがなければ全て1、二次元の値が方向別に分けられないか個数が異なるなら ValueError です。"
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.geometry": {
+      "name": "plume.section_views.SectionViews.geometry",
+      "kind": "method",
+      "start": 106,
+      "end": 138,
+      "code": "    def geometry(self, case_dir):\n        \"\"\"必要になった時点で初めてRUNINFO、metric、固定マスクを読む。\"\"\"\n        if not (0 <= self.x_index < self.nx and 0 <= self.surface_index < self.nz):\n            raise ValueError(\"X_INDEX / SURFACE_INDEXが範囲外です\")\n        if not (case_dir / \"RUNINFO\").is_file():\n            raise FileNotFoundError(f\"{case_dir}: RUNINFOがありません。FR_DIRとCASE_NUMBERを確認してください\")\n        if self.kinaco_python_dir:\n            module_dir = str(Path(self.kinaco_python_dir).expanduser())\n            if module_dir not in sys.path:\n                sys.path.append(module_dir)\n        import kinaco\n        run = kinaco.Run(str(case_dir / \"RUNINFO\"))\n        result = {}\n        for axis, count in ((\"x\", self.nx), (\"y\", self.ny), (\"z\", self.nz)):\n            base = np.asarray(getattr(run, f\"delta_{axis}\"), dtype=float).reshape(-1)\n            if base.size == 1:\n                base = np.full(count, base.item())\n            if base.size != count:\n                raise ValueError(f\"delta_{axis}: 要素数が{count}ではありません\")\n            width = base if self.run_delta_includes_metric else base * self.metric_vector(axis, count, case_dir)\n            if not np.all(np.isfinite(width) & (width > 0)):\n                raise ValueError(f\"{axis}方向のセル幅に異常があります\")\n            edges = np.r_[0., np.cumsum(width)]\n            if axis == \"z\":\n                edges -= edges[-1]\n            result[f\"d{axis}\"] = width\n            result[f\"{axis}_edges\"] = edges\n            result[f\"{axis}_center\"] = (edges[:-1] + edges[1:]) / 2\n        raw = self.map_file(case_dir / \"TOPOMASK\", (self.nz, self.ny, self.nx), np.int8)\n        result[\"wet_cross\"] = np.array(raw[:, :, self.x_index] != 0, copy=True)\n        result[\"wet_surface\"] = np.array(raw[self.surface_index] != 0, copy=True)\n        del raw\n        return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L106-L138",
+      "docstring": "必要になった時点で初めてRUNINFO、metric、固定マスクを読む。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, case_dir)",
+      "returns": null,
+      "hash": "8c551829351d168a9751025d419ef70368f9ba01874912dcebfcdd3247791654",
+      "calls": [
+        "plume.section_views.SectionViews.map_file",
+        "plume.section_views.SectionViews.metric_vector"
+      ],
+      "calledBy": [
+        "plume.section_views.SectionViews.draw_saved_variable",
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケースの場所からセルの幅、境目、中心、海水の位置を読み、辞書で返します。面番号やセル幅が不正なら ValueError、RUNINFO がないなら FileNotFoundError です。"
+        ],
+        "sections": [
+          [
+            108,
+            117,
+            "読む面の番号と RUNINFO の有無を確かめます。指定のライブラリの場所が必要なら追加し、RUNINFO を開きます。"
+          ],
+          [
+            118,
+            133,
+            "x・y・z ごとに幅を読み、倍率が必要なら掛けます。端から幅を足して区切り、その両端の平均で中心を求めます。z は最上端を0にそろえます。"
+          ],
+          [
+            134,
+            138,
+            "固定の TOPOMASK から横断面と水平面を読み、値が0でないセルを海水として辞書に入れます。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.wet_for_view": {
+      "name": "plume.section_views.SectionViews.wet_for_view",
+      "kind": "method",
+      "start": 140,
+      "end": 143,
+      "code": "    @staticmethod\n    def wet_for_view(view, geo):\n        # 基本マスクはトレーサーのTOPOMASK。面変数の境界は別途配置確認が必要。\n        return geo[f\"wet_{view}\"]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L140-L143",
+      "docstring": null,
+      "decorators": [
+        "staticmethod"
+      ],
+      "internal": false,
+      "signature": "(view, geo)",
+      "returns": null,
+      "hash": "d5f9b1da834386553c6a29af5034b04f8bc8d0bf2f47f5a71cf348b8b89c0d10",
+      "calledBy": [
+        "plume.section_views.SectionViews.mask_values"
+      ],
+      "notes": {
+        "summary": [
+          "面の名前と geometry() が作った辞書を受け取り、その面で海水のセルが True の配列を返します。名前に対応するキーがなければ KeyError です。"
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.view_coordinates": {
+      "name": "plume.section_views.SectionViews.view_coordinates",
+      "kind": "method",
+      "start": 145,
+      "end": 158,
+      "code": "    def view_coordinates(self, variable, view, geo):\n        layout = self.grid_layout[variable]\n        if layout == \"index\":\n            if view == \"surface\":\n                return np.arange(self.nx), np.arange(self.ny), \"X index\", \"Y index\"\n            return np.arange(self.ny), np.arange(self.nz), \"Y index\", \"Z index (bottom to top)\"\n        if layout not in (\"center\", \"x_face_upper\", \"y_face_upper\", \"z_face_upper\"):\n            raise ValueError(f\"GRID_LAYOUT[{variable}]が不正です\")\n        coords = {}\n        for axis in \"xyz\":\n            coords[axis] = geo[f\"{axis}_edges\"][1:] if layout == f\"{axis}_face_upper\" else geo[f\"{axis}_center\"]\n        if view == \"surface\":\n            return coords[\"x\"], coords[\"y\"], \"X [m]\", \"Y [m]\"\n        return coords[\"y\"], coords[\"z\"], \"Y [m]\", \"Z reference [m]\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L145-L158",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, view, geo)",
+      "returns": null,
+      "hash": "d43ceb1834d0cea0c918eeec8515867c0acccb8d567b2846725c8fa08f0b0810",
+      "calledBy": [
+        "plume.section_views.SectionViews.prepare_output",
+        "plume.section_views.SectionViews.draw_frame"
+      ],
+      "notes": {
+        "summary": [
+          "変数名、面、格子の辞書を受け取り、横座標・縦座標と軸ラベル2つを返します。座標を番号で返すか、位置をメートルで返すかは変数ごとの設定で決まり、未知の設定であれば ValueError です。"
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.mask_values": {
+      "name": "plume.section_views.SectionViews.mask_values",
+      "kind": "method",
+      "start": 160,
+      "end": 162,
+      "code": "    @staticmethod\n    def mask_values(values, view, geo):\n        return mask_wet_values(values, SectionViews.wet_for_view(view, geo))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L160-L162",
+      "docstring": null,
+      "decorators": [
+        "staticmethod"
+      ],
+      "internal": false,
+      "signature": "(values, view, geo)",
+      "returns": null,
+      "hash": "d2483f1e81065725deeecb446148200c2424f7750fb88c6498866975f7770d2d",
+      "calls": [
+        "plume.kinaco_io.mask_values",
+        "plume.section_views.SectionViews.wet_for_view"
+      ],
+      "calledBy": [
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "面の値と、面の名前・格子の辞書を受け取ります。海水でない位置や数として使えない位置を NaN とした新しい配列を返し、マスクと値の形が異なると ValueError です。"
+        ],
+        "sections": [
+          [
+            160,
+            162,
+            "指定の面の海水マスクを読み、面の配列とともに渡します。出力には陸地や有限でない値を NaN としたコピーが返ります。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.selected_stamps": {
+      "name": "plume.section_views.SectionViews.selected_stamps",
+      "kind": "method",
+      "start": 164,
+      "end": 168,
+      "code": "    def selected_stamps(self, files):\n        stamps = sorted(files)[self.time_selection]\n        if not stamps:\n            raise ValueError(\"処理対象の時刻がありません\")\n        return stamps",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L164-L168",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, files)",
+      "returns": null,
+      "hash": "cde901e85a5fa0f2715692c0c703b5478a1e9dc09f67a57e20cec0dd0f7ea98f",
+      "calledBy": [
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ファイルの辞書など、時刻ラベルが取り出せる値を受け取ります。並べた時刻の中で設定した範囲に入るものをリストで返し、一つも残らないと ValueError です。"
+        ],
+        "sections": [
+          [
+            164,
+            168,
+            "時刻ラベルを並べてから設定のスライスで抜き出します。条件に合う値がなければ ValueError です。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.output_folder": {
+      "name": "plume.section_views.SectionViews.output_folder",
+      "kind": "method",
+      "start": 170,
+      "end": 173,
+      "code": "    def output_folder(self, variable, view, analysis_dir):\n        return analysis_dir / variable / (\n            f\"cross_x_{self.x_index}\" if view == \"cross\" else f\"surface_k_{self.surface_index}\"\n        )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L170-L173",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, view, analysis_dir)",
+      "returns": null,
+      "hash": "cc04dedb65102bf1c6db9887f778385ea3f034aca4f1fc8c71f4c35b1699df48",
+      "calledBy": [
+        "plume.section_views.SectionViews.prepare_output",
+        "plume.section_views.SectionViews.draw_saved_variable"
+      ],
+      "notes": {
+        "summary": [
+          "変数と面、解析の保存先を受け取り、変数名と位置を含む保存先の Path を返します。例えば断面で x_index が2なら最後のフォルダーは cross_x_2 です。"
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.prepare_output": {
+      "name": "plume.section_views.SectionViews.prepare_output",
+      "kind": "method",
+      "start": 175,
+      "end": 200,
+      "code": "    def prepare_output(self, variable, view, geo, case_dir, analysis_dir, case_number):\n        folder = self.output_folder(variable, view, analysis_dir)\n        folder.mkdir(parents=True, exist_ok=True)\n        for kind in (\"png\", \"gif\", \"npy\", \"csv\"):\n            (folder / kind).mkdir(parents=True, exist_ok=True)\n        a, b, xlabel, ylabel = self.view_coordinates(variable, view, geo)\n        np.savez(result_path(folder / \"npy\" / \"coordinates.npz\", case_number), horizontal=a, vertical=b,\n                 xlabel=xlabel, ylabel=ylabel, layout=self.grid_layout[variable],\n                 x_index=self.x_index, surface_index=self.surface_index,\n                 x_edges=geo[\"x_edges\"], y_edges=geo[\"y_edges\"], z_edges=geo[\"z_edges\"])\n        metadata = {\n            \"case_dir\": str(case_dir.resolve()), \"variable\": variable, \"view\": view,\n            \"shape_3d\": [self.nz, self.ny, self.nx], \"raw_dtype\": self.raw_dtype,\n            \"grid_layout\": self.grid_layout[variable], \"x_index\": self.x_index,\n            \"surface_index\": self.surface_index,\n            \"run_delta_includes_metric\": self.run_delta_includes_metric,\n            \"metric_dtype\": \">f8\", \"fixed_reference_z\": True,\n            \"mask\": \"tracer TOPOMASK; face-specific masks are not reconstructed\",\n            \"summary\": \"unweighted mean of finite grid samples, not transport\",\n            \"time_axis\": \"selected output sequence index; original timestamp preserved\",\n            \"shear2_min\": self.shear2_min if variable == \"Ri\" else None,\n            \"ri_reference\": self.ri_reference if variable == \"Ri\" else None,\n            \"plot\": self.plot_settings[variable], \"fps\": self.fps,\n        }\n        result_path(folder / \"metadata.json\", case_number).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))\n        return folder",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L175-L200",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, view, geo, case_dir, analysis_dir, case_number)",
+      "returns": null,
+      "hash": "2f39ae02a0d2fc5c0aa7ed0967f6084cbfe91d7b4d3ecc25676188a260b0eb25",
+      "calls": [
+        "plume.fr_paths.result_path",
+        "plume.section_views.SectionViews.output_folder",
+        "plume.section_views.SectionViews.view_coordinates"
+      ],
+      "calledBy": [
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "変数、面、格子、ケースと保存先を受け取り、形式ごとの下位フォルダーを作ります。ケース番号付きの座標ファイルと設定のJSONを書いて保存先を返します。書き込めない場合はファイル操作のエラーが伝わります。"
+        ],
+        "sections": [
+          [
+            175,
+            184,
+            "面ごとの場所を作り、png、gif、npy、csv のフォルダーを用意します。横・縦の座標を求め、座標と格子の境目を一つのファイルへ保存します。"
+          ],
+          [
+            185,
+            200,
+            "ケースの場所や配列の形、マスクの条件、描画の設定を記録した JSON を書き、保存先の Path を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.color_settings": {
+      "name": "plume.section_views.SectionViews.color_settings",
+      "kind": "method",
+      "start": 202,
+      "end": 217,
+      "code": "    def color_settings(self, variable):\n        setting = self.plot_settings[variable]\n        low, high = setting[\"limits\"]\n        if setting[\"scale\"] == \"log\":\n            if not 0 < low < high:\n                raise ValueError(f\"{variable}: logの表示範囲は正にしてください\")\n            return np.geomspace(low, high, 61), LogNorm(low, high)\n        if not low < high:\n            raise ValueError(f\"{variable}: 表示範囲が不正です\")\n        if setting[\"scale\"] == \"symlog\":\n            threshold = setting[\"linthresh\"]\n            positive = np.geomspace(threshold, high, 50)\n            if low != -high or not 0 < threshold < high:\n                raise ValueError(f\"{variable}: symlogは対称範囲と正のlinthreshを設定してください\")\n            return np.r_[-positive[::-1], 0., positive], SymLogNorm(threshold, vmin=low, vmax=high, base=10)\n        return np.linspace(low, high, 61), Normalize(low, high)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L202-L217",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable)",
+      "returns": null,
+      "hash": "00e1bec68c62281fb40503a803965e3a1dcc948914596d3e38ef18e17d4aa646",
+      "calledBy": [
+        "plume.section_views.SectionViews.draw_frame"
+      ],
+      "notes": {
+        "summary": [
+          "変数名を受け取り、図で分ける数値の範囲と、値を色へ変換する設定を返します。対数の範囲が正でない、最小値と最大値が逆、対称対数の設定が条件に合わない場合などは ValueError です。"
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.draw_frame": {
+      "name": "plume.section_views.SectionViews.draw_frame",
+      "kind": "method",
+      "start": 219,
+      "end": 259,
+      "code": "    def draw_frame(self, variable, view, values, stamp, geo, folder, writer, case_number):\n        if not (self.make_png or self.make_gif):\n            return\n        settings = self.plot_settings[variable]\n        levels, norm = self.color_settings(variable)\n        plotted = values.copy()\n        if settings[\"scale\"] == \"log\":\n            plotted[plotted <= 0] = np.nan  # 保存する数値配列は変更しない\n        a, b, xlabel, ylabel = self.view_coordinates(variable, view, geo)\n        fig, ax = plt.subplots(figsize=self.figsize, dpi=self.dpi)\n        try:\n            ax.set_facecolor(\"lightgray\")\n            if np.any(np.isfinite(plotted)):\n                contour = ax.contourf(a, b, np.ma.masked_invalid(plotted), levels=levels,\n                                     norm=norm, cmap=settings[\"cmap\"], extend=\"both\", corner_mask=False)\n                finite = plotted[np.isfinite(plotted)]\n                if variable == \"S\" and finite.min() < self.contour_salinity < finite.max():\n                    ax.contour(a, b, np.ma.masked_invalid(plotted), levels=[self.contour_salinity],\n                               colors=\"green\", linewidths=1.2)\n                if variable == \"Ri\" and finite.min() < self.ri_reference < finite.max():\n                    ax.contour(a, b, np.ma.masked_invalid(plotted), levels=[self.ri_reference],\n                               colors=self.ri_contour_color, linewidths=self.ri_contour_linewidth)\n            else:\n                contour = plt.cm.ScalarMappable(norm=norm, cmap=settings[\"cmap\"])\n                ax.text(.5, .5, \"No valid data\", transform=ax.transAxes, ha=\"center\")\n            cbar = fig.colorbar(contour, ax=ax, label=settings[\"label\"])\n            if self.decade_colorbar_ticks and settings[\"scale\"] == \"log\":\n                low, high = settings[\"limits\"]\n                ticks = 10.0 ** np.arange(np.ceil(np.log10(low)), np.floor(np.log10(high)) + 1)\n                cbar.locator = FixedLocator(ticks)\n                cbar.formatter = LogFormatterMathtext(base=10)\n                cbar.update_ticks()\n            ax.set(title=f\"{variable} | {view} | {stamp}\", xlabel=xlabel, ylabel=ylabel)\n            fig.tight_layout()\n            if self.make_png:\n                fig.savefig(result_path(folder / \"png\" / f\"{variable}.{stamp}.png\", case_number), dpi=self.dpi)\n            if writer is not None:\n                fig.canvas.draw()\n                writer.append_data(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())\n        finally:\n            plt.close(fig)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L219-L259",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, view, values, stamp, geo, folder, writer, case_number)",
+      "returns": null,
+      "hash": "7f8b353908c708f8fcd11c6f2e5b534de750fd6fc2f535855cc9ece7cd4761a8",
+      "calls": [
+        "plume.fr_paths.result_path",
+        "plume.section_views.SectionViews.color_settings",
+        "plume.section_views.SectionViews.view_coordinates"
+      ],
+      "calledBy": [
+        "plume.section_views.SectionViews.draw_saved_variable",
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "変数、面の配列、時刻、座標、出力先を受け取り、1コマの図を描きます。設定に応じてPNGに保存し、GIFを作る処理へ渡します。塩分やRiの特定の値を線で示す場合があり、色の範囲が不正なら ValueError が伝わります。"
+        ],
+        "sections": [
+          [
+            220,
+            228,
+            "PNGとGIFのどちらも不要ならすぐに終えます。描画するときは値をコピーし、対数では0以下を NaN に置き換えます。"
+          ],
+          [
+            229,
+            244,
+            "有限な値があれば色の領域を描き、塩分やRiの境界値が範囲内なら線を重ねます。値がすべて欠けていれば図の中央に No valid data と表示します。"
+          ],
+          [
+            245,
+            259,
+            "指定があれば色の目盛りを10のべき乗にし、PNGに書きます。GIF用の道具には描画の赤・緑・青を渡し、途中でエラーが出ても図は閉じます。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.writer_for": {
+      "name": "plume.section_views.SectionViews.writer_for",
+      "kind": "method",
+      "start": 261,
+      "end": 267,
+      "code": "    def writer_for(self, folder, variable, case_number):\n        if not self.make_gif:\n            return nullcontext(None)\n        if self.fps <= 0:\n            raise ValueError(\"FPSは正の値にしてください\")\n        return imageio.get_writer(str(result_path(folder / \"gif\" / f\"{variable}.gif\", case_number)), format=\"GIF-PIL\",\n                                  mode=\"I\", duration=1. / self.fps, loop=0)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L261-L267",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, folder, variable, case_number)",
+      "returns": null,
+      "hash": "d1088623c22740a2a483eae09e961191e8201b22e9bdb16828fd5dc1874dcbcf",
+      "calls": [
+        "plume.fr_paths.result_path"
+      ],
+      "calledBy": [
+        "plume.section_views.SectionViews.draw_saved_variable",
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存先、変数名、ケース番号から、GIFへコマを追加する道具を返します。GIFが不要なら with の内側に None が渡り、GIFを作るときに1秒間のコマ数が0以下なら ValueError です。"
+        ],
+        "sections": [
+          [
+            262,
+            267,
+            "GIFが不要なら、入って出るときに何もしない nullcontext から None を受け取ります。作るときは fps を確認し、例えば5コマ/秒なら各コマを0.2秒とする道具を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.summary_row": {
+      "name": "plume.section_views.SectionViews.summary_row",
+      "kind": "method",
+      "start": 269,
+      "end": 275,
+      "code": "    @staticmethod\n    def summary_row(i, stamp, values):\n        finite = values[np.isfinite(values)]\n        return {\"step\": i, \"stamp\": stamp, \"valid_count\": finite.size,\n                \"sample_mean\": float(finite.mean()) if finite.size else np.nan,\n                \"min\": float(finite.min()) if finite.size else np.nan,\n                \"max\": float(finite.max()) if finite.size else np.nan}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L269-L275",
+      "docstring": null,
+      "decorators": [
+        "staticmethod"
+      ],
+      "internal": false,
+      "signature": "(i, stamp, values)",
+      "returns": null,
+      "hash": "72d4f7420d4ace034e2d32628726642e030f8f19fe76c41485958c6eeb950a6a",
+      "calledBy": [
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "処理順、時刻、面の配列を受け取ります。有限な値だけの個数・平均・最小・最大を辞書で返し、値が0件なら個数が0、各統計値は NaN になります。"
+        ],
+        "sections": [
+          [
+            269,
+            275,
+            "有限な値だけを残します。[2, 6, NaN] なら個数2、平均4、最小2、最大6を記録します。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.analysis_path": {
+      "name": "plume.section_views.SectionViews.analysis_path",
+      "kind": "method",
+      "start": 277,
+      "end": 279,
+      "code": "    @staticmethod\n    def analysis_path(case_dir, analysis_name, analysis_dir=None):\n        return case_dir / \"analysis_results\" / analysis_name if analysis_dir is None else Path(analysis_dir)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L277-L279",
+      "docstring": null,
+      "decorators": [
+        "staticmethod"
+      ],
+      "internal": false,
+      "signature": "(case_dir, analysis_name, analysis_dir=None)",
+      "returns": null,
+      "hash": "9fa8458ebccde5719e115ead18c90169a6c3f856019be14d1d715fd5484c4b70",
+      "calledBy": [
+        "plume.section_views.SectionViews.process_cases"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 15,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 15,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 16,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケースの場所と解析名、必要なら明示の保存先を受け取ります。保存先を省けばケースの中の analysis_results/解析名、指定すればその値を Path にして返します。"
+        ],
+        "sections": [
+          [
+            277,
+            279,
+            "明示した analysis_dir があれば、それを Path にします。例えば analysis_dir を省き、ケースの場所が run/2、解析名が sections なら、run/2/analysis_results/sections を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.process_cases": {
+      "name": "plume.section_views.SectionViews.process_cases",
+      "kind": "method",
+      "start": 281,
+      "end": 285,
+      "code": "    def process_cases(self, variable, view, case_dirs, analysis_name, analysis_dir=None):\n        \"\"\"Process one variable and view in the already resolved case order.\"\"\"\n        for case_number, case_dir in case_dirs.items():\n            folder = self.analysis_path(case_dir, analysis_name, analysis_dir)\n            self.process_variable(variable, (view,), case_dir, folder, case_number)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L281-L285",
+      "docstring": "Process one variable and view in the already resolved case order.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, view, case_dirs, analysis_name, analysis_dir=None)",
+      "returns": null,
+      "hash": "952ed8fb718cb941876537c7daf69d59de147078b41b043b5c18ec6d1a54da84",
+      "calls": [
+        "plume.section_views.SectionViews.analysis_path",
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/SSH_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/SSH_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/turbulence_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/turbulence_analysis.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/turbulence_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/turbulence_analysis.ipynb",
+          "cell": 15,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 15,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "変数、面、ケース番号と場所の辞書を受け取ります。辞書の順に一つずつ保存先を決めて読み込み・描画を行い、戻り値は None です。読み込みや保存に失敗すれば、その例外が伝わります。"
+        ],
+        "translation": "すでに決まったケースの順番で、一つの変数と表示面を処理します。",
+        "sections": [
+          [
+            283,
+            285,
+            "ケース番号と場所の組を一つずつ取り出し、指定の面だけを1要素のタプルにして process_variable に渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.finish_summary": {
+      "name": "plume.section_views.SectionViews.finish_summary",
+      "kind": "method",
+      "start": 287,
+      "end": 296,
+      "code": "    def finish_summary(self, folder, variable, stamps, rows, case_number, *, draw_mean=True):\n        # 数値の小さな集計表だけを保持。全時刻の場や画像は保持しない。\n        with result_path(folder / \"csv\" / \"summary.csv\", case_number).open(\"w\", newline=\"\") as f:\n            writer = csv.DictWriter(f, fieldnames=list(rows[0]))\n            writer.writeheader()\n            writer.writerows(rows)\n        np.save(result_path(folder / \"npy\" / \"processed_times.npy\", case_number), np.asarray(stamps))\n        if draw_mean:\n            self.draw_summary(folder, variable, rows, case_number)\n        print(f\"保存先: {folder}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L287-L296",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, folder, variable, stamps, rows, case_number, *, draw_mean=True)",
+      "returns": null,
+      "hash": "719a929a0275490f8371bca6b08766825378f0085512c5251ef69f16933818ac",
+      "calls": [
+        "plume.fr_paths.result_path",
+        "plume.section_views.SectionViews.draw_summary"
+      ],
+      "calledBy": [
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存先、変数、時刻、集計した行を受け取り、集計CSVと時刻配列を保存します。設定に応じて平均の図を追加し、最後に保存先を表示します。集計の行が空のときは、先頭行が読めず IndexError です。"
+        ],
+        "sections": [
+          [
+            288,
+            296,
+            "先頭行からCSVの列名を得て全行を書き、時刻の配列を保存します。指定時に平均の図も作り、保存先を表示します。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.draw_summary": {
+      "name": "plume.section_views.SectionViews.draw_summary",
+      "kind": "method",
+      "start": 298,
+      "end": 308,
+      "code": "    def draw_summary(self, folder, variable, rows, case_number):\n        fig, ax = plt.subplots(figsize=(9, 4))\n        try:\n            ax.plot([r[\"step\"] for r in rows], [r[\"sample_mean\"] for r in rows])\n            ax.set(xlabel=\"Selected output step\", ylabel=self.plot_settings[variable][\"label\"],\n                   title=f\"{variable}: unweighted sample mean\")\n            ax.grid(alpha=.3)\n            fig.tight_layout()\n            fig.savefig(result_path(folder / \"png\" / \"sample_mean_timeseries.png\", case_number), dpi=self.dpi)\n        finally:\n            plt.close(fig)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L298-L308",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, folder, variable, rows, case_number)",
+      "returns": null,
+      "hash": "fa249141d20d198eecc46d3f7278500fcb8aa0ac0b24835d1c626084f22974c9",
+      "calledBy": [
+        "plume.section_views.SectionViews.finish_summary",
+        "plume.section_views.SectionViews.draw_saved_variable"
+      ],
+      "calls": [
+        "plume.fr_paths.result_path"
+      ],
+      "notes": {
+        "summary": [
+          "保存先、変数、集計行とケース番号を受け取ります。処理順を横、各行の平均を縦にした図をPNGに保存して閉じます。行に必要な列がなければ KeyError です。"
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.draw_saved_variable": {
+      "name": "plume.section_views.SectionViews.draw_saved_variable",
+      "kind": "method",
+      "start": 310,
+      "end": 323,
+      "code": "    def draw_saved_variable(self, variable, view, case_dir, analysis_dir, case_number):\n        \"\"\"Draw one result from the selected, saved arrays and summary CSV.\"\"\"\n        folder = self.output_folder(variable, view, analysis_dir)\n        geo = self.geometry(case_dir)\n        stamps = np.load(result_path(folder / \"npy\" / \"processed_times.npy\", case_number), allow_pickle=False)\n        with self.writer_for(folder, variable, case_number) as writer:\n            for stamp in stamps:\n                values = np.load(result_path(folder / \"npy\" / f\"{variable}.{stamp}.npy\", case_number),\n                                 allow_pickle=False)\n                self.draw_frame(variable, view, values, stamp, geo, folder, writer, case_number)\n        with result_path(folder / \"csv\" / \"summary.csv\", case_number).open(newline=\"\") as stream:\n            rows = [{\"step\": int(row[\"step\"]), \"sample_mean\": float(row[\"sample_mean\"])}\n                    for row in csv.DictReader(stream)]\n        self.draw_summary(folder, variable, rows, case_number)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L310-L323",
+      "docstring": "Draw one result from the selected, saved arrays and summary CSV.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, view, case_dir, analysis_dir, case_number)",
+      "returns": null,
+      "hash": "29b449f6d605e467c759ab3a9e84822be95e7078046422b1c940673299c9624c",
+      "calls": [
+        "plume.fr_paths.result_path",
+        "plume.section_views.SectionViews.draw_frame",
+        "plume.section_views.SectionViews.draw_summary",
+        "plume.section_views.SectionViews.geometry",
+        "plume.section_views.SectionViews.output_folder",
+        "plume.section_views.SectionViews.writer_for"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 15,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "変数、面、ケースと解析結果の場所を受け取ります。保存した時刻・値の配列から図を描き直し、CSVから平均の図も再作成します。必要な保存ファイルが読めなければファイル操作のエラーが伝わります。"
+        ],
+        "translation": "選択して保存した配列と集計CSVから、一つの結果を描画します。",
+        "sections": [
+          [
+            312,
+            319,
+            "既存の保存先と座標を決め、保存された時刻と各時刻の面を読み返します。GIFの道具を開いた範囲で、各時刻の図を描きます。"
+          ],
+          [
+            320,
+            323,
+            "CSV の処理順と平均を数に戻し、折れ線の図を作る処理へ渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.section_views.SectionViews.process_variable": {
+      "name": "plume.section_views.SectionViews.process_variable",
+      "kind": "method",
+      "start": 325,
+      "end": 342,
+      "code": "    def process_variable(self, variable, views, case_dir, analysis_dir, case_number):\n        files = self.list_files(variable, case_dir)\n        stamps = self.selected_stamps(files)\n        geo = self.geometry(case_dir)\n        for view in views:\n            folder = self.prepare_output(variable, view, geo, case_dir, analysis_dir, case_number)\n            rows = []\n            with self.writer_for(folder, variable, case_number) as writer:\n                for i, stamp in enumerate(stamps):\n                    values = self.mask_values(self.read_view(files[stamp], variable, view), view, geo)\n                    if self.save_arrays:\n                        np.save(result_path(folder / \"npy\" / f\"{variable}.{stamp}.npy\", case_number), values)\n                    rows.append(self.summary_row(i, stamp, values))\n                    self.draw_frame(variable, view, values, stamp, geo, folder, writer, case_number)\n                    del values\n                    if i == 0 or (i + 1) % 20 == 0 or i + 1 == len(stamps):\n                        print(f\"{variable}/{view}: {i + 1}/{len(stamps)}  {stamp}\")\n            self.finish_summary(folder, variable, stamps, rows, case_number)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/section_views.py#L325-L342",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, views, case_dir, analysis_dir, case_number)",
+      "returns": null,
+      "hash": "9a7d22d33f0d21c9a595c3c52905221c894b025b5505676b845a606ecbe751b4",
+      "calledBy": [
+        "plume.section_views.SectionViews.process_cases"
+      ],
+      "calls": [
+        "plume.fr_paths.result_path",
+        "plume.section_views.SectionViews.draw_frame",
+        "plume.section_views.SectionViews.finish_summary",
+        "plume.section_views.SectionViews.geometry",
+        "plume.section_views.SectionViews.list_files",
+        "plume.section_views.SectionViews.mask_values",
+        "plume.section_views.SectionViews.prepare_output",
+        "plume.section_views.SectionViews.read_view",
+        "plume.section_views.SectionViews.selected_stamps",
+        "plume.section_views.SectionViews.summary_row",
+        "plume.section_views.SectionViews.writer_for"
+      ],
+      "notes": {
+        "summary": [
+          "変数、一つ以上の面、ケースと保存先を受け取ります。採用する時刻を順に読み、陸地を外して必要な形式で保存し、面ごとの集計も作ります。データがなければ FileNotFoundError、時刻の選択結果が空なら ValueError が伝わります。"
+        ],
+        "sections": [
+          [
+            326,
+            334,
+            "変数のファイルと対象の時刻を決め、格子を読みます。各面と各時刻について、面の値を読み、陸地を無効な値に置き換えます。"
+          ],
+          [
+            335,
+            342,
+            "設定時は数値も保存し、各時刻の集計と図を作ります。すべての時刻が終わった面から順に、集計をファイルにまとめます。"
+          ]
+        ]
+      }
+    }
+  }
+}

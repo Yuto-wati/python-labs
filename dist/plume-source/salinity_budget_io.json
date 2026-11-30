@@ -1,0 +1,547 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.salinity_budget_io": {
+      "name": "plume.salinity_budget_io",
+      "kind": "module",
+      "start": 1,
+      "end": 348,
+      "file": "experiments/Fr/analysis/src/plume/salinity_budget_io.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L1-L348",
+      "code": "\"\"\"Read Fr salinity and the fixed reference geometry used for a budget diagnostic.\"\"\"\n\nimport re\nfrom dataclasses import dataclass, field\nfrom math import prod\nfrom numbers import Integral\nfrom pathlib import Path\n\nimport numpy as np\nfrom numpy.typing import NDArray\n\nfrom .kinaco_io import map_raw_array, mask_values\n\n\ndef _clock_seconds(stamp: str) -> int:\n    \"\"\"Read the Fr relative day/time syntax, without calendar-year semantics.\"\"\"\n    match = re.fullmatch(r\"0000([0-9]{3})(?:_([0-9]{2})([0-9]{2})([0-9]{2}))?\", stamp)\n    if match is None:\n        raise ValueError(f\"Unsupported Fr timestamp {stamp!r}; expected 0000ddd[_HHMMSS]\")\n    day, hour, minute, second = (int(part or 0) for part in match.groups())\n    if hour > 23 or minute > 59 or second > 59:\n        raise ValueError(f\"Invalid hour, minute, or second in Fr timestamp {stamp!r}\")\n    return day * 86400 + hour * 3600 + minute * 60 + second\n\n\ndef _interval_seconds(interval: str) -> int:\n    match = re.fullmatch(r\"([0-9]+)([SMHD])\", interval)\n    if match is not None:\n        number, unit = match.groups()\n        return int(number) * {\"S\": 1, \"M\": 60, \"H\": 3600, \"D\": 86400}[unit]\n    return _clock_seconds(interval)\n\n\ndef stamp_to_seconds(stamp: str, *, start_stamp: str) -> int:\n    \"\"\"Return elapsed seconds from the actual RUNINFO start stamp.\"\"\"\n    seconds = _clock_seconds(stamp) - _clock_seconds(start_stamp)\n    if seconds < 0:\n        raise ValueError(f\"Fr output {stamp!r} precedes RUNINFO start {start_stamp!r}\")\n    return seconds\n\n\n@dataclass(frozen=True)\nclass OutputTime:\n    stamp: str\n    seconds: int\n\n\ndef select_budget_events(available_by_case, events, time_selection):\n    \"\"\"Apply a time slice, then select explicit or inferred common event bounds.\n\n    None sets the comparison event to the shared endpoints and returns every\n    time in the slice for each case's history. An empty mapping requests only\n    a listing. Explicit events limit history to their outer bounds.\n    \"\"\"\n    if not isinstance(time_selection, slice) or (\n        time_selection.step is not None and time_selection.step <= 0\n    ):\n        raise ValueError(\"TIME_SELECTION must be a forward slice\")\n    if events is not None and not events:\n        return {}, {}\n    if not available_by_case:\n        raise ValueError(\"Select at least one case before choosing budget periods\")\n    selected = {label: tuple(times)[time_selection] for label, times in available_by_case.items()}\n    seconds = {label: {entry.seconds for entry in times} for label, times in selected.items()}\n    if events is None:\n        common = set.intersection(*seconds.values())\n        if len(common) < 2:\n            raise ValueError(\"Budget needs at least two shared output times in TIME_SELECTION\")\n        return {\"all\": (min(common), max(common))}, selected\n    for name, (start, end) in events.items():\n        if not (np.isfinite(start) and np.isfinite(end) and start < end):\n            raise ValueError(f\"Event {name!r} must have finite seconds with start < end\")\n        for label, times in seconds.items():\n            missing = {start, end} - times\n            if missing:\n                raise ValueError(f\"{label}: event {name!r} endpoints {sorted(missing)} are not in TIME_SELECTION\")\n    start = min(period[0] for period in events.values())\n    end = max(period[1] for period in events.values())\n    selections = {\n        label: tuple(entry for entry in times if start <= entry.seconds <= end)\n        for label, times in selected.items()\n    }\n    return events, selections\n\n\n@dataclass(frozen=True)\nclass RunConfig:\n    \"\"\"Settings read from the selected Fr case, with resolved input paths.\"\"\"\n\n    case_dir: Path\n    runinfo_path: Path\n    input_dir: Path\n    output_dir: Path\n    topomask_path: Path\n    metric_z_path: Path\n    shape_zyx: tuple[int, int, int]\n    delta_x: float\n    delta_y: float\n    delta_z: float\n    start_stamp: str\n    end_stamp: str\n    model_step_seconds: float\n    output_interval_seconds: int | None\n    output_variables: tuple[str, ...]\n    rigid_lid: bool | None\n    horizontal_diffusivity: float | None\n    open_w: bool | None\n    open_e: bool | None\n    open_s: bool | None\n    open_n: bool | None\n    cycle_x: bool | None\n    cycle_y: bool | None\n\n\ndef read_run_config(case_dir: str | Path) -> RunConfig:\n    \"\"\"Read a local RUNINFO rather than applying the reference case settings.\"\"\"\n    # Use the same Fortran namelist reader already supplied by the notebook extra.\n    import f90nml\n\n    case_dir = Path(case_dir).expanduser().resolve()\n    runinfo_path = case_dir / \"RUNINFO\"\n    namelist = f90nml.read(runinfo_path)\n    try:\n        run = namelist[\"runinfo\"]\n        geometry = namelist[\"geometry\"]\n        shape = tuple(geometry[f\"dim{axis}\"] for axis in \"zyx\")\n        deltas = tuple(geometry[f\"delta_{axis}\"] for axis in \"xyz\")\n        start = run[\"start_date\"]\n        end = run[\"end_date\"]\n        step = run[\"dtime\"]\n        input_dir = case_dir / run.get(\"inputdir\", \".\")\n        output_dir = case_dir / run.get(\"outputdir\", \".\")\n        topomask_path = input_dir / geometry[\"topomask\"]\n        metric_z_path = input_dir / geometry[\"metric_z\"]\n    except KeyError as error:\n        raise ValueError(f\"{runinfo_path}: missing required setting {error}\") from error\n\n    if any(type(size) is not int or size <= 0 for size in shape):\n        raise ValueError(f\"{runinfo_path}: dimx/dimy/dimz must be positive integers\")\n    if any(type(width) not in (int, float) or not np.isfinite(width) or width <= 0\n           for width in deltas):\n        raise ValueError(f\"{runinfo_path}: delta_x/y/z must be positive finite scalars\")\n    if type(step) not in (int, float) or not np.isfinite(step) or step <= 0:\n        raise ValueError(f\"{runinfo_path}: dtime must be a positive finite scalar\")\n    if stamp_to_seconds(end, start_stamp=start) == 0:\n        raise ValueError(f\"{runinfo_path}: end_date must be after start_date\")\n    for axis in \"xy\":\n        if geometry.get(f\"metric_{axis}\") or (input_dir / f\"METRIC_{axis.upper()}\").is_file():\n            raise ValueError(f\"{runinfo_path}: horizontal METRIC_{axis.upper()} is unsupported\")\n\n    groups = namelist.get(\"output\", [])\n    if not isinstance(groups, list):\n        groups = [groups]\n    variables = tuple(group[\"varname\"] for group in groups if \"varname\" in group)\n    salinity_output = next((group for group in groups if group.get(\"varname\", \"\").upper() == \"S\"), {})\n    interval = salinity_output.get(\"interval\", namelist.get(\"output_default\", {}).get(\"interval\"))\n    if interval is not None:\n        interval = _interval_seconds(interval)\n        if interval == 0:\n            raise ValueError(f\"{runinfo_path}: output interval must be positive\")\n\n    return RunConfig(\n        case_dir=case_dir, runinfo_path=runinfo_path, input_dir=input_dir.resolve(),\n        output_dir=output_dir.resolve(), topomask_path=topomask_path.resolve(),\n        metric_z_path=metric_z_path.resolve(), shape_zyx=shape,\n        delta_x=float(deltas[0]), delta_y=float(deltas[1]), delta_z=float(deltas[2]),\n        start_stamp=start, end_stamp=end, model_step_seconds=float(step),\n        output_interval_seconds=interval, output_variables=variables,\n        rigid_lid=run.get(\"rigid_lid\"),\n        horizontal_diffusivity=namelist.get(\"parameters\", {}).get(\"diff_h\"),\n        open_w=geometry.get(\"open_w\"),\n        open_e=geometry.get(\"open_e\"), open_s=geometry.get(\"open_s\"),\n        open_n=geometry.get(\"open_n\"), cycle_x=geometry.get(\"cycle_x\"),\n        cycle_y=geometry.get(\"cycle_y\"),\n    )\n\n\ndef _region_slice(bounds: slice, size: int, axis: str) -> slice:\n    if not isinstance(bounds, slice) or bounds.step not in (None, 1):\n        raise ValueError(f\"{axis}_slice must be a contiguous slice\")\n    start = 0 if bounds.start is None else bounds.start\n    stop = size if bounds.stop is None else bounds.stop\n    if not (isinstance(start, Integral) and isinstance(stop, Integral)\n            and 0 <= start < stop <= size):\n        raise ValueError(f\"{axis}_slice must select a nonempty interval within [0, {size})\")\n    return slice(start, stop)\n\n\ndef _map_field(path, shape, allowed_dtypes):\n    \"\"\"Identify precision only after the full-grid field shape is known.\"\"\"\n    elements = prod(shape)\n    layouts = {elements * np.dtype(dtype).itemsize: dtype for dtype in allowed_dtypes}\n    size = path.stat().st_size\n    if size not in layouts:\n        raise ValueError(f\"{path}: size mismatch; expected one of {sorted(layouts)}, found {size} bytes\")\n    return map_raw_array(path, shape, layouts[size])\n\n\n@dataclass(frozen=True)\nclass FixedReferenceCase:\n    \"\"\"Fr data access with reference z, omitting SSH and time-varying metrics.\n\n    The caller supplies the model version used for the run. This class records\n    that provenance but cannot identify the binary's model version itself.\n    \"\"\"\n\n    config: RunConfig\n    model_version: str\n    z_interfaces: NDArray[np.float64] = field(repr=False, compare=False)\n    _topomask: np.memmap = field(repr=False, compare=False)\n\n    @classmethod\n    def open(\n        cls,\n        case_dir: str | Path,\n        *,\n        model_version: str,\n        acknowledge_ssh_omission: bool,\n    ) -> \"FixedReferenceCase\":\n        if not isinstance(model_version, str) or not model_version.strip():\n            raise ValueError(\"Record the model version used for this Fr case\")\n        if acknowledge_ssh_omission is not True:\n            raise ValueError(\"Explicitly acknowledge fixed reference geometry and SSH omission\")\n        config = read_run_config(case_dir)\n        nz, _, _ = config.shape_zyx\n        metric_z = map_raw_array(config.metric_z_path, (nz,), \">f8\")\n        dz = config.delta_z * metric_z\n        if not np.all(np.isfinite(dz) & (dz > 0)):\n            raise ValueError(f\"{config.metric_z_path}: layer widths must be positive and finite\")\n        interfaces = np.r_[0.0, np.cumsum(dz)]\n        interfaces -= interfaces[-1]\n        if not np.all(np.isfinite(interfaces)) or not np.all(np.diff(interfaces) > 0):\n            raise ValueError(f\"{config.metric_z_path}: invalid vertical reference interfaces\")\n        interfaces.setflags(write=False)\n        # Existing Fr masks are int8. The KINACO README also describes\n        # big-endian floating-point input masks with values of exactly 0/1.\n        topomask = _map_field(config.topomask_path, config.shape_zyx, (\"i1\", \">f4\", \">f8\"))\n        if topomask.dtype.kind == \"f\" and np.any((topomask != 0) & (topomask != 1)):\n            raise ValueError(f\"{config.topomask_path}: floating TOPOMASK must contain only 0 and 1\")\n        return cls(config, model_version.strip(), interfaces, topomask)\n\n    def _selection(self, x_slice: slice, y_slice: slice) -> tuple[slice, slice, slice]:\n        _, ny, nx = self.config.shape_zyx\n        return slice(None), _region_slice(y_slice, ny, \"y\"), _region_slice(x_slice, nx, \"x\")\n\n    def read_wet_mask(\n        self, *, x_slice: slice = slice(None), y_slice: slice = slice(None)\n    ) -> NDArray[np.bool_]:\n        \"\"\"Return the fixed tracer wet mask for a requested (z, y, x) rectangle.\"\"\"\n        return self._topomask[self._selection(x_slice, y_slice)] != 0\n\n    def read_salinity(\n        self, stamp: str, *, x_slice: slice = slice(None), y_slice: slice = slice(None)\n    ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:\n        \"\"\"Read a full-depth rectangle for one time, with NaNs on land and missing values.\"\"\"\n        self._elapsed_seconds(stamp)\n        selection = self._selection(x_slice, y_slice)\n        path = self.field_path(\"S\", stamp)\n        raw = _map_field(path, self.config.shape_zyx, (\">f4\", \">f8\"))\n        wet = self._topomask[selection] != 0\n        return mask_values(raw[selection].astype(np.float64), wet), wet\n\n    def _elapsed_seconds(self, stamp: str) -> int:\n        seconds = stamp_to_seconds(stamp, start_stamp=self.config.start_stamp)\n        end = stamp_to_seconds(self.config.end_stamp, start_stamp=self.config.start_stamp)\n        if seconds > end:\n            raise ValueError(f\"Fr output {stamp!r} follows RUNINFO end {self.config.end_stamp!r}\")\n        return seconds\n\n    def field_path(self, variable, stamp, *, mean=False):\n        \"\"\"Locate a raw KINACO snapshot, including the end-stamped _MEAN form.\"\"\"\n        if re.fullmatch(r\"[A-Za-z][A-Za-z0-9_]*\", variable) is None:\n            raise ValueError(f\"Invalid output variable name {variable!r}\")\n        self._elapsed_seconds(stamp)\n        name = f\"{variable}.{stamp}\" + (\"_MEAN\" if mean else \"\")\n        directory = self.config.output_dir\n        path = directory / variable / name\n        return path if path.is_file() else directory / name\n\n    def read_field(self, variable, stamp, *, face_side=None):\n        \"\"\"Open compact U/V/W or tracer DIFFT and 2D SSH with size validation.\n\n        An unmasked velocity is needed to diagnose the stored face direction.\n        Once the direction is known, face masking honours impermeable sides.\n        \"\"\"\n        if variable not in {\"U\", \"V\", \"W\", \"DIFFT\", \"SSH\"}:\n            raise ValueError(f\"Unsupported field {variable!r}\")\n        shape = self.config.shape_zyx\n        raw = _map_field(self.field_path(variable, stamp), shape[1:] if variable == \"SSH\" else shape,\n                         (\">f4\", \">f8\"))\n        if variable == \"DIFFT\":\n            return mask_values(np.asarray(raw, dtype=float), self.read_wet_mask())\n        if variable == \"SSH\":\n            return mask_values(np.asarray(raw, dtype=float), self.read_wet_mask()[-1])\n        if face_side is None:\n            return raw\n        from .column_transport import face_mask\n        cfg = self.config\n        axes = {\"U\": (2, cfg.open_w, cfg.open_e), \"V\": (1, cfg.open_s, cfg.open_n),\n                \"W\": (0, False, False)}\n        axis, lower, upper = axes[variable]\n        if face_side not in {\"lower\", \"upper\"}:\n            raise ValueError(\"Choose 'lower' or 'upper' for the stored compact face\")\n        mask = face_mask(self.read_wet_mask(), axis, open_lower=lower, open_upper=upper)\n        cut = [slice(None)] * 3\n        cut[axis] = slice(None, -1) if face_side == \"lower\" else slice(1, None)\n        return mask_values(np.asarray(raw, dtype=float), mask[tuple(cut)])\n\n    def output_times(\n        self,\n        variables: tuple[str, ...] = (\"S\",),\n        *,\n        require_same: bool = True,\n        mean: bool = False,\n    ) -> tuple[OutputTime, ...]:\n        \"\"\"List existing common output times. This does not open variable data files.\"\"\"\n        if not variables or len(set(variables)) != len(variables):\n            raise ValueError(\"Specify one or more distinct output variable names\")\n        files = {}\n        for variable in variables:\n            if re.fullmatch(r\"[A-Za-z][A-Za-z0-9_]*\", variable) is None:\n                raise ValueError(f\"Invalid output variable name {variable!r}\")\n            directory = self.config.output_dir / variable\n            prefix = variable + \".\"\n            stamps = set()\n            for path in (*directory.glob(prefix + \"*\"), *self.config.output_dir.glob(prefix + \"*\")):\n                stamp = path.name[len(prefix):]\n                if mean and stamp.endswith(\"_MEAN\"):\n                    stamp = stamp.removesuffix(\"_MEAN\")\n                elif mean:\n                    continue\n                if path.is_file() and re.fullmatch(r\"[0-9][0-9_]*\", stamp):\n                    self._elapsed_seconds(stamp)\n                    stamps.add(stamp)\n            if not stamps:\n                raise FileNotFoundError(f\"No raw {variable} output timestamps under {directory}\")\n            files[variable] = stamps\n\n        common = set.intersection(*files.values())\n        if require_same and any(stamps != common for stamps in files.values()):\n            details = {name: sorted(stamps - common)[:5] for name, stamps in files.items()}\n            raise ValueError(f\"Output timestamps differ across variables: {details}\")\n        if not common:\n            raise ValueError(\"No common output timestamps\")\n        outputs = tuple(OutputTime(stamp, self._elapsed_seconds(stamp)) for stamp in sorted(common))\n        if len({entry.seconds for entry in outputs}) != len(outputs):\n            raise ValueError(\"Multiple KINACO output timestamps represent the same elapsed second\")\n        return outputs\n",
+      "docstring": "Read Fr salinity and the fixed reference geometry used for a budget diagnostic.",
+      "imports": [
+        [
+          3,
+          "import re"
+        ],
+        [
+          4,
+          "from dataclasses import dataclass, field"
+        ],
+        [
+          5,
+          "from math import prod"
+        ],
+        [
+          6,
+          "from numbers import Integral"
+        ],
+        [
+          7,
+          "from pathlib import Path"
+        ],
+        [
+          9,
+          "import numpy as np"
+        ],
+        [
+          10,
+          "from numpy.typing import NDArray"
+        ],
+        [
+          12,
+          "from .kinaco_io import map_raw_array, mask_values"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.salinity_budget_io._clock_seconds",
+        "plume.salinity_budget_io._interval_seconds",
+        "plume.salinity_budget_io.stamp_to_seconds",
+        "plume.salinity_budget_io.OutputTime",
+        "plume.salinity_budget_io.select_budget_events",
+        "plume.salinity_budget_io.RunConfig",
+        "plume.salinity_budget_io.read_run_config",
+        "plume.salinity_budget_io._region_slice",
+        "plume.salinity_budget_io._map_field",
+        "plume.salinity_budget_io.FixedReferenceCase"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io._clock_seconds": {
+      "name": "plume.salinity_budget_io._clock_seconds",
+      "kind": "function",
+      "start": 15,
+      "end": 23,
+      "code": "def _clock_seconds(stamp: str) -> int:\n    \"\"\"Read the Fr relative day/time syntax, without calendar-year semantics.\"\"\"\n    match = re.fullmatch(r\"0000([0-9]{3})(?:_([0-9]{2})([0-9]{2})([0-9]{2}))?\", stamp)\n    if match is None:\n        raise ValueError(f\"Unsupported Fr timestamp {stamp!r}; expected 0000ddd[_HHMMSS]\")\n    day, hour, minute, second = (int(part or 0) for part in match.groups())\n    if hour > 23 or minute > 59 or second > 59:\n        raise ValueError(f\"Invalid hour, minute, or second in Fr timestamp {stamp!r}\")\n    return day * 86400 + hour * 3600 + minute * 60 + second",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L15-L23",
+      "docstring": "Read the Fr relative day/time syntax, without calendar-year semantics.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(stamp: str)",
+      "returns": "int",
+      "hash": "c7bc45f0edf749283600895d679fc63bde290dc450fc4c8d5ca932cf240774ee",
+      "calledBy": [
+        "plume.fr_forcing.south_velocity",
+        "plume.salinity_budget_io._interval_seconds",
+        "plume.salinity_budget_io.stamp_to_seconds"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io._interval_seconds": {
+      "name": "plume.salinity_budget_io._interval_seconds",
+      "kind": "function",
+      "start": 26,
+      "end": 31,
+      "code": "def _interval_seconds(interval: str) -> int:\n    match = re.fullmatch(r\"([0-9]+)([SMHD])\", interval)\n    if match is not None:\n        number, unit = match.groups()\n        return int(number) * {\"S\": 1, \"M\": 60, \"H\": 3600, \"D\": 86400}[unit]\n    return _clock_seconds(interval)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L26-L31",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(interval: str)",
+      "returns": "int",
+      "hash": "e2e8d291e172d6d2d6cce87e5f164e41d349e145b685cfad0111f238c7c4d482",
+      "calledBy": [
+        "plume.column_transport.ColumnRun.history",
+        "plume.fr_forcing.south_velocity",
+        "plume.fr_forcing.compare_control_forcing",
+        "plume.particles.release_schedule",
+        "plume.particles.analyze_releases",
+        "plume.salinity_budget_io.read_run_config"
+      ],
+      "calls": [
+        "plume.salinity_budget_io._clock_seconds"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.stamp_to_seconds": {
+      "name": "plume.salinity_budget_io.stamp_to_seconds",
+      "kind": "function",
+      "start": 34,
+      "end": 39,
+      "code": "def stamp_to_seconds(stamp: str, *, start_stamp: str) -> int:\n    \"\"\"Return elapsed seconds from the actual RUNINFO start stamp.\"\"\"\n    seconds = _clock_seconds(stamp) - _clock_seconds(start_stamp)\n    if seconds < 0:\n        raise ValueError(f\"Fr output {stamp!r} precedes RUNINFO start {start_stamp!r}\")\n    return seconds",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L34-L39",
+      "docstring": "Return elapsed seconds from the actual RUNINFO start stamp.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(stamp: str, *, start_stamp: str)",
+      "returns": "int",
+      "hash": "e7886d623efd02029fad970d4011d5732eedafc58898d4c67435a3c86485f9fd",
+      "calledBy": [
+        "plume.particles.release_schedule",
+        "plume.particles._snapshots",
+        "plume.particles.analyze_releases",
+        "plume.salinity_budget_io.read_run_config",
+        "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds"
+      ],
+      "calls": [
+        "plume.salinity_budget_io._clock_seconds"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.OutputTime": {
+      "name": "plume.salinity_budget_io.OutputTime",
+      "kind": "class",
+      "start": 42,
+      "end": 45,
+      "code": "@dataclass(frozen=True)\nclass OutputTime:\n    stamp: str\n    seconds: int",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L42-L45",
+      "docstring": null,
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "stamp: str",
+        "seconds: int"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.salinity_budget_io.FixedReferenceCase.output_times"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.select_budget_events": {
+      "name": "plume.salinity_budget_io.select_budget_events",
+      "kind": "function",
+      "start": 48,
+      "end": 83,
+      "code": "def select_budget_events(available_by_case, events, time_selection):\n    \"\"\"Apply a time slice, then select explicit or inferred common event bounds.\n\n    None sets the comparison event to the shared endpoints and returns every\n    time in the slice for each case's history. An empty mapping requests only\n    a listing. Explicit events limit history to their outer bounds.\n    \"\"\"\n    if not isinstance(time_selection, slice) or (\n        time_selection.step is not None and time_selection.step <= 0\n    ):\n        raise ValueError(\"TIME_SELECTION must be a forward slice\")\n    if events is not None and not events:\n        return {}, {}\n    if not available_by_case:\n        raise ValueError(\"Select at least one case before choosing budget periods\")\n    selected = {label: tuple(times)[time_selection] for label, times in available_by_case.items()}\n    seconds = {label: {entry.seconds for entry in times} for label, times in selected.items()}\n    if events is None:\n        common = set.intersection(*seconds.values())\n        if len(common) < 2:\n            raise ValueError(\"Budget needs at least two shared output times in TIME_SELECTION\")\n        return {\"all\": (min(common), max(common))}, selected\n    for name, (start, end) in events.items():\n        if not (np.isfinite(start) and np.isfinite(end) and start < end):\n            raise ValueError(f\"Event {name!r} must have finite seconds with start < end\")\n        for label, times in seconds.items():\n            missing = {start, end} - times\n            if missing:\n                raise ValueError(f\"{label}: event {name!r} endpoints {sorted(missing)} are not in TIME_SELECTION\")\n    start = min(period[0] for period in events.values())\n    end = max(period[1] for period in events.values())\n    selections = {\n        label: tuple(entry for entry in times if start <= entry.seconds <= end)\n        for label, times in selected.items()\n    }\n    return events, selections",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L48-L83",
+      "docstring": "Apply a time slice, then select explicit or inferred common event bounds.\n\nNone sets the comparison event to the shared endpoints and returns every\ntime in the slice for each case's history. An empty mapping requests only\na listing. Explicit events limit history to their outer bounds.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(available_by_case, events, time_selection)",
+      "returns": null,
+      "hash": "da9a8095e6b95648f01819ce18bd3b309e05746ade7e8440f0c2554c0c4437df",
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.RunConfig": {
+      "name": "plume.salinity_budget_io.RunConfig",
+      "kind": "class",
+      "start": 86,
+      "end": 112,
+      "code": "@dataclass(frozen=True)\nclass RunConfig:\n    \"\"\"Settings read from the selected Fr case, with resolved input paths.\"\"\"\n\n    case_dir: Path\n    runinfo_path: Path\n    input_dir: Path\n    output_dir: Path\n    topomask_path: Path\n    metric_z_path: Path\n    shape_zyx: tuple[int, int, int]\n    delta_x: float\n    delta_y: float\n    delta_z: float\n    start_stamp: str\n    end_stamp: str\n    model_step_seconds: float\n    output_interval_seconds: int | None\n    output_variables: tuple[str, ...]\n    rigid_lid: bool | None\n    horizontal_diffusivity: float | None\n    open_w: bool | None\n    open_e: bool | None\n    open_s: bool | None\n    open_n: bool | None\n    cycle_x: bool | None\n    cycle_y: bool | None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L86-L112",
+      "docstring": "Settings read from the selected Fr case, with resolved input paths.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "case_dir: Path",
+        "runinfo_path: Path",
+        "input_dir: Path",
+        "output_dir: Path",
+        "topomask_path: Path",
+        "metric_z_path: Path",
+        "shape_zyx: tuple[int, int, int]",
+        "delta_x: float",
+        "delta_y: float",
+        "delta_z: float",
+        "start_stamp: str",
+        "end_stamp: str",
+        "model_step_seconds: float",
+        "output_interval_seconds: int | None",
+        "output_variables: tuple[str, ...]",
+        "rigid_lid: bool | None",
+        "horizontal_diffusivity: float | None",
+        "open_w: bool | None",
+        "open_e: bool | None",
+        "open_s: bool | None",
+        "open_n: bool | None",
+        "cycle_x: bool | None",
+        "cycle_y: bool | None"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.salinity_budget_io.read_run_config"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.read_run_config": {
+      "name": "plume.salinity_budget_io.read_run_config",
+      "kind": "function",
+      "start": 115,
+      "end": 175,
+      "code": "def read_run_config(case_dir: str | Path) -> RunConfig:\n    \"\"\"Read a local RUNINFO rather than applying the reference case settings.\"\"\"\n    # Use the same Fortran namelist reader already supplied by the notebook extra.\n    import f90nml\n\n    case_dir = Path(case_dir).expanduser().resolve()\n    runinfo_path = case_dir / \"RUNINFO\"\n    namelist = f90nml.read(runinfo_path)\n    try:\n        run = namelist[\"runinfo\"]\n        geometry = namelist[\"geometry\"]\n        shape = tuple(geometry[f\"dim{axis}\"] for axis in \"zyx\")\n        deltas = tuple(geometry[f\"delta_{axis}\"] for axis in \"xyz\")\n        start = run[\"start_date\"]\n        end = run[\"end_date\"]\n        step = run[\"dtime\"]\n        input_dir = case_dir / run.get(\"inputdir\", \".\")\n        output_dir = case_dir / run.get(\"outputdir\", \".\")\n        topomask_path = input_dir / geometry[\"topomask\"]\n        metric_z_path = input_dir / geometry[\"metric_z\"]\n    except KeyError as error:\n        raise ValueError(f\"{runinfo_path}: missing required setting {error}\") from error\n\n    if any(type(size) is not int or size <= 0 for size in shape):\n        raise ValueError(f\"{runinfo_path}: dimx/dimy/dimz must be positive integers\")\n    if any(type(width) not in (int, float) or not np.isfinite(width) or width <= 0\n           for width in deltas):\n        raise ValueError(f\"{runinfo_path}: delta_x/y/z must be positive finite scalars\")\n    if type(step) not in (int, float) or not np.isfinite(step) or step <= 0:\n        raise ValueError(f\"{runinfo_path}: dtime must be a positive finite scalar\")\n    if stamp_to_seconds(end, start_stamp=start) == 0:\n        raise ValueError(f\"{runinfo_path}: end_date must be after start_date\")\n    for axis in \"xy\":\n        if geometry.get(f\"metric_{axis}\") or (input_dir / f\"METRIC_{axis.upper()}\").is_file():\n            raise ValueError(f\"{runinfo_path}: horizontal METRIC_{axis.upper()} is unsupported\")\n\n    groups = namelist.get(\"output\", [])\n    if not isinstance(groups, list):\n        groups = [groups]\n    variables = tuple(group[\"varname\"] for group in groups if \"varname\" in group)\n    salinity_output = next((group for group in groups if group.get(\"varname\", \"\").upper() == \"S\"), {})\n    interval = salinity_output.get(\"interval\", namelist.get(\"output_default\", {}).get(\"interval\"))\n    if interval is not None:\n        interval = _interval_seconds(interval)\n        if interval == 0:\n            raise ValueError(f\"{runinfo_path}: output interval must be positive\")\n\n    return RunConfig(\n        case_dir=case_dir, runinfo_path=runinfo_path, input_dir=input_dir.resolve(),\n        output_dir=output_dir.resolve(), topomask_path=topomask_path.resolve(),\n        metric_z_path=metric_z_path.resolve(), shape_zyx=shape,\n        delta_x=float(deltas[0]), delta_y=float(deltas[1]), delta_z=float(deltas[2]),\n        start_stamp=start, end_stamp=end, model_step_seconds=float(step),\n        output_interval_seconds=interval, output_variables=variables,\n        rigid_lid=run.get(\"rigid_lid\"),\n        horizontal_diffusivity=namelist.get(\"parameters\", {}).get(\"diff_h\"),\n        open_w=geometry.get(\"open_w\"),\n        open_e=geometry.get(\"open_e\"), open_s=geometry.get(\"open_s\"),\n        open_n=geometry.get(\"open_n\"), cycle_x=geometry.get(\"cycle_x\"),\n        cycle_y=geometry.get(\"cycle_y\"),\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L115-L175",
+      "docstring": "Read a local RUNINFO rather than applying the reference case settings.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir: str | Path)",
+      "returns": "RunConfig",
+      "hash": "6155f9604adf569467503402bf768f243dba43f2adc71400e42c36dd7fb8244a",
+      "calls": [
+        "plume.salinity_budget_io.RunConfig",
+        "plume.salinity_budget_io._interval_seconds",
+        "plume.salinity_budget_io.stamp_to_seconds"
+      ],
+      "calledBy": [
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io._region_slice": {
+      "name": "plume.salinity_budget_io._region_slice",
+      "kind": "function",
+      "start": 178,
+      "end": 186,
+      "code": "def _region_slice(bounds: slice, size: int, axis: str) -> slice:\n    if not isinstance(bounds, slice) or bounds.step not in (None, 1):\n        raise ValueError(f\"{axis}_slice must be a contiguous slice\")\n    start = 0 if bounds.start is None else bounds.start\n    stop = size if bounds.stop is None else bounds.stop\n    if not (isinstance(start, Integral) and isinstance(stop, Integral)\n            and 0 <= start < stop <= size):\n        raise ValueError(f\"{axis}_slice must select a nonempty interval within [0, {size})\")\n    return slice(start, stop)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L178-L186",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(bounds: slice, size: int, axis: str)",
+      "returns": "slice",
+      "hash": "1f29322689a8948a5644c884912eb04b8eb29a20973c98ef9825b32cc0c80ea7",
+      "calledBy": [
+        "plume.salinity_budget_io.FixedReferenceCase._selection"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io._map_field": {
+      "name": "plume.salinity_budget_io._map_field",
+      "kind": "function",
+      "start": 189,
+      "end": 196,
+      "code": "def _map_field(path, shape, allowed_dtypes):\n    \"\"\"Identify precision only after the full-grid field shape is known.\"\"\"\n    elements = prod(shape)\n    layouts = {elements * np.dtype(dtype).itemsize: dtype for dtype in allowed_dtypes}\n    size = path.stat().st_size\n    if size not in layouts:\n        raise ValueError(f\"{path}: size mismatch; expected one of {sorted(layouts)}, found {size} bytes\")\n    return map_raw_array(path, shape, layouts[size])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L189-L196",
+      "docstring": "Identify precision only after the full-grid field shape is known.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(path, shape, allowed_dtypes)",
+      "returns": null,
+      "hash": "ee8e93a40fc6a87f3b3c4afff949b8984939257a37f2e93f4f43b6f558147694",
+      "calledBy": [
+        "plume.column_transport.configured_boundary_salinity",
+        "plume.column_transport.ColumnRun._mean_flux",
+        "plume.fr_forcing._profile",
+        "plume.salinity_budget_io.FixedReferenceCase.open",
+        "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
+        "plume.salinity_budget_io.FixedReferenceCase.read_field"
+      ],
+      "calls": [
+        "plume.kinaco_io.map_raw_array"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase",
+      "kind": "class",
+      "start": 199,
+      "end": 348,
+      "code": "@dataclass(frozen=True)\nclass FixedReferenceCase:\n    \"\"\"Fr data access with reference z, omitting SSH and time-varying metrics.\n\n    The caller supplies the model version used for the run. This class records\n    that provenance but cannot identify the binary's model version itself.\n    \"\"\"\n\n    config: RunConfig\n    model_version: str\n    z_interfaces: NDArray[np.float64] = field(repr=False, compare=False)\n    _topomask: np.memmap = field(repr=False, compare=False)\n\n    @classmethod\n    def open(\n        cls,\n        case_dir: str | Path,\n        *,\n        model_version: str,\n        acknowledge_ssh_omission: bool,\n    ) -> \"FixedReferenceCase\":\n        if not isinstance(model_version, str) or not model_version.strip():\n            raise ValueError(\"Record the model version used for this Fr case\")\n        if acknowledge_ssh_omission is not True:\n            raise ValueError(\"Explicitly acknowledge fixed reference geometry and SSH omission\")\n        config = read_run_config(case_dir)\n        nz, _, _ = config.shape_zyx\n        metric_z = map_raw_array(config.metric_z_path, (nz,), \">f8\")\n        dz = config.delta_z * metric_z\n        if not np.all(np.isfinite(dz) & (dz > 0)):\n            raise ValueError(f\"{config.metric_z_path}: layer widths must be positive and finite\")\n        interfaces = np.r_[0.0, np.cumsum(dz)]\n        interfaces -= interfaces[-1]\n        if not np.all(np.isfinite(interfaces)) or not np.all(np.diff(interfaces) > 0):\n            raise ValueError(f\"{config.metric_z_path}: invalid vertical reference interfaces\")\n        interfaces.setflags(write=False)\n        # Existing Fr masks are int8. The KINACO README also describes\n        # big-endian floating-point input masks with values of exactly 0/1.\n        topomask = _map_field(config.topomask_path, config.shape_zyx, (\"i1\", \">f4\", \">f8\"))\n        if topomask.dtype.kind == \"f\" and np.any((topomask != 0) & (topomask != 1)):\n            raise ValueError(f\"{config.topomask_path}: floating TOPOMASK must contain only 0 and 1\")\n        return cls(config, model_version.strip(), interfaces, topomask)\n\n    def _selection(self, x_slice: slice, y_slice: slice) -> tuple[slice, slice, slice]:\n        _, ny, nx = self.config.shape_zyx\n        return slice(None), _region_slice(y_slice, ny, \"y\"), _region_slice(x_slice, nx, \"x\")\n\n    def read_wet_mask(\n        self, *, x_slice: slice = slice(None), y_slice: slice = slice(None)\n    ) -> NDArray[np.bool_]:\n        \"\"\"Return the fixed tracer wet mask for a requested (z, y, x) rectangle.\"\"\"\n        return self._topomask[self._selection(x_slice, y_slice)] != 0\n\n    def read_salinity(\n        self, stamp: str, *, x_slice: slice = slice(None), y_slice: slice = slice(None)\n    ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:\n        \"\"\"Read a full-depth rectangle for one time, with NaNs on land and missing values.\"\"\"\n        self._elapsed_seconds(stamp)\n        selection = self._selection(x_slice, y_slice)\n        path = self.field_path(\"S\", stamp)\n        raw = _map_field(path, self.config.shape_zyx, (\">f4\", \">f8\"))\n        wet = self._topomask[selection] != 0\n        return mask_values(raw[selection].astype(np.float64), wet), wet\n\n    def _elapsed_seconds(self, stamp: str) -> int:\n        seconds = stamp_to_seconds(stamp, start_stamp=self.config.start_stamp)\n        end = stamp_to_seconds(self.config.end_stamp, start_stamp=self.config.start_stamp)\n        if seconds > end:\n            raise ValueError(f\"Fr output {stamp!r} follows RUNINFO end {self.config.end_stamp!r}\")\n        return seconds\n\n    def field_path(self, variable, stamp, *, mean=False):\n        \"\"\"Locate a raw KINACO snapshot, including the end-stamped _MEAN form.\"\"\"\n        if re.fullmatch(r\"[A-Za-z][A-Za-z0-9_]*\", variable) is None:\n            raise ValueError(f\"Invalid output variable name {variable!r}\")\n        self._elapsed_seconds(stamp)\n        name = f\"{variable}.{stamp}\" + (\"_MEAN\" if mean else \"\")\n        directory = self.config.output_dir\n        path = directory / variable / name\n        return path if path.is_file() else directory / name\n\n    def read_field(self, variable, stamp, *, face_side=None):\n        \"\"\"Open compact U/V/W or tracer DIFFT and 2D SSH with size validation.\n\n        An unmasked velocity is needed to diagnose the stored face direction.\n        Once the direction is known, face masking honours impermeable sides.\n        \"\"\"\n        if variable not in {\"U\", \"V\", \"W\", \"DIFFT\", \"SSH\"}:\n            raise ValueError(f\"Unsupported field {variable!r}\")\n        shape = self.config.shape_zyx\n        raw = _map_field(self.field_path(variable, stamp), shape[1:] if variable == \"SSH\" else shape,\n                         (\">f4\", \">f8\"))\n        if variable == \"DIFFT\":\n            return mask_values(np.asarray(raw, dtype=float), self.read_wet_mask())\n        if variable == \"SSH\":\n            return mask_values(np.asarray(raw, dtype=float), self.read_wet_mask()[-1])\n        if face_side is None:\n            return raw\n        from .column_transport import face_mask\n        cfg = self.config\n        axes = {\"U\": (2, cfg.open_w, cfg.open_e), \"V\": (1, cfg.open_s, cfg.open_n),\n                \"W\": (0, False, False)}\n        axis, lower, upper = axes[variable]\n        if face_side not in {\"lower\", \"upper\"}:\n            raise ValueError(\"Choose 'lower' or 'upper' for the stored compact face\")\n        mask = face_mask(self.read_wet_mask(), axis, open_lower=lower, open_upper=upper)\n        cut = [slice(None)] * 3\n        cut[axis] = slice(None, -1) if face_side == \"lower\" else slice(1, None)\n        return mask_values(np.asarray(raw, dtype=float), mask[tuple(cut)])\n\n    def output_times(\n        self,\n        variables: tuple[str, ...] = (\"S\",),\n        *,\n        require_same: bool = True,\n        mean: bool = False,\n    ) -> tuple[OutputTime, ...]:\n        \"\"\"List existing common output times. This does not open variable data files.\"\"\"\n        if not variables or len(set(variables)) != len(variables):\n            raise ValueError(\"Specify one or more distinct output variable names\")\n        files = {}\n        for variable in variables:\n            if re.fullmatch(r\"[A-Za-z][A-Za-z0-9_]*\", variable) is None:\n                raise ValueError(f\"Invalid output variable name {variable!r}\")\n            directory = self.config.output_dir / variable\n            prefix = variable + \".\"\n            stamps = set()\n            for path in (*directory.glob(prefix + \"*\"), *self.config.output_dir.glob(prefix + \"*\")):\n                stamp = path.name[len(prefix):]\n                if mean and stamp.endswith(\"_MEAN\"):\n                    stamp = stamp.removesuffix(\"_MEAN\")\n                elif mean:\n                    continue\n                if path.is_file() and re.fullmatch(r\"[0-9][0-9_]*\", stamp):\n                    self._elapsed_seconds(stamp)\n                    stamps.add(stamp)\n            if not stamps:\n                raise FileNotFoundError(f\"No raw {variable} output timestamps under {directory}\")\n            files[variable] = stamps\n\n        common = set.intersection(*files.values())\n        if require_same and any(stamps != common for stamps in files.values()):\n            details = {name: sorted(stamps - common)[:5] for name, stamps in files.items()}\n            raise ValueError(f\"Output timestamps differ across variables: {details}\")\n        if not common:\n            raise ValueError(\"No common output timestamps\")\n        outputs = tuple(OutputTime(stamp, self._elapsed_seconds(stamp)) for stamp in sorted(common))\n        if len({entry.seconds for entry in outputs}) != len(outputs):\n            raise ValueError(\"Multiple KINACO output timestamps represent the same elapsed second\")\n        return outputs",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L199-L348",
+      "docstring": "Fr data access with reference z, omitting SSH and time-varying metrics.\n\nThe caller supplies the model version used for the run. This class records\nthat provenance but cannot identify the binary's model version itself.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "config: RunConfig",
+        "model_version: str",
+        "z_interfaces: NDArray[np.float64] = field(repr=False, compare=False)",
+        "_topomask: np.memmap = field(repr=False, compare=False)"
+      ],
+      "members": [
+        "plume.salinity_budget_io.FixedReferenceCase.open",
+        "plume.salinity_budget_io.FixedReferenceCase._selection",
+        "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask",
+        "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
+        "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds",
+        "plume.salinity_budget_io.FixedReferenceCase.field_path",
+        "plume.salinity_budget_io.FixedReferenceCase.read_field",
+        "plume.salinity_budget_io.FixedReferenceCase.output_times"
+      ],
+      "calledBy": [
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase.open": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase.open",
+      "kind": "method",
+      "start": 212,
+      "end": 240,
+      "code": "    @classmethod\n    def open(\n        cls,\n        case_dir: str | Path,\n        *,\n        model_version: str,\n        acknowledge_ssh_omission: bool,\n    ) -> \"FixedReferenceCase\":\n        if not isinstance(model_version, str) or not model_version.strip():\n            raise ValueError(\"Record the model version used for this Fr case\")\n        if acknowledge_ssh_omission is not True:\n            raise ValueError(\"Explicitly acknowledge fixed reference geometry and SSH omission\")\n        config = read_run_config(case_dir)\n        nz, _, _ = config.shape_zyx\n        metric_z = map_raw_array(config.metric_z_path, (nz,), \">f8\")\n        dz = config.delta_z * metric_z\n        if not np.all(np.isfinite(dz) & (dz > 0)):\n            raise ValueError(f\"{config.metric_z_path}: layer widths must be positive and finite\")\n        interfaces = np.r_[0.0, np.cumsum(dz)]\n        interfaces -= interfaces[-1]\n        if not np.all(np.isfinite(interfaces)) or not np.all(np.diff(interfaces) > 0):\n            raise ValueError(f\"{config.metric_z_path}: invalid vertical reference interfaces\")\n        interfaces.setflags(write=False)\n        # Existing Fr masks are int8. The KINACO README also describes\n        # big-endian floating-point input masks with values of exactly 0/1.\n        topomask = _map_field(config.topomask_path, config.shape_zyx, (\"i1\", \">f4\", \">f8\"))\n        if topomask.dtype.kind == \"f\" and np.any((topomask != 0) & (topomask != 1)):\n            raise ValueError(f\"{config.topomask_path}: floating TOPOMASK must contain only 0 and 1\")\n        return cls(config, model_version.strip(), interfaces, topomask)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L212-L240",
+      "docstring": null,
+      "decorators": [
+        "classmethod"
+      ],
+      "internal": false,
+      "signature": "(cls, case_dir: str | Path, *, model_version: str, acknowledge_ssh_omission: bool)",
+      "returns": "'FixedReferenceCase'",
+      "hash": "c260e64f0385c68e76338d6b4ffb646b8e05258d6fab27e0d3b18160b3b9a9af",
+      "calledBy": [
+        "plume.fr_comparison.analyze_layer_froude",
+        "plume.mouth_calibration.main",
+        "plume.particles.analyze_releases"
+      ],
+      "calls": [
+        "plume.kinaco_io.map_raw_array",
+        "plume.salinity_budget_io.FixedReferenceCase",
+        "plume.salinity_budget_io._map_field",
+        "plume.salinity_budget_io.read_run_config"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 19,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 18,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase._selection": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase._selection",
+      "kind": "method",
+      "start": 242,
+      "end": 244,
+      "code": "    def _selection(self, x_slice: slice, y_slice: slice) -> tuple[slice, slice, slice]:\n        _, ny, nx = self.config.shape_zyx\n        return slice(None), _region_slice(y_slice, ny, \"y\"), _region_slice(x_slice, nx, \"x\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L242-L244",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, x_slice: slice, y_slice: slice)",
+      "returns": "tuple[slice, slice, slice]",
+      "hash": "d06accbb21891429973b2a8734a38e329e24d249dbde96f34ebf15ea3768a965",
+      "calls": [
+        "plume.salinity_budget_io._region_slice"
+      ],
+      "calledBy": [
+        "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask",
+        "plume.salinity_budget_io.FixedReferenceCase.read_salinity"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask",
+      "kind": "method",
+      "start": 246,
+      "end": 250,
+      "code": "    def read_wet_mask(\n        self, *, x_slice: slice = slice(None), y_slice: slice = slice(None)\n    ) -> NDArray[np.bool_]:\n        \"\"\"Return the fixed tracer wet mask for a requested (z, y, x) rectangle.\"\"\"\n        return self._topomask[self._selection(x_slice, y_slice)] != 0",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L246-L250",
+      "docstring": "Return the fixed tracer wet mask for a requested (z, y, x) rectangle.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, *, x_slice: slice=slice(None), y_slice: slice=slice(None))",
+      "returns": "NDArray[np.bool_]",
+      "hash": "45e18eb267786115ac1380faa0f9bfe92b3257ca5ef1a6d27c5d8099fd50afd5",
+      "calls": [
+        "plume.salinity_budget_io.FixedReferenceCase._selection"
+      ],
+      "calledBy": [
+        "plume.salinity_budget_io.FixedReferenceCase.read_field"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase.read_salinity": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
+      "kind": "method",
+      "start": 252,
+      "end": 261,
+      "code": "    def read_salinity(\n        self, stamp: str, *, x_slice: slice = slice(None), y_slice: slice = slice(None)\n    ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:\n        \"\"\"Read a full-depth rectangle for one time, with NaNs on land and missing values.\"\"\"\n        self._elapsed_seconds(stamp)\n        selection = self._selection(x_slice, y_slice)\n        path = self.field_path(\"S\", stamp)\n        raw = _map_field(path, self.config.shape_zyx, (\">f4\", \">f8\"))\n        wet = self._topomask[selection] != 0\n        return mask_values(raw[selection].astype(np.float64), wet), wet",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L252-L261",
+      "docstring": "Read a full-depth rectangle for one time, with NaNs on land and missing values.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, stamp: str, *, x_slice: slice=slice(None), y_slice: slice=slice(None))",
+      "returns": "tuple[NDArray[np.float64], NDArray[np.bool_]]",
+      "hash": "d8f72e587ead4e2e1bad435de5b4fe84478dfc46d474d7b975d32c6200f42fc9",
+      "calls": [
+        "plume.kinaco_io.mask_values",
+        "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds",
+        "plume.salinity_budget_io.FixedReferenceCase._selection",
+        "plume.salinity_budget_io.FixedReferenceCase.field_path",
+        "plume.salinity_budget_io._map_field"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds",
+      "kind": "method",
+      "start": 263,
+      "end": 268,
+      "code": "    def _elapsed_seconds(self, stamp: str) -> int:\n        seconds = stamp_to_seconds(stamp, start_stamp=self.config.start_stamp)\n        end = stamp_to_seconds(self.config.end_stamp, start_stamp=self.config.start_stamp)\n        if seconds > end:\n            raise ValueError(f\"Fr output {stamp!r} follows RUNINFO end {self.config.end_stamp!r}\")\n        return seconds",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L263-L268",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, stamp: str)",
+      "returns": "int",
+      "hash": "8466228d1814c5283cf1a50be3b35e394a329e946c5a4a6920c85449410e2117",
+      "calledBy": [
+        "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
+        "plume.salinity_budget_io.FixedReferenceCase.field_path",
+        "plume.salinity_budget_io.FixedReferenceCase.output_times"
+      ],
+      "calls": [
+        "plume.salinity_budget_io.stamp_to_seconds"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase.field_path": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase.field_path",
+      "kind": "method",
+      "start": 270,
+      "end": 278,
+      "code": "    def field_path(self, variable, stamp, *, mean=False):\n        \"\"\"Locate a raw KINACO snapshot, including the end-stamped _MEAN form.\"\"\"\n        if re.fullmatch(r\"[A-Za-z][A-Za-z0-9_]*\", variable) is None:\n            raise ValueError(f\"Invalid output variable name {variable!r}\")\n        self._elapsed_seconds(stamp)\n        name = f\"{variable}.{stamp}\" + (\"_MEAN\" if mean else \"\")\n        directory = self.config.output_dir\n        path = directory / variable / name\n        return path if path.is_file() else directory / name",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L270-L278",
+      "docstring": "Locate a raw KINACO snapshot, including the end-stamped _MEAN form.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, stamp, *, mean=False)",
+      "returns": null,
+      "hash": "4996b84d991b0eefab6c8dcaaa09d6f78d4e6905e20b4108ad080bdb9f3f489c",
+      "calledBy": [
+        "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
+        "plume.salinity_budget_io.FixedReferenceCase.read_field"
+      ],
+      "calls": [
+        "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase.read_field": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase.read_field",
+      "kind": "method",
+      "start": 280,
+      "end": 307,
+      "code": "    def read_field(self, variable, stamp, *, face_side=None):\n        \"\"\"Open compact U/V/W or tracer DIFFT and 2D SSH with size validation.\n\n        An unmasked velocity is needed to diagnose the stored face direction.\n        Once the direction is known, face masking honours impermeable sides.\n        \"\"\"\n        if variable not in {\"U\", \"V\", \"W\", \"DIFFT\", \"SSH\"}:\n            raise ValueError(f\"Unsupported field {variable!r}\")\n        shape = self.config.shape_zyx\n        raw = _map_field(self.field_path(variable, stamp), shape[1:] if variable == \"SSH\" else shape,\n                         (\">f4\", \">f8\"))\n        if variable == \"DIFFT\":\n            return mask_values(np.asarray(raw, dtype=float), self.read_wet_mask())\n        if variable == \"SSH\":\n            return mask_values(np.asarray(raw, dtype=float), self.read_wet_mask()[-1])\n        if face_side is None:\n            return raw\n        from .column_transport import face_mask\n        cfg = self.config\n        axes = {\"U\": (2, cfg.open_w, cfg.open_e), \"V\": (1, cfg.open_s, cfg.open_n),\n                \"W\": (0, False, False)}\n        axis, lower, upper = axes[variable]\n        if face_side not in {\"lower\", \"upper\"}:\n            raise ValueError(\"Choose 'lower' or 'upper' for the stored compact face\")\n        mask = face_mask(self.read_wet_mask(), axis, open_lower=lower, open_upper=upper)\n        cut = [slice(None)] * 3\n        cut[axis] = slice(None, -1) if face_side == \"lower\" else slice(1, None)\n        return mask_values(np.asarray(raw, dtype=float), mask[tuple(cut)])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L280-L307",
+      "docstring": "Open compact U/V/W or tracer DIFFT and 2D SSH with size validation.\n\nAn unmasked velocity is needed to diagnose the stored face direction.\nOnce the direction is known, face masking honours impermeable sides.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, stamp, *, face_side=None)",
+      "returns": null,
+      "hash": "949a75f4ae3dbe01623f273641647736b5a54a30c3210c5dec32f6a8219b74be",
+      "calls": [
+        "plume.column_transport.face_mask",
+        "plume.kinaco_io.mask_values",
+        "plume.salinity_budget_io.FixedReferenceCase.field_path",
+        "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask",
+        "plume.salinity_budget_io._map_field"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget_io.FixedReferenceCase.output_times": {
+      "name": "plume.salinity_budget_io.FixedReferenceCase.output_times",
+      "kind": "method",
+      "start": 309,
+      "end": 348,
+      "code": "    def output_times(\n        self,\n        variables: tuple[str, ...] = (\"S\",),\n        *,\n        require_same: bool = True,\n        mean: bool = False,\n    ) -> tuple[OutputTime, ...]:\n        \"\"\"List existing common output times. This does not open variable data files.\"\"\"\n        if not variables or len(set(variables)) != len(variables):\n            raise ValueError(\"Specify one or more distinct output variable names\")\n        files = {}\n        for variable in variables:\n            if re.fullmatch(r\"[A-Za-z][A-Za-z0-9_]*\", variable) is None:\n                raise ValueError(f\"Invalid output variable name {variable!r}\")\n            directory = self.config.output_dir / variable\n            prefix = variable + \".\"\n            stamps = set()\n            for path in (*directory.glob(prefix + \"*\"), *self.config.output_dir.glob(prefix + \"*\")):\n                stamp = path.name[len(prefix):]\n                if mean and stamp.endswith(\"_MEAN\"):\n                    stamp = stamp.removesuffix(\"_MEAN\")\n                elif mean:\n                    continue\n                if path.is_file() and re.fullmatch(r\"[0-9][0-9_]*\", stamp):\n                    self._elapsed_seconds(stamp)\n                    stamps.add(stamp)\n            if not stamps:\n                raise FileNotFoundError(f\"No raw {variable} output timestamps under {directory}\")\n            files[variable] = stamps\n\n        common = set.intersection(*files.values())\n        if require_same and any(stamps != common for stamps in files.values()):\n            details = {name: sorted(stamps - common)[:5] for name, stamps in files.items()}\n            raise ValueError(f\"Output timestamps differ across variables: {details}\")\n        if not common:\n            raise ValueError(\"No common output timestamps\")\n        outputs = tuple(OutputTime(stamp, self._elapsed_seconds(stamp)) for stamp in sorted(common))\n        if len({entry.seconds for entry in outputs}) != len(outputs):\n            raise ValueError(\"Multiple KINACO output timestamps represent the same elapsed second\")\n        return outputs",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget_io.py#L309-L348",
+      "docstring": "List existing common output times. This does not open variable data files.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variables: tuple[str, ...]=('S',), *, require_same: bool=True, mean: bool=False)",
+      "returns": "tuple[OutputTime, ...]",
+      "hash": "7ba7938b1a6e461c24b1a08eabc85d3fae99bf211e3685ff92b58ce98fee205c",
+      "calls": [
+        "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds",
+        "plume.salinity_budget_io.OutputTime"
+      ],
+      "notes": {}
+    }
+  }
+}

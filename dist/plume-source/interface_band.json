@@ -1,0 +1,649 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.interface_band": {
+      "name": "plume.interface_band",
+      "kind": "module",
+      "start": 1,
+      "end": 590,
+      "file": "experiments/Fr/analysis/src/plume/interface_band.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L1-L590",
+      "code": "\"\"\"Render and save the 32 psu boundary check and interface-band profiles.\"\"\"\n\nimport json\n\nimport imageio.v2 as imageio\nimport matplotlib.pyplot as plt\nfrom matplotlib.lines import Line2D\nimport numpy as np\n\nfrom .fr_comparison import FrComparisonSettings, align_times, list_files, load_geometry, open_raw, read_salinity_view\nfrom .fr_paths import existing_result_path, result_path\n\n\ndef nearest_salinity_cells(salt, threshold):\n    \"\"\"各yで塩分範囲に閾値を含む場合だけ最近傍の水域セルを選ぶ。同点なら小さいz番号。\"\"\"\n    if salt.ndim != 2 or not np.isfinite(threshold):\n        raise ValueError(\"有限の閾値と二次元S断面を指定してください\")\n    difference = np.where(np.isfinite(salt), np.abs(salt-threshold), np.inf)\n    k = np.argmin(difference, axis=0)\n    j = np.arange(salt.shape[1])\n    # その水柱の有限な塩分範囲に閾値が含まれる場合だけ選ぶ。\n    finite = np.isfinite(salt)\n    minimum = np.min(np.where(finite, salt, np.inf), axis=0)\n    maximum = np.max(np.where(finite, salt, -np.inf), axis=0)\n    exists = (np.isfinite(difference[k, j])\n              & (minimum <= threshold) & (threshold <= maximum))\n    selected = np.zeros_like(salt, dtype=bool)\n    selected[k[exists], j[exists]] = True\n    distance = np.full(salt.shape[1], np.nan)\n    distance[exists] = difference[k[exists], j[exists]]\n    return selected, distance\n\n\ndef sum_selected_band(values, selected, width):\n    if values.shape != selected.shape or not isinstance(width, int) or width < 0:\n        raise ValueError(\"値と選択マスクの形状、および0以上の整数幅を確認してください\")\n    band = np.zeros_like(selected, dtype=bool)\n    k, j = np.nonzero(selected)\n    for offset in range(-width, width+1):\n        indices = k+offset\n        inside = (indices >= 0) & (indices < values.shape[0])\n        band[indices[inside], j[inside]] = True\n    summed = np.sum(np.where(band & np.isfinite(values), values, 0.), axis=0)\n    summed[~selected.any(axis=0) | (band & ~np.isfinite(values)).any(axis=0)] = np.nan\n    return summed, band\n\n\ndef nearest_center_band_sum(salt, values, threshold, width):\n    if values.shape != salt.shape:\n        raise ValueError(\"Sと中心変数の形状が一致しません\")\n    selected, _ = nearest_salinity_cells(salt, threshold)\n    summed, band = sum_selected_band(values, selected, width)\n    return summed, selected, band\n\n\ndef nearest_flux_band_sum(salt, flux, threshold, width, z_center):\n    if flux.shape != (salt.shape[0]-1, salt.shape[1]):\n        raise ValueError(\"SとF_zの形状が対応しません\")\n    z_center = np.asarray(z_center)\n    if z_center.shape != (salt.shape[0],) or not np.all(np.diff(z_center) > 0):\n        raise ValueError(\"z_centerは下から上へ昇順に指定してください\")\n    selected, _ = nearest_salinity_cells(salt, threshold)\n    z_grad = (z_center[:-1]+z_center[1:])/2\n    k, j = np.nonzero(selected)\n    flux_selected = np.zeros_like(flux, dtype=bool)\n    if k.size:\n        nearest_k = np.argmin(np.abs(z_grad[:, None]-z_center[k][None, :]), axis=0)\n        flux_selected[nearest_k, j] = True\n    summed, band = sum_selected_band(flux, flux_selected, width)\n    return summed, selected, band\n\n\ndef interface_band_sum(salt, flux, threshold, width):\n    \"\"\"32 psuをまたぐ位置を検出し、上下width格子の符号付き合計を返す。\"\"\"\n    if not isinstance(width, int) or width < 0:\n        raise ValueError(\"BAND_WIDTHは0以上の整数にしてください\")\n    if salt.ndim != 2:\n        raise ValueError(\"S断面は二次元配列にしてください\")\n    expected = (salt.shape[0] - 1, salt.shape[1])\n    if flux.shape != expected:\n        raise ValueError(f\"SとF_zの形状が対応しません: S={salt.shape}, F_z={flux.shape}\")\n    lower, upper = salt[:-1, :], salt[1:, :]\n    finite = np.isfinite(lower) & np.isfinite(upper)\n    interface = finite & (\n        ((lower <= threshold) & (upper > threshold))\n        | ((upper <= threshold) & (lower > threshold))\n    )\n    # Trueの格子を上下へ拡張。重なる位置はTrueのままなので二重に足さない。\n    band = np.zeros_like(interface, dtype=bool)\n    k_interface, j_interface = np.nonzero(interface)\n    for offset in range(-width, width + 1):\n        k = k_interface + offset\n        inside = (k >= 0) & (k < flux.shape[0])\n        band[k[inside], j_interface[inside]] = True\n    summed = np.sum(np.where(band & np.isfinite(flux), flux, 0.0), axis=0)\n    has_interface = interface.any(axis=0)\n    has_missing = (band & ~np.isfinite(flux)).any(axis=0)\n    summed[~has_interface | has_missing] = np.nan\n    return summed, interface, band\n\n\ndef profile_paths(settings: FrComparisonSettings, case_dir):\n    # vertical_diffusive_fluxが作成した既存フラックスの保存先\n    OUT_DIR = case_dir / \"analysis_results\"\n    FLUX_DIR = OUT_DIR / \"FLUX\" / \"S_vertical_lazy\" / f\"x_{settings.x_index}\"\n    INPUT_NPY_DIR = FLUX_DIR / \"npy\"\n    # 境界解析は別の解析名の配下へ保存する\n    tag = f\"S{settings.interface_s:g}\".replace(\".\", \"p\")\n    OUTPUT_DIR = (OUT_DIR / \"FLUX\" / f\"{tag}_nearest_cell_band_sum\"\n                  / f\"x_{settings.x_index}\" / f\"width_{settings.band_width}\")\n    FRAME_DIR = OUTPUT_DIR / \"png\"\n    OUTPUT_DIR_npy = OUTPUT_DIR / \"npy\"\n    return INPUT_NPY_DIR, OUTPUT_DIR, FRAME_DIR, OUTPUT_DIR_npy\n\n\ndef profile_plot_limits(records, y_max_grid, manual_ylim, scale=\"log\"):\n    \"\"\"全ケース・選択時刻で共通の表示範囲を決める。\"\"\"\n    if scale not in (\"linear\", \"log\"):\n        raise ValueError(\"scaleはlinearまたはlogを指定してください\")\n    if not records:\n        raise ValueError(\"描画対象のケースがありません\")\n    if not isinstance(y_max_grid, int) or y_max_grid <= 0:\n        raise ValueError(\"PROFILE_Y_MAX_GRIDは正の整数にしてください\")\n    for record in records:\n        if y_max_grid >= len(record[\"geo\"][\"y_edges\"]):\n            raise ValueError(\"PROFILE_Y_MAX_GRIDがy方向の格子数を超えています\")\n    xlim = (\n        min(float(record[\"geo\"][\"y_edges\"][0]) for record in records),\n        max(float(record[\"geo\"][\"y_edges\"][y_max_grid]) for record in records),\n    )\n    if manual_ylim is not None:\n        if not (len(manual_ylim) == 2 and np.all(np.isfinite(manual_ylim))\n                and manual_ylim[0] < manual_ylim[1]\n                and (scale == \"linear\" or manual_ylim[0] > 0)):\n            raise ValueError(\"縦軸は有限な下限・上限の順に指定してください（対数軸は正値のみ）\")\n        return xlim, tuple(float(value) for value in manual_ylim)\n    if scale == \"linear\":\n        minimum, maximum = 0.0, 0.0\n        for record in records:\n            values = record[\"profiles\"][:, :y_max_grid]\n            finite = values[np.isfinite(values)]\n            if finite.size:\n                minimum = min(minimum, float(finite.min()))\n                maximum = max(maximum, float(finite.max()))\n        span = maximum - minimum\n        if span == 0:\n            return xlim, (0.0, 1.0)\n        padding = 0.05 * span\n        return xlim, (minimum - padding if minimum < 0 else 0.0,\n                      maximum + padding if maximum > 0 else 0.0)\n    minimum, maximum = np.inf, -np.inf\n    for record in records:\n        values = record[\"profiles\"][:, :y_max_grid]\n        positive = values[np.isfinite(values) & (values > 0)]\n        if positive.size:\n            minimum = min(minimum, float(positive.min()))\n            maximum = max(maximum, float(positive.max()))\n    if not np.isfinite(minimum):\n        return xlim, (1e-10, 1e-1)  # 全時刻に正値がなくても軸は固定する\n    lower = float(10.0 ** np.floor(np.log10(minimum)))\n    upper = float(10.0 ** np.ceil(np.log10(maximum)))\n    if lower == upper:\n        lower /= 10.0\n        upper *= 10.0\n    return xlim, (lower, upper)\n\n\ndef plot_interface_profile(settings: FrComparisonSettings, y, widths, summed, label, stamp, step, frame_path,\n                           xlim, ylim, quantity=\"Flux\", ylabel=None, scale=\"log\"):\n    # 度数分布ではなく、y格子ごとのフラックス合計を棒の高さで示す。\n    valid = np.isfinite(summed)\n    if scale == \"log\":\n        valid &= summed > 0\n    fig, ax = plt.subplots(figsize=settings.figsize)\n    try:\n        ax.bar(y[valid], summed[valid], width=widths[valid], align=\"center\",\n               color=\"tab:blue\", edgecolor=\"white\", linewidth=.3)\n        ax.set_yscale(scale)\n        ax.set_xlim(*xlim)\n        ax.set_ylim(*ylim)\n        if not np.any(valid):\n            ax.text(.5, .5, \"No valid sum\" if scale == \"linear\" else \"No positive valid sum\", transform=ax.transAxes,\n                    ha=\"center\", va=\"center\")\n        ax.set(title=f\"{quantity} | S={settings.interface_s:g} band sum (+/-{settings.band_width} cells)\"\n                     f\" | {label} | Step {step} | {stamp}\",\n               xlabel=\"Y (offshore distance) [m]\",\n               ylabel=ylabel or r\"Sum of vertical salt flux [psu m s$^{-1}$]\")\n        ax.grid(alpha=.3, which=\"both\", axis=\"y\")\n        ax.set_axisbelow(True)\n        fig.tight_layout()\n        fig.savefig(frame_path, dpi=settings.dpi)\n    finally:\n        plt.close(fig)\n\n\ndef save_interface_gif(settings: FrComparisonSettings, frame_dir, gif_path, stamps, fps, *, case_number, frame_prefix=None):\n    \"\"\"今回選んだ時刻のPNGだけを、1枚ずつ読み込んでGIFへ追加する。\"\"\"\n    if not (np.isfinite(fps) and fps > 0):\n        raise ValueError(\"FPSは正の有限値にしてください\")\n    if len(stamps) == 0:\n        raise ValueError(\"GIFにする時刻がありません\")\n    # globではなく今回の時刻一覧から名前を作る。古い別時刻のPNGは混ぜない。\n    prefix = frame_prefix or f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}\"\n    frame_paths = [result_path(frame_dir / f\"{prefix}.{stamp}.png\", case_number)\n                   for stamp in stamps]\n    missing = [str(path) for path in frame_paths if not path.is_file()]\n    if missing:\n        raise FileNotFoundError(f\"GIF用PNGがありません: {missing[:5]}\")\n    gif_path.parent.mkdir(parents=True, exist_ok=True)\n    # Pillowの公開APIを使う。durationの単位はミリ秒。\n    from PIL import Image\n\n    def remaining_frames():\n        for path in frame_paths[1:]:\n            with Image.open(path) as source:\n                frame = source.convert(\"RGB\")\n            try:\n                yield frame\n            finally:\n                frame.close()\n\n    with Image.open(frame_paths[0]) as source:\n        first_frame = source.convert(\"RGB\")\n    try:\n        first_frame.save(\n            gif_path, format=\"GIF\", save_all=True,\n            append_images=remaining_frames(),\n            duration=max(10, round(1000.0 / fps)), loop=0, disposal=2,\n        )\n    finally:\n        first_frame.close()\n    return gif_path\n\n\ndef collect_interface_flux(settings: FrComparisonSettings, label, case_dir):\n    if settings.make_gif and not (np.isfinite(settings.fps) and settings.fps > 0):\n        raise ValueError(\"FPSは正の有限値にしてください\")\n    if not isinstance(settings.band_width, int) or settings.band_width < 0:\n        raise ValueError(\"BAND_WIDTHは0以上の整数にしてください\")\n    if not np.isfinite(settings.interface_s):\n        raise ValueError(\"INTERFACE_Sは有限値にしてください\")\n    case_number = settings.case_number_by_label[label]\n    input_dir, output_dir, frame_dir, npy_dir = profile_paths(settings, case_dir)\n    # 元の解析が処理した時刻名を使う。PNGの連番から時刻を推測しない。\n    times_path = existing_result_path(input_dir / \"processed_times.npy\", case_number)\n    if not times_path.is_file():\n        raise FileNotFoundError(f\"先にvertical_diffusive_fluxを実行してください: {times_path}\")\n    recorded = np.load(times_path, allow_pickle=False)\n    if recorded.ndim != 1:\n        raise ValueError(f\"{times_path}: 時刻配列は一次元にしてください\")\n    stamps = [str(value) for value in recorded]\n    if len(stamps) != len(set(stamps)):\n        raise ValueError(f\"{times_path}: 時刻が重複しています\")\n    stamps = sorted(stamps)[settings.time_selection]\n    if not stamps:\n        raise ValueError(f\"{label}: 処理対象の時刻がありません\")\n    s_files = list_files(case_dir, \"S\")\n    missing_s = [stamp for stamp in stamps if stamp not in s_files]\n    flux_paths = {\n        stamp: existing_result_path(input_dir / f\"F_z_x_{settings.x_index}.{stamp}.npy\", case_number)\n        for stamp in stamps\n    }\n    missing_f = [stamp for stamp, path in flux_paths.items() if not path.is_file()]\n    if missing_s or missing_f:\n        raise FileNotFoundError(f\"{label}: 対応ファイル不足 S={missing_s[:5]}, F_z={missing_f[:5]}\")\n    geo = load_geometry(settings, case_dir)\n    expected_z = (geo[\"z_center\"][:-1] + geo[\"z_center\"][1:]) / 2\n    # フラックス計算に使った座標との一致を確認する\n    with np.load(existing_result_path(input_dir / \"coordinates.npz\", case_number), allow_pickle=False) as coords:\n        if int(coords[\"x_idx\"]) != settings.x_index:\n            raise ValueError(f\"{label}: 保存フラックスの断面番号が異なります\")\n        for name, expected in ((\"z_center\", geo[\"z_center\"]), (\"z_grad\", expected_z)):\n            if coords[name].shape != expected.shape or not np.allclose(coords[name], expected):\n                raise ValueError(f\"{label}: {name}がフラックス計算時と異なります\")\n    frame_dir.mkdir(parents=True, exist_ok=True)\n    npy_dir.mkdir(parents=True, exist_ok=True)\n    np.save(result_path(npy_dir / \"processed_times.npy\", case_number), np.asarray(stamps))\n    np.savez(result_path(npy_dir / \"coordinates.npz\", case_number), y_center=geo[\"y_center\"],\n             z_center=geo[\"z_center\"], z_grad=expected_z, x_idx=settings.x_index)\n    profiles = []\n    for step, stamp in enumerate(stamps):\n        salt = read_salinity_view(settings, s_files[stamp], \"cross\", geo)\n        flux = np.load(flux_paths[stamp], allow_pickle=False)\n        summed, interface, band = nearest_flux_band_sum(\n            salt, flux, settings.interface_s, settings.band_width, geo[\"z_center\"])\n        # 三次元場ではなく、y方向の合計値だけを保持する。\n        profiles.append(summed.copy())\n        if settings.save_profile_npy:\n            np.save(result_path(npy_dir / f\"flux_band_sum.{stamp}.npy\", case_number), summed)\n        del salt, flux, summed, interface, band\n        if step == 0 or (step+1)%20 == 0 or step+1 == len(stamps):\n            print(f\"{label}: 境界フラックス計算 {step+1}/{len(stamps)}  {stamp}\")\n    return {\n        \"label\": label, \"case_number\": case_number, \"case_dir\": case_dir, \"input_dir\": input_dir,\n        \"output_dir\": output_dir, \"frame_dir\": frame_dir,\n        \"stamps\": stamps, \"geo\": geo, \"profiles\": np.stack(profiles),\n    }\n\n\ndef save_interface_flux(settings: FrComparisonSettings, record, xlim, ylim):\n    label, case_dir = record[\"label\"], record[\"case_dir\"]\n    case_number = record[\"case_number\"]\n    input_dir, output_dir = record[\"input_dir\"], record[\"output_dir\"]\n    frame_dir, stamps, geo = record[\"frame_dir\"], record[\"stamps\"], record[\"geo\"]\n    for step, stamp in enumerate(stamps):\n        plot_interface_profile(settings,\n            geo[\"y_center\"], geo[\"dy\"], record[\"profiles\"][step],\n            label, stamp, step,\n            result_path(frame_dir / f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}.{stamp}.png\", case_number),\n            xlim, ylim, scale=\"linear\",\n        )\n        if step == 0 or (step+1)%20 == 0 or step+1 == len(stamps):\n            print(f\"{label}: 棒グラフ保存 {step+1}/{len(stamps)}  {stamp}\")\n    # 全PNGを保存してから、この回の時刻順だけでGIFを作る\n    gif_path = result_path(output_dir / \"gif\" / f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}.gif\", case_number)\n    if settings.make_gif:\n        save_interface_gif(settings, frame_dir, gif_path, stamps, settings.fps, case_number=case_number)\n    metadata = {\n        \"case_dir\": str(case_dir), \"case_number\": case_number, \"input_flux_dir\": str(input_dir),\n        \"x_index\": settings.x_index, \"salinity_threshold\": settings.interface_s,\n        \"half_width_in_flux_indices\": settings.band_width,\n        \"selection\": \"nearest finite salinity cell per y only if column range includes threshold; nearest z_grad for F_z\",\n        \"sum\": \"signed unweighted sum around nearest flux position\",\n        \"edges\": \"clip to available indices; any nonfinite selected flux makes sum NaN\",\n        \"plot\": \"finite signed sums on linear axis\",\n        \"units\": \"psu m/s; not a depth integral or normal flux across the isohaline\",\n        \"time_axis\": \"selected sequence index; original stamp in filename\",\n        \"plot_style\": \"bar; height is signed flux sum, not frequency\",\n        \"profile_y_max_grid\": settings.profile_y_max_grid,\n        \"plot_xlim_m\": xlim, \"plot_ylim\": ylim,\n        \"plot_limits\": \"shared across all selected cases and times\",\n        \"gif_enabled\": settings.make_gif, \"gif_fps\": settings.fps if settings.make_gif else None,\n        \"gif_path\": str(gif_path) if settings.make_gif else None,\n        \"gif_frame_stamps\": stamps if settings.make_gif else [],\n    }\n    result_path(output_dir / \"metadata.json\", case_number).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))\n    print(f\"PNG保存先: {frame_dir}\")\n    if settings.make_gif:\n        print(f\"GIF保存先: {gif_path}\")\n\n\ndef analyze_interface_flux(settings: FrComparisonSettings):\n    records = [collect_interface_flux(settings, label, case_dir) for label, case_dir in settings.case_dirs.items()]\n    limits = profile_plot_limits(records, settings.profile_y_max_grid, settings.profile_ylim, scale=\"linear\")\n    for record in records:\n        save_interface_flux(settings, record, *limits)\n\n\ndef center_interface_band_sum(salt, values, threshold, width, anchor):\n    \"\"\"補間せず、S境界に隣接するセル番号を基準に上下widthセルを合計。\"\"\"\n    if salt.ndim != 2 or values.shape != salt.shape:\n        raise ValueError(\"Sと対象変数は同じ二次元形状にしてください\")\n    if anchor not in (\"upper\", \"lower\"):\n        raise ValueError(\"TURBULENCE_ANCHORはupperまたはlowerです\")\n    if not isinstance(width, int) or width < 0:\n        raise ValueError(\"幅は0以上の整数にしてください\")\n    _, interface, _ = interface_band_sum(\n        salt, np.zeros((salt.shape[0]-1, salt.shape[1])), threshold, 0)\n    k, j = np.nonzero(interface)\n    center = k + (1 if anchor == \"upper\" else 0)\n    band = np.zeros_like(values, dtype=bool)\n    for offset in range(-width, width+1):\n        indices = center + offset\n        inside = (indices >= 0) & (indices < values.shape[0])\n        band[indices[inside], j[inside]] = True\n    summed = np.sum(np.where(band & np.isfinite(values), values, 0.), axis=0)\n    summed[~interface.any(axis=0) | (band & ~np.isfinite(values)).any(axis=0)] = np.nan\n    return summed, interface, band\n\n\ndef interface_turbulence_variables(settings: FrComparisonSettings):\n    variables = tuple(settings.interface_turbulence_variables)\n    if not variables or len(set(variables)) != len(variables) or any(v not in (\"TKE\", \"GLS\") for v in variables):\n        raise ValueError(\"対象変数はTKE、GLSから重複なしで指定してください\")\n    if settings.make_gif and not (np.isfinite(settings.fps) and settings.fps > 0):\n        raise ValueError(\"FPSは正の有限値にしてください\")\n    if settings.turbulence_anchor not in (\"upper\", \"lower\"):\n        raise ValueError(\"TURBULENCE_ANCHORはupperまたはlowerです\")\n    return variables\n\n\ndef collect_interface_turbulence(settings: FrComparisonSettings, label, case_dir, variable):\n    case_number = settings.case_number_by_label[label]\n    maps = {\"S\": list_files(case_dir, \"S\"), variable: list_files(case_dir, variable)}\n    stamps = align_times(settings, maps)\n    geo = load_geometry(settings, case_dir)\n    tag = f\"S{settings.interface_s:g}\".replace(\".\", \"p\")\n    output = (case_dir / \"analysis_results\" / variable\n              / f\"{tag}_nearest_cell_band_sum\" / f\"x_{settings.x_index}\"\n              / \"anchor_nearest\" / f\"width_{settings.band_width}\")\n    frames, arrays = output / \"png\", output / \"npy\"\n    frames.mkdir(parents=True, exist_ok=True)\n    arrays.mkdir(parents=True, exist_ok=True)\n    profiles = []\n    for stamp in stamps:\n        salt = read_salinity_view(settings, maps[\"S\"][stamp], \"cross\", geo)\n        # 共通読込関数で同じ断面とTOPOMASKを適用。物理配置の補間はしない。\n        values = read_salinity_view(settings, maps[variable][stamp], \"cross\", geo)\n        summed, _, _ = nearest_center_band_sum(\n            salt, values, settings.interface_s, settings.band_width)\n        profiles.append(summed)\n        if settings.save_profile_npy:\n            np.save(result_path(arrays / f\"{variable}_band_sum.{stamp}.npy\", case_number), summed)\n        del salt, values\n    np.save(result_path(arrays / \"processed_times.npy\", case_number), np.asarray(stamps))\n    np.savez(result_path(arrays / \"coordinates.npz\", case_number), y_center=geo[\"y_center\"],\n             y_edges=geo[\"y_edges\"], z_center=geo[\"z_center\"], x_idx=settings.x_index)\n    return {\"label\": label, \"case_number\": case_number, \"case_dir\": case_dir, \"geo\": geo,\n                    \"stamps\": stamps, \"profiles\": np.stack(profiles),\n                    \"output\": output, \"frames\": frames}\n\n\ndef save_interface_turbulence(settings: FrComparisonSettings, record, variable, xlim, ylim):\n    case_number = record[\"case_number\"]\n    geo, stamps = record[\"geo\"], record[\"stamps\"]\n    for step, stamp in enumerate(stamps):\n        plot_interface_profile(settings,\n            geo[\"y_center\"], geo[\"dy\"], record[\"profiles\"][step],\n            record[\"label\"], stamp, step,\n            result_path(record[\"frames\"] / f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}.{stamp}.png\", case_number),\n            xlim, ylim, quantity=variable,\n            ylabel=f\"Sum of {variable} [model output units]\",\n        )\n    gif = result_path(record[\"output\"] / \"gif\" / f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}.gif\", case_number)\n    if settings.make_gif:\n        save_interface_gif(settings, record[\"frames\"], gif, stamps, settings.fps, case_number=case_number)\n    metadata = {\n        \"variable\": variable, \"case_number\": case_number, \"case_dir\": str(record[\"case_dir\"]),\n        \"threshold\": settings.interface_s, \"anchor\": \"nearest\",\n        \"half_width_cells\": settings.band_width, \"x_index\": settings.x_index,\n        \"grid_layout\": \"tracer cell center; KINACO README USE_GLS and grid placement\",\n        \"sum\": \"signed unweighted sum of original values; not a flux or integral\",\n        \"mask\": \"tracer TOPOMASK; missing selected values yield NaN\",\n        \"plot_xlim_m\": xlim, \"plot_ylim\": ylim,\n        \"units\": \"original model output units; GLS units depend on scheme\",\n        \"gif_enabled\": settings.make_gif, \"fps\": settings.fps, \"timestamps\": stamps,\n    }\n    result_path(record[\"output\"] / \"metadata.json\", case_number).write_text(\n        json.dumps(metadata, ensure_ascii=False, indent=2))\n    print(f\"{variable} {record['label']}: {record['output']}\")\n\n\ndef analyze_interface_turbulence(settings: FrComparisonSettings):\n    for variable in interface_turbulence_variables(settings):\n        records = [collect_interface_turbulence(settings, label, case_dir, variable)\n                   for label, case_dir in settings.case_dirs.items()]\n        limits = profile_plot_limits(records, settings.profile_y_max_grid, settings.turbulence_ylims[variable])\n        for record in records:\n            save_interface_turbulence(settings, record, variable, *limits)\n\n\ndef plot_interface_check(settings: FrComparisonSettings, salt, interface, geo, label, stamp, frame_path):\n    \"\"\"32 psuに最も近いセルを塗り、等塩分線を重ねる。\"\"\"\n    from matplotlib.colors import ListedColormap\n    from matplotlib.patches import Patch\n    fig, ax = plt.subplots(figsize=settings.figsize)\n    try:\n        ax.set_facecolor(\"white\")\n        land = np.ma.masked_where(geo[\"wet_cross\"], np.ones_like(salt))\n        ax.pcolormesh(geo[\"y_edges\"], geo[\"z_edges\"], land,\n                      cmap=ListedColormap([\"lightgray\"]), shading=\"flat\")\n        boundary = np.ma.masked_where(~interface, np.ones_like(interface, dtype=float))\n        # 実セルの上下端で、選んだセルそのものを塗る。\n        ax.pcolormesh(geo[\"y_edges\"], geo[\"z_edges\"], boundary,\n                      cmap=ListedColormap([\"deepskyblue\"]), shading=\"flat\", alpha=.7)\n        finite = salt[np.isfinite(salt)]\n        if finite.size and finite.min() < settings.interface_s < finite.max():\n            ax.contour(geo[\"y_center\"], geo[\"z_center\"], np.ma.masked_invalid(salt),\n                       levels=[settings.interface_s], colors=\"red\", linewidths=2)\n        ax.legend(handles=[\n            Patch(facecolor=\"deepskyblue\", label=\"Nearest salinity cell\"),\n            Line2D([], [], color=\"red\", linewidth=2, label=f\"S = {settings.interface_s:g} psu\"),\n        ])\n        ax.set(title=f\"Interface check | {label} | {stamp}\",\n               xlabel=\"Y (offshore distance) [m]\", ylabel=\"Z [m]\",\n               xlim=(geo[\"y_edges\"][0], geo[\"y_edges\"][-1]),\n               ylim=(geo[\"z_edges\"][0], geo[\"z_edges\"][-1]))\n        if not interface.any():\n            ax.text(.02, .03, \"No finite water cell\", transform=ax.transAxes)\n        fig.tight_layout()\n        fig.savefig(frame_path, dpi=settings.dpi)\n    finally:\n        plt.close(fig)\n\n\ndef check_case_interface(settings: FrComparisonSettings, label, case_dir):\n    if settings.make_gif and not (np.isfinite(settings.fps) and settings.fps > 0):\n        raise ValueError(\"FPSは正の有限値にしてください\")\n    if not np.isfinite(settings.interface_s):\n        raise ValueError(\"INTERFACE_Sは有限値にしてください\")\n    case_number = settings.case_number_by_label[label]\n    files = list_files(case_dir, \"S\")\n    stamps = sorted(files)[settings.time_selection]\n    if not stamps:\n        raise ValueError(f\"{label}: 処理対象の時刻がありません\")\n    geo = load_geometry(settings, case_dir)\n    tag = f\"S{settings.interface_s:g}\".replace(\".\", \"p\")\n    output = case_dir / \"analysis_results/S/interface_check\" / f\"{tag}_nearest\" / f\"x_{settings.x_index}\"\n    frames, arrays = output / \"png\", output / \"npy\"\n    frames.mkdir(parents=True, exist_ok=True)\n    arrays.mkdir(parents=True, exist_ok=True)\n    prefix = f\"interface_check_x_{settings.x_index}\"\n    for step, stamp in enumerate(stamps):\n        salt = read_salinity_view(settings, files[stamp], \"cross\", geo)\n        interface, salinity_distance = nearest_salinity_cells(salt, settings.interface_s)\n        np.save(result_path(arrays / f\"salinity_distance.{stamp}.npy\", case_number), salinity_distance)\n        plot_interface_check(settings, salt, interface, geo, label, stamp,\n                             result_path(frames / f\"{prefix}.{stamp}.png\", case_number))\n        if settings.save_interface_masks:\n            np.save(result_path(arrays / f\"interface.{stamp}.npy\", case_number), interface)\n        del salt, interface\n        if step == 0 or (step+1)%20 == 0 or step+1 == len(stamps):\n            print(f\"{label}: 境界確認 {step+1}/{len(stamps)}  {stamp}\")\n    np.save(result_path(arrays / \"processed_times.npy\", case_number), np.asarray(stamps))\n    np.savez(result_path(arrays / \"coordinates.npz\", case_number), y_edges=geo[\"y_edges\"],\n             y_center=geo[\"y_center\"], z_center=geo[\"z_center\"],\n             z_edges=geo[\"z_edges\"], x_idx=settings.x_index)\n    gif = result_path(output / \"gif\" / f\"{prefix}.gif\", case_number)\n    if settings.make_gif:\n        save_interface_gif(settings, frames, gif, stamps, settings.fps, case_number=case_number, frame_prefix=prefix)\n    metadata = {\n        \"case_dir\": str(case_dir), \"case_number\": case_number, \"salinity_threshold\": settings.interface_s,\n        \"x_index\": settings.x_index, \"timestamps\": stamps,\n        \"mask_shape\": [settings.nz, settings.ny], \"save_masks\": settings.save_interface_masks,\n        \"blue\": \"nearest finite salinity cell only if column range includes threshold\",\n        \"red\": \"contour of original salinity at threshold; not band sum\",\n        \"gif_enabled\": settings.make_gif, \"fps\": settings.fps,\n    }\n    result_path(output / \"metadata.json\", case_number).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))\n    print(f\"境界確認の保存先: {output}\")\n\n\ndef analyze_interface_check(settings: FrComparisonSettings):\n    \"\"\"Sを逐次読み、境界確認PNG・GIF・マスクをケース順に保存する。\"\"\"\n    for label, case_dir in settings.case_dirs.items():\n        check_case_interface(settings, label, case_dir)\n\n\ndef run_interface_batch(settings: FrComparisonSettings):\n    \"\"\"ケース順に読み込み・計算し、共通軸の図もケース順に保存する。\"\"\"\n    if not (settings.do_interface_check or settings.do_interface_flux or settings.do_interface_turbulence):\n        return\n    variables = interface_turbulence_variables(settings) if settings.do_interface_turbulence else ()\n    flux_records = {}\n    turbulence_records = {variable: {} for variable in variables}\n    for label, case_dir in settings.case_dirs.items():\n        print(f\"{label}: 境界解析を開始\")\n        if settings.do_interface_check:\n            check_case_interface(settings, label, case_dir)\n        if settings.do_interface_flux:\n            flux_records[label] = collect_interface_flux(settings, label, case_dir)\n        for variable in variables:\n            turbulence_records[variable][label] = collect_interface_turbulence(settings, label, case_dir, variable)\n\n    # 複数ケースで同じ目盛を使う棒グラフは、全ケースの合計値が揃ってから描く。\n    if flux_records:\n        flux_limits = profile_plot_limits(list(flux_records.values()), settings.profile_y_max_grid,\n                                          settings.profile_ylim, scale=\"linear\")\n    turbulence_limits = {\n        variable: profile_plot_limits(list(records.values()), settings.profile_y_max_grid, settings.turbulence_ylims[variable])\n        for variable, records in turbulence_records.items()\n    }\n    for label in settings.case_dirs:\n        if label in flux_records:\n            save_interface_flux(settings, flux_records[label], *flux_limits)\n        for variable in variables:\n            save_interface_turbulence(settings, turbulence_records[variable][label], variable, *turbulence_limits[variable])\n        print(f\"{label}: 境界解析の保存完了\")\n\ndef collect_flux_cases(settings: FrComparisonSettings):\n    \"\"\"Save the band sums and retain their profiles for the separate plot step.\"\"\"\n    return [collect_interface_flux(settings, label, path) for label, path in settings.case_dirs.items()]\n\n\ndef draw_flux_cases(settings: FrComparisonSettings, records):\n    limits = profile_plot_limits(records, settings.profile_y_max_grid, settings.profile_ylim, scale=\"linear\")\n    for record in records:\n        save_interface_flux(settings, record, *limits)\n\n\ndef collect_turbulence_cases(settings: FrComparisonSettings, variable):\n    \"\"\"Save one tracer variable's band sums in case order.\"\"\"\n    return [collect_interface_turbulence(settings, label, path, variable)\n            for label, path in settings.case_dirs.items()]\n\n\ndef draw_turbulence_cases(settings: FrComparisonSettings, records, variable):\n    limits = profile_plot_limits(records, settings.profile_y_max_grid, settings.turbulence_ylims[variable])\n    for record in records:\n        save_interface_turbulence(settings, record, variable, *limits)\n",
+      "docstring": "Render and save the 32 psu boundary check and interface-band profiles.",
+      "imports": [
+        [
+          3,
+          "import json"
+        ],
+        [
+          5,
+          "import imageio.v2 as imageio"
+        ],
+        [
+          6,
+          "import matplotlib.pyplot as plt"
+        ],
+        [
+          7,
+          "from matplotlib.lines import Line2D"
+        ],
+        [
+          8,
+          "import numpy as np"
+        ],
+        [
+          10,
+          "from .fr_comparison import FrComparisonSettings, align_times, list_files, load_geometry, open_raw, read_salinity_view"
+        ],
+        [
+          11,
+          "from .fr_paths import existing_result_path, result_path"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.interface_band.nearest_salinity_cells",
+        "plume.interface_band.sum_selected_band",
+        "plume.interface_band.nearest_center_band_sum",
+        "plume.interface_band.nearest_flux_band_sum",
+        "plume.interface_band.interface_band_sum",
+        "plume.interface_band.profile_paths",
+        "plume.interface_band.profile_plot_limits",
+        "plume.interface_band.plot_interface_profile",
+        "plume.interface_band.save_interface_gif",
+        "plume.interface_band.collect_interface_flux",
+        "plume.interface_band.save_interface_flux",
+        "plume.interface_band.analyze_interface_flux",
+        "plume.interface_band.center_interface_band_sum",
+        "plume.interface_band.interface_turbulence_variables",
+        "plume.interface_band.collect_interface_turbulence",
+        "plume.interface_band.save_interface_turbulence",
+        "plume.interface_band.analyze_interface_turbulence",
+        "plume.interface_band.plot_interface_check",
+        "plume.interface_band.check_case_interface",
+        "plume.interface_band.analyze_interface_check",
+        "plume.interface_band.run_interface_batch",
+        "plume.interface_band.collect_flux_cases",
+        "plume.interface_band.draw_flux_cases",
+        "plume.interface_band.collect_turbulence_cases",
+        "plume.interface_band.draw_turbulence_cases"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.nearest_salinity_cells": {
+      "name": "plume.interface_band.nearest_salinity_cells",
+      "kind": "function",
+      "start": 14,
+      "end": 31,
+      "code": "def nearest_salinity_cells(salt, threshold):\n    \"\"\"各yで塩分範囲に閾値を含む場合だけ最近傍の水域セルを選ぶ。同点なら小さいz番号。\"\"\"\n    if salt.ndim != 2 or not np.isfinite(threshold):\n        raise ValueError(\"有限の閾値と二次元S断面を指定してください\")\n    difference = np.where(np.isfinite(salt), np.abs(salt-threshold), np.inf)\n    k = np.argmin(difference, axis=0)\n    j = np.arange(salt.shape[1])\n    # その水柱の有限な塩分範囲に閾値が含まれる場合だけ選ぶ。\n    finite = np.isfinite(salt)\n    minimum = np.min(np.where(finite, salt, np.inf), axis=0)\n    maximum = np.max(np.where(finite, salt, -np.inf), axis=0)\n    exists = (np.isfinite(difference[k, j])\n              & (minimum <= threshold) & (threshold <= maximum))\n    selected = np.zeros_like(salt, dtype=bool)\n    selected[k[exists], j[exists]] = True\n    distance = np.full(salt.shape[1], np.nan)\n    distance[exists] = difference[k[exists], j[exists]]\n    return selected, distance",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L14-L31",
+      "docstring": "各yで塩分範囲に閾値を含む場合だけ最近傍の水域セルを選ぶ。同点なら小さいz番号。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, threshold)",
+      "returns": null,
+      "hash": "8aca120d4f66fbae1ef53d0e8d0d3db24ee195cf82515290b0adafe3f8aae3b9",
+      "calledBy": [
+        "plume.interface_band.nearest_center_band_sum",
+        "plume.interface_band.nearest_flux_band_sum",
+        "plume.interface_band.check_case_interface"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.sum_selected_band": {
+      "name": "plume.interface_band.sum_selected_band",
+      "kind": "function",
+      "start": 34,
+      "end": 45,
+      "code": "def sum_selected_band(values, selected, width):\n    if values.shape != selected.shape or not isinstance(width, int) or width < 0:\n        raise ValueError(\"値と選択マスクの形状、および0以上の整数幅を確認してください\")\n    band = np.zeros_like(selected, dtype=bool)\n    k, j = np.nonzero(selected)\n    for offset in range(-width, width+1):\n        indices = k+offset\n        inside = (indices >= 0) & (indices < values.shape[0])\n        band[indices[inside], j[inside]] = True\n    summed = np.sum(np.where(band & np.isfinite(values), values, 0.), axis=0)\n    summed[~selected.any(axis=0) | (band & ~np.isfinite(values)).any(axis=0)] = np.nan\n    return summed, band",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L34-L45",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(values, selected, width)",
+      "returns": null,
+      "hash": "f72e5ebc2315da85079102c33b458605672f9764463a38ddfcd4b60dc8507375",
+      "calledBy": [
+        "plume.interface_band.nearest_center_band_sum",
+        "plume.interface_band.nearest_flux_band_sum"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.nearest_center_band_sum": {
+      "name": "plume.interface_band.nearest_center_band_sum",
+      "kind": "function",
+      "start": 48,
+      "end": 53,
+      "code": "def nearest_center_band_sum(salt, values, threshold, width):\n    if values.shape != salt.shape:\n        raise ValueError(\"Sと中心変数の形状が一致しません\")\n    selected, _ = nearest_salinity_cells(salt, threshold)\n    summed, band = sum_selected_band(values, selected, width)\n    return summed, selected, band",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L48-L53",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, values, threshold, width)",
+      "returns": null,
+      "hash": "b7c0fc282c4fd2a13fcd4c42bdd83eb2bd20ee6eea46ce4b5384e93c8777204f",
+      "calls": [
+        "plume.interface_band.nearest_salinity_cells",
+        "plume.interface_band.sum_selected_band"
+      ],
+      "calledBy": [
+        "plume.interface_band.collect_interface_turbulence"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.nearest_flux_band_sum": {
+      "name": "plume.interface_band.nearest_flux_band_sum",
+      "kind": "function",
+      "start": 56,
+      "end": 70,
+      "code": "def nearest_flux_band_sum(salt, flux, threshold, width, z_center):\n    if flux.shape != (salt.shape[0]-1, salt.shape[1]):\n        raise ValueError(\"SとF_zの形状が対応しません\")\n    z_center = np.asarray(z_center)\n    if z_center.shape != (salt.shape[0],) or not np.all(np.diff(z_center) > 0):\n        raise ValueError(\"z_centerは下から上へ昇順に指定してください\")\n    selected, _ = nearest_salinity_cells(salt, threshold)\n    z_grad = (z_center[:-1]+z_center[1:])/2\n    k, j = np.nonzero(selected)\n    flux_selected = np.zeros_like(flux, dtype=bool)\n    if k.size:\n        nearest_k = np.argmin(np.abs(z_grad[:, None]-z_center[k][None, :]), axis=0)\n        flux_selected[nearest_k, j] = True\n    summed, band = sum_selected_band(flux, flux_selected, width)\n    return summed, selected, band",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L56-L70",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, flux, threshold, width, z_center)",
+      "returns": null,
+      "hash": "a6b854193e0be2320825ad97e7a345f1e333947e72e09b022b5800ff62755378",
+      "calls": [
+        "plume.interface_band.nearest_salinity_cells",
+        "plume.interface_band.sum_selected_band"
+      ],
+      "calledBy": [
+        "plume.interface_band.collect_interface_flux"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.interface_band_sum": {
+      "name": "plume.interface_band.interface_band_sum",
+      "kind": "function",
+      "start": 73,
+      "end": 99,
+      "code": "def interface_band_sum(salt, flux, threshold, width):\n    \"\"\"32 psuをまたぐ位置を検出し、上下width格子の符号付き合計を返す。\"\"\"\n    if not isinstance(width, int) or width < 0:\n        raise ValueError(\"BAND_WIDTHは0以上の整数にしてください\")\n    if salt.ndim != 2:\n        raise ValueError(\"S断面は二次元配列にしてください\")\n    expected = (salt.shape[0] - 1, salt.shape[1])\n    if flux.shape != expected:\n        raise ValueError(f\"SとF_zの形状が対応しません: S={salt.shape}, F_z={flux.shape}\")\n    lower, upper = salt[:-1, :], salt[1:, :]\n    finite = np.isfinite(lower) & np.isfinite(upper)\n    interface = finite & (\n        ((lower <= threshold) & (upper > threshold))\n        | ((upper <= threshold) & (lower > threshold))\n    )\n    # Trueの格子を上下へ拡張。重なる位置はTrueのままなので二重に足さない。\n    band = np.zeros_like(interface, dtype=bool)\n    k_interface, j_interface = np.nonzero(interface)\n    for offset in range(-width, width + 1):\n        k = k_interface + offset\n        inside = (k >= 0) & (k < flux.shape[0])\n        band[k[inside], j_interface[inside]] = True\n    summed = np.sum(np.where(band & np.isfinite(flux), flux, 0.0), axis=0)\n    has_interface = interface.any(axis=0)\n    has_missing = (band & ~np.isfinite(flux)).any(axis=0)\n    summed[~has_interface | has_missing] = np.nan\n    return summed, interface, band",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L73-L99",
+      "docstring": "32 psuをまたぐ位置を検出し、上下width格子の符号付き合計を返す。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, flux, threshold, width)",
+      "returns": null,
+      "hash": "5663721613f636f03d78456648a0ea18f3e8e8a7c5452344b5490894fa12b320",
+      "calledBy": [
+        "plume.interface_band.center_interface_band_sum"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.profile_paths": {
+      "name": "plume.interface_band.profile_paths",
+      "kind": "function",
+      "start": 102,
+      "end": 113,
+      "code": "def profile_paths(settings: FrComparisonSettings, case_dir):\n    # vertical_diffusive_fluxが作成した既存フラックスの保存先\n    OUT_DIR = case_dir / \"analysis_results\"\n    FLUX_DIR = OUT_DIR / \"FLUX\" / \"S_vertical_lazy\" / f\"x_{settings.x_index}\"\n    INPUT_NPY_DIR = FLUX_DIR / \"npy\"\n    # 境界解析は別の解析名の配下へ保存する\n    tag = f\"S{settings.interface_s:g}\".replace(\".\", \"p\")\n    OUTPUT_DIR = (OUT_DIR / \"FLUX\" / f\"{tag}_nearest_cell_band_sum\"\n                  / f\"x_{settings.x_index}\" / f\"width_{settings.band_width}\")\n    FRAME_DIR = OUTPUT_DIR / \"png\"\n    OUTPUT_DIR_npy = OUTPUT_DIR / \"npy\"\n    return INPUT_NPY_DIR, OUTPUT_DIR, FRAME_DIR, OUTPUT_DIR_npy",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L102-L113",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, case_dir)",
+      "returns": null,
+      "hash": "d9106bac266816b8f42983513543df1b0bfe219ee351072de1e018dbedf1f7f0",
+      "calledBy": [
+        "plume.interface_band.collect_interface_flux"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.profile_plot_limits": {
+      "name": "plume.interface_band.profile_plot_limits",
+      "kind": "function",
+      "start": 116,
+      "end": 165,
+      "code": "def profile_plot_limits(records, y_max_grid, manual_ylim, scale=\"log\"):\n    \"\"\"全ケース・選択時刻で共通の表示範囲を決める。\"\"\"\n    if scale not in (\"linear\", \"log\"):\n        raise ValueError(\"scaleはlinearまたはlogを指定してください\")\n    if not records:\n        raise ValueError(\"描画対象のケースがありません\")\n    if not isinstance(y_max_grid, int) or y_max_grid <= 0:\n        raise ValueError(\"PROFILE_Y_MAX_GRIDは正の整数にしてください\")\n    for record in records:\n        if y_max_grid >= len(record[\"geo\"][\"y_edges\"]):\n            raise ValueError(\"PROFILE_Y_MAX_GRIDがy方向の格子数を超えています\")\n    xlim = (\n        min(float(record[\"geo\"][\"y_edges\"][0]) for record in records),\n        max(float(record[\"geo\"][\"y_edges\"][y_max_grid]) for record in records),\n    )\n    if manual_ylim is not None:\n        if not (len(manual_ylim) == 2 and np.all(np.isfinite(manual_ylim))\n                and manual_ylim[0] < manual_ylim[1]\n                and (scale == \"linear\" or manual_ylim[0] > 0)):\n            raise ValueError(\"縦軸は有限な下限・上限の順に指定してください（対数軸は正値のみ）\")\n        return xlim, tuple(float(value) for value in manual_ylim)\n    if scale == \"linear\":\n        minimum, maximum = 0.0, 0.0\n        for record in records:\n            values = record[\"profiles\"][:, :y_max_grid]\n            finite = values[np.isfinite(values)]\n            if finite.size:\n                minimum = min(minimum, float(finite.min()))\n                maximum = max(maximum, float(finite.max()))\n        span = maximum - minimum\n        if span == 0:\n            return xlim, (0.0, 1.0)\n        padding = 0.05 * span\n        return xlim, (minimum - padding if minimum < 0 else 0.0,\n                      maximum + padding if maximum > 0 else 0.0)\n    minimum, maximum = np.inf, -np.inf\n    for record in records:\n        values = record[\"profiles\"][:, :y_max_grid]\n        positive = values[np.isfinite(values) & (values > 0)]\n        if positive.size:\n            minimum = min(minimum, float(positive.min()))\n            maximum = max(maximum, float(positive.max()))\n    if not np.isfinite(minimum):\n        return xlim, (1e-10, 1e-1)  # 全時刻に正値がなくても軸は固定する\n    lower = float(10.0 ** np.floor(np.log10(minimum)))\n    upper = float(10.0 ** np.ceil(np.log10(maximum)))\n    if lower == upper:\n        lower /= 10.0\n        upper *= 10.0\n    return xlim, (lower, upper)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L116-L165",
+      "docstring": "全ケース・選択時刻で共通の表示範囲を決める。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(records, y_max_grid, manual_ylim, scale='log')",
+      "returns": null,
+      "hash": "4585478a39a1d5fce19d077dbac2bed48469a12d7d24c70312ffd6922bc41528",
+      "calledBy": [
+        "plume.interface_band.analyze_interface_flux",
+        "plume.interface_band.analyze_interface_turbulence",
+        "plume.interface_band.run_interface_batch",
+        "plume.interface_band.draw_flux_cases",
+        "plume.interface_band.draw_turbulence_cases"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.plot_interface_profile": {
+      "name": "plume.interface_band.plot_interface_profile",
+      "kind": "function",
+      "start": 168,
+      "end": 193,
+      "code": "def plot_interface_profile(settings: FrComparisonSettings, y, widths, summed, label, stamp, step, frame_path,\n                           xlim, ylim, quantity=\"Flux\", ylabel=None, scale=\"log\"):\n    # 度数分布ではなく、y格子ごとのフラックス合計を棒の高さで示す。\n    valid = np.isfinite(summed)\n    if scale == \"log\":\n        valid &= summed > 0\n    fig, ax = plt.subplots(figsize=settings.figsize)\n    try:\n        ax.bar(y[valid], summed[valid], width=widths[valid], align=\"center\",\n               color=\"tab:blue\", edgecolor=\"white\", linewidth=.3)\n        ax.set_yscale(scale)\n        ax.set_xlim(*xlim)\n        ax.set_ylim(*ylim)\n        if not np.any(valid):\n            ax.text(.5, .5, \"No valid sum\" if scale == \"linear\" else \"No positive valid sum\", transform=ax.transAxes,\n                    ha=\"center\", va=\"center\")\n        ax.set(title=f\"{quantity} | S={settings.interface_s:g} band sum (+/-{settings.band_width} cells)\"\n                     f\" | {label} | Step {step} | {stamp}\",\n               xlabel=\"Y (offshore distance) [m]\",\n               ylabel=ylabel or r\"Sum of vertical salt flux [psu m s$^{-1}$]\")\n        ax.grid(alpha=.3, which=\"both\", axis=\"y\")\n        ax.set_axisbelow(True)\n        fig.tight_layout()\n        fig.savefig(frame_path, dpi=settings.dpi)\n    finally:\n        plt.close(fig)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L168-L193",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, y, widths, summed, label, stamp, step, frame_path, xlim, ylim, quantity='Flux', ylabel=None, scale='log')",
+      "returns": null,
+      "hash": "115870e49ddf975f59b363b37244d884bdec9fd489d43b6903d46ea77b76aa42",
+      "calledBy": [
+        "plume.interface_band.save_interface_flux",
+        "plume.interface_band.save_interface_turbulence"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.save_interface_gif": {
+      "name": "plume.interface_band.save_interface_gif",
+      "kind": "function",
+      "start": 196,
+      "end": 232,
+      "code": "def save_interface_gif(settings: FrComparisonSettings, frame_dir, gif_path, stamps, fps, *, case_number, frame_prefix=None):\n    \"\"\"今回選んだ時刻のPNGだけを、1枚ずつ読み込んでGIFへ追加する。\"\"\"\n    if not (np.isfinite(fps) and fps > 0):\n        raise ValueError(\"FPSは正の有限値にしてください\")\n    if len(stamps) == 0:\n        raise ValueError(\"GIFにする時刻がありません\")\n    # globではなく今回の時刻一覧から名前を作る。古い別時刻のPNGは混ぜない。\n    prefix = frame_prefix or f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}\"\n    frame_paths = [result_path(frame_dir / f\"{prefix}.{stamp}.png\", case_number)\n                   for stamp in stamps]\n    missing = [str(path) for path in frame_paths if not path.is_file()]\n    if missing:\n        raise FileNotFoundError(f\"GIF用PNGがありません: {missing[:5]}\")\n    gif_path.parent.mkdir(parents=True, exist_ok=True)\n    # Pillowの公開APIを使う。durationの単位はミリ秒。\n    from PIL import Image\n\n    def remaining_frames():\n        for path in frame_paths[1:]:\n            with Image.open(path) as source:\n                frame = source.convert(\"RGB\")\n            try:\n                yield frame\n            finally:\n                frame.close()\n\n    with Image.open(frame_paths[0]) as source:\n        first_frame = source.convert(\"RGB\")\n    try:\n        first_frame.save(\n            gif_path, format=\"GIF\", save_all=True,\n            append_images=remaining_frames(),\n            duration=max(10, round(1000.0 / fps)), loop=0, disposal=2,\n        )\n    finally:\n        first_frame.close()\n    return gif_path",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L196-L232",
+      "docstring": "今回選んだ時刻のPNGだけを、1枚ずつ読み込んでGIFへ追加する。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, frame_dir, gif_path, stamps, fps, *, case_number, frame_prefix=None)",
+      "returns": null,
+      "hash": "c062a319db2580cdce76692817baaa55296b1dda918829ae36df215094457ea0",
+      "calls": [
+        "plume.fr_paths.result_path"
+      ],
+      "calledBy": [
+        "plume.interface_band.save_interface_flux",
+        "plume.interface_band.save_interface_turbulence",
+        "plume.interface_band.check_case_interface"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.collect_interface_flux": {
+      "name": "plume.interface_band.collect_interface_flux",
+      "kind": "function",
+      "start": 235,
+      "end": 297,
+      "code": "def collect_interface_flux(settings: FrComparisonSettings, label, case_dir):\n    if settings.make_gif and not (np.isfinite(settings.fps) and settings.fps > 0):\n        raise ValueError(\"FPSは正の有限値にしてください\")\n    if not isinstance(settings.band_width, int) or settings.band_width < 0:\n        raise ValueError(\"BAND_WIDTHは0以上の整数にしてください\")\n    if not np.isfinite(settings.interface_s):\n        raise ValueError(\"INTERFACE_Sは有限値にしてください\")\n    case_number = settings.case_number_by_label[label]\n    input_dir, output_dir, frame_dir, npy_dir = profile_paths(settings, case_dir)\n    # 元の解析が処理した時刻名を使う。PNGの連番から時刻を推測しない。\n    times_path = existing_result_path(input_dir / \"processed_times.npy\", case_number)\n    if not times_path.is_file():\n        raise FileNotFoundError(f\"先にvertical_diffusive_fluxを実行してください: {times_path}\")\n    recorded = np.load(times_path, allow_pickle=False)\n    if recorded.ndim != 1:\n        raise ValueError(f\"{times_path}: 時刻配列は一次元にしてください\")\n    stamps = [str(value) for value in recorded]\n    if len(stamps) != len(set(stamps)):\n        raise ValueError(f\"{times_path}: 時刻が重複しています\")\n    stamps = sorted(stamps)[settings.time_selection]\n    if not stamps:\n        raise ValueError(f\"{label}: 処理対象の時刻がありません\")\n    s_files = list_files(case_dir, \"S\")\n    missing_s = [stamp for stamp in stamps if stamp not in s_files]\n    flux_paths = {\n        stamp: existing_result_path(input_dir / f\"F_z_x_{settings.x_index}.{stamp}.npy\", case_number)\n        for stamp in stamps\n    }\n    missing_f = [stamp for stamp, path in flux_paths.items() if not path.is_file()]\n    if missing_s or missing_f:\n        raise FileNotFoundError(f\"{label}: 対応ファイル不足 S={missing_s[:5]}, F_z={missing_f[:5]}\")\n    geo = load_geometry(settings, case_dir)\n    expected_z = (geo[\"z_center\"][:-1] + geo[\"z_center\"][1:]) / 2\n    # フラックス計算に使った座標との一致を確認する\n    with np.load(existing_result_path(input_dir / \"coordinates.npz\", case_number), allow_pickle=False) as coords:\n        if int(coords[\"x_idx\"]) != settings.x_index:\n            raise ValueError(f\"{label}: 保存フラックスの断面番号が異なります\")\n        for name, expected in ((\"z_center\", geo[\"z_center\"]), (\"z_grad\", expected_z)):\n            if coords[name].shape != expected.shape or not np.allclose(coords[name], expected):\n                raise ValueError(f\"{label}: {name}がフラックス計算時と異なります\")\n    frame_dir.mkdir(parents=True, exist_ok=True)\n    npy_dir.mkdir(parents=True, exist_ok=True)\n    np.save(result_path(npy_dir / \"processed_times.npy\", case_number), np.asarray(stamps))\n    np.savez(result_path(npy_dir / \"coordinates.npz\", case_number), y_center=geo[\"y_center\"],\n             z_center=geo[\"z_center\"], z_grad=expected_z, x_idx=settings.x_index)\n    profiles = []\n    for step, stamp in enumerate(stamps):\n        salt = read_salinity_view(settings, s_files[stamp], \"cross\", geo)\n        flux = np.load(flux_paths[stamp], allow_pickle=False)\n        summed, interface, band = nearest_flux_band_sum(\n            salt, flux, settings.interface_s, settings.band_width, geo[\"z_center\"])\n        # 三次元場ではなく、y方向の合計値だけを保持する。\n        profiles.append(summed.copy())\n        if settings.save_profile_npy:\n            np.save(result_path(npy_dir / f\"flux_band_sum.{stamp}.npy\", case_number), summed)\n        del salt, flux, summed, interface, band\n        if step == 0 or (step+1)%20 == 0 or step+1 == len(stamps):\n            print(f\"{label}: 境界フラックス計算 {step+1}/{len(stamps)}  {stamp}\")\n    return {\n        \"label\": label, \"case_number\": case_number, \"case_dir\": case_dir, \"input_dir\": input_dir,\n        \"output_dir\": output_dir, \"frame_dir\": frame_dir,\n        \"stamps\": stamps, \"geo\": geo, \"profiles\": np.stack(profiles),\n    }",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L235-L297",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, label, case_dir)",
+      "returns": null,
+      "hash": "bedc31a252be79cf4a473bc11293b090217bdc048f79bcf2c93a5093788bf30a",
+      "calls": [
+        "plume.fr_comparison.list_files",
+        "plume.fr_comparison.load_geometry",
+        "plume.fr_comparison.read_salinity_view",
+        "plume.fr_paths.existing_result_path",
+        "plume.fr_paths.result_path",
+        "plume.interface_band.nearest_flux_band_sum",
+        "plume.interface_band.profile_paths"
+      ],
+      "calledBy": [
+        "plume.interface_band.analyze_interface_flux",
+        "plume.interface_band.run_interface_batch",
+        "plume.interface_band.collect_flux_cases"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.save_interface_flux": {
+      "name": "plume.interface_band.save_interface_flux",
+      "kind": "function",
+      "start": 300,
+      "end": 339,
+      "code": "def save_interface_flux(settings: FrComparisonSettings, record, xlim, ylim):\n    label, case_dir = record[\"label\"], record[\"case_dir\"]\n    case_number = record[\"case_number\"]\n    input_dir, output_dir = record[\"input_dir\"], record[\"output_dir\"]\n    frame_dir, stamps, geo = record[\"frame_dir\"], record[\"stamps\"], record[\"geo\"]\n    for step, stamp in enumerate(stamps):\n        plot_interface_profile(settings,\n            geo[\"y_center\"], geo[\"dy\"], record[\"profiles\"][step],\n            label, stamp, step,\n            result_path(frame_dir / f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}.{stamp}.png\", case_number),\n            xlim, ylim, scale=\"linear\",\n        )\n        if step == 0 or (step+1)%20 == 0 or step+1 == len(stamps):\n            print(f\"{label}: 棒グラフ保存 {step+1}/{len(stamps)}  {stamp}\")\n    # 全PNGを保存してから、この回の時刻順だけでGIFを作る\n    gif_path = result_path(output_dir / \"gif\" / f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}.gif\", case_number)\n    if settings.make_gif:\n        save_interface_gif(settings, frame_dir, gif_path, stamps, settings.fps, case_number=case_number)\n    metadata = {\n        \"case_dir\": str(case_dir), \"case_number\": case_number, \"input_flux_dir\": str(input_dir),\n        \"x_index\": settings.x_index, \"salinity_threshold\": settings.interface_s,\n        \"half_width_in_flux_indices\": settings.band_width,\n        \"selection\": \"nearest finite salinity cell per y only if column range includes threshold; nearest z_grad for F_z\",\n        \"sum\": \"signed unweighted sum around nearest flux position\",\n        \"edges\": \"clip to available indices; any nonfinite selected flux makes sum NaN\",\n        \"plot\": \"finite signed sums on linear axis\",\n        \"units\": \"psu m/s; not a depth integral or normal flux across the isohaline\",\n        \"time_axis\": \"selected sequence index; original stamp in filename\",\n        \"plot_style\": \"bar; height is signed flux sum, not frequency\",\n        \"profile_y_max_grid\": settings.profile_y_max_grid,\n        \"plot_xlim_m\": xlim, \"plot_ylim\": ylim,\n        \"plot_limits\": \"shared across all selected cases and times\",\n        \"gif_enabled\": settings.make_gif, \"gif_fps\": settings.fps if settings.make_gif else None,\n        \"gif_path\": str(gif_path) if settings.make_gif else None,\n        \"gif_frame_stamps\": stamps if settings.make_gif else [],\n    }\n    result_path(output_dir / \"metadata.json\", case_number).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))\n    print(f\"PNG保存先: {frame_dir}\")\n    if settings.make_gif:\n        print(f\"GIF保存先: {gif_path}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L300-L339",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, record, xlim, ylim)",
+      "returns": null,
+      "hash": "83055f453909f40600f2e02f77247f4cb70117fd61f95483c627db29f38e7b93",
+      "calls": [
+        "plume.fr_paths.result_path",
+        "plume.interface_band.plot_interface_profile",
+        "plume.interface_band.save_interface_gif"
+      ],
+      "calledBy": [
+        "plume.interface_band.analyze_interface_flux",
+        "plume.interface_band.run_interface_batch",
+        "plume.interface_band.draw_flux_cases"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.analyze_interface_flux": {
+      "name": "plume.interface_band.analyze_interface_flux",
+      "kind": "function",
+      "start": 342,
+      "end": 346,
+      "code": "def analyze_interface_flux(settings: FrComparisonSettings):\n    records = [collect_interface_flux(settings, label, case_dir) for label, case_dir in settings.case_dirs.items()]\n    limits = profile_plot_limits(records, settings.profile_y_max_grid, settings.profile_ylim, scale=\"linear\")\n    for record in records:\n        save_interface_flux(settings, record, *limits)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L342-L346",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "3b9214d7a47c306ca6c0fe41a23fe57419966a4afc7a20e737603327141b4601",
+      "calls": [
+        "plume.interface_band.collect_interface_flux",
+        "plume.interface_band.profile_plot_limits",
+        "plume.interface_band.save_interface_flux"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.center_interface_band_sum": {
+      "name": "plume.interface_band.center_interface_band_sum",
+      "kind": "function",
+      "start": 349,
+      "end": 368,
+      "code": "def center_interface_band_sum(salt, values, threshold, width, anchor):\n    \"\"\"補間せず、S境界に隣接するセル番号を基準に上下widthセルを合計。\"\"\"\n    if salt.ndim != 2 or values.shape != salt.shape:\n        raise ValueError(\"Sと対象変数は同じ二次元形状にしてください\")\n    if anchor not in (\"upper\", \"lower\"):\n        raise ValueError(\"TURBULENCE_ANCHORはupperまたはlowerです\")\n    if not isinstance(width, int) or width < 0:\n        raise ValueError(\"幅は0以上の整数にしてください\")\n    _, interface, _ = interface_band_sum(\n        salt, np.zeros((salt.shape[0]-1, salt.shape[1])), threshold, 0)\n    k, j = np.nonzero(interface)\n    center = k + (1 if anchor == \"upper\" else 0)\n    band = np.zeros_like(values, dtype=bool)\n    for offset in range(-width, width+1):\n        indices = center + offset\n        inside = (indices >= 0) & (indices < values.shape[0])\n        band[indices[inside], j[inside]] = True\n    summed = np.sum(np.where(band & np.isfinite(values), values, 0.), axis=0)\n    summed[~interface.any(axis=0) | (band & ~np.isfinite(values)).any(axis=0)] = np.nan\n    return summed, interface, band",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L349-L368",
+      "docstring": "補間せず、S境界に隣接するセル番号を基準に上下widthセルを合計。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, values, threshold, width, anchor)",
+      "returns": null,
+      "hash": "728b54d38a520bb4916a1e778fb5ee2df9cf2371777c861997261ccebd45727a",
+      "calls": [
+        "plume.interface_band.interface_band_sum"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.interface_turbulence_variables": {
+      "name": "plume.interface_band.interface_turbulence_variables",
+      "kind": "function",
+      "start": 371,
+      "end": 379,
+      "code": "def interface_turbulence_variables(settings: FrComparisonSettings):\n    variables = tuple(settings.interface_turbulence_variables)\n    if not variables or len(set(variables)) != len(variables) or any(v not in (\"TKE\", \"GLS\") for v in variables):\n        raise ValueError(\"対象変数はTKE、GLSから重複なしで指定してください\")\n    if settings.make_gif and not (np.isfinite(settings.fps) and settings.fps > 0):\n        raise ValueError(\"FPSは正の有限値にしてください\")\n    if settings.turbulence_anchor not in (\"upper\", \"lower\"):\n        raise ValueError(\"TURBULENCE_ANCHORはupperまたはlowerです\")\n    return variables",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L371-L379",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "c697652dd745c90c4d525aea9a662f3d61812ba4bcb12a4b94eff201ad62ccd0",
+      "calledBy": [
+        "plume.interface_band.analyze_interface_turbulence",
+        "plume.interface_band.run_interface_batch"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.collect_interface_turbulence": {
+      "name": "plume.interface_band.collect_interface_turbulence",
+      "kind": "function",
+      "start": 382,
+      "end": 410,
+      "code": "def collect_interface_turbulence(settings: FrComparisonSettings, label, case_dir, variable):\n    case_number = settings.case_number_by_label[label]\n    maps = {\"S\": list_files(case_dir, \"S\"), variable: list_files(case_dir, variable)}\n    stamps = align_times(settings, maps)\n    geo = load_geometry(settings, case_dir)\n    tag = f\"S{settings.interface_s:g}\".replace(\".\", \"p\")\n    output = (case_dir / \"analysis_results\" / variable\n              / f\"{tag}_nearest_cell_band_sum\" / f\"x_{settings.x_index}\"\n              / \"anchor_nearest\" / f\"width_{settings.band_width}\")\n    frames, arrays = output / \"png\", output / \"npy\"\n    frames.mkdir(parents=True, exist_ok=True)\n    arrays.mkdir(parents=True, exist_ok=True)\n    profiles = []\n    for stamp in stamps:\n        salt = read_salinity_view(settings, maps[\"S\"][stamp], \"cross\", geo)\n        # 共通読込関数で同じ断面とTOPOMASKを適用。物理配置の補間はしない。\n        values = read_salinity_view(settings, maps[variable][stamp], \"cross\", geo)\n        summed, _, _ = nearest_center_band_sum(\n            salt, values, settings.interface_s, settings.band_width)\n        profiles.append(summed)\n        if settings.save_profile_npy:\n            np.save(result_path(arrays / f\"{variable}_band_sum.{stamp}.npy\", case_number), summed)\n        del salt, values\n    np.save(result_path(arrays / \"processed_times.npy\", case_number), np.asarray(stamps))\n    np.savez(result_path(arrays / \"coordinates.npz\", case_number), y_center=geo[\"y_center\"],\n             y_edges=geo[\"y_edges\"], z_center=geo[\"z_center\"], x_idx=settings.x_index)\n    return {\"label\": label, \"case_number\": case_number, \"case_dir\": case_dir, \"geo\": geo,\n                    \"stamps\": stamps, \"profiles\": np.stack(profiles),\n                    \"output\": output, \"frames\": frames}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L382-L410",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, label, case_dir, variable)",
+      "returns": null,
+      "hash": "754bd0dc8cb0d70da14f9df18df85783dce0ef347d0a0841dfa2e6358f20e621",
+      "calls": [
+        "plume.fr_comparison.align_times",
+        "plume.fr_comparison.list_files",
+        "plume.fr_comparison.load_geometry",
+        "plume.fr_comparison.read_salinity_view",
+        "plume.fr_paths.result_path",
+        "plume.interface_band.nearest_center_band_sum"
+      ],
+      "calledBy": [
+        "plume.interface_band.analyze_interface_turbulence",
+        "plume.interface_band.run_interface_batch",
+        "plume.interface_band.collect_turbulence_cases"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.save_interface_turbulence": {
+      "name": "plume.interface_band.save_interface_turbulence",
+      "kind": "function",
+      "start": 413,
+      "end": 440,
+      "code": "def save_interface_turbulence(settings: FrComparisonSettings, record, variable, xlim, ylim):\n    case_number = record[\"case_number\"]\n    geo, stamps = record[\"geo\"], record[\"stamps\"]\n    for step, stamp in enumerate(stamps):\n        plot_interface_profile(settings,\n            geo[\"y_center\"], geo[\"dy\"], record[\"profiles\"][step],\n            record[\"label\"], stamp, step,\n            result_path(record[\"frames\"] / f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}.{stamp}.png\", case_number),\n            xlim, ylim, quantity=variable,\n            ylabel=f\"Sum of {variable} [model output units]\",\n        )\n    gif = result_path(record[\"output\"] / \"gif\" / f\"S{settings.interface_s:g}_band_sum_x_{settings.x_index}.gif\", case_number)\n    if settings.make_gif:\n        save_interface_gif(settings, record[\"frames\"], gif, stamps, settings.fps, case_number=case_number)\n    metadata = {\n        \"variable\": variable, \"case_number\": case_number, \"case_dir\": str(record[\"case_dir\"]),\n        \"threshold\": settings.interface_s, \"anchor\": \"nearest\",\n        \"half_width_cells\": settings.band_width, \"x_index\": settings.x_index,\n        \"grid_layout\": \"tracer cell center; KINACO README USE_GLS and grid placement\",\n        \"sum\": \"signed unweighted sum of original values; not a flux or integral\",\n        \"mask\": \"tracer TOPOMASK; missing selected values yield NaN\",\n        \"plot_xlim_m\": xlim, \"plot_ylim\": ylim,\n        \"units\": \"original model output units; GLS units depend on scheme\",\n        \"gif_enabled\": settings.make_gif, \"fps\": settings.fps, \"timestamps\": stamps,\n    }\n    result_path(record[\"output\"] / \"metadata.json\", case_number).write_text(\n        json.dumps(metadata, ensure_ascii=False, indent=2))\n    print(f\"{variable} {record['label']}: {record['output']}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L413-L440",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, record, variable, xlim, ylim)",
+      "returns": null,
+      "hash": "6ae90b07262d429deca610ad065953ec60f3d452bd96979b9b4c1359c64b7590",
+      "calls": [
+        "plume.fr_paths.result_path",
+        "plume.interface_band.plot_interface_profile",
+        "plume.interface_band.save_interface_gif"
+      ],
+      "calledBy": [
+        "plume.interface_band.analyze_interface_turbulence",
+        "plume.interface_band.run_interface_batch",
+        "plume.interface_band.draw_turbulence_cases"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.analyze_interface_turbulence": {
+      "name": "plume.interface_band.analyze_interface_turbulence",
+      "kind": "function",
+      "start": 443,
+      "end": 449,
+      "code": "def analyze_interface_turbulence(settings: FrComparisonSettings):\n    for variable in interface_turbulence_variables(settings):\n        records = [collect_interface_turbulence(settings, label, case_dir, variable)\n                   for label, case_dir in settings.case_dirs.items()]\n        limits = profile_plot_limits(records, settings.profile_y_max_grid, settings.turbulence_ylims[variable])\n        for record in records:\n            save_interface_turbulence(settings, record, variable, *limits)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L443-L449",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "0438eef37ce2b320e4402f9052494ab337dc2d008482013b987a7685a5014ef7",
+      "calls": [
+        "plume.interface_band.collect_interface_turbulence",
+        "plume.interface_band.interface_turbulence_variables",
+        "plume.interface_band.profile_plot_limits",
+        "plume.interface_band.save_interface_turbulence"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.plot_interface_check": {
+      "name": "plume.interface_band.plot_interface_check",
+      "kind": "function",
+      "start": 452,
+      "end": 483,
+      "code": "def plot_interface_check(settings: FrComparisonSettings, salt, interface, geo, label, stamp, frame_path):\n    \"\"\"32 psuに最も近いセルを塗り、等塩分線を重ねる。\"\"\"\n    from matplotlib.colors import ListedColormap\n    from matplotlib.patches import Patch\n    fig, ax = plt.subplots(figsize=settings.figsize)\n    try:\n        ax.set_facecolor(\"white\")\n        land = np.ma.masked_where(geo[\"wet_cross\"], np.ones_like(salt))\n        ax.pcolormesh(geo[\"y_edges\"], geo[\"z_edges\"], land,\n                      cmap=ListedColormap([\"lightgray\"]), shading=\"flat\")\n        boundary = np.ma.masked_where(~interface, np.ones_like(interface, dtype=float))\n        # 実セルの上下端で、選んだセルそのものを塗る。\n        ax.pcolormesh(geo[\"y_edges\"], geo[\"z_edges\"], boundary,\n                      cmap=ListedColormap([\"deepskyblue\"]), shading=\"flat\", alpha=.7)\n        finite = salt[np.isfinite(salt)]\n        if finite.size and finite.min() < settings.interface_s < finite.max():\n            ax.contour(geo[\"y_center\"], geo[\"z_center\"], np.ma.masked_invalid(salt),\n                       levels=[settings.interface_s], colors=\"red\", linewidths=2)\n        ax.legend(handles=[\n            Patch(facecolor=\"deepskyblue\", label=\"Nearest salinity cell\"),\n            Line2D([], [], color=\"red\", linewidth=2, label=f\"S = {settings.interface_s:g} psu\"),\n        ])\n        ax.set(title=f\"Interface check | {label} | {stamp}\",\n               xlabel=\"Y (offshore distance) [m]\", ylabel=\"Z [m]\",\n               xlim=(geo[\"y_edges\"][0], geo[\"y_edges\"][-1]),\n               ylim=(geo[\"z_edges\"][0], geo[\"z_edges\"][-1]))\n        if not interface.any():\n            ax.text(.02, .03, \"No finite water cell\", transform=ax.transAxes)\n        fig.tight_layout()\n        fig.savefig(frame_path, dpi=settings.dpi)\n    finally:\n        plt.close(fig)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L452-L483",
+      "docstring": "32 psuに最も近いセルを塗り、等塩分線を重ねる。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, salt, interface, geo, label, stamp, frame_path)",
+      "returns": null,
+      "hash": "bad570200d8b7f447195b48ce2458f0c466773af6aa360fc65605e4e659189ed",
+      "calledBy": [
+        "plume.interface_band.check_case_interface"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.check_case_interface": {
+      "name": "plume.interface_band.check_case_interface",
+      "kind": "function",
+      "start": 486,
+      "end": 530,
+      "code": "def check_case_interface(settings: FrComparisonSettings, label, case_dir):\n    if settings.make_gif and not (np.isfinite(settings.fps) and settings.fps > 0):\n        raise ValueError(\"FPSは正の有限値にしてください\")\n    if not np.isfinite(settings.interface_s):\n        raise ValueError(\"INTERFACE_Sは有限値にしてください\")\n    case_number = settings.case_number_by_label[label]\n    files = list_files(case_dir, \"S\")\n    stamps = sorted(files)[settings.time_selection]\n    if not stamps:\n        raise ValueError(f\"{label}: 処理対象の時刻がありません\")\n    geo = load_geometry(settings, case_dir)\n    tag = f\"S{settings.interface_s:g}\".replace(\".\", \"p\")\n    output = case_dir / \"analysis_results/S/interface_check\" / f\"{tag}_nearest\" / f\"x_{settings.x_index}\"\n    frames, arrays = output / \"png\", output / \"npy\"\n    frames.mkdir(parents=True, exist_ok=True)\n    arrays.mkdir(parents=True, exist_ok=True)\n    prefix = f\"interface_check_x_{settings.x_index}\"\n    for step, stamp in enumerate(stamps):\n        salt = read_salinity_view(settings, files[stamp], \"cross\", geo)\n        interface, salinity_distance = nearest_salinity_cells(salt, settings.interface_s)\n        np.save(result_path(arrays / f\"salinity_distance.{stamp}.npy\", case_number), salinity_distance)\n        plot_interface_check(settings, salt, interface, geo, label, stamp,\n                             result_path(frames / f\"{prefix}.{stamp}.png\", case_number))\n        if settings.save_interface_masks:\n            np.save(result_path(arrays / f\"interface.{stamp}.npy\", case_number), interface)\n        del salt, interface\n        if step == 0 or (step+1)%20 == 0 or step+1 == len(stamps):\n            print(f\"{label}: 境界確認 {step+1}/{len(stamps)}  {stamp}\")\n    np.save(result_path(arrays / \"processed_times.npy\", case_number), np.asarray(stamps))\n    np.savez(result_path(arrays / \"coordinates.npz\", case_number), y_edges=geo[\"y_edges\"],\n             y_center=geo[\"y_center\"], z_center=geo[\"z_center\"],\n             z_edges=geo[\"z_edges\"], x_idx=settings.x_index)\n    gif = result_path(output / \"gif\" / f\"{prefix}.gif\", case_number)\n    if settings.make_gif:\n        save_interface_gif(settings, frames, gif, stamps, settings.fps, case_number=case_number, frame_prefix=prefix)\n    metadata = {\n        \"case_dir\": str(case_dir), \"case_number\": case_number, \"salinity_threshold\": settings.interface_s,\n        \"x_index\": settings.x_index, \"timestamps\": stamps,\n        \"mask_shape\": [settings.nz, settings.ny], \"save_masks\": settings.save_interface_masks,\n        \"blue\": \"nearest finite salinity cell only if column range includes threshold\",\n        \"red\": \"contour of original salinity at threshold; not band sum\",\n        \"gif_enabled\": settings.make_gif, \"fps\": settings.fps,\n    }\n    result_path(output / \"metadata.json\", case_number).write_text(json.dumps(metadata, ensure_ascii=False, indent=2))\n    print(f\"境界確認の保存先: {output}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L486-L530",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, label, case_dir)",
+      "returns": null,
+      "hash": "3c267500d9695b4118d72a8164ea167f011a7b8221c2af9a41bbcb0233d060f4",
+      "calls": [
+        "plume.fr_comparison.list_files",
+        "plume.fr_comparison.load_geometry",
+        "plume.fr_comparison.read_salinity_view",
+        "plume.fr_paths.result_path",
+        "plume.interface_band.nearest_salinity_cells",
+        "plume.interface_band.plot_interface_check",
+        "plume.interface_band.save_interface_gif"
+      ],
+      "calledBy": [
+        "plume.interface_band.analyze_interface_check",
+        "plume.interface_band.run_interface_batch"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.analyze_interface_check": {
+      "name": "plume.interface_band.analyze_interface_check",
+      "kind": "function",
+      "start": 533,
+      "end": 536,
+      "code": "def analyze_interface_check(settings: FrComparisonSettings):\n    \"\"\"Sを逐次読み、境界確認PNG・GIF・マスクをケース順に保存する。\"\"\"\n    for label, case_dir in settings.case_dirs.items():\n        check_case_interface(settings, label, case_dir)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L533-L536",
+      "docstring": "Sを逐次読み、境界確認PNG・GIF・マスクをケース順に保存する。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "403e302aa6efdb0f3569a3153019ece3e7ee95ab14c8695b6c1c3327d9262cba",
+      "calls": [
+        "plume.interface_band.check_case_interface"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.run_interface_batch": {
+      "name": "plume.interface_band.run_interface_batch",
+      "kind": "function",
+      "start": 539,
+      "end": 568,
+      "code": "def run_interface_batch(settings: FrComparisonSettings):\n    \"\"\"ケース順に読み込み・計算し、共通軸の図もケース順に保存する。\"\"\"\n    if not (settings.do_interface_check or settings.do_interface_flux or settings.do_interface_turbulence):\n        return\n    variables = interface_turbulence_variables(settings) if settings.do_interface_turbulence else ()\n    flux_records = {}\n    turbulence_records = {variable: {} for variable in variables}\n    for label, case_dir in settings.case_dirs.items():\n        print(f\"{label}: 境界解析を開始\")\n        if settings.do_interface_check:\n            check_case_interface(settings, label, case_dir)\n        if settings.do_interface_flux:\n            flux_records[label] = collect_interface_flux(settings, label, case_dir)\n        for variable in variables:\n            turbulence_records[variable][label] = collect_interface_turbulence(settings, label, case_dir, variable)\n\n    # 複数ケースで同じ目盛を使う棒グラフは、全ケースの合計値が揃ってから描く。\n    if flux_records:\n        flux_limits = profile_plot_limits(list(flux_records.values()), settings.profile_y_max_grid,\n                                          settings.profile_ylim, scale=\"linear\")\n    turbulence_limits = {\n        variable: profile_plot_limits(list(records.values()), settings.profile_y_max_grid, settings.turbulence_ylims[variable])\n        for variable, records in turbulence_records.items()\n    }\n    for label in settings.case_dirs:\n        if label in flux_records:\n            save_interface_flux(settings, flux_records[label], *flux_limits)\n        for variable in variables:\n            save_interface_turbulence(settings, turbulence_records[variable][label], variable, *turbulence_limits[variable])\n        print(f\"{label}: 境界解析の保存完了\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L539-L568",
+      "docstring": "ケース順に読み込み・計算し、共通軸の図もケース順に保存する。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "975577246881e49531b94d13abf4143e57933b7d4c06ba04de0191fe0eba6e07",
+      "calls": [
+        "plume.interface_band.check_case_interface",
+        "plume.interface_band.collect_interface_flux",
+        "plume.interface_band.collect_interface_turbulence",
+        "plume.interface_band.interface_turbulence_variables",
+        "plume.interface_band.profile_plot_limits",
+        "plume.interface_band.save_interface_flux",
+        "plume.interface_band.save_interface_turbulence"
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.collect_flux_cases": {
+      "name": "plume.interface_band.collect_flux_cases",
+      "kind": "function",
+      "start": 570,
+      "end": 572,
+      "code": "def collect_flux_cases(settings: FrComparisonSettings):\n    \"\"\"Save the band sums and retain their profiles for the separate plot step.\"\"\"\n    return [collect_interface_flux(settings, label, path) for label, path in settings.case_dirs.items()]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L570-L572",
+      "docstring": "Save the band sums and retain their profiles for the separate plot step.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings)",
+      "returns": null,
+      "hash": "5b261e3d60f3ef6059fa72ee3fe71a7a049c06f13ac3813840e77481deb6a1a7",
+      "calls": [
+        "plume.interface_band.collect_interface_flux"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.draw_flux_cases": {
+      "name": "plume.interface_band.draw_flux_cases",
+      "kind": "function",
+      "start": 575,
+      "end": 578,
+      "code": "def draw_flux_cases(settings: FrComparisonSettings, records):\n    limits = profile_plot_limits(records, settings.profile_y_max_grid, settings.profile_ylim, scale=\"linear\")\n    for record in records:\n        save_interface_flux(settings, record, *limits)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L575-L578",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, records)",
+      "returns": null,
+      "hash": "42c97e27cdc74a2e59ffc2d158b75649e09d72fa27e835181835476b5898bd89",
+      "calls": [
+        "plume.interface_band.profile_plot_limits",
+        "plume.interface_band.save_interface_flux"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.collect_turbulence_cases": {
+      "name": "plume.interface_band.collect_turbulence_cases",
+      "kind": "function",
+      "start": 581,
+      "end": 584,
+      "code": "def collect_turbulence_cases(settings: FrComparisonSettings, variable):\n    \"\"\"Save one tracer variable's band sums in case order.\"\"\"\n    return [collect_interface_turbulence(settings, label, path, variable)\n            for label, path in settings.case_dirs.items()]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L581-L584",
+      "docstring": "Save one tracer variable's band sums in case order.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, variable)",
+      "returns": null,
+      "hash": "a99b661135c4f2a1f17a721328c1da1673af34a5a59f04ac2c1766c428b9cae3",
+      "calls": [
+        "plume.interface_band.collect_interface_turbulence"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.interface_band.draw_turbulence_cases": {
+      "name": "plume.interface_band.draw_turbulence_cases",
+      "kind": "function",
+      "start": 587,
+      "end": 590,
+      "code": "def draw_turbulence_cases(settings: FrComparisonSettings, records, variable):\n    limits = profile_plot_limits(records, settings.profile_y_max_grid, settings.turbulence_ylims[variable])\n    for record in records:\n        save_interface_turbulence(settings, record, variable, *limits)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/interface_band.py#L587-L590",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings: FrComparisonSettings, records, variable)",
+      "returns": null,
+      "hash": "1beb21f5bd661d8c29ecfe51e801cec1f8740cfd3e148ff1ca712dcfd6608833",
+      "calls": [
+        "plume.interface_band.profile_plot_limits",
+        "plume.interface_band.save_interface_turbulence"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    }
+  }
+}

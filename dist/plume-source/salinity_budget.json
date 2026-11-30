@@ -1,0 +1,458 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.salinity_budget": {
+      "name": "plume.salinity_budget",
+      "kind": "module",
+      "start": 1,
+      "end": 482,
+      "file": "experiments/Fr/analysis/src/plume/salinity_budget.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L1-L482",
+      "code": "\"\"\"Fixed-horizontal-region salt budgets on a fixed reference grid.\n\nThe internal vertical axis is bottom to top. Salt inventories and rates use\npsu m³ and psu m³/s. Positive horizontal transport is outward and positive\nexchange across the plume base is into the plume.\n\"\"\"\n\nimport csv\nfrom collections import deque\nfrom dataclasses import dataclass\nfrom pathlib import Path\n\nimport numpy as np\n\nfrom .salinity_interface import LayerColumn, interface_exchange, plume_base\n\n\nRATE_FIELDS = (\n    \"full_x_out\", \"full_y_out\", \"plume_x_out\", \"plume_y_out\",\n    \"plume_base_advection_in\", \"plume_base_diffusion_in\", \"plume_base_volume_in\",\n)\n\n\nEXCHANGE_FIELDS = (\n    \"vertical_velocity\", \"base_motion\", \"x_slope_advection\", \"y_slope_advection\",\n)\n\n\n@dataclass(frozen=True)\nclass Region:\n    \"\"\"Half-open tracer bounds on the full grid, in x-start/end, y-start/end order.\"\"\"\n\n    x0: int\n    x1: int\n    y0: int\n    y1: int\n\n    def with_halo(self, ny, nx):\n        if not (0 <= self.x0 < self.x1 <= nx and 0 <= self.y0 < self.y1 <= ny):\n            raise ValueError(f\"Invalid region {self} for grid (ny={ny}, nx={nx})\")\n        x0, y0 = max(0, self.x0 - 1), max(0, self.y0 - 1)\n        x = slice(x0, min(nx, self.x1 + 1))\n        y = slice(y0, min(ny, self.y1 + 1))\n        core = np.s_[self.y0-y0:self.y1-y0, self.x0-x0:self.x1-x0]\n        return y, x, core\n\n\ndef _strict_sum(values, used):\n    \"\"\"Sum over a prescribed footprint, propagating missing values on it.\"\"\"\n    selected = values[used]\n    return float(selected.sum(dtype=np.float64)) if np.isfinite(selected).all() else np.nan\n\n\ndef _layer_thickness(z_edges, base=None):\n    dz = np.diff(z_edges)\n    if base is None:\n        return dz[:, None, None]\n    return np.clip(z_edges[1:, None, None] - base, 0.0, dz[:, None, None])\n\n\ndef inventory(salt, wet, z_edges, area, base=None, *, strict_columns=True):\n    \"\"\"Integrate cell-average tracer values, including cut-cell thickness.\n\n    With a base, every surface-wet column in the specified region must have\n    a finite base. One missing column invalidates the inventory for that time.\n    \"\"\"\n    wet = np.asarray(wet, dtype=bool)\n    salt = np.asarray(salt)\n    z_edges = np.asarray(z_edges, dtype=float)\n    if salt.ndim != 3 or salt.shape != wet.shape or z_edges.shape != (salt.shape[0] + 1,):\n        raise ValueError(\"Expected matching salt/wet (z,y,x) and nz+1 z edges\")\n    if not np.isfinite(z_edges).all() or not (np.diff(z_edges) > 0).all() or z_edges[-1] != 0:\n        raise ValueError(\"Expected finite, increasing z edges ending at the reference surface 0\")\n    if not (np.isfinite(area) and area > 0):\n        raise ValueError(\"Cell area must be positive and finite\")\n    if not wet.any():\n        raise ValueError(\"The fixed region contains no wet tracer cells\")\n    if strict_columns and np.any(wet[:-1] & ~wet[1:]):\n        raise ValueError(\"Expected wet columns contiguous to the surface\")\n    if base is not None:\n        base = np.asarray(base, dtype=float)\n        if base.shape != wet.shape[1:]:\n            raise ValueError(\"The plume base must have the tracer (y,x) shape\")\n        if not np.isfinite(base[wet[-1]]).all():\n            return np.nan, np.nan\n        bed = z_edges[np.argmax(wet, axis=0)]\n        if np.any(wet[-1] & ((base < bed) | (base > z_edges[-1]))):\n            raise ValueError(\"A plume base lies outside its wet water column\")\n    height = np.broadcast_to(_layer_thickness(z_edges, base), salt.shape)\n    active = wet & (height > 0)\n    return _strict_sum(salt * height, active) * area, _strict_sum(height, active) * area\n\n\ndef side_transport(flux, wet, z_edges, width, base=None):\n    \"\"\"Integrate signed face flux density (psu m/s) on one side (z,along_side).\n\n    Flux is positive eastward or northward, as appropriate. For the layer\n    cut by a supplied face base the flux density is held constant in the cell.\n    \"\"\"\n    flux = np.asarray(flux)\n    wet = np.asarray(wet)\n    dz = np.diff(z_edges)[:, None]\n    if flux.ndim != 2 or wet.shape != flux.shape or flux.shape[0] != dz.shape[0]:\n        raise ValueError(\"Side transport needs matching flux/wet (z,along_side) arrays\")\n    if wet.dtype != np.bool_:\n        raise ValueError(\"Side wet masks must contain Boolean values\")\n    if base is not None:\n        base = np.asarray(base, dtype=float)\n        face_wet = wet.any(axis=0)\n        if base.shape == wet.shape:\n            used = wet\n        elif base.shape == face_wet.shape:\n            used = face_wet\n        else:\n            raise ValueError(\"Face base must have one value per side column or face cell\")\n        if not np.isfinite(base[used]).all():\n            return np.nan\n        bed = np.asarray(z_edges)[np.argmax(wet, axis=0)]\n        if np.any(used & ((base < bed) | (base > z_edges[-1]))):\n            raise ValueError(\"A face base lies outside its wet water column\")\n        dz = np.clip(np.asarray(z_edges)[1:, None] - base, 0.0, dz)\n    return _strict_sum(flux * dz, wet & (dz > 0)) * width\n\n\ndef load_transport(directory, stamp, region):\n    \"\"\"Read a region-specific, verified transport companion for one output.\"\"\"\n    path = Path(directory) / f\"transport.{stamp}.npz\"\n    if not path.is_file():\n        return None\n    with np.load(path, allow_pickle=False) as source:\n        if not np.array_equal(source[\"bounds\"], (region.x0, region.x1, region.y0, region.y1)):\n            raise ValueError(f\"{path}: bounds do not match the selected region\")\n        if source[\"sampling\"].item() != \"instantaneous\":\n            raise ValueError(f\"{path}: the budget requires instantaneous samples\")\n        return {key: source[key] for key in source.files if key not in (\"bounds\", \"sampling\")}\n\n\ndef face_layer_base(base, core, side, wet, z_edges, *, method, velocity=None):\n    \"\"\"Choose adjacent-column bases at each active side face.\"\"\"\n    y, x = core\n    if min(y.start, x.start) < 1 or y.stop >= base.shape[0] or x.stop >= base.shape[1]:\n        raise ValueError(\"Computing face bases needs one tracer halo past all four sides\")\n    low, high = {\n        \"west\": (base[y, x.start-1], base[y, x.start]),\n        \"east\": (base[y, x.stop-1], base[y, x.stop]),\n        \"south\": (base[y.start-1, x], base[y.start, x]),\n        \"north\": (base[y.stop-1, x], base[y.stop, x]),\n    }[side]\n    wet = np.asarray(wet)\n    faces = wet.any(axis=0)\n    bed = np.asarray(z_edges)[np.argmax(wet, axis=0)]\n    if method == \"centered\":\n        chosen = (low + high) * .5\n    elif method == \"upwind\":\n        if np.shape(velocity) != wet.shape:\n            raise ValueError(f\"Upwind layer base requires the signed velocity on {side}\")\n        chosen = np.where(velocity > 0, low, np.where(velocity < 0, high, (low+high)*.5))\n        chosen = np.where(np.isfinite(velocity), chosen, np.nan)\n    else:\n        raise ValueError(\"Choose centered or upwind for the layer side base\")\n    # An adjacent column's base may be below the wetted part of the common face.\n    return np.where(faces, np.maximum(chosen, bed), np.nan)\n\n\ndef _horizontal_rates(transport, z_edges, dx, dy, shape, *, use_base,\n                      bases=None, core=None, face_method=\"centered\", water=False):\n    totals = []\n    for side, width, count in (\n        (\"west\", dy, shape[0]), (\"east\", dy, shape[0]),\n        (\"south\", dx, shape[1]), (\"north\", dx, shape[1]),\n    ):\n        flux_key = f\"salt_flux_{side}\"\n        if water:\n            flux = transport[f\"velocity_{side}\"]\n        elif flux_key in transport:\n            flux = transport[flux_key]\n        else:\n            velocity = transport[f\"velocity_{side}\"]\n            face_salt = transport[f\"salinity_{side}\"]\n            if np.shape(velocity) != np.shape(face_salt):\n                raise ValueError(f\"Velocity and salt on the {side} side have different shapes\")\n            flux = velocity * face_salt\n        if np.shape(flux) != (len(z_edges) - 1, count):\n            raise ValueError(f\"Wrong shape for salt_flux_{side}: {np.shape(flux)}\")\n        wet = transport[f\"wet_{side}\"]\n        if not use_base:\n            base = None\n        elif bases is None:\n            base = transport[f\"base_{side}\"]\n        else:\n            base = face_layer_base(bases, core, side, wet, z_edges, method=face_method,\n                                   velocity=transport.get(f\"velocity_{side}\"))\n        totals.append(side_transport(flux, wet, z_edges, width, base))\n    west, east, south, north = totals\n    return east - west, north - south\n\n\ndef _vertical_flux(transport, salt, wet, centers):\n    if \"fz\" in transport:\n        return transport[\"fz\"], transport[\"z_flux\"]\n    kz = np.asarray(transport[\"kz\"], dtype=float)\n    wet_between = wet[:-1] & wet[1:]\n    if kz.shape != wet_between.shape or np.any(kz[wet_between] < 0):\n        raise ValueError(\"kz must be nonnegative at the gradient points between tracer centers\")\n    gradient = np.diff(salt, axis=0) / np.diff(centers)[:, None, None]\n    fz = np.where(wet_between, -kz * gradient, np.nan)\n    return fz, (centers[:-1] + centers[1:]) * 0.5\n\n\ndef budget_history(stamps, seconds, read_salinity, z_edges, dx, dy, core,\n                   *, max_gap_seconds, read_transport=None, analyze_plume=False, target=32.0,\n                   classify_layer=False, s_ref=35.0, mouth=None, distance_cuts=(),\n                   face_base_method=None):\n    \"\"\"Stream one case on a fixed region. Callbacks take a model timestamp.\n\n    read_salinity returns (salt, wet), both (z,y,x) including the one-cell halo\n    where available. core is the (y,x) slice pair from Region.with_halo.\n    \"\"\"\n    seconds = np.asarray(seconds, dtype=float)\n    if (seconds.shape != (len(stamps),) or len(stamps) < 2\n            or not np.isfinite(seconds).all() or not (np.diff(seconds) > 0).all()):\n        raise ValueError(\"Budget history needs at least two increasing, finite times in seconds\")\n    if not all(np.isfinite(size) and size > 0 for size in (dx, dy)):\n        raise ValueError(\"dx and dy must be positive and finite\")\n    if not np.isfinite(target):\n        raise ValueError(\"The salinity threshold must be finite\")\n    if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"max_gap_seconds must be finite and positive\")\n    z_edges = np.asarray(z_edges, dtype=float)\n    area = dx * dy\n    if classify_layer and analyze_plume and not (np.isfinite(s_ref) and s_ref > 0):\n        raise ValueError(\"s_ref must be positive and finite\")\n    if distance_cuts and mouth is None:\n        raise ValueError(\"Supply the mouth coordinates for distance zones\")\n    if any(not np.isfinite(cut) or cut <= 0 for cut in distance_cuts) or np.any(np.diff(distance_cuts) <= 0):\n        raise ValueError(\"Distance cuts must be positive, finite and strictly increasing\")\n    core_3d = (slice(None), *core)\n    cache = deque()\n    result = []\n    for index, stamp in enumerate(stamps):\n        window_size = min(3, len(stamps)) if analyze_plume else 1\n        first = min(max(0, index - 1), len(stamps) - window_size) if analyze_plume else index\n        last = first + window_size\n        while cache and cache[0][0] < first:\n            cache.popleft()\n        next_index = cache[-1][0] + 1 if cache else first\n        for i in range(next_index, last):\n            salt, wet = read_salinity(stamps[i])\n            state = None\n            base = plume_base(salt, wet, z_edges, target, classify=classify_layer) if analyze_plume else None\n            if classify_layer and analyze_plume:\n                base, state = base\n            cache.append((i, salt, wet, base, state))\n        offset = index - first\n        _, salt, wet, base, state = cache[offset]\n        salt_core, wet_core = salt[core_3d], wet[core_3d]\n        full_salt, full_volume = inventory(salt_core, wet_core, z_edges, area, strict_columns=not classify_layer)\n        row = dict(stamp=stamp, seconds=seconds[index], full_salt=full_salt, full_volume=full_volume)\n        row.update(dict.fromkeys(RATE_FIELDS, np.nan))\n        transport = read_transport(stamp) if read_transport else None\n        row[\"transport_available\"] = transport is not None\n        if transport is not None:\n            row[\"full_x_out\"], row[\"full_y_out\"] = _horizontal_rates(\n                transport, z_edges, dx, dy, wet_core.shape[1:], use_base=False,\n            )\n        if analyze_plume:\n            base_core = base[core]\n            plume_salt, plume_volume = inventory(\n                salt_core, wet_core, z_edges, area, base_core, strict_columns=not classify_layer,\n            )\n            if state is not None and np.any(state[core] == LayerColumn.UNDEFINED):\n                plume_salt = plume_volume = np.nan\n            surface_wet = wet_core[-1]\n            bases = base_core[surface_wet & np.isfinite(base_core)]\n            largest_step = np.nan\n            if index > 0 and seconds[index] - seconds[index - 1] <= max_gap_seconds:\n                difference = base_core - cache[offset - 1][3][core]\n                valid = surface_wet & np.isfinite(difference)\n                if valid.any():\n                    largest_step = np.max(np.abs(difference[valid]))\n            row.update(\n                plume_salt=plume_salt,\n                plume_volume=plume_volume,\n                plume_mean_salinity=plume_salt / plume_volume if plume_volume > 0 else np.nan,\n                plume_mean_base_m=bases.mean() if bases.size else np.nan,\n                plume_base_coverage=bases.size / surface_wet.sum(),\n                plume_largest_step_m=largest_step,\n            )\n            active_interface = True\n            if classify_layer:\n                row.update(layer_indicators(salt_core, wet_core, z_edges, base_core,\n                                            state[core], dx, dy, s_ref, mouth, distance_cuts))\n                components = (*EXCHANGE_FIELDS, \"exchange\", \"diffusive_flux\")\n                for component in EXCHANGE_FIELDS:\n                    row[f\"plume_base_{component}_m3_s\"] = np.nan\n                zones = layer_distance_zones(state[core].shape, dx, dy, mouth, distance_cuts)\n                for iz in range(len(distance_cuts) + 1) if distance_cuts else ():\n                    for component in components:\n                        row[f\"distance_{iz}_layer_{component}\"] = (\n                            0.0 if not np.any((zones == iz) & (\n                                (state[core] == LayerColumn.INTERFACE) |\n                                (state[core] == LayerColumn.UNDEFINED)\n                            )) else np.nan\n                        )\n                active_interface = np.any(state[core] == LayerColumn.INTERFACE)\n                if not active_interface and not np.any(state[core] == LayerColumn.UNDEFINED):\n                    for term in (\"volume\", \"advection\", \"diffusion\"):\n                        row[f\"plume_base_{term}_in\"] = 0.0\n                    for component in EXCHANGE_FIELDS:\n                        row[f\"plume_base_{component}_m3_s\"] = 0.0\n            if transport is not None:\n                row[\"plume_x_out\"], row[\"plume_y_out\"] = _horizontal_rates(\n                    transport, z_edges, dx, dy, wet_core.shape[1:], use_base=True,\n                    bases=base if face_base_method is not None else None,\n                    core=core, face_method=face_base_method,\n                )\n                if all(f\"velocity_{side}\" in transport for side in (\"west\", \"east\", \"south\", \"north\")):\n                    vx, vy = _horizontal_rates(\n                        transport, z_edges, dx, dy, wet_core.shape[1:], use_base=True,\n                        bases=base if face_base_method is not None else None, core=core,\n                        face_method=face_base_method, water=True,\n                    )\n                    row[\"plume_water_out\"] = vx + vy\n                if not active_interface:\n                    result.append(row)\n                    continue\n                centers = (z_edges[:-1] + z_edges[1:]) * 0.5\n                fz_input, z_flux = _vertical_flux(transport, salt, wet, centers)\n                exchange = interface_exchange(\n                    [item[3] for item in cache], seconds[first:last], offset,\n                    transport[\"u\"], transport[\"v\"], transport[\"w\"], fz_input,\n                    centers, z_flux, wet, dx, dy, state=state,\n                )\n                e = exchange[\"exchange\"][core]\n                fz = exchange[\"diffusive_flux\"][core]\n                if (np.diff(seconds[first:last]) <= max_gap_seconds).all():\n                    row[\"plume_base_volume_in\"] = _strict_sum(e, surface_wet) * area\n                    if classify_layer:\n                        for component in EXCHANGE_FIELDS:\n                            row[f\"plume_base_{component}_m3_s\"] = _strict_sum(\n                                exchange[component][core], surface_wet,\n                            ) * area\n                row[\"plume_base_advection_in\"] = target * row[\"plume_base_volume_in\"]\n                row[\"plume_base_diffusion_in\"] = _strict_sum(fz, surface_wet) * area\n                if classify_layer and distance_cuts:\n                    for iz in range(len(distance_cuts) + 1):\n                        used = surface_wet & (zones == iz)\n                        for component in components:\n                            if component == \"diffusive_flux\" or (np.diff(seconds[first:last]) <= max_gap_seconds).all():\n                                row[f\"distance_{iz}_layer_{component}\"] = (\n                                    _strict_sum(exchange[component][core], used) * area\n                                )\n        result.append(row)\n    if analyze_plume and classify_layer:\n        from .vertical_mixing import salinity_tendencies\n\n        observed = np.asarray([row[\"plume_mean_salinity\"] for row in result])\n        for index, row in enumerate(result):\n            row.setdefault(\"plume_water_out\", np.nan)\n            tendency = salinity_tendencies(\n                observed[index], row[\"plume_volume\"], row[\"plume_water_out\"],\n                row[\"plume_x_out\"] + row[\"plume_y_out\"], row[\"plume_base_volume_in\"],\n                row[\"plume_base_diffusion_in\"], target=target,\n            )\n            for key, value in tendency.items():\n                row[f\"plume_tendency_{key}\"] = value\n            first, last = max(0, index-1), min(index+1, len(result)-1)\n            dt = np.diff(seconds[first:last+1])\n            good = np.isfinite(observed[first:last+1]).all() and (dt <= max_gap_seconds).all()\n            row[\"plume_tendency_observed\"] = ((observed[last]-observed[first]) /\n                (seconds[last]-seconds[first])) if good else np.nan\n    return result\n\n\ndef layer_distance_zones(shape, dx, dy, mouth, cuts):\n    \"\"\"Integer radial zone at each cell center, with cuts in meters.\"\"\"\n    if not cuts:\n        return None\n    x = (np.arange(shape[1]) + .5)*dx - mouth[0]\n    y = (np.arange(shape[0]) + .5)*dy - mouth[1]\n    return np.searchsorted(cuts, np.hypot(x[None, :], y[:, None]), side=\"right\")\n\n\ndef layer_indicators(salt, wet, z_edges, base, state, dx, dy, s_ref, mouth, distance_cuts):\n    \"\"\"Return column footprint diagnostics, counting undefined wet area separately.\"\"\"\n    area = dx * dy\n    active = (state == LayerColumn.INTERFACE) | (state == LayerColumn.BED)\n    undefined = state == LayerColumn.UNDEFINED\n    height = np.broadcast_to(_layer_thickness(z_edges, base), np.shape(wet))\n    volume = np.where(wet & active[None, :, :], height, 0.0) * area\n    freshwater = np.where(volume > 0, (1-salt/s_ref)*volume, 0.0)\n    # Reach and footprint describe the known layer. Inventories are strict.\n    x = (np.arange(state.shape[1]) + .5) * dx\n    y = (np.arange(state.shape[0]) + .5) * dy\n    if mouth is not None:\n        x -= mouth[0]\n        y -= mouth[1]\n\n    def metrics(mask):\n        footprint = active & mask\n        area_layer = float(np.count_nonzero(footprint)*area)\n        incomplete = np.any(mask & undefined)\n        vol = float(volume[:, mask].sum()) if not incomplete else np.nan\n        fw = float(freshwater[:, mask].sum()) if not incomplete else np.nan\n        return {\n            \"layer_area_m2\": area_layer,\n            \"layer_radius_m\": np.sqrt(area_layer/np.pi),\n            \"layer_volume_m3\": vol,\n            \"layer_mean_thickness_m\": vol/area_layer if area_layer else np.nan,\n            \"layer_freshwater_m3\": fw,\n            \"layer_mean_salinity_psu\": s_ref*(1-fw/vol) if vol > 0 else np.nan,\n            \"layer_offshore_reach_m\": float(np.broadcast_to(y[:, None], state.shape)[footprint].max())\n                if footprint.any() and mouth is not None else np.nan,\n            \"layer_alongshore_reach_m\": float(np.broadcast_to(np.abs(x)[None, :], state.shape)[footprint].max())\n                if footprint.any() and mouth is not None else np.nan,\n            \"layer_undefined_columns\": int(np.count_nonzero(mask & undefined)),\n            \"layer_undefined_area_m2\": float(np.count_nonzero(mask & undefined)*area),\n        }\n    row = metrics(np.ones(state.shape, dtype=bool))\n    if distance_cuts:\n        zones = layer_distance_zones(state.shape, dx, dy, mouth, distance_cuts)\n        for i in range(len(distance_cuts) + 1):\n            row.update({f\"distance_{i}_{name}\": value for name, value in metrics(zones == i).items()})\n    return row\n\n\ndef time_integral(seconds, values, max_gap_seconds):\n    \"\"\"Signed trapezoidal integral of instantaneous rates and valid duration fraction.\"\"\"\n    seconds = np.asarray(seconds, dtype=float)\n    values = np.asarray(values, dtype=float)\n    dt = np.diff(seconds)\n    if (seconds.ndim != 1 or values.shape != seconds.shape or not len(dt)\n            or not np.isfinite(dt).all() or not (dt > 0).all()):\n        raise ValueError(\"Integration requires one value at each of two or more increasing times\")\n    if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"max_gap_seconds must be finite and positive\")\n    valid = (dt <= max_gap_seconds) & np.isfinite(values[:-1]) & np.isfinite(values[1:])\n    coverage = float(dt[valid].sum() / dt.sum())\n    integral = float(np.dot(dt, (values[:-1] + values[1:]) * 0.5)) if valid.all() else np.nan\n    return integral, coverage\n\n\ndef event_budget(history, start, end, max_gap_seconds, target=32.0):\n    \"\"\"Evaluate one event on exact observed endpoints, returning integrated terms.\"\"\"\n    if start >= end:\n        raise ValueError(\"An event must end after it starts\")\n    history = [row for row in history if start <= row[\"seconds\"] <= end]\n    if not history or history[0][\"seconds\"] != start or history[-1][\"seconds\"] != end:\n        raise ValueError(f\"The event endpoints {start}, {end} must appear in the outputs\")\n    seconds = [row[\"seconds\"] for row in history]\n    result = {\"start_seconds\": start, \"end_seconds\": end, \"duration_seconds\": end - start}\n    _, timeline_coverage = time_integral(seconds, np.zeros(len(seconds)), max_gap_seconds)\n    result[\"timeline_coverage\"] = timeline_coverage\n    for name in (\"full\", \"plume\"):\n        key = f\"{name}_salt\"\n        if key in history[0]:\n            result[f\"{name}_storage_change\"] = history[-1][key] - history[0][key]\n    extra = (f\"plume_base_{key}_m3_s\" for key in EXCHANGE_FIELDS)\n    terms = (*extra, *(key for key in history[0] if key.startswith(\"plume_tendency_\")))\n    for key in (*RATE_FIELDS, *(key for key in terms if key in history[0])):\n        result[key], result[f\"{key}_coverage\"] = time_integral(\n            seconds, [row[key] for row in history], max_gap_seconds,\n        )\n    result[\"full_residual\"] = result[\"full_storage_change\"] + result[\"full_x_out\"] + result[\"full_y_out\"]\n    if \"plume_storage_change\" in result:\n        result[\"minimum_plume_base_coverage\"] = min(row[\"plume_base_coverage\"] for row in history)\n        if result[\"minimum_plume_base_coverage\"] < 1.0:\n            result[\"plume_storage_change\"] = np.nan\n        net = result[\"plume_storage_change\"] + result[\"plume_x_out\"] + result[\"plume_y_out\"]\n        inferred_advection = net - result[\"plume_base_diffusion_in\"]\n        result[\"plume_residual\"] = inferred_advection - result[\"plume_base_advection_in\"]\n        if target != 0:\n            result[\"plume_base_volume_from_residual\"] = inferred_advection / target\n    return result\n\n\ndef write_rows(path, rows):\n    \"\"\"Write a nonempty sequence of budget records to CSV.\"\"\"\n    with Path(path).open(\"w\", encoding=\"utf-8\", newline=\"\") as file:\n        writer = csv.DictWriter(file, fieldnames=list(rows[0]))\n        writer.writeheader()\n        writer.writerows(rows)\n",
+      "docstring": "Fixed-horizontal-region salt budgets on a fixed reference grid.\n\nThe internal vertical axis is bottom to top. Salt inventories and rates use\npsu m³ and psu m³/s. Positive horizontal transport is outward and positive\nexchange across the plume base is into the plume.",
+      "imports": [
+        [
+          8,
+          "import csv"
+        ],
+        [
+          9,
+          "from collections import deque"
+        ],
+        [
+          10,
+          "from dataclasses import dataclass"
+        ],
+        [
+          11,
+          "from pathlib import Path"
+        ],
+        [
+          13,
+          "import numpy as np"
+        ],
+        [
+          15,
+          "from .salinity_interface import LayerColumn, interface_exchange, plume_base"
+        ]
+      ],
+      "constants": [
+        [
+          18,
+          "RATE_FIELDS = (\n    \"full_x_out\", \"full_y_out\", \"plume_x_out\", \"plume_y_out\",\n    \"plume_base_advection_in\", \"plume_base_diffusion_in\", \"plume_base_volume_in\",\n)"
+        ],
+        [
+          24,
+          "EXCHANGE_FIELDS = (\n    \"vertical_velocity\", \"base_motion\", \"x_slope_advection\", \"y_slope_advection\",\n)"
+        ]
+      ],
+      "members": [
+        "plume.salinity_budget.Region",
+        "plume.salinity_budget._strict_sum",
+        "plume.salinity_budget._layer_thickness",
+        "plume.salinity_budget.inventory",
+        "plume.salinity_budget.side_transport",
+        "plume.salinity_budget.load_transport",
+        "plume.salinity_budget.face_layer_base",
+        "plume.salinity_budget._horizontal_rates",
+        "plume.salinity_budget._vertical_flux",
+        "plume.salinity_budget.budget_history",
+        "plume.salinity_budget.layer_distance_zones",
+        "plume.salinity_budget.layer_indicators",
+        "plume.salinity_budget.time_integral",
+        "plume.salinity_budget.event_budget",
+        "plume.salinity_budget.write_rows"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.Region": {
+      "name": "plume.salinity_budget.Region",
+      "kind": "class",
+      "start": 29,
+      "end": 45,
+      "code": "@dataclass(frozen=True)\nclass Region:\n    \"\"\"Half-open tracer bounds on the full grid, in x-start/end, y-start/end order.\"\"\"\n\n    x0: int\n    x1: int\n    y0: int\n    y1: int\n\n    def with_halo(self, ny, nx):\n        if not (0 <= self.x0 < self.x1 <= nx and 0 <= self.y0 < self.y1 <= ny):\n            raise ValueError(f\"Invalid region {self} for grid (ny={ny}, nx={nx})\")\n        x0, y0 = max(0, self.x0 - 1), max(0, self.y0 - 1)\n        x = slice(x0, min(nx, self.x1 + 1))\n        y = slice(y0, min(ny, self.y1 + 1))\n        core = np.s_[self.y0-y0:self.y1-y0, self.x0-x0:self.x1-x0]\n        return y, x, core",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L29-L45",
+      "docstring": "Half-open tracer bounds on the full grid, in x-start/end, y-start/end order.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "x0: int",
+        "x1: int",
+        "y0: int",
+        "y1: int"
+      ],
+      "members": [
+        "plume.salinity_budget.Region.with_halo"
+      ],
+      "calledBy": [
+        "plume.column_transport.ColumnRun.__init__"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.Region.with_halo": {
+      "name": "plume.salinity_budget.Region.with_halo",
+      "kind": "method",
+      "start": 38,
+      "end": 45,
+      "code": "    def with_halo(self, ny, nx):\n        if not (0 <= self.x0 < self.x1 <= nx and 0 <= self.y0 < self.y1 <= ny):\n            raise ValueError(f\"Invalid region {self} for grid (ny={ny}, nx={nx})\")\n        x0, y0 = max(0, self.x0 - 1), max(0, self.y0 - 1)\n        x = slice(x0, min(nx, self.x1 + 1))\n        y = slice(y0, min(ny, self.y1 + 1))\n        core = np.s_[self.y0-y0:self.y1-y0, self.x0-x0:self.x1-x0]\n        return y, x, core",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L38-L45",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, ny, nx)",
+      "returns": null,
+      "hash": "b74d0c6c218f25bfdfc61e1ce3d055964e924860ea809e2f72e67b2bccf7e0fb",
+      "calledBy": [
+        "plume.column_transport.column_snapshot"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget._strict_sum": {
+      "name": "plume.salinity_budget._strict_sum",
+      "kind": "function",
+      "start": 48,
+      "end": 51,
+      "code": "def _strict_sum(values, used):\n    \"\"\"Sum over a prescribed footprint, propagating missing values on it.\"\"\"\n    selected = values[used]\n    return float(selected.sum(dtype=np.float64)) if np.isfinite(selected).all() else np.nan",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L48-L51",
+      "docstring": "Sum over a prescribed footprint, propagating missing values on it.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(values, used)",
+      "returns": null,
+      "hash": "e9a6c8addb02e22ff5a3802f4ce0aff43cd71f42da304acab49ec0362cc73e66",
+      "calledBy": [
+        "plume.salinity_budget.inventory",
+        "plume.salinity_budget.side_transport",
+        "plume.salinity_budget.budget_history"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget._layer_thickness": {
+      "name": "plume.salinity_budget._layer_thickness",
+      "kind": "function",
+      "start": 54,
+      "end": 58,
+      "code": "def _layer_thickness(z_edges, base=None):\n    dz = np.diff(z_edges)\n    if base is None:\n        return dz[:, None, None]\n    return np.clip(z_edges[1:, None, None] - base, 0.0, dz[:, None, None])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L54-L58",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(z_edges, base=None)",
+      "returns": null,
+      "hash": "d21e343d084f5c8c38a61b765dadd696640da45e53faac957436225f7325448e",
+      "calledBy": [
+        "plume.salinity_budget.inventory",
+        "plume.salinity_budget.layer_indicators"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.inventory": {
+      "name": "plume.salinity_budget.inventory",
+      "kind": "function",
+      "start": 61,
+      "end": 91,
+      "code": "def inventory(salt, wet, z_edges, area, base=None, *, strict_columns=True):\n    \"\"\"Integrate cell-average tracer values, including cut-cell thickness.\n\n    With a base, every surface-wet column in the specified region must have\n    a finite base. One missing column invalidates the inventory for that time.\n    \"\"\"\n    wet = np.asarray(wet, dtype=bool)\n    salt = np.asarray(salt)\n    z_edges = np.asarray(z_edges, dtype=float)\n    if salt.ndim != 3 or salt.shape != wet.shape or z_edges.shape != (salt.shape[0] + 1,):\n        raise ValueError(\"Expected matching salt/wet (z,y,x) and nz+1 z edges\")\n    if not np.isfinite(z_edges).all() or not (np.diff(z_edges) > 0).all() or z_edges[-1] != 0:\n        raise ValueError(\"Expected finite, increasing z edges ending at the reference surface 0\")\n    if not (np.isfinite(area) and area > 0):\n        raise ValueError(\"Cell area must be positive and finite\")\n    if not wet.any():\n        raise ValueError(\"The fixed region contains no wet tracer cells\")\n    if strict_columns and np.any(wet[:-1] & ~wet[1:]):\n        raise ValueError(\"Expected wet columns contiguous to the surface\")\n    if base is not None:\n        base = np.asarray(base, dtype=float)\n        if base.shape != wet.shape[1:]:\n            raise ValueError(\"The plume base must have the tracer (y,x) shape\")\n        if not np.isfinite(base[wet[-1]]).all():\n            return np.nan, np.nan\n        bed = z_edges[np.argmax(wet, axis=0)]\n        if np.any(wet[-1] & ((base < bed) | (base > z_edges[-1]))):\n            raise ValueError(\"A plume base lies outside its wet water column\")\n    height = np.broadcast_to(_layer_thickness(z_edges, base), salt.shape)\n    active = wet & (height > 0)\n    return _strict_sum(salt * height, active) * area, _strict_sum(height, active) * area",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L61-L91",
+      "docstring": "Integrate cell-average tracer values, including cut-cell thickness.\n\nWith a base, every surface-wet column in the specified region must have\na finite base. One missing column invalidates the inventory for that time.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, wet, z_edges, area, base=None, *, strict_columns=True)",
+      "returns": null,
+      "hash": "fc3f0d8a65211ac98d83b9051bea2bcf19ed2daa05f00688b3b0c35e1a611c71",
+      "calls": [
+        "plume.salinity_budget._layer_thickness",
+        "plume.salinity_budget._strict_sum"
+      ],
+      "calledBy": [
+        "plume.salinity_budget.budget_history"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.side_transport": {
+      "name": "plume.salinity_budget.side_transport",
+      "kind": "function",
+      "start": 94,
+      "end": 122,
+      "code": "def side_transport(flux, wet, z_edges, width, base=None):\n    \"\"\"Integrate signed face flux density (psu m/s) on one side (z,along_side).\n\n    Flux is positive eastward or northward, as appropriate. For the layer\n    cut by a supplied face base the flux density is held constant in the cell.\n    \"\"\"\n    flux = np.asarray(flux)\n    wet = np.asarray(wet)\n    dz = np.diff(z_edges)[:, None]\n    if flux.ndim != 2 or wet.shape != flux.shape or flux.shape[0] != dz.shape[0]:\n        raise ValueError(\"Side transport needs matching flux/wet (z,along_side) arrays\")\n    if wet.dtype != np.bool_:\n        raise ValueError(\"Side wet masks must contain Boolean values\")\n    if base is not None:\n        base = np.asarray(base, dtype=float)\n        face_wet = wet.any(axis=0)\n        if base.shape == wet.shape:\n            used = wet\n        elif base.shape == face_wet.shape:\n            used = face_wet\n        else:\n            raise ValueError(\"Face base must have one value per side column or face cell\")\n        if not np.isfinite(base[used]).all():\n            return np.nan\n        bed = np.asarray(z_edges)[np.argmax(wet, axis=0)]\n        if np.any(used & ((base < bed) | (base > z_edges[-1]))):\n            raise ValueError(\"A face base lies outside its wet water column\")\n        dz = np.clip(np.asarray(z_edges)[1:, None] - base, 0.0, dz)\n    return _strict_sum(flux * dz, wet & (dz > 0)) * width",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L94-L122",
+      "docstring": "Integrate signed face flux density (psu m/s) on one side (z,along_side).\n\nFlux is positive eastward or northward, as appropriate. For the layer\ncut by a supplied face base the flux density is held constant in the cell.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(flux, wet, z_edges, width, base=None)",
+      "returns": null,
+      "hash": "99988920fedf7f452f996aaf739c8652129625ada10344786c0e9283a279a62c",
+      "calls": [
+        "plume.salinity_budget._strict_sum"
+      ],
+      "calledBy": [
+        "plume.salinity_budget._horizontal_rates"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.load_transport": {
+      "name": "plume.salinity_budget.load_transport",
+      "kind": "function",
+      "start": 125,
+      "end": 135,
+      "code": "def load_transport(directory, stamp, region):\n    \"\"\"Read a region-specific, verified transport companion for one output.\"\"\"\n    path = Path(directory) / f\"transport.{stamp}.npz\"\n    if not path.is_file():\n        return None\n    with np.load(path, allow_pickle=False) as source:\n        if not np.array_equal(source[\"bounds\"], (region.x0, region.x1, region.y0, region.y1)):\n            raise ValueError(f\"{path}: bounds do not match the selected region\")\n        if source[\"sampling\"].item() != \"instantaneous\":\n            raise ValueError(f\"{path}: the budget requires instantaneous samples\")\n        return {key: source[key] for key in source.files if key not in (\"bounds\", \"sampling\")}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L125-L135",
+      "docstring": "Read a region-specific, verified transport companion for one output.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(directory, stamp, region)",
+      "returns": null,
+      "hash": "db3b4eda519c1545667bbe5398f2cd00ff718fdd4b5528159cff22ea63ad92ee",
+      "notes": {}
+    },
+    "plume.salinity_budget.face_layer_base": {
+      "name": "plume.salinity_budget.face_layer_base",
+      "kind": "function",
+      "start": 138,
+      "end": 162,
+      "code": "def face_layer_base(base, core, side, wet, z_edges, *, method, velocity=None):\n    \"\"\"Choose adjacent-column bases at each active side face.\"\"\"\n    y, x = core\n    if min(y.start, x.start) < 1 or y.stop >= base.shape[0] or x.stop >= base.shape[1]:\n        raise ValueError(\"Computing face bases needs one tracer halo past all four sides\")\n    low, high = {\n        \"west\": (base[y, x.start-1], base[y, x.start]),\n        \"east\": (base[y, x.stop-1], base[y, x.stop]),\n        \"south\": (base[y.start-1, x], base[y.start, x]),\n        \"north\": (base[y.stop-1, x], base[y.stop, x]),\n    }[side]\n    wet = np.asarray(wet)\n    faces = wet.any(axis=0)\n    bed = np.asarray(z_edges)[np.argmax(wet, axis=0)]\n    if method == \"centered\":\n        chosen = (low + high) * .5\n    elif method == \"upwind\":\n        if np.shape(velocity) != wet.shape:\n            raise ValueError(f\"Upwind layer base requires the signed velocity on {side}\")\n        chosen = np.where(velocity > 0, low, np.where(velocity < 0, high, (low+high)*.5))\n        chosen = np.where(np.isfinite(velocity), chosen, np.nan)\n    else:\n        raise ValueError(\"Choose centered or upwind for the layer side base\")\n    # An adjacent column's base may be below the wetted part of the common face.\n    return np.where(faces, np.maximum(chosen, bed), np.nan)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L138-L162",
+      "docstring": "Choose adjacent-column bases at each active side face.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(base, core, side, wet, z_edges, *, method, velocity=None)",
+      "returns": null,
+      "hash": "4e425467614cc53d5e46377b97359a6b51ccd5585ef35e4f60a6411c50f370bc",
+      "calledBy": [
+        "plume.salinity_budget._horizontal_rates"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget._horizontal_rates": {
+      "name": "plume.salinity_budget._horizontal_rates",
+      "kind": "function",
+      "start": 165,
+      "end": 195,
+      "code": "def _horizontal_rates(transport, z_edges, dx, dy, shape, *, use_base,\n                      bases=None, core=None, face_method=\"centered\", water=False):\n    totals = []\n    for side, width, count in (\n        (\"west\", dy, shape[0]), (\"east\", dy, shape[0]),\n        (\"south\", dx, shape[1]), (\"north\", dx, shape[1]),\n    ):\n        flux_key = f\"salt_flux_{side}\"\n        if water:\n            flux = transport[f\"velocity_{side}\"]\n        elif flux_key in transport:\n            flux = transport[flux_key]\n        else:\n            velocity = transport[f\"velocity_{side}\"]\n            face_salt = transport[f\"salinity_{side}\"]\n            if np.shape(velocity) != np.shape(face_salt):\n                raise ValueError(f\"Velocity and salt on the {side} side have different shapes\")\n            flux = velocity * face_salt\n        if np.shape(flux) != (len(z_edges) - 1, count):\n            raise ValueError(f\"Wrong shape for salt_flux_{side}: {np.shape(flux)}\")\n        wet = transport[f\"wet_{side}\"]\n        if not use_base:\n            base = None\n        elif bases is None:\n            base = transport[f\"base_{side}\"]\n        else:\n            base = face_layer_base(bases, core, side, wet, z_edges, method=face_method,\n                                   velocity=transport.get(f\"velocity_{side}\"))\n        totals.append(side_transport(flux, wet, z_edges, width, base))\n    west, east, south, north = totals\n    return east - west, north - south",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L165-L195",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(transport, z_edges, dx, dy, shape, *, use_base, bases=None, core=None, face_method='centered', water=False)",
+      "returns": null,
+      "hash": "d82117a0e720b0b25479d005bc0296c157d447bc7674e8db14752f7f8f627bfa",
+      "calls": [
+        "plume.salinity_budget.face_layer_base",
+        "plume.salinity_budget.side_transport"
+      ],
+      "calledBy": [
+        "plume.salinity_budget.budget_history"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget._vertical_flux": {
+      "name": "plume.salinity_budget._vertical_flux",
+      "kind": "function",
+      "start": 198,
+      "end": 207,
+      "code": "def _vertical_flux(transport, salt, wet, centers):\n    if \"fz\" in transport:\n        return transport[\"fz\"], transport[\"z_flux\"]\n    kz = np.asarray(transport[\"kz\"], dtype=float)\n    wet_between = wet[:-1] & wet[1:]\n    if kz.shape != wet_between.shape or np.any(kz[wet_between] < 0):\n        raise ValueError(\"kz must be nonnegative at the gradient points between tracer centers\")\n    gradient = np.diff(salt, axis=0) / np.diff(centers)[:, None, None]\n    fz = np.where(wet_between, -kz * gradient, np.nan)\n    return fz, (centers[:-1] + centers[1:]) * 0.5",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L198-L207",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(transport, salt, wet, centers)",
+      "returns": null,
+      "hash": "3fa575051e0b3eeb6b7c708d79752fc55b5e626cc9a92011d09046fcfcb6ae4a",
+      "calledBy": [
+        "plume.salinity_budget.budget_history",
+        "plume.transient.summarize_case"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.budget_history": {
+      "name": "plume.salinity_budget.budget_history",
+      "kind": "function",
+      "start": 210,
+      "end": 372,
+      "code": "def budget_history(stamps, seconds, read_salinity, z_edges, dx, dy, core,\n                   *, max_gap_seconds, read_transport=None, analyze_plume=False, target=32.0,\n                   classify_layer=False, s_ref=35.0, mouth=None, distance_cuts=(),\n                   face_base_method=None):\n    \"\"\"Stream one case on a fixed region. Callbacks take a model timestamp.\n\n    read_salinity returns (salt, wet), both (z,y,x) including the one-cell halo\n    where available. core is the (y,x) slice pair from Region.with_halo.\n    \"\"\"\n    seconds = np.asarray(seconds, dtype=float)\n    if (seconds.shape != (len(stamps),) or len(stamps) < 2\n            or not np.isfinite(seconds).all() or not (np.diff(seconds) > 0).all()):\n        raise ValueError(\"Budget history needs at least two increasing, finite times in seconds\")\n    if not all(np.isfinite(size) and size > 0 for size in (dx, dy)):\n        raise ValueError(\"dx and dy must be positive and finite\")\n    if not np.isfinite(target):\n        raise ValueError(\"The salinity threshold must be finite\")\n    if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"max_gap_seconds must be finite and positive\")\n    z_edges = np.asarray(z_edges, dtype=float)\n    area = dx * dy\n    if classify_layer and analyze_plume and not (np.isfinite(s_ref) and s_ref > 0):\n        raise ValueError(\"s_ref must be positive and finite\")\n    if distance_cuts and mouth is None:\n        raise ValueError(\"Supply the mouth coordinates for distance zones\")\n    if any(not np.isfinite(cut) or cut <= 0 for cut in distance_cuts) or np.any(np.diff(distance_cuts) <= 0):\n        raise ValueError(\"Distance cuts must be positive, finite and strictly increasing\")\n    core_3d = (slice(None), *core)\n    cache = deque()\n    result = []\n    for index, stamp in enumerate(stamps):\n        window_size = min(3, len(stamps)) if analyze_plume else 1\n        first = min(max(0, index - 1), len(stamps) - window_size) if analyze_plume else index\n        last = first + window_size\n        while cache and cache[0][0] < first:\n            cache.popleft()\n        next_index = cache[-1][0] + 1 if cache else first\n        for i in range(next_index, last):\n            salt, wet = read_salinity(stamps[i])\n            state = None\n            base = plume_base(salt, wet, z_edges, target, classify=classify_layer) if analyze_plume else None\n            if classify_layer and analyze_plume:\n                base, state = base\n            cache.append((i, salt, wet, base, state))\n        offset = index - first\n        _, salt, wet, base, state = cache[offset]\n        salt_core, wet_core = salt[core_3d], wet[core_3d]\n        full_salt, full_volume = inventory(salt_core, wet_core, z_edges, area, strict_columns=not classify_layer)\n        row = dict(stamp=stamp, seconds=seconds[index], full_salt=full_salt, full_volume=full_volume)\n        row.update(dict.fromkeys(RATE_FIELDS, np.nan))\n        transport = read_transport(stamp) if read_transport else None\n        row[\"transport_available\"] = transport is not None\n        if transport is not None:\n            row[\"full_x_out\"], row[\"full_y_out\"] = _horizontal_rates(\n                transport, z_edges, dx, dy, wet_core.shape[1:], use_base=False,\n            )\n        if analyze_plume:\n            base_core = base[core]\n            plume_salt, plume_volume = inventory(\n                salt_core, wet_core, z_edges, area, base_core, strict_columns=not classify_layer,\n            )\n            if state is not None and np.any(state[core] == LayerColumn.UNDEFINED):\n                plume_salt = plume_volume = np.nan\n            surface_wet = wet_core[-1]\n            bases = base_core[surface_wet & np.isfinite(base_core)]\n            largest_step = np.nan\n            if index > 0 and seconds[index] - seconds[index - 1] <= max_gap_seconds:\n                difference = base_core - cache[offset - 1][3][core]\n                valid = surface_wet & np.isfinite(difference)\n                if valid.any():\n                    largest_step = np.max(np.abs(difference[valid]))\n            row.update(\n                plume_salt=plume_salt,\n                plume_volume=plume_volume,\n                plume_mean_salinity=plume_salt / plume_volume if plume_volume > 0 else np.nan,\n                plume_mean_base_m=bases.mean() if bases.size else np.nan,\n                plume_base_coverage=bases.size / surface_wet.sum(),\n                plume_largest_step_m=largest_step,\n            )\n            active_interface = True\n            if classify_layer:\n                row.update(layer_indicators(salt_core, wet_core, z_edges, base_core,\n                                            state[core], dx, dy, s_ref, mouth, distance_cuts))\n                components = (*EXCHANGE_FIELDS, \"exchange\", \"diffusive_flux\")\n                for component in EXCHANGE_FIELDS:\n                    row[f\"plume_base_{component}_m3_s\"] = np.nan\n                zones = layer_distance_zones(state[core].shape, dx, dy, mouth, distance_cuts)\n                for iz in range(len(distance_cuts) + 1) if distance_cuts else ():\n                    for component in components:\n                        row[f\"distance_{iz}_layer_{component}\"] = (\n                            0.0 if not np.any((zones == iz) & (\n                                (state[core] == LayerColumn.INTERFACE) |\n                                (state[core] == LayerColumn.UNDEFINED)\n                            )) else np.nan\n                        )\n                active_interface = np.any(state[core] == LayerColumn.INTERFACE)\n                if not active_interface and not np.any(state[core] == LayerColumn.UNDEFINED):\n                    for term in (\"volume\", \"advection\", \"diffusion\"):\n                        row[f\"plume_base_{term}_in\"] = 0.0\n                    for component in EXCHANGE_FIELDS:\n                        row[f\"plume_base_{component}_m3_s\"] = 0.0\n            if transport is not None:\n                row[\"plume_x_out\"], row[\"plume_y_out\"] = _horizontal_rates(\n                    transport, z_edges, dx, dy, wet_core.shape[1:], use_base=True,\n                    bases=base if face_base_method is not None else None,\n                    core=core, face_method=face_base_method,\n                )\n                if all(f\"velocity_{side}\" in transport for side in (\"west\", \"east\", \"south\", \"north\")):\n                    vx, vy = _horizontal_rates(\n                        transport, z_edges, dx, dy, wet_core.shape[1:], use_base=True,\n                        bases=base if face_base_method is not None else None, core=core,\n                        face_method=face_base_method, water=True,\n                    )\n                    row[\"plume_water_out\"] = vx + vy\n                if not active_interface:\n                    result.append(row)\n                    continue\n                centers = (z_edges[:-1] + z_edges[1:]) * 0.5\n                fz_input, z_flux = _vertical_flux(transport, salt, wet, centers)\n                exchange = interface_exchange(\n                    [item[3] for item in cache], seconds[first:last], offset,\n                    transport[\"u\"], transport[\"v\"], transport[\"w\"], fz_input,\n                    centers, z_flux, wet, dx, dy, state=state,\n                )\n                e = exchange[\"exchange\"][core]\n                fz = exchange[\"diffusive_flux\"][core]\n                if (np.diff(seconds[first:last]) <= max_gap_seconds).all():\n                    row[\"plume_base_volume_in\"] = _strict_sum(e, surface_wet) * area\n                    if classify_layer:\n                        for component in EXCHANGE_FIELDS:\n                            row[f\"plume_base_{component}_m3_s\"] = _strict_sum(\n                                exchange[component][core], surface_wet,\n                            ) * area\n                row[\"plume_base_advection_in\"] = target * row[\"plume_base_volume_in\"]\n                row[\"plume_base_diffusion_in\"] = _strict_sum(fz, surface_wet) * area\n                if classify_layer and distance_cuts:\n                    for iz in range(len(distance_cuts) + 1):\n                        used = surface_wet & (zones == iz)\n                        for component in components:\n                            if component == \"diffusive_flux\" or (np.diff(seconds[first:last]) <= max_gap_seconds).all():\n                                row[f\"distance_{iz}_layer_{component}\"] = (\n                                    _strict_sum(exchange[component][core], used) * area\n                                )\n        result.append(row)\n    if analyze_plume and classify_layer:\n        from .vertical_mixing import salinity_tendencies\n\n        observed = np.asarray([row[\"plume_mean_salinity\"] for row in result])\n        for index, row in enumerate(result):\n            row.setdefault(\"plume_water_out\", np.nan)\n            tendency = salinity_tendencies(\n                observed[index], row[\"plume_volume\"], row[\"plume_water_out\"],\n                row[\"plume_x_out\"] + row[\"plume_y_out\"], row[\"plume_base_volume_in\"],\n                row[\"plume_base_diffusion_in\"], target=target,\n            )\n            for key, value in tendency.items():\n                row[f\"plume_tendency_{key}\"] = value\n            first, last = max(0, index-1), min(index+1, len(result)-1)\n            dt = np.diff(seconds[first:last+1])\n            good = np.isfinite(observed[first:last+1]).all() and (dt <= max_gap_seconds).all()\n            row[\"plume_tendency_observed\"] = ((observed[last]-observed[first]) /\n                (seconds[last]-seconds[first])) if good else np.nan\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L210-L372",
+      "docstring": "Stream one case on a fixed region. Callbacks take a model timestamp.\n\nread_salinity returns (salt, wet), both (z,y,x) including the one-cell halo\nwhere available. core is the (y,x) slice pair from Region.with_halo.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(stamps, seconds, read_salinity, z_edges, dx, dy, core, *, max_gap_seconds, read_transport=None, analyze_plume=False, target=32.0, classify_layer=False, s_ref=35.0, mouth=None, distance_cuts=(), face_base_method=None)",
+      "returns": null,
+      "hash": "a0f5c852d6d20356cbfd56e3341091ed42aed94b9d606caa15f74a1719f7806b",
+      "calls": [
+        "plume.salinity_budget._horizontal_rates",
+        "plume.salinity_budget._strict_sum",
+        "plume.salinity_budget._vertical_flux",
+        "plume.salinity_budget.inventory",
+        "plume.salinity_budget.layer_distance_zones",
+        "plume.salinity_budget.layer_indicators",
+        "plume.salinity_interface.interface_exchange",
+        "plume.salinity_interface.plume_base",
+        "plume.vertical_mixing.salinity_tendencies"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.layer_distance_zones": {
+      "name": "plume.salinity_budget.layer_distance_zones",
+      "kind": "function",
+      "start": 375,
+      "end": 381,
+      "code": "def layer_distance_zones(shape, dx, dy, mouth, cuts):\n    \"\"\"Integer radial zone at each cell center, with cuts in meters.\"\"\"\n    if not cuts:\n        return None\n    x = (np.arange(shape[1]) + .5)*dx - mouth[0]\n    y = (np.arange(shape[0]) + .5)*dy - mouth[1]\n    return np.searchsorted(cuts, np.hypot(x[None, :], y[:, None]), side=\"right\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L375-L381",
+      "docstring": "Integer radial zone at each cell center, with cuts in meters.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(shape, dx, dy, mouth, cuts)",
+      "returns": null,
+      "hash": "efe43103391e03b38621c9799d5e4f049d33ade28b7fb8c21e08dd3c4918b592",
+      "calledBy": [
+        "plume.salinity_budget.budget_history",
+        "plume.salinity_budget.layer_indicators"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.layer_indicators": {
+      "name": "plume.salinity_budget.layer_indicators",
+      "kind": "function",
+      "start": 384,
+      "end": 424,
+      "code": "def layer_indicators(salt, wet, z_edges, base, state, dx, dy, s_ref, mouth, distance_cuts):\n    \"\"\"Return column footprint diagnostics, counting undefined wet area separately.\"\"\"\n    area = dx * dy\n    active = (state == LayerColumn.INTERFACE) | (state == LayerColumn.BED)\n    undefined = state == LayerColumn.UNDEFINED\n    height = np.broadcast_to(_layer_thickness(z_edges, base), np.shape(wet))\n    volume = np.where(wet & active[None, :, :], height, 0.0) * area\n    freshwater = np.where(volume > 0, (1-salt/s_ref)*volume, 0.0)\n    # Reach and footprint describe the known layer. Inventories are strict.\n    x = (np.arange(state.shape[1]) + .5) * dx\n    y = (np.arange(state.shape[0]) + .5) * dy\n    if mouth is not None:\n        x -= mouth[0]\n        y -= mouth[1]\n\n    def metrics(mask):\n        footprint = active & mask\n        area_layer = float(np.count_nonzero(footprint)*area)\n        incomplete = np.any(mask & undefined)\n        vol = float(volume[:, mask].sum()) if not incomplete else np.nan\n        fw = float(freshwater[:, mask].sum()) if not incomplete else np.nan\n        return {\n            \"layer_area_m2\": area_layer,\n            \"layer_radius_m\": np.sqrt(area_layer/np.pi),\n            \"layer_volume_m3\": vol,\n            \"layer_mean_thickness_m\": vol/area_layer if area_layer else np.nan,\n            \"layer_freshwater_m3\": fw,\n            \"layer_mean_salinity_psu\": s_ref*(1-fw/vol) if vol > 0 else np.nan,\n            \"layer_offshore_reach_m\": float(np.broadcast_to(y[:, None], state.shape)[footprint].max())\n                if footprint.any() and mouth is not None else np.nan,\n            \"layer_alongshore_reach_m\": float(np.broadcast_to(np.abs(x)[None, :], state.shape)[footprint].max())\n                if footprint.any() and mouth is not None else np.nan,\n            \"layer_undefined_columns\": int(np.count_nonzero(mask & undefined)),\n            \"layer_undefined_area_m2\": float(np.count_nonzero(mask & undefined)*area),\n        }\n    row = metrics(np.ones(state.shape, dtype=bool))\n    if distance_cuts:\n        zones = layer_distance_zones(state.shape, dx, dy, mouth, distance_cuts)\n        for i in range(len(distance_cuts) + 1):\n            row.update({f\"distance_{i}_{name}\": value for name, value in metrics(zones == i).items()})\n    return row",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L384-L424",
+      "docstring": "Return column footprint diagnostics, counting undefined wet area separately.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, wet, z_edges, base, state, dx, dy, s_ref, mouth, distance_cuts)",
+      "returns": null,
+      "hash": "5ed988e8f5f29748bc6201f010fab5ef0d9f40a2130e62c758aeb50893c04dbd",
+      "calledBy": [
+        "plume.salinity_budget.budget_history"
+      ],
+      "calls": [
+        "plume.salinity_budget._layer_thickness",
+        "plume.salinity_budget.layer_distance_zones"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.time_integral": {
+      "name": "plume.salinity_budget.time_integral",
+      "kind": "function",
+      "start": 427,
+      "end": 440,
+      "code": "def time_integral(seconds, values, max_gap_seconds):\n    \"\"\"Signed trapezoidal integral of instantaneous rates and valid duration fraction.\"\"\"\n    seconds = np.asarray(seconds, dtype=float)\n    values = np.asarray(values, dtype=float)\n    dt = np.diff(seconds)\n    if (seconds.ndim != 1 or values.shape != seconds.shape or not len(dt)\n            or not np.isfinite(dt).all() or not (dt > 0).all()):\n        raise ValueError(\"Integration requires one value at each of two or more increasing times\")\n    if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"max_gap_seconds must be finite and positive\")\n    valid = (dt <= max_gap_seconds) & np.isfinite(values[:-1]) & np.isfinite(values[1:])\n    coverage = float(dt[valid].sum() / dt.sum())\n    integral = float(np.dot(dt, (values[:-1] + values[1:]) * 0.5)) if valid.all() else np.nan\n    return integral, coverage",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L427-L440",
+      "docstring": "Signed trapezoidal integral of instantaneous rates and valid duration fraction.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(seconds, values, max_gap_seconds)",
+      "returns": null,
+      "hash": "f7659265883b12bdb1f4ada9e170997ee9d548cbba9cee027307a541b53d568d",
+      "calledBy": [
+        "plume.column_transport.column_event",
+        "plume.froude.response_row",
+        "plume.salinity_budget.event_budget",
+        "plume.transient.pulse_metrics"
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.event_budget": {
+      "name": "plume.salinity_budget.event_budget",
+      "kind": "function",
+      "start": 443,
+      "end": 474,
+      "code": "def event_budget(history, start, end, max_gap_seconds, target=32.0):\n    \"\"\"Evaluate one event on exact observed endpoints, returning integrated terms.\"\"\"\n    if start >= end:\n        raise ValueError(\"An event must end after it starts\")\n    history = [row for row in history if start <= row[\"seconds\"] <= end]\n    if not history or history[0][\"seconds\"] != start or history[-1][\"seconds\"] != end:\n        raise ValueError(f\"The event endpoints {start}, {end} must appear in the outputs\")\n    seconds = [row[\"seconds\"] for row in history]\n    result = {\"start_seconds\": start, \"end_seconds\": end, \"duration_seconds\": end - start}\n    _, timeline_coverage = time_integral(seconds, np.zeros(len(seconds)), max_gap_seconds)\n    result[\"timeline_coverage\"] = timeline_coverage\n    for name in (\"full\", \"plume\"):\n        key = f\"{name}_salt\"\n        if key in history[0]:\n            result[f\"{name}_storage_change\"] = history[-1][key] - history[0][key]\n    extra = (f\"plume_base_{key}_m3_s\" for key in EXCHANGE_FIELDS)\n    terms = (*extra, *(key for key in history[0] if key.startswith(\"plume_tendency_\")))\n    for key in (*RATE_FIELDS, *(key for key in terms if key in history[0])):\n        result[key], result[f\"{key}_coverage\"] = time_integral(\n            seconds, [row[key] for row in history], max_gap_seconds,\n        )\n    result[\"full_residual\"] = result[\"full_storage_change\"] + result[\"full_x_out\"] + result[\"full_y_out\"]\n    if \"plume_storage_change\" in result:\n        result[\"minimum_plume_base_coverage\"] = min(row[\"plume_base_coverage\"] for row in history)\n        if result[\"minimum_plume_base_coverage\"] < 1.0:\n            result[\"plume_storage_change\"] = np.nan\n        net = result[\"plume_storage_change\"] + result[\"plume_x_out\"] + result[\"plume_y_out\"]\n        inferred_advection = net - result[\"plume_base_diffusion_in\"]\n        result[\"plume_residual\"] = inferred_advection - result[\"plume_base_advection_in\"]\n        if target != 0:\n            result[\"plume_base_volume_from_residual\"] = inferred_advection / target\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L443-L474",
+      "docstring": "Evaluate one event on exact observed endpoints, returning integrated terms.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(history, start, end, max_gap_seconds, target=32.0)",
+      "returns": null,
+      "hash": "efc7698502eaaff6494c752eb64a6d5c1de057ae9dbba1ee2285213dbcae4298",
+      "calls": [
+        "plume.salinity_budget.time_integral"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    },
+    "plume.salinity_budget.write_rows": {
+      "name": "plume.salinity_budget.write_rows",
+      "kind": "function",
+      "start": 477,
+      "end": 482,
+      "code": "def write_rows(path, rows):\n    \"\"\"Write a nonempty sequence of budget records to CSV.\"\"\"\n    with Path(path).open(\"w\", encoding=\"utf-8\", newline=\"\") as file:\n        writer = csv.DictWriter(file, fieldnames=list(rows[0]))\n        writer.writeheader()\n        writer.writerows(rows)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/salinity_budget.py#L477-L482",
+      "docstring": "Write a nonempty sequence of budget records to CSV.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path, rows)",
+      "returns": null,
+      "hash": "290d0529cc639cca490c30d7bb449437aecc446dcfa3e5f59bfef3d02a55dfa1",
+      "calledBy": [
+        "plume.column_transport.save_column_diagnostics",
+        "plume.fr_comparison.compare_layer_response",
+        "plume.froude.write_layer_froude_case"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 16,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {}
+    }
+  }
+}
