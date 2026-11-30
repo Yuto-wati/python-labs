@@ -16,13 +16,17 @@ const foundationOrder = ["execution", "comment", "names", "name-rules", "reserve
   "int-float-mix", "int-truncate", "round-value", "sci-notation", "abs-min-max", "min-values", "max-values",
   "number-to-text", "join-text-plus", "error-type",
   "strings", "list-item", "continue-line", "sequences", "error-index-key", "compare-values", "conditions",
-  "indent-rule", "error-indent", "error-syntax", "else-branch", "equal-values", "float-error", "float-tolerance", "zero-division", "iteration", "loop-total",
-  "append-item", "references", "mapping", "error-key", "dict-store", "dict-membership", "dict-key-loop", "functions", "return-value", "positional-arguments",
+  "indent-rule", "error-indent", "error-syntax", "else-branch", "equal-values", "float-error", "float-tolerance", "zero-division",
+  "compare-less", "compare-at-most", "compare-greater", "not-equal", "compare-operators", "compare-strings",
+  "bool-and", "compare-chain", "bool-or", "bool-not", "short-circuit", "bool-precedence",
+  "elif", "elif-order", "nested-if", "truthiness", "or-default", "iteration", "loop-total",
+  "append-item", "references", "mapping", "error-key", "dict-store", "dict-membership", "truthy-collections", "in-sequence", "in-text",
+  "dict-key-loop", "match-case", "match-default", "functions", "return-value", "positional-arguments",
   "local-names", "keyword-arguments", "function-call", "class-instances", "read-attribute", "self-target",
   "classes", "attributes", "methods", "digit-text", "integer-text", "error-value", "list-comprehension", "filter-comprehension",
   "comprehensions", "split-label", "last-item", "sort-numbers", "assert-result", "sorting", "module-basics", "expression-rules",
   "exceptions", "raise-error", "finally-block", "from-import", "text-template", "imports", "api-map",
-  "write-text-file", "read-text-file", "files", "test-none", "choose-value", "contexts", "exit-stack", "ascii-text"];
+  "write-text-file", "read-text-file", "files", "test-none", "truthy-pitfall", "is-or-equal", "choose-value", "contexts", "exit-stack", "ascii-text"];
 const stageOrders = {3: languageAndFiles, 6: arrayCourseOrder, 8: plotsAndOutput, 9: scientificPractice};
 
 function baseLessonStage(lesson) {

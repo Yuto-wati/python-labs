@@ -200,7 +200,7 @@ function appendGrammarConcept(panel, key, reference = false) {
       overview: [["コメントを書く", "comment"], ["エラーを最後の行から読む", "error-last-line"]],
       expressions: [["括弧の中で改行する", "continue-line"], ["計算する順番を括弧で決める", "precedence"]],
       values: [["名前に使える文字を確かめる", "name-rules"], ["名前だけを消す", "del-name"]],
-      blocks: [["字下げで範囲を決める", "indent-rule"], ["字下げのエラーを直す", "error-indent"]],
+      blocks: [["字下げで範囲を決める", "indent-rule"], ["字下げのエラーを直す", "error-indent"], ["両方の条件を組み合わせる", "bool-and"]],
       calls: [["print で複数の値を表示する", "print-several"], ["print の区切りを指定する", "print-sep-end"], ["print の行末を指定する", "print-end"]]
     }[key];
     if (practice) {
