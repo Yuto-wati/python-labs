@@ -50,6 +50,7 @@ const coverageRuntimeTypeGuides = {
   WarningMessage: ["警告1件の種類と文を保持する値", "警告『浅すぎます』を記録し、message から文を読みます。", "import warnings\nwith warnings.catch_warnings(record=True) as received:\n    warnings.simplefilter('always')\n    warnings.warn('浅すぎます')\nprint(str(received[0].message))", "浅すぎます"],
   catch_warnings: ["警告の扱いを一時的に変える道具", "with の中で警告を書き出さず記録します。ブロックを出ると、警告の設定が元に戻ります。", "import warnings\nwith warnings.catch_warnings(record=True) as logs:\n    warnings.simplefilter('always')\n    warnings.warn('測定値を確認')\nprint(len(logs))", "1"],
   redirect_stdout: ["print が書き込む先を一時的に変える道具", "StringIOへ向けると print('海') の文字がメモリーに入り、後で getvalue() で読めます。", "import contextlib, io\nbuffer = io.StringIO()\nwith contextlib.redirect_stdout(buffer):\n    print('海')\nprint(repr(buffer.getvalue()))", "'海\\n'"],
+  UnionType: ["複数の型を並べた型ヒント", "int | None は、整数か None を受け取る目安です。\nたとえば水深を表す整数 5 と、未計測を表す None の両方を想定します。", "hint = int | None\nprint(hint)", "int | None"],
   GenericAlias: ["入れ物に入れる値の型を添えた表記", "list[int] は「要素を整数と想定するリスト」と示す表記です。__origin__に大元のlist、__args__に中身のintがあります。", "hint = list[int]\nprint(hint.__origin__.__name__, hint.__args__[0].__name__)", "list int"],
   NotImplementedType: ["この型の組み合わせでは操作できないことを示す値", "int.__add__(3, '4') は3と文字列 '4' の足し算を整数側で扱えないので、特別な値 NotImplemented を返します。", "print(int.__add__(3, '4') is NotImplemented)", "True"],
   dict_keyiterator: ["辞書のキーだけを順に取り出す値", "iter に辞書を渡すとキーの順番を覚えた値が得られます。next を1回呼ぶと、最初に登録した 'x' が出ます。", "cursor = iter({'x': 10, 'y': 20})\nprint(next(cursor))", "x"],

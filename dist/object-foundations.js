@@ -19,7 +19,7 @@ const objectFoundations = [
       "関数の既定値", "引数が省かれたときの値を決める",
       "呼ぶたびに、指定した値があるかを確認します。", "定義の中に既定値を書き、省略時に使う",
       "<p><code>def add_offset(depth, offset=0):</code> の <code>offset=0</code> は、呼ぶときに補正値が省かれた場合に0を使うという設定です。この用意された値を<strong>既定値（きていち）</strong>と呼びます。<code>depth</code> には既定値を書いていないので、水深は毎回渡します。</p>",
-      "<p>見本の1回目 <code>add_offset(12, offset=3)</code> では <code>depth=12</code>、<code>offset=3</code> で、<code>12 + 3</code> の結果15が返ります。続く <code>add_offset(12)</code> では補正値が省かれたので、<code>offset=0</code> です。<code>12 + 0</code> の結果12が返ります。1回目に渡した3は、2回目の設定には引き継がれません。</p>",
+      "<p>見本の1回目 <code>add_offset(12, offset=3)</code> では <code>depth=12</code>、<code>offset=3</code> で、<code>12 + 3</code> の結果15が返ります。続く <code>add_offset(12)</code> では補正値が省かれたので、<code>offset=0</code> です。<code>12 + 0</code> の結果12が返ります。1回目に渡した3は、2回目の設定には引き継がれません。</p><p><a href=\"index.html?lesson=fundamentals-mutable-default\">既定値が空のリストの場合に起きることを読む</a></p>",
       "add_offset の定義を完成させ、補正値の既定値を 2 にしてください。実行末尾のコードは、水深4で補正値を省く、水深4に補正値5を指定する、水深7でまた省く、の順で呼びます。出力は 6、9、9 の3行です。",
       "def の丸括弧に depth と offset=2 を置きます。呼ぶ側に offset=5 が書いてあるときだけ5を使います。",
       "def add_offset(depth, offset=0):\n    return depth + offset\n\nchanged = add_offset(12, offset=3)\noriginal = add_offset(12)\nprint(changed)\nprint(original)",

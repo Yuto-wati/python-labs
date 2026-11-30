@@ -263,7 +263,7 @@ plumeStep("plume-type-hints", "str | Path | None と -> Path の意味を読む"
   '<p><code>fr_dir: str | Path | None = None</code> なら、文字列・Path・None のどれかを想定し、省略すると None が入ります。<code>"data/Fr"</code> を渡しても、返る値はファイルの場所を扱う <code>Path</code> です。入力値の検査は関数の中の処理が行います。用意した練習データでは、該当ケースに RUNINFO があるので探索は成功します。実コードの戻り値は絶対パスで、練習のフォルダー名は短く読めるよう data からの相対パスでそろえています。</p>',
   "resolve_fr_dir に Path('data/Fr_1') を渡して folder に入れ、用意された行で戻り値が Path であることを表示してください。",
   "ファイルの場所を表す値を丸括弧の中へ渡し、結果を変数に受け取ります。", {
-    prior: ["fundamentals-classes", "型と、その型から作った値"], fixture: plumeFixturePaths,
+    prior: ["fundamentals-type-hint-union", "引数と戻り値の型、縦棒でつなぐ候補を基礎編で読む"], fixture: plumeFixturePaths,
     example: "from plume.fr_paths import resolve_fr_dir\nfolder = resolve_fr_dir('data/Fr')\nprint(folder.name, isinstance(folder, Path))",
     starter: "from plume.fr_paths import resolve_fr_dir\nsource = Path('data/Fr_1')\n# folder を取得する\nprint(folder.name, isinstance(folder, Path))",
     solution: "from plume.fr_paths import resolve_fr_dir\nsource = Path('data/Fr_1')\nfolder = resolve_fr_dir(source)\nprint(folder.name, isinstance(folder, Path))",
@@ -276,7 +276,7 @@ plumeStep("plume-keyword-only", "* の後ろの引数を名前付きで渡す",
   '<p><code>resolve_fr_dir(None, "Fr_1")</code> は位置で二つの値を受けることができず TypeError になります。<code>resolve_fr_dir(series="Fr_1")</code> なら fr_dir に既定値 None、series に文字列 "Fr_1" が入り、模擬フォルダー data/Fr_1 の Path を返します。実コードの環境変数と作業場所の探索順は、先に学んだ設定編へ戻れます。</p>',
   "明示のフォルダーは省略し、series を指定して Fr 系列の Path を folder に入れ、名前を表示してください。",
   "括弧内に series='Fr' と書きます。", {
-    prior: ["fundamentals-keyword-arguments", "引数名を添えて値を指定する"], fixture: plumeFixturePaths,
+    prior: ["fundamentals-keyword-only", "単独の * より後の引数を基礎編で確かめる"], fixture: plumeFixturePaths,
     example: "from plume.fr_paths import resolve_fr_dir\nfolder = resolve_fr_dir(series='Fr_1')\nprint(folder.name)",
     starter: "from plume.fr_paths import resolve_fr_dir\n# series を名前付きで指定する\nprint(folder.name)",
     solution: "from plume.fr_paths import resolve_fr_dir\nfolder = resolve_fr_dir(series='Fr')\nprint(folder.name)",
