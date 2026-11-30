@@ -1,6 +1,7 @@
 const grammarBlocksControl = [
   {
     id: "conditions",
+    exercises: [["elif", "elif で条件を追加する"], ["elif-order", "重なる条件を並べる"]],
     title: "if・elif・else で進む道を選ぶ",
     note: "if、elif、else の見出しは同じ深さにそろえます。Python は上から条件を確かめ、最初に成り立った見出しの内側を実行します。ひとつ選ぶと、その組の残りを飛ばして次の仕事へ進みます。",
     rows: [
@@ -43,6 +44,7 @@ const grammarBlocksControl = [
   },
   {
     id: "matching",
+    exercises: [["match-case", "文字列を case と照らし合わせる"], ["match-default", "case _ でほかの値を扱う"]],
     title: "match・case で値の形を照らし合わせる",
     note: "match で調べる値を一つ決め、case に書いた当てはめ方を上から試します。この当てはめ方をパターンと呼びます。case は match より一段、中の仕事は case よりさらに一段深く書きます。",
     rows: [

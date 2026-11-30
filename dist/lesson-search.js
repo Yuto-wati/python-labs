@@ -52,7 +52,7 @@ async function loadLessonIndex() {
     }),
     loadLessonNotes(),
     loadDictionaryJson("dictionary-docs/builtins.json?v=1"),
-    loadDictionaryJson("dictionary-ja-search.json?v=6")
+    loadDictionaryJson("dictionary-ja-search.json?v=7")
   ]);
   const notes = help.value?.notes ?? supplementalLessonNotes;
   const entries = new Map();

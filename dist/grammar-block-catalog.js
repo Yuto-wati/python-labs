@@ -20,7 +20,7 @@ function appendGrammarBlockCatalog(panel) {
   const list = dictionaryElement("ul");
   const catalog = dictionaryElement("div", undefined, "grammar-block-catalog");
   nav.append(list);
-  for (const {id, title, note, rows, example, result} of [...grammarBlocksControl, ...grammarBlocksScopes]) {
+  for (const {id, title, note, rows, example, result, exercises} of [...grammarBlocksControl, ...grammarBlocksScopes]) {
     const details = dictionaryDetails(title);
     details.id = "blocks-" + id;
     details.tabIndex = -1;
@@ -28,6 +28,11 @@ function appendGrammarBlockCatalog(panel) {
     details.append(dictionaryElement("p", note),
       dictionaryTerms(rows, ["見出し・関連する書き方", "内側の行が動くとき"]),
       dictionaryCode(example), dictionaryElement("p", result));
+    if (exercises) {
+      const links = dictionaryElement("p", undefined, "grammar-back");
+      links.append(...exercises.map(([lesson, label]) => grammarLessonLink(label, lesson)));
+      details.append(links);
+    }
     catalog.append(details);
 
     const link = dictionaryElement("a", title);

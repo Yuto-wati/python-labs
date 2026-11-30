@@ -56,6 +56,7 @@ function apiPreparationLessons(name, kind, byName) {
     "builtins.str": [["error-type", "文字列に変えてからつなぐ"]],
     "builtins.int": [["error-value", "整数に変換できる文字を見分ける"], ["int-truncate", "小数の部分を取り除く"]],
     "builtins.float": [["error-value", "小数の文字列を数に直す"], ["float-error", "float の近似を調べる"]],
+    "builtins.bool": [["truthiness", "数や文字列の真偽を確かめる"], ["truthy-collections", "空の入れ物の真偽を確かめる"]],
     "builtins.round": [["round-value", "指定した桁に丸める"]],
     "builtins.abs": [["abs-min-max", "0からの距離を求める"]],
     "builtins.min": [["min-values", "小さい方を選ぶ"]],
