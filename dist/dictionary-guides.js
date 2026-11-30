@@ -683,3 +683,32 @@ addDictionaryNote("numpy.typing.DTypeLike", "",
   "配列の要素型を指定できる値を表す型の目印です。例えば np.float64 や 'float64' を受け取る引数に使います。この目印は、入力を実行時に別の型へ変換する処理ではありません。");
 addDictionaryNote("numpy.ma.masked_array.take numpy.ma.MaskedArray.take", "(indices, axis=None, out=None, mode='raise')",
   "位置番号を指定して配列の要素を選び、対応する欠測マスクも取り出します。indices は選ぶ位置、axis はどの方向の位置を指定するかです。axis=None のときは値を1列に並べた場合の位置を使います。範囲外の番号の扱いを mode で選べます。");
+
+explainApi("builtins.list.pop",
+  "リストの指定した位置から値を一つ取り出します。その位置から値を取り除き、後ろの値を左へ詰めます。",
+  [["index", "省略すると最後の位置を使います。pop(0) は先頭、pop(-1) は最後です。添字は整数です。"]],
+  "取り出した値がそのまま返ります。元のリストは一つ短くなります。",
+  ["空のリストでは IndexError: pop from empty list。値があるリストでも範囲外の位置なら IndexError: pop index out of range です。",
+   "values[0] は値を読むだけです。values.pop(0) は読み出しと取り除きを一度に行います。"],
+  "times = [0, 10, 20]\nlast = times.pop()\nfirst = times.pop(0)\nprint(last, first, times)", "20 0 [10]");
+
+explainApi("builtins.list.remove",
+  "リストの中で指定した値に最初に出会った場所から、その値を一つ消します。",
+  [["value", "消したい値を一つ、位置指定で渡します。数の0を渡したときは、添字0ではなく値0を探します。"]],
+  "戻り値は None です。変更した元のリストを読むと、見つかった一個だけが消えています。",
+  ["値がなければ ValueError: list.remove(x): x not in list です。場所で消したい場合は pop または del を使います。"],
+  "readings = [0, 10, 0]\nresult = readings.remove(0)\nprint(readings, result)", "[10, 0] None");
+
+explainApi("builtins.list.count",
+  "リスト内で指定した値と等しい要素がいくつあるかを数えます。",
+  [["value", "探したい値です。たとえば数の0を渡すと、0と等しい要素を数えます。"]],
+  "該当する個数を整数で返します。元のリストは変更しません。",
+  ["一件もない場合や空のリストでは0です。最初の位置を知りたい場合は index を使います。"],
+  "values = [0, 10, 0]\nprint(values.count(0), values.count(20))", "2 0");
+
+explainApi("builtins.list.index",
+  "リストの中で指定した値が最初に現れる位置を整数で返します。",
+  [["value", "調べる値を最初に渡します。"], ["start", "省略すると先頭から探します。値を渡すとその位置から始めます。"], ["stop", "指定した位置の手前まで探します。省略すると末尾まで含めます。"]],
+  "元のリストを左端から0と数えた、最初に見つかった位置です。リストは変更しません。",
+  ["開始・終了も位置で渡します。2番目の引数に1を渡すと、位置0を飛ばします。探す範囲に値がなければ ValueError です。"],
+  "times = [10, 20, 10]\nprint(times.index(10), times.index(10, 1))", "0 2");

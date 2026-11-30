@@ -64,6 +64,9 @@ const grammarConceptsByLesson = {
   files: "blocks",
   contexts: "blocks",
   "continue-line": "expressions",
+  "tuple-make": "collections",
+  "tuple-or-list": "collections",
+  "nested-list": "collections",
   precedence: "expressions",
   "indent-rule": "blocks",
   "error-indent": "blocks",
@@ -201,6 +204,7 @@ function appendGrammarConcept(panel, key, reference = false) {
       expressions: [["括弧の中で改行する", "continue-line"], ["計算する順番を括弧で決める", "precedence"]],
       values: [["名前に使える文字を確かめる", "name-rules"], ["名前だけを消す", "del-name"]],
       blocks: [["字下げで範囲を決める", "indent-rule"], ["字下げのエラーを直す", "error-indent"], ["両方の条件を組み合わせる", "bool-and"]],
+      collections: [["リストとタプルを使い分ける", "tuple-or-list"], ["二次元のリストを読む", "nested-list"]],
       calls: [["print で複数の値を表示する", "print-several"], ["print の区切りを指定する", "print-sep-end"], ["print の行末を指定する", "print-end"]]
     }[key];
     if (practice) {

@@ -74,6 +74,10 @@ async function loadLessonIndex() {
   for (const [name, kind] of [
     ["builtins.list.sort", "method"],
     ["builtins.list.append", "method"],
+    ["builtins.list.pop", "method"],
+    ["builtins.list.remove", "method"],
+    ["builtins.list.count", "method"],
+    ["builtins.list.index", "method"],
     ["builtins.str.split", "method"],
     ["matplotlib.cm.ScalarMappable", "class"],
     ["matplotlib.backends.backend_agg.FigureCanvasAgg.draw", "method"],
