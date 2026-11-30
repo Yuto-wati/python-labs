@@ -12,7 +12,7 @@ updated: 2026-11-30
 ## python-labs 基礎編（親 #29）
 
 - [x] #30〜#38 マージ済み
-- [ ] #39 例外・ファイル・import
+- [ ] #39 例外・ファイル・import（[PR #56](https://github.com/Yuto-wati/python-labs/pull/56)）
 - [ ] #40 発展的な構文
 - [ ] #41 確認問題・チェックリスト・前提の逆転のテスト
 
