@@ -100,6 +100,11 @@ const prerequisiteSyntax = {
 };
 
 const prerequisiteLibraries = {
+  observe_demo: "この見本の中で作る observe_demo.py です。4に2を足して返す adjusted() を収めています。",
+  observed_tools: "この練習の中で保存する observed_tools.py です。8に3を足す correct() を用意します。",
+  runpy: "Pythonファイルを別の名前で実行できる標準の道具です。この教材では、直接実行する場合を再現するために使います。",
+  lab_guard_view: "見本で作ったファイルです。import されたときは __name__ が 'lab_guard_view' になり、main() を呼ぶ条件は False です。",
+  lab_guard_practice: "練習で作るファイルです。読み込むだけなら「観測開始」は出ません。直接実行を再現した場合だけ出ます。",
   tomllib: "TOMLという形式の設定を読み取るPython標準のモジュールです。たとえば [fr] の下に root = \"shared/Fr\" と書くと、読み取った辞書の config['fr']['root'] が文字列 'shared/Fr' になります。",
   re: "文字列が指定した形に当てはまるかを調べるPython標準のモジュールです。たとえば S.000_010 のように数字が3桁ずつ並ぶファイル名を選べます。",
   numpy: "数値を並べた配列を作り、まとめて計算する道具です。配列にどの値が何個並ぶかと、各要素の型を確認します。",
@@ -703,6 +708,9 @@ const frApiPrerequisiteExplanations = {
   "api:os.environ": ["os.environ", "Pythonの起動環境が持つ設定を、名前と文字列の組で読み書きできる値です。この教材は練習用に指定した名前だけを読みます。"],
   "method:group": ["group()", "正規表現が見つけた文字のうち、指定した部分を取り出します。r'(\\d+)' の括弧は1番なので、group(1) は見つけた数字部分を文字で返します。"],
   "library:numpy.typing": ["numpy.typing", "NumPy配列の型を関数の名前の横に書く道具が入っています。from numpy.typing import NDArray と書くと、NDArray を使えます。"],
+  "attribute:__cause__": ["__cause__", "raise 新しい例外 from 元の例外 で結んだ原因を読みます。見本の outer は水深設定を読めない RuntimeError で、outer.__cause__ は int('欠測') の ValueError です。"],
+  "api:observed_tools.correct": ["observed_tools.correct()", "練習で書く関数です。括弧に8が入ると、3を足した11を返します。"],
+  "api:runpy.run_path": ["runpy.run_path()", "渡した .py ファイルを実行します。run_name='__main__' と指定すると、そのファイルの __name__ が '__main__' になり、直接実行時だけの条件も動きます。"],
   "attribute:__doc__": ["__doc__", "関数の本体の最初に置いた説明の文字列を読みます。def correct の最初の行に「水深に2を足す。」と書いた場合、correct.__doc__ にはその文章が入ります。説明を付けていない Python 関数では None です。"],
   "attribute:__annotations__": ["__annotations__", "関数に添えた型の説明を、名前と型の辞書で読みます。def f(wet: bool) と書くと、f.__annotations__['wet'] は bool です。"],
   "api:PIL.Image.new": ["Image.new()", "たとえば Image.new('RGB', (3, 2), 'red') は、横3、縦2のすべての画素が赤い画像を作ります。"],
