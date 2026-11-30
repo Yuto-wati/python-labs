@@ -43,6 +43,10 @@ if (!modulePath) {
     {code: "if True:\nprint(1)", type: "IndentationError", line: 2, reason: /字下げ/},
     {code: "def ratio():\n    return 3 / 0\nratio()", type: "ZeroDivisionError", line: 2, reason: /0 では割れません/},
     {code: "int('河口')", type: "ValueError", line: 1, reason: /'河口'.*10進数/},
+    {code: "readings = []\nprint(max(readings))", type: "ValueError", line: 2,
+      message: "max() iterable argument is empty", reason: /値が一つも.*最大値/, next: /記録なし/, example: /print\(max\(readings\)\)/},
+    {code: "print(min([]))", type: "ValueError", line: 1,
+      message: "min() iterable argument is empty", reason: /値が一つも.*最小値/, next: /記録なし/, example: /print\(min\(readings\)\)/},
     {code: "print([10, 20][2])", type: "IndexError", line: 1, reason: /位置/},
     {code: "print({'depth': 10}['place'])", type: "KeyError", line: 1, reason: /'place'.*キー/},
     {code: "result = [2, 1].sort()\nresult.append(3)", type: "AttributeError", line: 2, reason: /None.*「append」/},
@@ -66,6 +70,10 @@ if (!modulePath) {
     assert.equal(failure.phase, scenario.phase ?? "code", scenario.code);
     assert.equal(failure.python?.type, scenario.type, scenario.code);
     if (scenario.type) assert.ok(failure.text.includes(scenario.type), scenario.code);
+    if (scenario.message) {
+      assert.equal(failure.python.message, scenario.message, scenario.code);
+      assert.ok(failure.text.includes(scenario.type + ": " + scenario.message), scenario.code);
+    }
     if (scenario.log) assert.ok(events.some(event => event.type === "stdout" && event.text === scenario.log));
     const guide = explain(failure, scenario.code);
     assert.match(guide.reason, scenario.reason, scenario.code);
