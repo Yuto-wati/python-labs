@@ -416,8 +416,9 @@ function showPane(pane, {reset = false, reveal = false} = {}) {
 function setRunLabel(running) {
   run.textContent = running ? "停止" : "実行";
   const editing = document.body.dataset.pane !== "lesson";
-  mobileRun.textContent = running ? "停止"
-    : editing ? "実行" : startsInPractice(lessons[selected]) ? "練習を開く" : "コードを開く";
+  const openLabel = practiceState().mode === "research" ? "研究コードを開く"
+    : startsInPractice(lessons[selected]) ? "練習を開く" : "コードを開く";
+  mobileRun.textContent = running ? "停止" : editing ? "実行" : openLabel;
   $("check").disabled = running;
 }
 
