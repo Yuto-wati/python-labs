@@ -386,3 +386,13 @@ button{-webkit-tap-highlight-color:transparent}
 .foundation-checklist th:first-child{width:35%}
 .foundation-checklist a{display:block;line-height:1.4;padding:6px 0}
 @media(max-width:620px){.foundation-checklist a{min-height:44px}}
+
+.plume-source-reader{min-width:0;max-width:100%}
+.plume-source-reader table{width:100%;table-layout:fixed;overflow-wrap:anywhere}
+.plume-source-reader table th:first-child{width:30%}
+.plume-source-reader .plume-source-members th:nth-child(2){width:4em}
+.plume-source-reader .plume-source-code{display:flex;gap:1em;max-width:100%;overflow:auto;overscroll-behavior-inline:contain;
+  color:#ded5ff;background:#19172b;border-radius:8px;padding:12px;font:12px/1.65 var(--mono);white-space:pre;tab-size:4}
+.plume-source-reader .plume-source-code code{color:inherit;background:none;padding:0;white-space:inherit;overflow-wrap:normal;font:inherit}
+.plume-source-reader .plume-line-numbers{color:#aa9fbd;text-align:right;user-select:none}
+.plume-docstring{white-space:pre-wrap}

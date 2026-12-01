@@ -57,6 +57,9 @@ jobs:
       - name: Dictionary lessons
         run: node tests/dictionary-lessons.mjs
 
+      - name: Research source dictionary
+        run: python tests/plume-source.py --require-notes
+
       - name: Foundation prerequisite order
         run: python tests/foundation-order.py
 

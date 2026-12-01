@@ -98,7 +98,7 @@ async function loadLessonIndex() {
     notes[name] ??= [kind, frAnalysisPracticeEntries[name].purpose];
     entries.set(name, apiSearchEntry(name, kind, notes[name]));
   }
-  for (const [name, item] of Object.entries({...plumeCatalog, ...researchSyntaxCatalog})) {
+  for (const [name, item] of Object.entries({...researchSyntaxCatalog, ...plumeCatalog})) {
     notes[name] = [item.kind, item.purpose, plumeSignatures[name]];
     entries.set(name, apiSearchEntry(name, item.kind, notes[name], item.purpose));
     sources.set(name, item.url);

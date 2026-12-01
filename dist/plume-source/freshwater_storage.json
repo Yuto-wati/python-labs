@@ -1,0 +1,380 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.freshwater_storage": {
+      "name": "plume.freshwater_storage",
+      "kind": "module",
+      "start": 1,
+      "end": 196,
+      "file": "experiments/Fr/analysis/src/plume/freshwater_storage.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L1-L196",
+      "code": "\"\"\"Freshwater-equivalent storage on caller-supplied tracer cell geometry.\"\"\"\n\nfrom dataclasses import dataclass, field\n\nimport numpy as np\nfrom numpy.typing import NDArray\n\n\n@dataclass(frozen=True)\nclass Storage:\n    \"\"\"Integrated storage and known-salinity coverage for a fixed volume.\"\"\"\n\n    water_volume_m3: float\n    salt_content_psu_m3: float\n    freshwater_m3: float\n    negative_freshwater_m3: float\n    valid_volume_m3: float\n    valid_volume_fraction: float\n\n\n@dataclass(frozen=True)\nclass SalinityBand:\n    \"\"\"Storage from cells in one half-open interval of tracer salinity.\"\"\"\n\n    lower_psu: float\n    upper_psu: float\n    label: str\n    water_volume_m3: float\n    freshwater_m3: float\n\n\n@dataclass(frozen=True)\nclass FreshwaterStorage:\n    \"\"\"Full-column totals, optional fixed-depth partition and salinity bands.\"\"\"\n\n    total: Storage\n    upper: Storage | None\n    lower: Storage | None\n    salinity_bands: tuple[SalinityBand, ...]\n    depth_m: float | None\n    freshwater_thickness_m: NDArray[np.float64] | None = field(repr=False, compare=False)\n\n\ndef _broadcast(values, shape, name):\n    try:\n        return np.broadcast_to(np.asarray(values, dtype=float), shape)\n    except ValueError as error:\n        raise ValueError(f\"{name} must broadcast to {shape}\") from error\n\n\ndef _summarize(salt, fraction, volume, valid):\n    water = float(np.sum(volume))\n    known_water = float(np.sum(volume, where=valid))\n    coverage = known_water / water if water > 0 else np.nan\n    active = volume > 0\n    if np.any(active & ~valid):\n        return Storage(water, np.nan, np.nan, np.nan, known_water, coverage)\n\n    volumes = volume[active]\n    freshwater = fraction[active] * volumes\n    return Storage(\n        water, float(np.sum(salt[active] * volumes)), float(np.sum(freshwater)),\n        float(np.sum(freshwater, where=freshwater < 0)), known_water, coverage,\n    )\n\n\ndef _vertical_edges(z_edges, wet):\n    edges = np.asarray(z_edges, dtype=float)\n    nz, ny, nx = wet.shape\n    if edges.shape == (nz + 1,):\n        if not np.isfinite(edges).all() or np.any(edges[1:] <= edges[:-1]):\n            raise ValueError(\"The shared z_edges vector must be finite and strictly increasing\")\n        edges = edges[:, None, None]\n    elif edges.shape != (nz + 1, ny, nx):\n        raise ValueError(\"z_edges must have shape (nz+1,) or (nz+1, y, x)\")\n    bottom, top = edges[:-1], edges[1:]\n    if np.any(wet & (~np.isfinite(bottom) | ~np.isfinite(top) | (top <= bottom))):\n        raise ValueError(\"Wet cells require finite z edges with positive thickness\")\n    return bottom, top\n\n\ndef _depth_volumes(volume, wet, bottom, top, depth_m):\n    # z increases upward, and the split is fixed relative to the vertical\n    # datum even when the provided interfaces vary in space or time.\n    thickness = np.subtract(top, bottom, out=np.ones_like(volume), where=wet)\n    above = np.subtract(top, -depth_m, out=np.zeros_like(volume), where=wet)\n    np.clip(above, 0, thickness, out=above)\n    above /= thickness\n    upper = volume * above\n    return upper, volume - upper\n\n\ndef _band_label(low, high):\n    if np.isneginf(low) and np.isposinf(high):\n        return \"All finite S\"\n    if np.isneginf(low):\n        return f\"S < {high:g} psu\"\n    if np.isposinf(high):\n        return f\"S ≥ {low:g} psu\"\n    return f\"{low:g} ≤ S < {high:g} psu\"\n\n\ndef _salinity_bands(cuts, salt, fraction, volume, wet, valid):\n    limits = np.r_[-np.inf, cuts, np.inf]\n    count = cuts.size + 1\n    if np.any(wet & ~valid):\n        # Unknown wet salinity may belong to any bin. Class totals cannot be\n        # assigned without it, even if no known cell occupies a given bin.\n        water = freshwater = np.full(count, np.nan)\n    else:\n        band_index = np.searchsorted(cuts, salt[wet], side=\"right\")\n        volumes = volume[wet]\n        water = np.bincount(band_index, weights=volumes, minlength=count)\n        freshwater = np.bincount(\n            band_index, weights=volumes * fraction[wet], minlength=count,\n        )\n    return tuple(\n        SalinityBand(float(low), float(high), _band_label(low, high),\n                     float(water[index]), float(freshwater[index]))\n        for index, (low, high) in enumerate(zip(limits[:-1], limits[1:]))\n    )\n\n\ndef _thickness_map(fraction, volume, wet, valid, column_area):\n    area = _broadcast(column_area, wet.shape[1:], \"column_area\")\n    wet_column = wet.any(axis=0)\n    if np.any(wet_column & (~np.isfinite(area) | (area <= 0))):\n        raise ValueError(\"Wet columns require positive finite horizontal area\")\n    complete = wet_column & ~np.any(wet & ~valid, axis=0)\n    water_equivalent = np.multiply(fraction, volume, out=np.zeros_like(volume), where=wet & valid)\n    return np.divide(\n        water_equivalent.sum(axis=0), area, out=np.full(area.shape, np.nan), where=complete,\n    )\n\n\ndef freshwater_storage(\n    salt, wet, cell_volume, s_ref, *, z_edges, depth_m=None,\n    salinity_edges=(32.0,), column_area=None,\n):\n    \"\"\"Summarize one time of salt, water and freshwater-equivalent volume.\n\n    `salt` and Boolean `wet` are `(z, y, x)` tracer cells from bottom to top.\n    Supply actual cell volumes [m³], broadcastable to that shape, a positive\n    reference salinity, and verified physical interfaces `z_edges` [m].\n    Interfaces may be a shared 1D vector or one vector per water column.\n    Dry-cell geometry and salinity are ignored. This routine does not infer\n    a free-surface correction or a cell volume from nominal thickness.\n\n    The signed freshwater volume is sum(`(1 - salt / s_ref) * volume`).\n    `negative_freshwater_m3` is its signed contribution from salt > s_ref.\n    Unknown wet salt invalidates the relevant salt and freshwater totals\n    and all salinity bands. Known geometric water volume and valid-salinity\n    coverage remain available. Empty layers have zero volume and salt/fresh\n    water with undefined coverage; a dry column in the map is NaN.\n\n    `depth_m` specifies a nonnegative depth below the fixed z=0 datum.\n    Cells cut by z=-depth_m contribute using their fractional thickness,\n    holding salinity and horizontal section area constant within each cell.\n    `salinity_edges` contains increasing finite inner cut points. The outer\n    bands extend to infinity and equality belongs to the higher band.\n    Optionally supply `column_area` [m²] to obtain freshwater thickness\n    `(y, x)` as column freshwater volume divided by horizontal area.\n    \"\"\"\n    salt = np.asarray(salt, dtype=float)\n    wet = np.asarray(wet)\n    if salt.ndim != 3 or 0 in salt.shape or wet.shape != salt.shape or wet.dtype != np.bool_:\n        raise ValueError(\"salt and the Boolean wet mask must share a nonempty (z, y, x) shape\")\n    if np.ndim(s_ref) != 0 or not np.isfinite(s_ref) or s_ref <= 0:\n        raise ValueError(\"s_ref must be a positive finite scalar\")\n    cuts = np.asarray(salinity_edges, dtype=float)\n    if cuts.ndim != 1 or not np.isfinite(cuts).all() or np.any(np.diff(cuts) <= 0):\n        raise ValueError(\"salinity_edges must be a strictly increasing vector of finite cut points\")\n    if depth_m is not None and (np.ndim(depth_m) != 0 or not np.isfinite(depth_m) or depth_m < 0):\n        raise ValueError(\"depth_m must be a nonnegative finite scalar\")\n\n    supplied = _broadcast(cell_volume, salt.shape, \"cell_volume\")\n    if np.any(wet & (~np.isfinite(supplied) | (supplied <= 0))):\n        raise ValueError(\"Wet cells require positive finite volumes\")\n    volume = np.where(wet, supplied, 0.0)\n    bottom, top = _vertical_edges(z_edges, wet)\n\n    valid = np.isfinite(salt)\n    fraction = np.subtract(s_ref, salt, out=np.zeros_like(salt), where=wet & valid)\n    fraction /= s_ref\n    total = _summarize(salt, fraction, volume, valid)\n    upper = lower = None\n    if depth_m is not None:\n        depth_m = float(depth_m)\n        upper_volume, lower_volume = _depth_volumes(volume, wet, bottom, top, depth_m)\n        upper = _summarize(salt, fraction, upper_volume, valid)\n        lower = _summarize(salt, fraction, lower_volume, valid)\n    bands = _salinity_bands(cuts, salt, fraction, volume, wet, valid)\n    thickness = None if column_area is None else _thickness_map(\n        fraction, volume, wet, valid, column_area,\n    )\n    return FreshwaterStorage(total, upper, lower, bands, depth_m, thickness)\n",
+      "docstring": "Freshwater-equivalent storage on caller-supplied tracer cell geometry.",
+      "imports": [
+        [
+          3,
+          "from dataclasses import dataclass, field"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ],
+        [
+          6,
+          "from numpy.typing import NDArray"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.freshwater_storage.Storage",
+        "plume.freshwater_storage.SalinityBand",
+        "plume.freshwater_storage.FreshwaterStorage",
+        "plume.freshwater_storage._broadcast",
+        "plume.freshwater_storage._summarize",
+        "plume.freshwater_storage._vertical_edges",
+        "plume.freshwater_storage._depth_volumes",
+        "plume.freshwater_storage._band_label",
+        "plume.freshwater_storage._salinity_bands",
+        "plume.freshwater_storage._thickness_map",
+        "plume.freshwater_storage.freshwater_storage"
+      ],
+      "notes": {
+        "summary": [
+          "呼び出し側が与える体積と格子の高さを使い、塩分から淡水相当の体積を計算します。",
+          "全水柱、指定深さの上下、塩分帯ごとの結果を返せます。",
+          "水平面積を与えると各列の淡水相当量を厚さ m に直した地図も作ります。"
+        ],
+        "translation": "呼び出し側が与えたトレーサーセルの幾何情報を使い、淡水相当の貯留量を求めます。"
+      }
+    },
+    "plume.freshwater_storage.Storage": {
+      "name": "plume.freshwater_storage.Storage",
+      "kind": "class",
+      "start": 9,
+      "end": 18,
+      "code": "@dataclass(frozen=True)\nclass Storage:\n    \"\"\"Integrated storage and known-salinity coverage for a fixed volume.\"\"\"\n\n    water_volume_m3: float\n    salt_content_psu_m3: float\n    freshwater_m3: float\n    negative_freshwater_m3: float\n    valid_volume_m3: float\n    valid_volume_fraction: float",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L9-L18",
+      "docstring": "Integrated storage and known-salinity coverage for a fixed volume.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "water_volume_m3: float",
+        "salt_content_psu_m3: float",
+        "freshwater_m3: float",
+        "negative_freshwater_m3: float",
+        "valid_volume_m3: float",
+        "valid_volume_fraction: float"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.freshwater_storage._summarize"
+      ],
+      "notes": {
+        "summary": [
+          "一つの範囲を積分した水の体積、塩分量、淡水相当量と、そのうち負に寄与した淡水相当量を保持します。",
+          "塩分が分かるセルの体積と体積割合も持つので、淡水相当量が NaN のときも塩分の欠測範囲を確かめられます。"
+        ],
+        "translation": "定められた体積内の貯留量の積分値と、塩分が分かっている部分の割合を保持します。"
+      }
+    },
+    "plume.freshwater_storage.SalinityBand": {
+      "name": "plume.freshwater_storage.SalinityBand",
+      "kind": "class",
+      "start": 21,
+      "end": 29,
+      "code": "@dataclass(frozen=True)\nclass SalinityBand:\n    \"\"\"Storage from cells in one half-open interval of tracer salinity.\"\"\"\n\n    lower_psu: float\n    upper_psu: float\n    label: str\n    water_volume_m3: float\n    freshwater_m3: float",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L21-L29",
+      "docstring": "Storage from cells in one half-open interval of tracer salinity.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "lower_psu: float",
+        "upper_psu: float",
+        "label: str",
+        "water_volume_m3: float",
+        "freshwater_m3: float"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.freshwater_storage._salinity_bands"
+      ],
+      "notes": {
+        "summary": [
+          "一つの塩分帯の下限 lower_psu、上限 upper_psu、表示ラベル、水の体積、符号付きの淡水相当量を保持します。",
+          "例えば 32 ≤ S < 34 の帯には 32 psu のセルが入り、34 psu のセルは次の帯に入ります。"
+        ],
+        "translation": "トレーサー塩分の一つの半開区間に属するセルの貯留量です。"
+      }
+    },
+    "plume.freshwater_storage.FreshwaterStorage": {
+      "name": "plume.freshwater_storage.FreshwaterStorage",
+      "kind": "class",
+      "start": 32,
+      "end": 41,
+      "code": "@dataclass(frozen=True)\nclass FreshwaterStorage:\n    \"\"\"Full-column totals, optional fixed-depth partition and salinity bands.\"\"\"\n\n    total: Storage\n    upper: Storage | None\n    lower: Storage | None\n    salinity_bands: tuple[SalinityBand, ...]\n    depth_m: float | None\n    freshwater_thickness_m: NDArray[np.float64] | None = field(repr=False, compare=False)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L32-L41",
+      "docstring": "Full-column totals, optional fixed-depth partition and salinity bands.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "total: Storage",
+        "upper: Storage | None",
+        "lower: Storage | None",
+        "salinity_bands: tuple[SalinityBand, ...]",
+        "depth_m: float | None",
+        "freshwater_thickness_m: NDArray[np.float64] | None = field(repr=False, compare=False)"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.freshwater_storage.freshwater_storage"
+      ],
+      "notes": {
+        "summary": [
+          "全水柱の集計 total と、各塩分帯の集計 salinity_bands をまとめます。",
+          "固定深さ depth_m を渡した場合は upper と lower、水平面積を渡した場合は freshwater_thickness_m を保持し、省いた項目には None が入ります。"
+        ],
+        "translation": "全水柱の合計、任意の固定深さによる上下の集計、塩分帯ごとの集計を保持します。"
+      }
+    },
+    "plume.freshwater_storage._broadcast": {
+      "name": "plume.freshwater_storage._broadcast",
+      "kind": "function",
+      "start": 44,
+      "end": 48,
+      "code": "def _broadcast(values, shape, name):\n    try:\n        return np.broadcast_to(np.asarray(values, dtype=float), shape)\n    except ValueError as error:\n        raise ValueError(f\"{name} must broadcast to {shape}\") from error",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L44-L48",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(values, shape, name)",
+      "returns": null,
+      "hash": "2ef20f471005ee9782d940255e08ddc2acaa3e2af18e189ba008767243bb385f",
+      "calledBy": [
+        "plume.freshwater_storage._thickness_map",
+        "plume.freshwater_storage.freshwater_storage"
+      ],
+      "notes": {
+        "summary": [
+          "体積や面積の値 values を浮動小数点の配列に変え、指定の shape にブロードキャストします。",
+          "例えば単一の面積値をすべての列に見せる配列を返せます。",
+          "指定形状に合わなければ、項目名 name と求める形を含む ValueError を出します。"
+        ]
+      }
+    },
+    "plume.freshwater_storage._summarize": {
+      "name": "plume.freshwater_storage._summarize",
+      "kind": "function",
+      "start": 51,
+      "end": 64,
+      "code": "def _summarize(salt, fraction, volume, valid):\n    water = float(np.sum(volume))\n    known_water = float(np.sum(volume, where=valid))\n    coverage = known_water / water if water > 0 else np.nan\n    active = volume > 0\n    if np.any(active & ~valid):\n        return Storage(water, np.nan, np.nan, np.nan, known_water, coverage)\n\n    volumes = volume[active]\n    freshwater = fraction[active] * volumes\n    return Storage(\n        water, float(np.sum(salt[active] * volumes)), float(np.sum(freshwater)),\n        float(np.sum(freshwater, where=freshwater < 0)), known_water, coverage,\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L51-L64",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(salt, fraction, volume, valid)",
+      "returns": null,
+      "hash": "aa19b86e4bf097a7bee601ae43681947cd00cf15815d4d3b11d82a1a65c5ee22",
+      "calls": [
+        "plume.freshwater_storage.Storage"
+      ],
+      "calledBy": [
+        "plume.freshwater_storage.freshwater_storage"
+      ],
+      "notes": {
+        "summary": [
+          "塩分 salt、淡水相当の割合 fraction、対象体積 volume、有効な塩分を示す valid を受け取り、積分結果を Storage にまとめます。",
+          "体積が正なのに有効な塩分が無いセルがあれば、塩分量と淡水相当量の欄は NaN になり、水の全体積と有効な体積は残ります。",
+          "対象体積が 0 なら量の合計は 0、塩分が分かる体積の割合は NaN です。"
+        ]
+      }
+    },
+    "plume.freshwater_storage._vertical_edges": {
+      "name": "plume.freshwater_storage._vertical_edges",
+      "kind": "function",
+      "start": 67,
+      "end": 79,
+      "code": "def _vertical_edges(z_edges, wet):\n    edges = np.asarray(z_edges, dtype=float)\n    nz, ny, nx = wet.shape\n    if edges.shape == (nz + 1,):\n        if not np.isfinite(edges).all() or np.any(edges[1:] <= edges[:-1]):\n            raise ValueError(\"The shared z_edges vector must be finite and strictly increasing\")\n        edges = edges[:, None, None]\n    elif edges.shape != (nz + 1, ny, nx):\n        raise ValueError(\"z_edges must have shape (nz+1,) or (nz+1, y, x)\")\n    bottom, top = edges[:-1], edges[1:]\n    if np.any(wet & (~np.isfinite(bottom) | ~np.isfinite(top) | (top <= bottom))):\n        raise ValueError(\"Wet cells require finite z edges with positive thickness\")\n    return bottom, top",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L67-L79",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(z_edges, wet)",
+      "returns": null,
+      "hash": "59277ec1dd7c354b1b162e2f073c106d6d991229e2e73b9ddebd54ee8d1e0604",
+      "calledBy": [
+        "plume.freshwater_storage.freshwater_storage"
+      ],
+      "notes": {
+        "summary": [
+          "セルの上下の境界 z_edges と湿りを表す wet を受け取り、各セルの下端 bottom と上端 top を返します。",
+          "共通の1次元配列は昇順で、すべての値が有限である必要があります。",
+          "列別の配列では湿ったセルの上下の高さを検査し、指定の形に合わない場合や湿ったセルの厚さが正でない場合などは ValueError です。"
+        ]
+      }
+    },
+    "plume.freshwater_storage._depth_volumes": {
+      "name": "plume.freshwater_storage._depth_volumes",
+      "kind": "function",
+      "start": 82,
+      "end": 90,
+      "code": "def _depth_volumes(volume, wet, bottom, top, depth_m):\n    # z increases upward, and the split is fixed relative to the vertical\n    # datum even when the provided interfaces vary in space or time.\n    thickness = np.subtract(top, bottom, out=np.ones_like(volume), where=wet)\n    above = np.subtract(top, -depth_m, out=np.zeros_like(volume), where=wet)\n    np.clip(above, 0, thickness, out=above)\n    above /= thickness\n    upper = volume * above\n    return upper, volume - upper",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L82-L90",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(volume, wet, bottom, top, depth_m)",
+      "returns": null,
+      "hash": "6176debb0285f80cc70c15ab7be9367db3168cb00764cdf0b859bbab6fb8de6e",
+      "calledBy": [
+        "plume.freshwater_storage.freshwater_storage"
+      ],
+      "notes": {
+        "summary": [
+          "各セルの体積と上下端から、固定面 z = -depth_m の上下に入る体積を二つの配列で返します。",
+          "例えば境界がセルの途中にあれば、上側の厚さの割合を全体積に掛け、残りを下側に入れます。",
+          "乾いたセルの体積は呼び出し側で 0 にされているため、どちらの配列にも 0 が入ります。"
+        ]
+      }
+    },
+    "plume.freshwater_storage._band_label": {
+      "name": "plume.freshwater_storage._band_label",
+      "kind": "function",
+      "start": 93,
+      "end": 100,
+      "code": "def _band_label(low, high):\n    if np.isneginf(low) and np.isposinf(high):\n        return \"All finite S\"\n    if np.isneginf(low):\n        return f\"S < {high:g} psu\"\n    if np.isposinf(high):\n        return f\"S ≥ {low:g} psu\"\n    return f\"{low:g} ≤ S < {high:g} psu\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L93-L100",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(low, high)",
+      "returns": null,
+      "hash": "69b32639107e382e79ea3a4521ea2ddf06183050413670c2097e5822f8f33338",
+      "calledBy": [
+        "plume.freshwater_storage._salinity_bands"
+      ],
+      "notes": {
+        "summary": [
+          "塩分帯の下限 low と上限 high から、表示用の文字列を返します。",
+          "例えば low が 32、high が無限大なら「S ≥ 32 psu」、両端が無限大なら「All finite S」です。"
+        ]
+      }
+    },
+    "plume.freshwater_storage._salinity_bands": {
+      "name": "plume.freshwater_storage._salinity_bands",
+      "kind": "function",
+      "start": 103,
+      "end": 121,
+      "code": "def _salinity_bands(cuts, salt, fraction, volume, wet, valid):\n    limits = np.r_[-np.inf, cuts, np.inf]\n    count = cuts.size + 1\n    if np.any(wet & ~valid):\n        # Unknown wet salinity may belong to any bin. Class totals cannot be\n        # assigned without it, even if no known cell occupies a given bin.\n        water = freshwater = np.full(count, np.nan)\n    else:\n        band_index = np.searchsorted(cuts, salt[wet], side=\"right\")\n        volumes = volume[wet]\n        water = np.bincount(band_index, weights=volumes, minlength=count)\n        freshwater = np.bincount(\n            band_index, weights=volumes * fraction[wet], minlength=count,\n        )\n    return tuple(\n        SalinityBand(float(low), float(high), _band_label(low, high),\n                     float(water[index]), float(freshwater[index]))\n        for index, (low, high) in enumerate(zip(limits[:-1], limits[1:]))\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L103-L121",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(cuts, salt, fraction, volume, wet, valid)",
+      "returns": null,
+      "hash": "78de3ca600671b5d57f93b6f1a1eca0d9f1914cd0a93073c42deab49c0ecbf5c",
+      "calls": [
+        "plume.freshwater_storage.SalinityBand",
+        "plume.freshwater_storage._band_label"
+      ],
+      "calledBy": [
+        "plume.freshwater_storage.freshwater_storage"
+      ],
+      "notes": {
+        "summary": [
+          "塩分の区切り cuts と、各セルの塩分・淡水相当割合・体積・有効性を受け取り、帯別の SalinityBand をタプルで返します。",
+          "塩分が境目と等しいセルは高い側の帯に入れます。",
+          "湿ったセルに塩分の欠測が一つでもあれば、そのセルの所属が分からないため全帯の水量と淡水相当量を NaN にします。"
+        ]
+      }
+    },
+    "plume.freshwater_storage._thickness_map": {
+      "name": "plume.freshwater_storage._thickness_map",
+      "kind": "function",
+      "start": 124,
+      "end": 133,
+      "code": "def _thickness_map(fraction, volume, wet, valid, column_area):\n    area = _broadcast(column_area, wet.shape[1:], \"column_area\")\n    wet_column = wet.any(axis=0)\n    if np.any(wet_column & (~np.isfinite(area) | (area <= 0))):\n        raise ValueError(\"Wet columns require positive finite horizontal area\")\n    complete = wet_column & ~np.any(wet & ~valid, axis=0)\n    water_equivalent = np.multiply(fraction, volume, out=np.zeros_like(volume), where=wet & valid)\n    return np.divide(\n        water_equivalent.sum(axis=0), area, out=np.full(area.shape, np.nan), where=complete,\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L124-L133",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(fraction, volume, wet, valid, column_area)",
+      "returns": null,
+      "hash": "ba2368f7792bbb946db69957f407baa7cea2b8e58c1f5d493b4cc1da5eb6383f",
+      "calls": [
+        "plume.freshwater_storage._broadcast"
+      ],
+      "calledBy": [
+        "plume.freshwater_storage.freshwater_storage"
+      ],
+      "notes": {
+        "summary": [
+          "各セルの体積と淡水相当割合を掛けて列ごとに合計し、水平面積 column_area で割った (y, x) の厚さを返します。",
+          "乾いた列や湿ったセルに塩分の欠測がある列は NaN です。",
+          "湿った列の面積が有限かつ正でなければ ValueError です。"
+        ]
+      }
+    },
+    "plume.freshwater_storage.freshwater_storage": {
+      "name": "plume.freshwater_storage.freshwater_storage",
+      "kind": "function",
+      "start": 136,
+      "end": 196,
+      "code": "def freshwater_storage(\n    salt, wet, cell_volume, s_ref, *, z_edges, depth_m=None,\n    salinity_edges=(32.0,), column_area=None,\n):\n    \"\"\"Summarize one time of salt, water and freshwater-equivalent volume.\n\n    `salt` and Boolean `wet` are `(z, y, x)` tracer cells from bottom to top.\n    Supply actual cell volumes [m³], broadcastable to that shape, a positive\n    reference salinity, and verified physical interfaces `z_edges` [m].\n    Interfaces may be a shared 1D vector or one vector per water column.\n    Dry-cell geometry and salinity are ignored. This routine does not infer\n    a free-surface correction or a cell volume from nominal thickness.\n\n    The signed freshwater volume is sum(`(1 - salt / s_ref) * volume`).\n    `negative_freshwater_m3` is its signed contribution from salt > s_ref.\n    Unknown wet salt invalidates the relevant salt and freshwater totals\n    and all salinity bands. Known geometric water volume and valid-salinity\n    coverage remain available. Empty layers have zero volume and salt/fresh\n    water with undefined coverage; a dry column in the map is NaN.\n\n    `depth_m` specifies a nonnegative depth below the fixed z=0 datum.\n    Cells cut by z=-depth_m contribute using their fractional thickness,\n    holding salinity and horizontal section area constant within each cell.\n    `salinity_edges` contains increasing finite inner cut points. The outer\n    bands extend to infinity and equality belongs to the higher band.\n    Optionally supply `column_area` [m²] to obtain freshwater thickness\n    `(y, x)` as column freshwater volume divided by horizontal area.\n    \"\"\"\n    salt = np.asarray(salt, dtype=float)\n    wet = np.asarray(wet)\n    if salt.ndim != 3 or 0 in salt.shape or wet.shape != salt.shape or wet.dtype != np.bool_:\n        raise ValueError(\"salt and the Boolean wet mask must share a nonempty (z, y, x) shape\")\n    if np.ndim(s_ref) != 0 or not np.isfinite(s_ref) or s_ref <= 0:\n        raise ValueError(\"s_ref must be a positive finite scalar\")\n    cuts = np.asarray(salinity_edges, dtype=float)\n    if cuts.ndim != 1 or not np.isfinite(cuts).all() or np.any(np.diff(cuts) <= 0):\n        raise ValueError(\"salinity_edges must be a strictly increasing vector of finite cut points\")\n    if depth_m is not None and (np.ndim(depth_m) != 0 or not np.isfinite(depth_m) or depth_m < 0):\n        raise ValueError(\"depth_m must be a nonnegative finite scalar\")\n\n    supplied = _broadcast(cell_volume, salt.shape, \"cell_volume\")\n    if np.any(wet & (~np.isfinite(supplied) | (supplied <= 0))):\n        raise ValueError(\"Wet cells require positive finite volumes\")\n    volume = np.where(wet, supplied, 0.0)\n    bottom, top = _vertical_edges(z_edges, wet)\n\n    valid = np.isfinite(salt)\n    fraction = np.subtract(s_ref, salt, out=np.zeros_like(salt), where=wet & valid)\n    fraction /= s_ref\n    total = _summarize(salt, fraction, volume, valid)\n    upper = lower = None\n    if depth_m is not None:\n        depth_m = float(depth_m)\n        upper_volume, lower_volume = _depth_volumes(volume, wet, bottom, top, depth_m)\n        upper = _summarize(salt, fraction, upper_volume, valid)\n        lower = _summarize(salt, fraction, lower_volume, valid)\n    bands = _salinity_bands(cuts, salt, fraction, volume, wet, valid)\n    thickness = None if column_area is None else _thickness_map(\n        fraction, volume, wet, valid, column_area,\n    )\n    return FreshwaterStorage(total, upper, lower, bands, depth_m, thickness)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_storage.py#L136-L196",
+      "docstring": "Summarize one time of salt, water and freshwater-equivalent volume.\n\n`salt` and Boolean `wet` are `(z, y, x)` tracer cells from bottom to top.\nSupply actual cell volumes [m³], broadcastable to that shape, a positive\nreference salinity, and verified physical interfaces `z_edges` [m].\nInterfaces may be a shared 1D vector or one vector per water column.\nDry-cell geometry and salinity are ignored. This routine does not infer\na free-surface correction or a cell volume from nominal thickness.\n\nThe signed freshwater volume is sum(`(1 - salt / s_ref) * volume`).\n`negative_freshwater_m3` is its signed contribution from salt > s_ref.\nUnknown wet salt invalidates the relevant salt and freshwater totals\nand all salinity bands. Known geometric water volume and valid-salinity\ncoverage remain available. Empty layers have zero volume and salt/fresh\nwater with undefined coverage; a dry column in the map is NaN.\n\n`depth_m` specifies a nonnegative depth below the fixed z=0 datum.\nCells cut by z=-depth_m contribute using their fractional thickness,\nholding salinity and horizontal section area constant within each cell.\n`salinity_edges` contains increasing finite inner cut points. The outer\nbands extend to infinity and equality belongs to the higher band.\nOptionally supply `column_area` [m²] to obtain freshwater thickness\n`(y, x)` as column freshwater volume divided by horizontal area.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, wet, cell_volume, s_ref, *, z_edges, depth_m=None, salinity_edges=(32.0,), column_area=None)",
+      "returns": null,
+      "hash": "9af544e98d8fab6ed05522a078901e295050638c6d295b64e64a353e4952682a",
+      "calls": [
+        "plume.freshwater_storage.FreshwaterStorage",
+        "plume.freshwater_storage._broadcast",
+        "plume.freshwater_storage._depth_volumes",
+        "plume.freshwater_storage._salinity_bands",
+        "plume.freshwater_storage._summarize",
+        "plume.freshwater_storage._thickness_map",
+        "plume.freshwater_storage._vertical_edges"
+      ],
+      "calledBy": [
+        "plume.freshwater_transport.diagnose_snapshot",
+        "plume.transient.summarize_case"
+      ],
+      "notes": {
+        "summary": [
+          "一時刻の塩分 salt、湿りを表す wet、セル体積と上下の境界、基準塩分 s_ref を受け取り、FreshwaterStorage を返します。",
+          "湿ったセルで (1 - salt / s_ref) × 体積を合計し、全水柱、塩分帯、指定した場合は固定深さの上下で集計します。",
+          "湿ったセルに欠測があれば、影響を受ける塩分・淡水相当量と全塩分帯は NaN ですが、全体積と塩分の分かる体積は残ります。",
+          "配列の形、湿ったセルの体積、基準塩分、深さや塩分境界が条件を満たさなければ ValueError です。"
+        ],
+        "translation": "一時刻の塩分量を集計し、水の体積と淡水相当体積を求めます。\n\nsalt と真偽値の wet は、鉛直下端から上端へ並ぶ (z, y, x) のトレーサーセル配列です。この形にブロードキャストできる実際のセル体積 [m³]、正の基準塩分、位置が確認済みの物理的な層境界 z_edges [m] を渡します。層境界は共通の1次元配列、または水柱ごとの配列にできます。乾いたセルの幾何情報と塩分は集計から外します。この処理では、自由表面の補正を推定したり、公称の層厚からセル体積を求めたりすることはありません。\n\n符号付きの淡水相当体積は sum((1 - salt / s_ref) * volume) です。negative_freshwater_m3 は salt > s_ref のセルがこの合計に負の値として寄与する量です。湿ったセルの塩分が不明なら、そのセルを含む塩分量と淡水相当体積、およびすべての塩分帯の集計が無効になります。幾何情報から分かる水の体積と、有効な塩分値が覆う体積の割合は取得できます。空の層では水の体積・塩分量・淡水相当体積が 0 となり、割合は未定義です。厚さの地図上で、水を含まない列は NaN です。\n\ndepth_m は固定した基準面 z=0 より下の非負の深さです。z=-depth_m がセルを横切るときは、セル内の塩分と水平断面積が一定と仮定し、厚さの割合に応じて体積を配分します。salinity_edges には塩分帯を分ける有限な境界値を昇順で指定します。外側の帯は無限大まで続き、境界と等しい塩分は高い側の帯に入ります。column_area [m²] を指定すると、水柱の淡水相当体積を水平面積で割った (y, x) の淡水相当厚さを得られます。",
+        "sections": [
+          [
+            164,
+            180,
+            "salt と wet の形を比べ、基準塩分・区切り・深さを検査します。乾いたセルの体積を 0 にし、各セルの下端と上端を取り出します。"
+          ],
+          [
+            182,
+            191,
+            "有限な塩分を持つ湿ったセルに (s_ref - salt) / s_ref を入れて合計します。depth_m があれば体積を上下に分け、同じ方法で別々に合計します。"
+          ],
+          [
+            192,
+            196,
+            "塩分帯を集計し、column_area が指定された場合は淡水相当の厚さも計算して、FreshwaterStorage にまとめます。"
+          ]
+        ]
+      }
+    }
+  }
+}

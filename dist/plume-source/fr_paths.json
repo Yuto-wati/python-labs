@@ -1,0 +1,814 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.fr_paths": {
+      "name": "plume.fr_paths",
+      "kind": "module",
+      "start": 1,
+      "end": 182,
+      "file": "experiments/Fr/analysis/src/plume/fr_paths.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L1-L182",
+      "code": "\"\"\"Resolve shared Fr-series data paths and experiment-numbered result names.\"\"\"\n\nimport os\nimport tomllib\nfrom importlib.resources import files\nfrom pathlib import Path\n\n_SERIES_NAMES = (\"Fr\", \"Fr_1\", \"Fr_2\")\n_CASE_NAMES = tuple(str(number) for number in range(1, 9))\n\n\ndef _has_case(series_dir: Path) -> bool:\n    return any(\n        (series_dir / case / \"RUNINFO\").is_file() for case in (*_CASE_NAMES, \"const\")\n    )\n\n\ndef _default_fr_dir() -> Path:\n    with files(\"plume\").joinpath(\"fr_defaults.toml\").open(\"rb\") as config:\n        default = tomllib.load(config)[\"fr_dir\"]\n    return Path(default).expanduser().resolve()\n\n\ndef resolve_fr_dir(fr_dir: str | Path | None = None, *, series: str | None = None) -> Path:\n    \"\"\"Find the Fr-series data root, optionally selecting a series by name.\n\n    An explicit data path has priority. PLUME_FR_DIR can set the full path\n    when it names the requested series or no series argument was supplied.\n    Otherwise search near the working directory, then try the bundled NAS path.\n    \"\"\"\n    configured = fr_dir\n    environment_dir = os.environ.get(\"PLUME_FR_DIR\")\n    if configured is None and environment_dir and (\n        series is None or Path(environment_dir).expanduser().name == series\n    ):\n        configured = environment_dir\n    if configured:\n        series_dir = Path(configured).expanduser().resolve()\n        if not _has_case(series_dir):\n            raise FileNotFoundError(f\"No case with RUNINFO in {series_dir}\")\n        return series_dir\n\n    requested = series if series is not None else os.environ.get(\"PLUME_FR_SERIES\") or None\n    if requested is not None and requested not in _SERIES_NAMES:\n        raise ValueError(f\"Series must be Fr, Fr_1 or Fr_2, got {requested!r}\")\n    cwd = Path.cwd().resolve()\n    parents = (cwd, *cwd.parents)\n    if requested is None:\n        requested = next(\n            (directory.name for directory in parents\n             if directory.name in _SERIES_NAMES and directory.parent.name == \"experiments\"\n             and (directory / \"analysis\").is_dir()),\n            None,\n        )\n    candidates = (requested,) if requested else _SERIES_NAMES\n    for directory in parents:\n        if directory.name in candidates and _has_case(directory):\n            return directory\n        for name in candidates:\n            candidate = directory / name\n            if _has_case(candidate):\n                return candidate\n\n    default_dir = _default_fr_dir()\n    if requested in {\"Fr_1\", \"Fr_2\"}:\n        default_dir = default_dir.with_name(requested)\n    if _has_case(default_dir):\n        return default_dir\n    raise FileNotFoundError(\n        f\"Cannot find the {requested or 'Fr/Fr_1/Fr_2'} data directory from {cwd} or at {default_dir}. \"\n        \"Set PLUME_FR_DIR or pass the data series path to resolve_fr_dir().\"\n    )\n\n\ndef resolve_control_dir(fr_dir: str | Path) -> Path:\n    \"\"\"Return the in-series const path, using the legacy exp23 location for Fr.\"\"\"\n    series_dir = Path(fr_dir).expanduser()\n    control = series_dir / \"const\"\n    if series_dir.name in {\"Fr_1\", \"Fr_2\"} or control.is_dir():\n        return control\n    return series_dir.parent / \"exp23\"\n\n\ndef _case_id(case_number: int | str) -> str:\n    case_name = str(case_number)\n    if case_name in (\"0\", \"const\"):\n        return \"0\"\n    if case_name not in _CASE_NAMES:\n        raise ValueError(f\"Case must be 1–8, 0 or 'const', got {case_number!r}\")\n    return case_name\n\n\ndef resolve_case_dir(\n    fr_dir: str | Path | None = None,\n    case_number: int | str | None = None,\n    *,\n    series: str | None = None,\n) -> Path:\n    \"\"\"Resolve a case or const. Infer a current numbered/const case, else use 1.\"\"\"\n    series_dir = resolve_fr_dir(fr_dir, series=series)\n    if case_number is None:\n        cwd = Path.cwd().resolve()\n        parts = cwd.relative_to(series_dir).parts if cwd.is_relative_to(series_dir) else ()\n        case_number = parts[0] if parts and parts[0] in (*_CASE_NAMES, \"const\") else 1\n\n    case_id = _case_id(case_number)\n    case_dir = resolve_control_dir(series_dir) if case_id == \"0\" else series_dir / case_id\n    if not (case_dir / \"RUNINFO\").is_file():\n        raise FileNotFoundError(f\"RUNINFO not found in Fr case {case_dir}\")\n    return case_dir\n\n\ndef resolve_case_selection(\n    fr_dir: str | Path,\n    case_number: int | str | None = None,\n    case_numbers=None,\n    *,\n    control_dir: str | Path | None = None,\n) -> dict[int, Path]:\n    \"\"\"Resolve an explicit case first, or return a batch in ascending case order.\"\"\"\n    requested = (case_number,) if case_number is not None or case_numbers is None else tuple(case_numbers)\n    if not requested:\n        raise ValueError(\"Select at least one case\")\n    selected = {}\n    for number in requested:\n        case_id = int(_case_id(number)) if number is not None else None\n        if case_id == 0 and control_dir is not None:\n            case_dir = Path(control_dir).expanduser().resolve()\n            if not (case_dir / \"RUNINFO\").is_file():\n                raise FileNotFoundError(f\"RUNINFO not found in Fr control case {case_dir}\")\n        else:\n            case_dir = resolve_case_dir(fr_dir, case_number=number)\n        if case_id is None:\n            case_id = int(_case_id(case_dir.name))\n        if case_id in selected:\n            raise ValueError(f\"Duplicate case number {case_id}\")\n        selected[case_id] = case_dir\n    return dict(sorted(selected.items()))\n\n\ndef comparison_case_tag(case_numbers) -> str:\n    \"\"\"Return sorted, distinct case IDs joined by a hyphen for shared results.\"\"\"\n    ids = sorted({_case_id(case_number) for case_number in case_numbers})\n    if not ids:\n        raise ValueError(\"At least one case is needed to name a result\")\n    return \"-\".join(ids)\n\n\ndef result_path(path: str | Path, case_number: int | str) -> Path:\n    \"\"\"Add the case number, or a combined comparison tag, before the extension.\"\"\"\n    parts = str(case_number).split(\"-\")\n    identifier = comparison_case_tag(parts)\n    path = Path(path)\n    return path.with_name(f\"{path.stem}_{identifier}{path.suffix}\")\n\n\ndef existing_result_path(path: str | Path, case_number: int | str) -> Path:\n    \"\"\"Prefer a numbered result, with a read-only fallback to a legacy name.\"\"\"\n    path = Path(path)\n    numbered = result_path(path, case_number)\n    return numbered if numbered.is_file() or not path.is_file() else path\n\n\ndef analysis_result_dir(root: str | Path, analysis: str, condition: str) -> Path:\n    \"\"\"Return the condition directory beneath the case or series results.\"\"\"\n    for name in (analysis, condition):\n        if name in (\"\", \".\", \"..\") or Path(name).name != name:\n            raise ValueError(f\"Expected a single result directory name, got {name!r}\")\n    return Path(root) / \"analysis_results\" / analysis / condition\n\n\ndef analysis_result_path(\n    condition_dir: str | Path, filename: str | Path, case_number: int | str,\n) -> Path:\n    \"\"\"Group outputs by extension and append the case ID before it.\"\"\"\n    name = str(filename)\n    filename = Path(filename)\n    if name != filename.name or not filename.suffix:\n        raise ValueError(f\"Expected a result filename with an extension, got {name!r}\")\n    extension_dir = Path(condition_dir) / filename.suffix[1:].lower()\n    extension_dir.mkdir(parents=True, exist_ok=True)\n    return result_path(extension_dir / filename, case_number)\n",
+      "docstring": "Resolve shared Fr-series data paths and experiment-numbered result names.",
+      "imports": [
+        [
+          3,
+          "import os"
+        ],
+        [
+          4,
+          "import tomllib"
+        ],
+        [
+          5,
+          "from importlib.resources import files"
+        ],
+        [
+          6,
+          "from pathlib import Path"
+        ]
+      ],
+      "constants": [
+        [
+          8,
+          "_SERIES_NAMES = (\"Fr\", \"Fr_1\", \"Fr_2\")"
+        ],
+        [
+          9,
+          "_CASE_NAMES = tuple(str(number) for number in range(1, 9))"
+        ]
+      ],
+      "members": [
+        "plume.fr_paths._has_case",
+        "plume.fr_paths._default_fr_dir",
+        "plume.fr_paths.resolve_fr_dir",
+        "plume.fr_paths.resolve_control_dir",
+        "plume.fr_paths._case_id",
+        "plume.fr_paths.resolve_case_dir",
+        "plume.fr_paths.resolve_case_selection",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.result_path",
+        "plume.fr_paths.existing_result_path",
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path"
+      ],
+      "notes": {
+        "summary": [
+          "Fr・Fr_1・Fr_2 のデータ、各ケース、解析結果の場所を組み立てます。ケース3の図なら、例えば figure.png から figure_3.png を作れます。"
+        ],
+        "translation": "共通のFr系列のデータの場所と、実験番号を含む結果名を決めます。"
+      }
+    },
+    "plume.fr_paths._has_case": {
+      "name": "plume.fr_paths._has_case",
+      "kind": "function",
+      "start": 12,
+      "end": 15,
+      "code": "def _has_case(series_dir: Path) -> bool:\n    return any(\n        (series_dir / case / \"RUNINFO\").is_file() for case in (*_CASE_NAMES, \"const\")\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L12-L15",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(series_dir: Path)",
+      "returns": "bool",
+      "hash": "1cbb98ce20d25cfb4ff945ee63f72914630927897333e9715fc699b7b34583cb",
+      "calledBy": [
+        "plume.fr_paths.resolve_fr_dir"
+      ],
+      "notes": {
+        "summary": [
+          "系列フォルダーの Path を受け取ります。1〜8と const を順に調べ、どれかの下に RUNINFO があれば True を返します。"
+        ]
+      }
+    },
+    "plume.fr_paths._default_fr_dir": {
+      "name": "plume.fr_paths._default_fr_dir",
+      "kind": "function",
+      "start": 18,
+      "end": 21,
+      "code": "def _default_fr_dir() -> Path:\n    with files(\"plume\").joinpath(\"fr_defaults.toml\").open(\"rb\") as config:\n        default = tomllib.load(config)[\"fr_dir\"]\n    return Path(default).expanduser().resolve()",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L18-L21",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "()",
+      "returns": "Path",
+      "hash": "49885e5134cc8d046b34f3b0bcc2bd962bfb642cca23f5f02f61d4f9cbf60561",
+      "calledBy": [
+        "plume.fr_paths.resolve_fr_dir"
+      ],
+      "notes": {
+        "summary": [
+          "引数を受け取らず、同梱ファイルの fr_dir の設定を読み、~ を展開した絶対パスを返します。設定項目がないと KeyError、ファイルが読めなければファイル読み込みエラーです。"
+        ]
+      }
+    },
+    "plume.fr_paths.resolve_fr_dir": {
+      "name": "plume.fr_paths.resolve_fr_dir",
+      "kind": "function",
+      "start": 24,
+      "end": 72,
+      "code": "def resolve_fr_dir(fr_dir: str | Path | None = None, *, series: str | None = None) -> Path:\n    \"\"\"Find the Fr-series data root, optionally selecting a series by name.\n\n    An explicit data path has priority. PLUME_FR_DIR can set the full path\n    when it names the requested series or no series argument was supplied.\n    Otherwise search near the working directory, then try the bundled NAS path.\n    \"\"\"\n    configured = fr_dir\n    environment_dir = os.environ.get(\"PLUME_FR_DIR\")\n    if configured is None and environment_dir and (\n        series is None or Path(environment_dir).expanduser().name == series\n    ):\n        configured = environment_dir\n    if configured:\n        series_dir = Path(configured).expanduser().resolve()\n        if not _has_case(series_dir):\n            raise FileNotFoundError(f\"No case with RUNINFO in {series_dir}\")\n        return series_dir\n\n    requested = series if series is not None else os.environ.get(\"PLUME_FR_SERIES\") or None\n    if requested is not None and requested not in _SERIES_NAMES:\n        raise ValueError(f\"Series must be Fr, Fr_1 or Fr_2, got {requested!r}\")\n    cwd = Path.cwd().resolve()\n    parents = (cwd, *cwd.parents)\n    if requested is None:\n        requested = next(\n            (directory.name for directory in parents\n             if directory.name in _SERIES_NAMES and directory.parent.name == \"experiments\"\n             and (directory / \"analysis\").is_dir()),\n            None,\n        )\n    candidates = (requested,) if requested else _SERIES_NAMES\n    for directory in parents:\n        if directory.name in candidates and _has_case(directory):\n            return directory\n        for name in candidates:\n            candidate = directory / name\n            if _has_case(candidate):\n                return candidate\n\n    default_dir = _default_fr_dir()\n    if requested in {\"Fr_1\", \"Fr_2\"}:\n        default_dir = default_dir.with_name(requested)\n    if _has_case(default_dir):\n        return default_dir\n    raise FileNotFoundError(\n        f\"Cannot find the {requested or 'Fr/Fr_1/Fr_2'} data directory from {cwd} or at {default_dir}. \"\n        \"Set PLUME_FR_DIR or pass the data series path to resolve_fr_dir().\"\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L24-L72",
+      "docstring": "Find the Fr-series data root, optionally selecting a series by name.\n\nAn explicit data path has priority. PLUME_FR_DIR can set the full path\nwhen it names the requested series or no series argument was supplied.\nOtherwise search near the working directory, then try the bundled NAS path.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(fr_dir: str | Path | None=None, *, series: str | None=None)",
+      "returns": "Path",
+      "hash": "21481044a489550e0693202a84e160e88ba6408b6cd1c8ce95d35449032428d3",
+      "calls": [
+        "plume.fr_paths._default_fr_dir",
+        "plume.fr_paths._has_case"
+      ],
+      "calledBy": [
+        "plume.fr_paths.resolve_case_dir"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/SSH_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/SSH_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/isohaline_comparison_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/isohaline_comparison_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/layer_froude_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/layer_froude_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/turbulence_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "系列のパスや Fr_2 などの系列名を受け取り、RUNINFO のあるケースを含むフォルダーの Path を返します。未知の系列名は ValueError、指定や探索の結果が見つからない場合は FileNotFoundError です。"
+        ],
+        "translation": "必要に応じて名前で系列を指定し、Fr系列のデータの根を探します。\n\n明示されたデータのパスを優先します。PLUME_FR_DIR は、希望する系列のパスを指す場合か、系列の指定がない場合に使えます。\n\n次に作業フォルダーの周辺を調べ、最後に同梱の設定が指すNASの場所を調べます。",
+        "sections": [
+          [
+            31,
+            41,
+            "明示した fr_dir を優先します。指定がなければ条件に合う環境変数のパスを使い、その場所に RUNINFO を持つケースが見つかればすぐ返します。"
+          ],
+          [
+            42,
+            62,
+            "Fr、Fr_1、Fr_2 のどれかに絞りながら、作業中のフォルダーとその親を順に探します。候補は RUNINFO があるときだけ選ばれます。"
+          ],
+          [
+            63,
+            72,
+            "同梱の設定で指した場所を使い、必要なら最後のフォルダー名を置き換えます。最後の候補にも RUNINFO がなければ FileNotFoundError です。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_paths.resolve_control_dir": {
+      "name": "plume.fr_paths.resolve_control_dir",
+      "kind": "function",
+      "start": 75,
+      "end": 81,
+      "code": "def resolve_control_dir(fr_dir: str | Path) -> Path:\n    \"\"\"Return the in-series const path, using the legacy exp23 location for Fr.\"\"\"\n    series_dir = Path(fr_dir).expanduser()\n    control = series_dir / \"const\"\n    if series_dir.name in {\"Fr_1\", \"Fr_2\"} or control.is_dir():\n        return control\n    return series_dir.parent / \"exp23\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L75-L81",
+      "docstring": "Return the in-series const path, using the legacy exp23 location for Fr.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(fr_dir: str | Path)",
+      "returns": "Path",
+      "hash": "2f0ffb2ea894fed7f1e3296e2fb1b63918ab48def91b63b1c65caecd7505e2d1",
+      "calledBy": [
+        "plume.fr_comparison.reference_case_dir",
+        "plume.fr_paths.resolve_case_dir"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "系列のパスから一定条件の対照ケースの場所を求めます。Fr_1 と Fr_2、または系列内に const があるときは const の Path を返し、それ以外は系列の隣の exp23 の Path を返します。"
+        ],
+        "translation": "系列内の const の場所を返し、Frでは旧来の exp23 の場所も選べます。",
+        "sections": [
+          [
+            77,
+            81,
+            "系列の中の const を候補にします。Fr_1 と Fr_2 ではその場所を返し、旧Frの系列で const がなければ隣の exp23 を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_paths._case_id": {
+      "name": "plume.fr_paths._case_id",
+      "kind": "function",
+      "start": 84,
+      "end": 90,
+      "code": "def _case_id(case_number: int | str) -> str:\n    case_name = str(case_number)\n    if case_name in (\"0\", \"const\"):\n        return \"0\"\n    if case_name not in _CASE_NAMES:\n        raise ValueError(f\"Case must be 1–8, 0 or 'const', got {case_number!r}\")\n    return case_name",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L84-L90",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(case_number: int | str)",
+      "returns": "str",
+      "hash": "b0dbe17870bfa6551467aeb3d75befe6abc4ee20375ef5f0f950cf00b1c7a309",
+      "calledBy": [
+        "plume.fr_paths.resolve_case_dir",
+        "plume.fr_paths.resolve_case_selection",
+        "plume.fr_paths.comparison_case_tag"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号か文字列を受け取って文字列にし、0 と const は文字列 '0' にそろえます。1〜8、0、const 以外は ValueError です。"
+        ]
+      }
+    },
+    "plume.fr_paths.resolve_case_dir": {
+      "name": "plume.fr_paths.resolve_case_dir",
+      "kind": "function",
+      "start": 93,
+      "end": 110,
+      "code": "def resolve_case_dir(\n    fr_dir: str | Path | None = None,\n    case_number: int | str | None = None,\n    *,\n    series: str | None = None,\n) -> Path:\n    \"\"\"Resolve a case or const. Infer a current numbered/const case, else use 1.\"\"\"\n    series_dir = resolve_fr_dir(fr_dir, series=series)\n    if case_number is None:\n        cwd = Path.cwd().resolve()\n        parts = cwd.relative_to(series_dir).parts if cwd.is_relative_to(series_dir) else ()\n        case_number = parts[0] if parts and parts[0] in (*_CASE_NAMES, \"const\") else 1\n\n    case_id = _case_id(case_number)\n    case_dir = resolve_control_dir(series_dir) if case_id == \"0\" else series_dir / case_id\n    if not (case_dir / \"RUNINFO\").is_file():\n        raise FileNotFoundError(f\"RUNINFO not found in Fr case {case_dir}\")\n    return case_dir",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L93-L110",
+      "docstring": "Resolve a case or const. Infer a current numbered/const case, else use 1.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(fr_dir: str | Path | None=None, case_number: int | str | None=None, *, series: str | None=None)",
+      "returns": "Path",
+      "hash": "8748d27e76e04d5e17f482a51c9c2c4ad2c573142183868eebc01a19ea3e69c9",
+      "calls": [
+        "plume.fr_paths._case_id",
+        "plume.fr_paths.resolve_control_dir",
+        "plume.fr_paths.resolve_fr_dir"
+      ],
+      "calledBy": [
+        "plume.fr_paths.resolve_case_selection"
+      ],
+      "notes": {
+        "summary": [
+          "系列とケース番号を受け取り、RUNINFO のあるケースの Path を返します。番号を省くと作業場所からケースを推定し、当てはまらなければ1を使います。選んだケースに RUNINFO がなければ FileNotFoundError です。"
+        ],
+        "translation": "ケースまたは定常対照 const の場所を決めます。番号付きケースや const の中で作業中ならそのケースを推定し、それ以外では1を使います。"
+      }
+    },
+    "plume.fr_paths.resolve_case_selection": {
+      "name": "plume.fr_paths.resolve_case_selection",
+      "kind": "function",
+      "start": 113,
+      "end": 138,
+      "code": "def resolve_case_selection(\n    fr_dir: str | Path,\n    case_number: int | str | None = None,\n    case_numbers=None,\n    *,\n    control_dir: str | Path | None = None,\n) -> dict[int, Path]:\n    \"\"\"Resolve an explicit case first, or return a batch in ascending case order.\"\"\"\n    requested = (case_number,) if case_number is not None or case_numbers is None else tuple(case_numbers)\n    if not requested:\n        raise ValueError(\"Select at least one case\")\n    selected = {}\n    for number in requested:\n        case_id = int(_case_id(number)) if number is not None else None\n        if case_id == 0 and control_dir is not None:\n            case_dir = Path(control_dir).expanduser().resolve()\n            if not (case_dir / \"RUNINFO\").is_file():\n                raise FileNotFoundError(f\"RUNINFO not found in Fr control case {case_dir}\")\n        else:\n            case_dir = resolve_case_dir(fr_dir, case_number=number)\n        if case_id is None:\n            case_id = int(_case_id(case_dir.name))\n        if case_id in selected:\n            raise ValueError(f\"Duplicate case number {case_id}\")\n        selected[case_id] = case_dir\n    return dict(sorted(selected.items()))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L113-L138",
+      "docstring": "Resolve an explicit case first, or return a batch in ascending case order.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(fr_dir: str | Path, case_number: int | str | None=None, case_numbers=None, *, control_dir: str | Path | None=None)",
+      "returns": "dict[int, Path]",
+      "hash": "18c31cdcbe5aadae8b82b5efc493a5d7474aa233f3972ae7e26f69d019525797",
+      "calls": [
+        "plume.fr_paths._case_id",
+        "plume.fr_paths.resolve_case_dir"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/SSH_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/SSH_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/interface_band_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/interface_band_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/isohaline_comparison_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/isohaline_comparison_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/layer_froude_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/layer_froude_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/mouth_fr_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/mouth_fr_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/turbulence_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "系列、一つの番号または番号の集まりを受け取ります。番号を整数のキー、場所を Path の値にした辞書を番号順に返し、空の選択や重複なら ValueError、指定の対照に RUNINFO がなければ FileNotFoundError です。"
+        ],
+        "translation": "明示したケースを優先し、複数ケースなら昇順でまとめて返します。",
+        "sections": [
+          [
+            120,
+            123,
+            "個別の番号を先に採用します。例えば case_number=3 と case_numbers=[1, 2] を同時に渡すと、3だけが候補になります。"
+          ],
+          [
+            124,
+            138,
+            "番号を正規化して各フォルダーを確かめ、重複を拒んでから、番号が小さい順に辞書へ入れます。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_paths.comparison_case_tag": {
+      "name": "plume.fr_paths.comparison_case_tag",
+      "kind": "function",
+      "start": 141,
+      "end": 146,
+      "code": "def comparison_case_tag(case_numbers) -> str:\n    \"\"\"Return sorted, distinct case IDs joined by a hyphen for shared results.\"\"\"\n    ids = sorted({_case_id(case_number) for case_number in case_numbers})\n    if not ids:\n        raise ValueError(\"At least one case is needed to name a result\")\n    return \"-\".join(ids)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L141-L146",
+      "docstring": "Return sorted, distinct case IDs joined by a hyphen for shared results.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_numbers)",
+      "returns": "str",
+      "hash": "77034799c219c3b92d35cb4c9ea057ae553addec255eb0fcc27db2277e3d07ab",
+      "calledBy": [
+        "plume.fr_comparison.save_metadata",
+        "plume.fr_comparison.draw_comparison",
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.load_mouth_comparison",
+        "plume.fr_comparison.compare_salinity",
+        "plume.fr_comparison.compare_layer_response",
+        "plume.fr_paths.result_path",
+        "plume.froude.load_mouth_fr_peaks"
+      ],
+      "calls": [
+        "plume.fr_paths._case_id"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 17,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 16,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号を並べた値を受け取ります。例えば [3, 1, 3] は重複を消して '1-3' を返し、空の入力と範囲外の番号は ValueError です。"
+        ],
+        "translation": "ケースIDを重複なしで昇順に並べ、共有結果の名前に使うハイフンつなぎの文字列を返します。",
+        "sections": [
+          [
+            143,
+            146,
+            "ケースを規定の文字列に変換し、重複を消して並べます。[3, 1, 3] なら '1-3' になります。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_paths.result_path": {
+      "name": "plume.fr_paths.result_path",
+      "kind": "function",
+      "start": 149,
+      "end": 154,
+      "code": "def result_path(path: str | Path, case_number: int | str) -> Path:\n    \"\"\"Add the case number, or a combined comparison tag, before the extension.\"\"\"\n    parts = str(case_number).split(\"-\")\n    identifier = comparison_case_tag(parts)\n    path = Path(path)\n    return path.with_name(f\"{path.stem}_{identifier}{path.suffix}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L149-L154",
+      "docstring": "Add the case number, or a combined comparison tag, before the extension.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path: str | Path, case_number: int | str)",
+      "returns": "Path",
+      "hash": "e29d26b0df255c47aa690242628e949d63848ceb5a724bc973a8c18c76057dee",
+      "calledBy": [
+        "plume.fr_comparison.save_geometry",
+        "plume.fr_comparison.save_metadata",
+        "plume.fr_comparison.draw_comparison",
+        "plume.fr_comparison.collect_mouth",
+        "plume.fr_comparison.load_mouth_comparison",
+        "plume.fr_comparison.compare_salinity",
+        "plume.fr_paths.existing_result_path",
+        "plume.fr_paths.analysis_result_path",
+        "plume.froude.load_layer_froude_snapshot",
+        "plume.interface_band.save_interface_gif",
+        "plume.interface_band.collect_interface_flux",
+        "plume.interface_band.save_interface_flux",
+        "plume.interface_band.collect_interface_turbulence",
+        "plume.interface_band.save_interface_turbulence",
+        "plume.interface_band.check_case_interface",
+        "plume.section_views.SectionViews.prepare_output",
+        "plume.section_views.SectionViews.draw_frame",
+        "plume.section_views.SectionViews.writer_for",
+        "plume.section_views.SectionViews.finish_summary",
+        "plume.section_views.SectionViews.draw_summary",
+        "plume.section_views.SectionViews.draw_saved_variable",
+        "plume.section_views.SectionViews.process_variable"
+      ],
+      "calls": [
+        "plume.fr_paths.comparison_case_tag"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/Richardson_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/S_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "元の場所とケース番号または比較用の番号列を受け取ります。例えば ('plot.png', '3-1') から Path('plot_1-3.png') を返します。番号が規則に合わない場合は ValueError です。"
+        ],
+        "translation": "拡張子の直前にケース番号か、複数ケースをつないだ比較タグを足します。",
+        "sections": [
+          [
+            151,
+            154,
+            "番号部分をハイフンで分けて整え、拡張子を残して新しい名前を構成します。figure.png と 2 なら figure_2.png です。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_paths.existing_result_path": {
+      "name": "plume.fr_paths.existing_result_path",
+      "kind": "function",
+      "start": 157,
+      "end": 161,
+      "code": "def existing_result_path(path: str | Path, case_number: int | str) -> Path:\n    \"\"\"Prefer a numbered result, with a read-only fallback to a legacy name.\"\"\"\n    path = Path(path)\n    numbered = result_path(path, case_number)\n    return numbered if numbered.is_file() or not path.is_file() else path",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L157-L161",
+      "docstring": "Prefer a numbered result, with a read-only fallback to a legacy name.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path: str | Path, case_number: int | str)",
+      "returns": "Path",
+      "hash": "6965ac44ca29a7f919650a90a016874514047f91e6dc275b14b2b3747a11b724",
+      "calls": [
+        "plume.fr_paths.result_path"
+      ],
+      "calledBy": [
+        "plume.interface_band.collect_interface_flux"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "元の場所とケース番号を受け取ります。番号付きのファイルがなく既存の旧名があると旧名の Path、それ以外では番号付きの Path を返します。"
+        ],
+        "translation": "番号付きの結果を優先し、読み取り時は従来のファイル名に戻れます。",
+        "sections": [
+          [
+            159,
+            161,
+            "まず番号付きの場所を求めます。番号付きがなく、元の名前のファイルだけが存在するときに、元の場所を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_paths.analysis_result_dir": {
+      "name": "plume.fr_paths.analysis_result_dir",
+      "kind": "function",
+      "start": 164,
+      "end": 169,
+      "code": "def analysis_result_dir(root: str | Path, analysis: str, condition: str) -> Path:\n    \"\"\"Return the condition directory beneath the case or series results.\"\"\"\n    for name in (analysis, condition):\n        if name in (\"\", \".\", \"..\") or Path(name).name != name:\n            raise ValueError(f\"Expected a single result directory name, got {name!r}\")\n    return Path(root) / \"analysis_results\" / analysis / condition",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L164-L169",
+      "docstring": "Return the condition directory beneath the case or series results.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root: str | Path, analysis: str, condition: str)",
+      "returns": "Path",
+      "hash": "f552aa9bff28ff51b1b0c4c088af2119fc11a71fac324b7fee07fdf90a83bdf0",
+      "calledBy": [
+        "plume.fr_comparison.compare_layer_response",
+        "plume.froude.layer_froude_output_dir"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "起点のフォルダー、解析名、条件名を受け取って、起点の下の analysis_results/解析名/条件名 を返します。解析名・条件名に親フォルダーを指す '..' や階層を含む指定を渡すと ValueError です。"
+        ],
+        "translation": "ケースまたは系列の結果用フォルダー内で、条件に対応する場所を返します。",
+        "sections": [
+          [
+            166,
+            169,
+            "解析名と条件名を1段分の名前として確認します。検査後、analysis_results の下の二つの階層を表す Path を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.fr_paths.analysis_result_path": {
+      "name": "plume.fr_paths.analysis_result_path",
+      "kind": "function",
+      "start": 172,
+      "end": 182,
+      "code": "def analysis_result_path(\n    condition_dir: str | Path, filename: str | Path, case_number: int | str,\n) -> Path:\n    \"\"\"Group outputs by extension and append the case ID before it.\"\"\"\n    name = str(filename)\n    filename = Path(filename)\n    if name != filename.name or not filename.suffix:\n        raise ValueError(f\"Expected a result filename with an extension, got {name!r}\")\n    extension_dir = Path(condition_dir) / filename.suffix[1:].lower()\n    extension_dir.mkdir(parents=True, exist_ok=True)\n    return result_path(extension_dir / filename, case_number)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/fr_paths.py#L172-L182",
+      "docstring": "Group outputs by extension and append the case ID before it.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(condition_dir: str | Path, filename: str | Path, case_number: int | str)",
+      "returns": "Path",
+      "hash": "65f89e2df9edf47a60c2b5a84f7e7f6f625a4bee6a95bcfacd0c482a187f756c",
+      "calledBy": [
+        "plume.column_transport.save_column_diagnostics",
+        "plume.fr_comparison.compare_layer_response",
+        "plume.froude.write_layer_froude_case"
+      ],
+      "calls": [
+        "plume.fr_paths.result_path"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 17,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/particle_release_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "cell": 16,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "条件のフォルダー、拡張子付きの単一のファイル名、ケース番号を受け取ります。拡張子ごとの下位フォルダーを作り、ケース番号を付けた Path を返します。不正なファイル名や番号は ValueError です。"
+        ],
+        "translation": "ファイルを拡張子別にまとめ、拡張子の前にケースIDを付けます。",
+        "sections": [
+          [
+            176,
+            179,
+            "ファイル名が別フォルダーを指したり拡張子がなかったりすると止めます。"
+          ],
+          [
+            180,
+            182,
+            "拡張子を小文字にしたフォルダーを用意します。PNG なら png に整理し、その下でケース番号を含む名前を返します。"
+          ]
+        ]
+      }
+    }
+  }
+}

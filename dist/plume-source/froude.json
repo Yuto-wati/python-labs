@@ -1,0 +1,644 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.froude": {
+      "name": "plume.froude",
+      "kind": "module",
+      "start": 1,
+      "end": 308,
+      "file": "experiments/Fr/analysis/src/plume/froude.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L1-L308",
+      "code": "\"\"\"Reference-grid mouth and column Froude diagnostics.\"\"\"\n\nfrom pathlib import Path\n\nimport numpy as np\n\nfrom .column_transport import expand_compact, face_mask\nfrom .salinity_interface import LayerColumn, plume_base\n\n\ndef linear_eos(runinfo):\n    \"\"\"Read the verified linear EOS and its documented defaults.\"\"\"\n    import f90nml\n\n    params = f90nml.read(Path(runinfo)).get(\"parameters\", {})\n    if params.get(\"eq_of_state\") != 1:\n        return None\n    beta = float(params.get(\"eos_lin_beta\", 8e-4))\n    gravity = float(params.get(\"gravity\", 9.80665))\n    if not np.isfinite([beta, gravity]).all() or min(beta, gravity) <= 0:\n        raise ValueError(\"EOS_LIN_BETA and GRAVITY must be positive and finite\")\n    return {\"beta_per_psu\": beta, \"gravity_m_s2\": gravity}\n\n\ndef reduced_gravity(eos, ocean_salinity, river_salinity):\n    \"\"\"Return g β (S_ocean − S_river) in m/s².\"\"\"\n    gap = float(ocean_salinity) - float(river_salinity)\n    if not np.isfinite(gap) or gap <= 0:\n        raise ValueError(\"Ocean salinity must exceed the river salinity\")\n    return eos[\"gravity_m_s2\"]*eos[\"beta_per_psu\"]*gap\n\n\nSALINITY_RATIO_GRAVITY = 9.81\n\"\"\"Gravity [m/s²] of the project's salinity-ratio convention.\"\"\"\n\nSALINITY_RATIO_SOURCE = \"salinity_ratio\"\n\n\ndef salinity_ratio_gravity(ocean_salinity=35.0, river_salinity=20.0, gravity=SALINITY_RATIO_GRAVITY):\n    \"\"\"Return the mouth-Fr reduced gravity g (S_ocean − S_river)/S_ocean in m/s².\n\n    This is the convention used for the existing mouth Fr peaks and the Fr_2\n    calibration: 9.81 × (35 − 20)/35 ≈ 4.2043 m/s². The linear-EOS value from\n    ``reduced_gravity`` (≈0.118 m/s² for β=8e-4 /psu) is a separate option.\n    \"\"\"\n    ocean, river, gravity = float(ocean_salinity), float(river_salinity), float(gravity)\n    if not np.isfinite([ocean, river, gravity]).all() or not ocean > river >= 0 or gravity <= 0:\n        raise ValueError(\"Need finite gravity > 0 and ocean salinity > river salinity >= 0\")\n    return gravity * (ocean - river) / ocean\n\n\ndef mouth_statistics(values, wet, area, *, average=\"area\"):\n    \"\"\"Return signed velocity, reference discharge and finite-area fraction.\"\"\"\n    values, wet, area = map(np.asarray, (values, wet, area))\n    if values.shape != wet.shape or values.shape != area.shape:\n        raise ValueError(\"Mouth velocity, mask and cell areas must have matching shapes\")\n    weights = area[wet]\n    if not weights.size or np.any(~np.isfinite(weights) | (weights <= 0)):\n        raise ValueError(\"Expected positive, finite areas in the wet mouth\")\n    total_area = float(weights.sum())\n    valid = wet & np.isfinite(values)\n    coverage = float(area[valid].sum() / total_area)\n    if not np.array_equal(valid, wet):\n        return np.nan, np.nan, coverage\n    discharge = float(np.sum(values[wet] * weights))\n    if average == \"area\":\n        velocity = discharge / total_area\n    elif average == \"cell\":\n        velocity = float(values[wet].mean())\n    else:\n        raise ValueError(\"average must be 'area' or 'cell'\")\n    return velocity, discharge, coverage\n\n\ndef centered_velocity(compact, wet, axis, stored_side, *, open_lower=False, open_upper=False):\n    \"\"\"Average verified adjacent C-grid faces at tracer centers.\"\"\"\n    valid = face_mask(wet, axis, open_lower=open_lower, open_upper=open_upper)\n    faces = np.where(valid, expand_compact(compact, axis, stored_side), 0.)\n    faces = np.moveaxis(faces, axis, -1)\n    centered = np.moveaxis(.5*(faces[..., :-1]+faces[..., 1:]), -1, axis)\n    return np.where(wet, centered, np.nan)\n\n\ndef layer_froude(salt, wet, u, v, z_edges, ocean_salinity, *, target=32.0):\n    \"\"\"Return fixed-grid maps based on signed thickness-weighted U/V means.\"\"\"\n    salt, wet, u, v = map(np.asarray, (salt, wet, u, v))\n    if salt.shape != u.shape or salt.shape != v.shape:\n        raise ValueError(\"Salinity and centered horizontal velocities must match\")\n    if not np.isfinite(ocean_salinity) or ocean_salinity <= 0:\n        raise ValueError(\"Ocean salinity must be positive and finite\")\n    z_edges = np.asarray(z_edges)\n    base, state = plume_base(salt, wet, z_edges, target, classify=True)\n    dz = np.diff(z_edges)[:, None, None]\n    weights = np.where(wet, np.clip(z_edges[1:, None, None]-base, 0, dz), 0.0)\n    h = -base\n    valid = np.isfinite(h) & (h > 0)\n    def mean(values):\n        total = np.sum(np.where(weights > 0, weights*values, 0.), axis=0)\n        return np.divide(total, h, out=np.full(h.shape, np.nan), where=valid)\n    sp = mean(salt)\n    speed = np.hypot(mean(u), mean(v))\n    g_prime = SALINITY_RATIO_GRAVITY * (ocean_salinity - sp) / ocean_salinity\n    fr = np.divide(speed, np.sqrt(np.where(g_prime > 0, g_prime*h, np.nan)),\n                   out=np.full(h.shape, np.nan), where=valid & (g_prime > 0))\n    return {\"b_m\": base, \"classification\": state, \"h_m\": h, \"layer_salinity_psu\": sp,\n            \"g_prime_m_s2\": g_prime, \"layer_speed_m_s\": speed, \"froude\": fr}\n\n\ndef supercritical_footprint(froude, state, dx, dy, mouth_xy):\n    \"\"\"Summarize known Fr>1 cells and the area that could not be evaluated.\"\"\"\n    x = dx*(np.arange(froude.shape[1]) + .5) - mouth_xy[0]\n    y = dy*(np.arange(froude.shape[0]) + .5) - mouth_xy[1]\n    distance = np.hypot(x[None, :], y[:, None])\n    mask = froude > 1\n    unknown = ~np.isfinite(froude) & ((state != LayerColumn.LAND) & (state != LayerColumn.EMPTY))\n    return {\"supercritical_area_m2\": float(mask.sum()*dx*dy),\n            \"supercritical_max_distance_m\": float(np.max(distance[mask])) if mask.any() else np.nan,\n            \"layer_froude_undefined_area_m2\": float(unknown.sum()*dx*dy)}\n\n\ndef layer_froude_output_dir(case_dir, target):\n    \"\"\"Return the result directory for the salinity-ratio definition.\"\"\"\n    from .fr_paths import analysis_result_dir\n\n    return analysis_result_dir(case_dir, \"layer_froude\", f\"S_{target:g}_{SALINITY_RATIO_SOURCE}\")\n\n\ndef load_layer_froude_snapshot(case_dir, case_number, target, stamp):\n    \"\"\"Read only a snapshot with the required reduced-gravity provenance.\"\"\"\n    from .fr_paths import result_path\n\n    folder = layer_froude_output_dir(case_dir, target)\n    path = result_path(folder / \"npz\" / f\"layer_fr.{stamp}.npz\", case_number)\n    if not path.is_file():\n        raise FileNotFoundError(f\"{path}: layer Fr is missing. Re-run layer_froude_analysis for this case and time.\")\n    with np.load(path, allow_pickle=False) as arrays:\n        if \"g_prime_source\" not in arrays or arrays[\"g_prime_source\"].item() != SALINITY_RATIO_SOURCE:\n            raise ValueError(f\"{path}: layer Fr requires g_prime_source=salinity_ratio. Re-run layer_froude_analysis.\")\n        return {key: arrays[key] for key in (\"b_m\", \"froude\")}\n\n\ndef write_layer_froude_case(dataset, stamps, case_number, *, stored_sides, target, mouth_y,\n                           river_salinity, ocean_salinity):\n    \"\"\"Read a time at a time, write map arrays and a footprint time series.\"\"\"\n    import json\n    import f90nml\n\n    from .column_transport import configured_boundary_salinity, detect_mouth\n    from .fr_paths import analysis_result_path\n    from .salinity_budget import write_rows\n\n    cfg = dataset.config\n    if any(stored_sides.get(key) not in (\"lower\", \"upper\") for key in (\"U\", \"V\")):\n        raise ValueError(\"Set LAYER_FACE_SIDES from the compact C-grid diagnosis\")\n    nz, ny, nx = cfg.shape_zyx\n    salt_boundary = configured_boundary_salinity(cfg, f90nml.read(cfg.runinfo_path), \"SOUTH\", (nz, nx))\n    wet = dataset.read_wet_mask()\n    mouth = detect_mouth(wet, salt_boundary, mouth_y=mouth_y, river_salinity=river_salinity)\n    position = (.5*(mouth.x.start+mouth.x.stop)*cfg.delta_x, mouth.y*cfg.delta_y)\n    folder = layer_froude_output_dir(cfg.case_dir, target)\n    rows = []\n    for stamp in stamps:\n        salt, _ = dataset.read_salinity(stamp)\n        u = centered_velocity(dataset.read_field(\"U\", stamp), wet, 2, stored_sides[\"U\"],\n                              open_lower=cfg.open_w, open_upper=cfg.open_e)\n        v = centered_velocity(dataset.read_field(\"V\", stamp), wet, 1, stored_sides[\"V\"],\n                              open_lower=cfg.open_s, open_upper=cfg.open_n)\n        arrays = layer_froude(salt, wet, u, v, dataset.z_interfaces, ocean_salinity, target=target)\n        rows.append(dict(stamp=stamp, seconds=dataset._elapsed_seconds(stamp),\n                         g_prime_source=SALINITY_RATIO_SOURCE,\n                         **supercritical_footprint(arrays[\"froude\"], arrays[\"classification\"],\n                                                  cfg.delta_x, cfg.delta_y, position)))\n        np.savez_compressed(analysis_result_path(folder, f\"layer_fr.{stamp}.npz\", case_number),\n                           g_prime_source=SALINITY_RATIO_SOURCE,\n                           **{key: values.astype(\"f4\") if values.dtype.kind == \"f\" else values\n                              for key, values in arrays.items()})\n    write_rows(analysis_result_path(folder, \"supercritical_history.csv\", case_number), rows)\n    analysis_result_path(folder, \"settings.json\", case_number).write_text(json.dumps({\n        \"g_prime_source\": SALINITY_RATIO_SOURCE, \"gravity_m_s2\": SALINITY_RATIO_GRAVITY,\n        \"sea_salinity_psu\": ocean_salinity, \"river_salinity_psu\": river_salinity,\n        \"target_psu\": target, \"mouth_xy_m\": position, \"dx_m\": cfg.delta_x, \"dy_m\": cfg.delta_y,\n        \"shape_yx\": [ny, nx], \"case_number\": case_number, \"storage_order\": \"y,x\",\n        \"fixed_reference\": True, \"ssh_omitted\": True, \"face_sides\": stored_sides,\n    }, indent=2), encoding=\"utf-8\")\n    return folder\n\n\ndef response_row(number, mouth_peak, legacy_peak, layer_history, layer_events, mixing_history, event):\n    \"\"\"Read user-selected tables and integrate one common event explicitly.\"\"\"\n    import csv\n\n    from .salinity_budget import time_integral\n\n    def rows(filename):\n        with Path(filename).open(encoding=\"utf-8\", newline=\"\") as stream:\n            return list(csv.DictReader(stream))\n\n    periods = [row for row in rows(layer_events) if row[\"event\"] == event]\n    if len(periods) != 1:\n        raise ValueError(f\"Expected exactly one event {event} in {layer_events}\")\n    period, = periods\n    start, end = int(float(period[\"start_seconds\"])), int(float(period[\"end_seconds\"]))\n    layer = {float(r[\"seconds\"]): r for r in rows(layer_history)}\n    mixing = [r for r in rows(mixing_history) if start <= float(r[\"seconds\"]) <= end]\n    times = [float(r[\"seconds\"]) for r in mixing]\n    if start not in layer or end not in layer or len(times) < 2 or (times[0], times[-1]) != (start, end):\n        raise ValueError(\"Selected tables must cover the same event endpoints\")\n    integrated_mixing, _ = time_integral(times, [float(r[\"mixing_total\"]) for r in mixing],\n                                        float(np.min(np.diff(times))))\n    return {\n        \"case\": number, \"mouth_fr_peak\": mouth_peak, \"legacy_fr_plot_peak\": legacy_peak,\n        \"peak_difference\": mouth_peak-legacy_peak, \"event\": event,\n        \"event_exchange_m3\": float(period[\"plume_base_volume_in\"]),\n        \"event_mixing_psu2_m3\": integrated_mixing,\n        \"layer_freshwater_change_m3\": (float(layer[end][\"layer_freshwater_m3\"]) -\n                                      float(layer[start][\"layer_freshwater_m3\"])),\n    }\n\n\ndef finite_mouth_fr_peak(values):\n    \"\"\"Maximum of finite physical mouth Fr samples, or NaN when none exist.\"\"\"\n    values = np.asarray(values, dtype=float)\n    finite = values[np.isfinite(values)]\n    return float(finite.max()) if finite.size else np.nan\n\n\ndef _mouth_csv_values(path):\n    import csv\n    import re\n\n    tag = path.stem.removeprefix(\"mouth_comparison_\")\n    metadata = path.parent.parent / f\"metadata_{tag}.json\"\n    numbers = {}\n    if metadata.is_file():\n        import json\n\n        info = json.loads(metadata.read_text(encoding=\"utf-8\"))\n        numbers = info.get(\"case_numbers\", {})\n    values = {}\n    with path.open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n        reader = csv.DictReader(stream)\n        columns = reader.fieldnames or ()\n        if \"Fr\" not in columns:\n            detail = \"Fr_proxy only; physical Fr is required\" if \"Fr_proxy\" in columns else \"missing Fr column\"\n            raise ValueError(detail)\n        if \"case\" not in columns:\n            raise ValueError(\"missing case column\")\n        for row in reader:\n            label = row[\"case\"].strip()\n            match = re.fullmatch(r\"(?:Exp )?([0-8])\", label)\n            number = numbers.get(label)\n            if number is None:\n                if label == \"const\":\n                    number = 0\n                elif match:\n                    number = int(match[1])\n            if number is not None:\n                raw = row[\"Fr\"]\n                values.setdefault(number, []).append(float(raw) if raw else np.nan)\n    return values\n\n\ndef load_mouth_fr_peaks(series_dir, case_numbers, *, path=None):\n    \"\"\"Return physical peaks and their source path.\n\n    Search newest CSV first, taking a single file with every case and a finite\n    physical peak for each. An explicitly selected NPZ can describe one case\n    and needs an embedded non-proxy flag.\n    \"\"\"\n    from .fr_paths import comparison_case_tag\n\n    wanted = tuple(map(int, comparison_case_tag(case_numbers).split(\"-\")))\n    folder = Path(series_dir) / \"comparison_results\" / \"Fr\" / \"mouth\" / \"csv\"\n    if path is None:\n        candidates = sorted(\n            folder.glob(\"mouth_comparison_*.csv\"),\n            key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True,\n        )\n    else:\n        candidates = [Path(path).expanduser()]\n    if not candidates:\n        raise FileNotFoundError(f\"No mouth_comparison_*.csv in {folder}; run the calculation cell in mouth_fr_analysis.ipynb\")\n\n    problems = []\n    for candidate in candidates:\n        try:\n            if candidate.suffix.lower() == \".csv\":\n                values = _mouth_csv_values(candidate)\n            elif candidate.suffix.lower() == \".npz\":\n                with np.load(candidate, allow_pickle=False) as data:\n                    if \"Fr_is_proxy\" not in data or data[\"Fr_is_proxy\"].item() is not False:\n                        raise ValueError(\"NPZ does not establish physical Fr; use the parallel CSV\")\n                    if \"Fr\" not in data or \"case_number\" not in data:\n                        raise ValueError(\"NPZ needs Fr and case_number\")\n                    values = {int(data[\"case_number\"].item()): data[\"Fr\"]}\n            else:\n                raise ValueError(\"expected a CSV or NPZ\")\n            missing = set(wanted)-values.keys()\n            if missing:\n                raise ValueError(f\"missing cases {sorted(missing)}\")\n            peaks = {number: finite_mouth_fr_peak(values[number]) for number in wanted}\n            empty = [number for number, value in peaks.items() if not np.isfinite(value)]\n            if empty:\n                raise ValueError(f\"no finite physical Fr in cases {empty}\")\n            return peaks, candidate.resolve()\n        except (OSError, ValueError) as error:\n            problems.append(f\"{candidate}: {error}\")\n    raise ValueError(\"No physical mouth Fr for the requested cases. \" + \"; \".join(problems))\n",
+      "docstring": "Reference-grid mouth and column Froude diagnostics.",
+      "imports": [
+        [
+          3,
+          "from pathlib import Path"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ],
+        [
+          7,
+          "from .column_transport import expand_compact, face_mask"
+        ],
+        [
+          8,
+          "from .salinity_interface import LayerColumn, plume_base"
+        ]
+      ],
+      "constants": [
+        [
+          33,
+          "SALINITY_RATIO_GRAVITY = 9.81"
+        ],
+        [
+          36,
+          "SALINITY_RATIO_SOURCE = \"salinity_ratio\""
+        ]
+      ],
+      "members": [
+        "plume.froude.linear_eos",
+        "plume.froude.reduced_gravity",
+        "plume.froude.salinity_ratio_gravity",
+        "plume.froude.mouth_statistics",
+        "plume.froude.centered_velocity",
+        "plume.froude.layer_froude",
+        "plume.froude.supercritical_footprint",
+        "plume.froude.layer_froude_output_dir",
+        "plume.froude.load_layer_froude_snapshot",
+        "plume.froude.write_layer_froude_case",
+        "plume.froude.response_row",
+        "plume.froude.finite_mouth_fr_peak",
+        "plume.froude._mouth_csv_values",
+        "plume.froude.load_mouth_fr_peaks"
+      ],
+      "notes": {
+        "summary": [
+          "河口の流速から求めるフルード数と、基準格子上で塩分から判定した表層プルームのフルード数を扱う。",
+          "格子面の流速を格子中心に移す処理や、フルード数が 1 を超える面積の集計、保存済みの河口フルード数の最大値の読み込みを含む。"
+        ],
+        "translation": "基準格子上の河口および水柱のフルード数を診断する。"
+      }
+    },
+    "plume.froude.linear_eos": {
+      "name": "plume.froude.linear_eos",
+      "kind": "function",
+      "start": 11,
+      "end": 22,
+      "code": "def linear_eos(runinfo):\n    \"\"\"Read the verified linear EOS and its documented defaults.\"\"\"\n    import f90nml\n\n    params = f90nml.read(Path(runinfo)).get(\"parameters\", {})\n    if params.get(\"eq_of_state\") != 1:\n        return None\n    beta = float(params.get(\"eos_lin_beta\", 8e-4))\n    gravity = float(params.get(\"gravity\", 9.80665))\n    if not np.isfinite([beta, gravity]).all() or min(beta, gravity) <= 0:\n        raise ValueError(\"EOS_LIN_BETA and GRAVITY must be positive and finite\")\n    return {\"beta_per_psu\": beta, \"gravity_m_s2\": gravity}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L11-L22",
+      "docstring": "Read the verified linear EOS and its documented defaults.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(runinfo)",
+      "returns": null,
+      "hash": "dda11a20e11f09bc567bc46cdb29259921ff5693401a634332871f0aaf5fafd3",
+      "calledBy": [
+        "plume.fr_comparison.reduced_gravity",
+        "plume.fr_comparison.collect_mouth"
+      ],
+      "notes": {
+        "summary": [
+          "RUNINFO の parameters を読み、eq_of_state が 1 のときに線形状態方程式の塩分係数と重力加速度を辞書で返す。",
+          "設定が省略されたときは 8×10⁻⁴ /psu と 9.80665 m/s² を使う。値が有限の正数でなければ ValueError を出し、eq_of_state が 1 以外なら None を返す。"
+        ],
+        "translation": "確認済みの線形状態方程式と、文書に記載された既定値を読み込む。",
+        "sections": [
+          [
+            13,
+            17,
+            "f90nml で RUNINFO を読み、parameters の eq_of_state が 1 であることを確認する。"
+          ],
+          [
+            18,
+            22,
+            "塩分係数と重力加速度を浮動小数点数にして検証し、beta_per_psu と gravity_m_s2 で返す。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.reduced_gravity": {
+      "name": "plume.froude.reduced_gravity",
+      "kind": "function",
+      "start": 25,
+      "end": 30,
+      "code": "def reduced_gravity(eos, ocean_salinity, river_salinity):\n    \"\"\"Return g β (S_ocean − S_river) in m/s².\"\"\"\n    gap = float(ocean_salinity) - float(river_salinity)\n    if not np.isfinite(gap) or gap <= 0:\n        raise ValueError(\"Ocean salinity must exceed the river salinity\")\n    return eos[\"gravity_m_s2\"]*eos[\"beta_per_psu\"]*gap",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L25-L30",
+      "docstring": "Return g β (S_ocean − S_river) in m/s².",
+      "decorators": [],
+      "internal": false,
+      "signature": "(eos, ocean_salinity, river_salinity)",
+      "returns": null,
+      "hash": "74b3b25d646de8339b412a46bd5e480e235583398714a54356485bb561ce8716",
+      "calledBy": [
+        "plume.fr_comparison.reduced_gravity"
+      ],
+      "notes": {
+        "summary": [
+          "線形状態方程式の係数を入れた辞書と海水・河川水の塩分を受け取り、重力加速度 × 塩分係数 × 塩分差を m/s² で返す。",
+          "海水から河川水を引いた塩分差が有限の正数でなければ ValueError を出す。"
+        ],
+        "translation": "g β (S_ocean − S_river) を m/s² で返す。",
+        "sections": [
+          [
+            27,
+            30,
+            "塩分を数値に変換して海水と河川水の差を検証し、辞書から g と β を取り出して掛ける。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.salinity_ratio_gravity": {
+      "name": "plume.froude.salinity_ratio_gravity",
+      "kind": "function",
+      "start": 39,
+      "end": 49,
+      "code": "def salinity_ratio_gravity(ocean_salinity=35.0, river_salinity=20.0, gravity=SALINITY_RATIO_GRAVITY):\n    \"\"\"Return the mouth-Fr reduced gravity g (S_ocean − S_river)/S_ocean in m/s².\n\n    This is the convention used for the existing mouth Fr peaks and the Fr_2\n    calibration: 9.81 × (35 − 20)/35 ≈ 4.2043 m/s². The linear-EOS value from\n    ``reduced_gravity`` (≈0.118 m/s² for β=8e-4 /psu) is a separate option.\n    \"\"\"\n    ocean, river, gravity = float(ocean_salinity), float(river_salinity), float(gravity)\n    if not np.isfinite([ocean, river, gravity]).all() or not ocean > river >= 0 or gravity <= 0:\n        raise ValueError(\"Need finite gravity > 0 and ocean salinity > river salinity >= 0\")\n    return gravity * (ocean - river) / ocean",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L39-L49",
+      "docstring": "Return the mouth-Fr reduced gravity g (S_ocean − S_river)/S_ocean in m/s².\n\nThis is the convention used for the existing mouth Fr peaks and the Fr_2\ncalibration: 9.81 × (35 − 20)/35 ≈ 4.2043 m/s². The linear-EOS value from\n``reduced_gravity`` (≈0.118 m/s² for β=8e-4 /psu) is a separate option.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(ocean_salinity=35.0, river_salinity=20.0, gravity=SALINITY_RATIO_GRAVITY)",
+      "returns": null,
+      "hash": "22391afdd76d47ade696520061f2f1d610834f71cbae65cd5805d057ed864027",
+      "calledBy": [
+        "plume.fr_comparison.reduced_gravity",
+        "plume.mouth_calibration.mouth_history"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "海水塩分、河川水塩分、重力加速度を受け取り、河口フルード数に使う換算重力を m/s² で返す。既定値では約 4.2043 m/s² になる。",
+          "3 つの値は有限で、海水塩分 > 河川水塩分 ≥ 0 と重力加速度 > 0 を満たす必要があり、条件を外れると ValueError を出す。"
+        ],
+        "translation": "河口フルード数に用いる換算重力 g (S_ocean − S_river)/S_ocean を m/s² で返す。\n\nこれは、既存の河口フルード数のピークと Fr_2 の較正で採用している定義で、9.81 × (35 − 20)/35 ≈ 4.2043 m/s² となる。reduced_gravity が返す線形状態方程式による値は別の選択肢で、β = 8×10⁻⁴ /psu のとき約 0.118 m/s² となる。",
+        "sections": [
+          [
+            39,
+            45,
+            "引数の既定値は海水塩分 35.0 psu、河川水塩分 20.0 psu、重力加速度 9.81 m/s²。冒頭の文書には Fr_2 の較正で採用した定義と計算例がある。"
+          ],
+          [
+            46,
+            49,
+            "3 つの入力を浮動小数点数に変換し、有限性・塩分の大小・重力加速度の正値を確認する。海水と河川水の塩分差を海水塩分で割り、重力加速度を掛ける。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.mouth_statistics": {
+      "name": "plume.froude.mouth_statistics",
+      "kind": "function",
+      "start": 52,
+      "end": 72,
+      "code": "def mouth_statistics(values, wet, area, *, average=\"area\"):\n    \"\"\"Return signed velocity, reference discharge and finite-area fraction.\"\"\"\n    values, wet, area = map(np.asarray, (values, wet, area))\n    if values.shape != wet.shape or values.shape != area.shape:\n        raise ValueError(\"Mouth velocity, mask and cell areas must have matching shapes\")\n    weights = area[wet]\n    if not weights.size or np.any(~np.isfinite(weights) | (weights <= 0)):\n        raise ValueError(\"Expected positive, finite areas in the wet mouth\")\n    total_area = float(weights.sum())\n    valid = wet & np.isfinite(values)\n    coverage = float(area[valid].sum() / total_area)\n    if not np.array_equal(valid, wet):\n        return np.nan, np.nan, coverage\n    discharge = float(np.sum(values[wet] * weights))\n    if average == \"area\":\n        velocity = discharge / total_area\n    elif average == \"cell\":\n        velocity = float(values[wet].mean())\n    else:\n        raise ValueError(\"average must be 'area' or 'cell'\")\n    return velocity, discharge, coverage",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L52-L72",
+      "docstring": "Return signed velocity, reference discharge and finite-area fraction.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(values, wet, area, *, average='area')",
+      "returns": null,
+      "hash": "4e3e202d770f780ccb0e463ef35176680e929108dd7e08c5f1ea4097b9a54bcd",
+      "calledBy": [
+        "plume.fr_comparison.mouth_statistics",
+        "plume.mouth_calibration.mouth_history"
+      ],
+      "notes": {
+        "summary": [
+          "河口の流速、海域マスク、セル面積を受け取り、符号付き平均流速、流量、有限な流速が得られた面積の割合をタプルで返す。",
+          "河口の海域セルに非有限値が一つでもあると、平均流速と流量は NaN になり、面積割合だけが数値として残る。",
+          "配列の形、中身のある海域、有限で正のセル面積を検証する。すべての流速が有効な場合、average は area または cell を指定する。"
+        ],
+        "translation": "符号付き流速、基準流量、有限値を持つ面積の割合を返す。",
+        "sections": [
+          [
+            54,
+            60,
+            "流速・海域マスク・面積の配列形状をそろえ、海域セルの面積がすべて有限の正数であることを確かめる。"
+          ],
+          [
+            61,
+            64,
+            "有限な海域流速に対応する面積を全海域面積で割る。海域に欠損があれば、その割合と 2 つの NaN を返す。"
+          ],
+          [
+            65,
+            72,
+            "流量は流速と面積の積の総和で求める。area はその流量を面積で割り、cell は各セルの流速を単純平均する。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.centered_velocity": {
+      "name": "plume.froude.centered_velocity",
+      "kind": "function",
+      "start": 75,
+      "end": 81,
+      "code": "def centered_velocity(compact, wet, axis, stored_side, *, open_lower=False, open_upper=False):\n    \"\"\"Average verified adjacent C-grid faces at tracer centers.\"\"\"\n    valid = face_mask(wet, axis, open_lower=open_lower, open_upper=open_upper)\n    faces = np.where(valid, expand_compact(compact, axis, stored_side), 0.)\n    faces = np.moveaxis(faces, axis, -1)\n    centered = np.moveaxis(.5*(faces[..., :-1]+faces[..., 1:]), -1, axis)\n    return np.where(wet, centered, np.nan)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L75-L81",
+      "docstring": "Average verified adjacent C-grid faces at tracer centers.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(compact, wet, axis, stored_side, *, open_lower=False, open_upper=False)",
+      "returns": null,
+      "hash": "2940be119900117d6b1c9b2f2e8ab8631b916bb71a78f1cd93bee9c110fc857e",
+      "calls": [
+        "plume.column_transport.expand_compact",
+        "plume.column_transport.face_mask"
+      ],
+      "calledBy": [
+        "plume.froude.write_layer_froude_case"
+      ],
+      "notes": {
+        "summary": [
+          "格子面上の流速配列と海域マスクを受け取り、指定軸に沿って各格子中心を挟む 2 面の平均を返す。",
+          "格子面が軸の下側・上側のどちらに保存されているかと、端の開放境界の設定から面を配置する。無効な面は 0 として平均し、陸域の格子中心には NaN を返す。"
+        ],
+        "translation": "トレーサー格子の中心で、確認済みの隣接する C 格子面の値を平均する。",
+        "sections": [
+          [
+            77,
+            78,
+            "開放境界の指定を含めて有効な面を求め、省略されていた面を補った配列で無効な面を 0 に置き換える。"
+          ],
+          [
+            79,
+            81,
+            "対象の軸を末尾に移し、隣り合う面の平均を取って元の軸順に戻す。海域以外は NaN にする。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.layer_froude": {
+      "name": "plume.froude.layer_froude",
+      "kind": "function",
+      "start": 84,
+      "end": 106,
+      "code": "def layer_froude(salt, wet, u, v, z_edges, ocean_salinity, *, target=32.0):\n    \"\"\"Return fixed-grid maps based on signed thickness-weighted U/V means.\"\"\"\n    salt, wet, u, v = map(np.asarray, (salt, wet, u, v))\n    if salt.shape != u.shape or salt.shape != v.shape:\n        raise ValueError(\"Salinity and centered horizontal velocities must match\")\n    if not np.isfinite(ocean_salinity) or ocean_salinity <= 0:\n        raise ValueError(\"Ocean salinity must be positive and finite\")\n    z_edges = np.asarray(z_edges)\n    base, state = plume_base(salt, wet, z_edges, target, classify=True)\n    dz = np.diff(z_edges)[:, None, None]\n    weights = np.where(wet, np.clip(z_edges[1:, None, None]-base, 0, dz), 0.0)\n    h = -base\n    valid = np.isfinite(h) & (h > 0)\n    def mean(values):\n        total = np.sum(np.where(weights > 0, weights*values, 0.), axis=0)\n        return np.divide(total, h, out=np.full(h.shape, np.nan), where=valid)\n    sp = mean(salt)\n    speed = np.hypot(mean(u), mean(v))\n    g_prime = SALINITY_RATIO_GRAVITY * (ocean_salinity - sp) / ocean_salinity\n    fr = np.divide(speed, np.sqrt(np.where(g_prime > 0, g_prime*h, np.nan)),\n                   out=np.full(h.shape, np.nan), where=valid & (g_prime > 0))\n    return {\"b_m\": base, \"classification\": state, \"h_m\": h, \"layer_salinity_psu\": sp,\n            \"g_prime_m_s2\": g_prime, \"layer_speed_m_s\": speed, \"froude\": fr}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L84-L106",
+      "docstring": "Return fixed-grid maps based on signed thickness-weighted U/V means.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, wet, u, v, z_edges, ocean_salinity, *, target=32.0)",
+      "returns": null,
+      "hash": "28aab21671fd7183de48f161b733b10be6d5cd5cca4a493ac6a55982999ec996",
+      "calls": [
+        "plume.salinity_interface.plume_base"
+      ],
+      "calledBy": [
+        "plume.froude.write_layer_froude_case"
+      ],
+      "notes": {
+        "summary": [
+          "塩分、海域マスク、格子中心の水平流速 U・V、鉛直格子境界、海水塩分から、プルームの底面・厚さ・層平均塩分・流速の大きさ・フルード数などの水平分布を辞書で返す。",
+          "U と V は符号を保ったまま層内で厚さ加重平均し、その 2 成分から速さを求める。層厚が有限の正値にならない列や、換算重力が正にならない列のフルード数は NaN になる。",
+          "塩分と流速の配列形状が異なる場合や、海水塩分が有限の正数でない場合は ValueError を出す。"
+        ],
+        "translation": "符号付き U・V を厚さで重み付けして平均し、固定格子上の分布を返す。",
+        "sections": [
+          [
+            86,
+            92,
+            "塩分と流速の形状、海水塩分の値を検証したうえで、目標塩分 target からプルーム底面と列の分類を得る。"
+          ],
+          [
+            93,
+            101,
+            "底面より上にある各海域セルの長さを重みとする。内部関数 mean が塩分・U・V の層平均を作り、hypot が平均流速ベクトルの大きさを求める。"
+          ],
+          [
+            102,
+            106,
+            "海水と層平均塩分の差から換算重力を求め、速さを換算重力と厚さの積の平方根で割る。底面や列分類なども辞書に収める。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.supercritical_footprint": {
+      "name": "plume.froude.supercritical_footprint",
+      "kind": "function",
+      "start": 109,
+      "end": 118,
+      "code": "def supercritical_footprint(froude, state, dx, dy, mouth_xy):\n    \"\"\"Summarize known Fr>1 cells and the area that could not be evaluated.\"\"\"\n    x = dx*(np.arange(froude.shape[1]) + .5) - mouth_xy[0]\n    y = dy*(np.arange(froude.shape[0]) + .5) - mouth_xy[1]\n    distance = np.hypot(x[None, :], y[:, None])\n    mask = froude > 1\n    unknown = ~np.isfinite(froude) & ((state != LayerColumn.LAND) & (state != LayerColumn.EMPTY))\n    return {\"supercritical_area_m2\": float(mask.sum()*dx*dy),\n            \"supercritical_max_distance_m\": float(np.max(distance[mask])) if mask.any() else np.nan,\n            \"layer_froude_undefined_area_m2\": float(unknown.sum()*dx*dy)}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L109-L118",
+      "docstring": "Summarize known Fr>1 cells and the area that could not be evaluated.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(froude, state, dx, dy, mouth_xy)",
+      "returns": null,
+      "hash": "e71c1d4157c3f3ad9cf1d032bac28ab17fd9ef37c5ef1cba942521be014c5ae0",
+      "calledBy": [
+        "plume.froude.write_layer_froude_case"
+      ],
+      "notes": {
+        "summary": [
+          "水平分布のフルード数、列分類、格子間隔、河口の位置から、Fr > 1 の面積、該当セル中心の河口からの最大距離、判定できなかった面積を返す。",
+          "Fr > 1 のセルがなければ最大距離は NaN になる。判定不能面積には、陸域とプルームのない列を除いた、フルード数が非有限のセルを数える。"
+        ],
+        "translation": "Fr > 1 と分かっているセルと、評価できなかった面積を集計する。",
+        "sections": [
+          [
+            111,
+            115,
+            "セル中心から河口までの直線距離を計算し、Fr > 1 のセルと、Fr が非有限かつ陸域・空の列以外のセルを抽出する。"
+          ],
+          [
+            116,
+            118,
+            "セル数に dx×dy を掛けて面積にする。Fr > 1 のセルに限って最大距離を取り、対象が空なら NaN を入れる。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.layer_froude_output_dir": {
+      "name": "plume.froude.layer_froude_output_dir",
+      "kind": "function",
+      "start": 121,
+      "end": 125,
+      "code": "def layer_froude_output_dir(case_dir, target):\n    \"\"\"Return the result directory for the salinity-ratio definition.\"\"\"\n    from .fr_paths import analysis_result_dir\n\n    return analysis_result_dir(case_dir, \"layer_froude\", f\"S_{target:g}_{SALINITY_RATIO_SOURCE}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L121-L125",
+      "docstring": "Return the result directory for the salinity-ratio definition.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, target)",
+      "returns": null,
+      "hash": "5fed628879b54041e0a49be885dcbfdbb75e49ee01714a0f942737b9fe595d1a",
+      "calls": [
+        "plume.fr_paths.analysis_result_dir"
+      ],
+      "calledBy": [
+        "plume.froude.load_layer_froude_snapshot",
+        "plume.froude.write_layer_froude_case"
+      ],
+      "notes": {
+        "summary": [
+          "ケースのディレクトリとプルーム底面を判定する目標塩分を受け取る。",
+          "layer_froude の下で、S_ に目標塩分と _salinity_ratio を続けた名前の結果ディレクトリを Path で返す。"
+        ],
+        "translation": "塩分比による定義に対応する結果ディレクトリを返す。",
+        "sections": [
+          [
+            123,
+            125,
+            "目標塩分を :g で表記し、塩分比方式を示す文字列と合わせて結果フォルダーの名前を組み立てる。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.load_layer_froude_snapshot": {
+      "name": "plume.froude.load_layer_froude_snapshot",
+      "kind": "function",
+      "start": 128,
+      "end": 139,
+      "code": "def load_layer_froude_snapshot(case_dir, case_number, target, stamp):\n    \"\"\"Read only a snapshot with the required reduced-gravity provenance.\"\"\"\n    from .fr_paths import result_path\n\n    folder = layer_froude_output_dir(case_dir, target)\n    path = result_path(folder / \"npz\" / f\"layer_fr.{stamp}.npz\", case_number)\n    if not path.is_file():\n        raise FileNotFoundError(f\"{path}: layer Fr is missing. Re-run layer_froude_analysis for this case and time.\")\n    with np.load(path, allow_pickle=False) as arrays:\n        if \"g_prime_source\" not in arrays or arrays[\"g_prime_source\"].item() != SALINITY_RATIO_SOURCE:\n            raise ValueError(f\"{path}: layer Fr requires g_prime_source=salinity_ratio. Re-run layer_froude_analysis.\")\n        return {key: arrays[key] for key in (\"b_m\", \"froude\")}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L128-L139",
+      "docstring": "Read only a snapshot with the required reduced-gravity provenance.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, case_number, target, stamp)",
+      "returns": null,
+      "hash": "632d8bc0c675e0bc5cf1b0fe8e9df20c3fcbab007df3957b44c0f08af043c258",
+      "calls": [
+        "plume.fr_paths.result_path",
+        "plume.froude.layer_froude_output_dir"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース、目標塩分、出力時刻 stamp から保存済みの層フルード数の NPZ を探し、プルーム底面の b_m と froude を辞書で返す。",
+          "ファイルが存在しないと FileNotFoundError を出す。換算重力の出典 g_prime_source の値が salinity_ratio であることを確認できなければ ValueError を出す。"
+        ],
+        "translation": "指定の換算重力の出典情報を備えたスナップショットだけを読み込む。",
+        "sections": [
+          [
+            130,
+            135,
+            "指定の塩分閾値とケース番号から npz/layer_fr.<stamp>.npz の保存パスを決め、ファイルがなければ例外を出す。"
+          ],
+          [
+            136,
+            139,
+            "pickle を無効にして NPZ を開き、換算重力の定義を確認してから b_m と froude を取得する。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.write_layer_froude_case": {
+      "name": "plume.froude.write_layer_froude_case",
+      "kind": "function",
+      "start": 142,
+      "end": 185,
+      "code": "def write_layer_froude_case(dataset, stamps, case_number, *, stored_sides, target, mouth_y,\n                           river_salinity, ocean_salinity):\n    \"\"\"Read a time at a time, write map arrays and a footprint time series.\"\"\"\n    import json\n    import f90nml\n\n    from .column_transport import configured_boundary_salinity, detect_mouth\n    from .fr_paths import analysis_result_path\n    from .salinity_budget import write_rows\n\n    cfg = dataset.config\n    if any(stored_sides.get(key) not in (\"lower\", \"upper\") for key in (\"U\", \"V\")):\n        raise ValueError(\"Set LAYER_FACE_SIDES from the compact C-grid diagnosis\")\n    nz, ny, nx = cfg.shape_zyx\n    salt_boundary = configured_boundary_salinity(cfg, f90nml.read(cfg.runinfo_path), \"SOUTH\", (nz, nx))\n    wet = dataset.read_wet_mask()\n    mouth = detect_mouth(wet, salt_boundary, mouth_y=mouth_y, river_salinity=river_salinity)\n    position = (.5*(mouth.x.start+mouth.x.stop)*cfg.delta_x, mouth.y*cfg.delta_y)\n    folder = layer_froude_output_dir(cfg.case_dir, target)\n    rows = []\n    for stamp in stamps:\n        salt, _ = dataset.read_salinity(stamp)\n        u = centered_velocity(dataset.read_field(\"U\", stamp), wet, 2, stored_sides[\"U\"],\n                              open_lower=cfg.open_w, open_upper=cfg.open_e)\n        v = centered_velocity(dataset.read_field(\"V\", stamp), wet, 1, stored_sides[\"V\"],\n                              open_lower=cfg.open_s, open_upper=cfg.open_n)\n        arrays = layer_froude(salt, wet, u, v, dataset.z_interfaces, ocean_salinity, target=target)\n        rows.append(dict(stamp=stamp, seconds=dataset._elapsed_seconds(stamp),\n                         g_prime_source=SALINITY_RATIO_SOURCE,\n                         **supercritical_footprint(arrays[\"froude\"], arrays[\"classification\"],\n                                                  cfg.delta_x, cfg.delta_y, position)))\n        np.savez_compressed(analysis_result_path(folder, f\"layer_fr.{stamp}.npz\", case_number),\n                           g_prime_source=SALINITY_RATIO_SOURCE,\n                           **{key: values.astype(\"f4\") if values.dtype.kind == \"f\" else values\n                              for key, values in arrays.items()})\n    write_rows(analysis_result_path(folder, \"supercritical_history.csv\", case_number), rows)\n    analysis_result_path(folder, \"settings.json\", case_number).write_text(json.dumps({\n        \"g_prime_source\": SALINITY_RATIO_SOURCE, \"gravity_m_s2\": SALINITY_RATIO_GRAVITY,\n        \"sea_salinity_psu\": ocean_salinity, \"river_salinity_psu\": river_salinity,\n        \"target_psu\": target, \"mouth_xy_m\": position, \"dx_m\": cfg.delta_x, \"dy_m\": cfg.delta_y,\n        \"shape_yx\": [ny, nx], \"case_number\": case_number, \"storage_order\": \"y,x\",\n        \"fixed_reference\": True, \"ssh_omitted\": True, \"face_sides\": stored_sides,\n    }, indent=2), encoding=\"utf-8\")\n    return folder",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L142-L185",
+      "docstring": "Read a time at a time, write map arrays and a footprint time series.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(dataset, stamps, case_number, *, stored_sides, target, mouth_y, river_salinity, ocean_salinity)",
+      "returns": null,
+      "hash": "c6a78423682bb533b90f4e78e549ab022c4e167bea67a56486f059bf2d3dd3d9",
+      "calledBy": [
+        "plume.fr_comparison.analyze_layer_froude"
+      ],
+      "calls": [
+        "plume.column_transport.configured_boundary_salinity",
+        "plume.column_transport.detect_mouth",
+        "plume.fr_paths.analysis_result_path",
+        "plume.froude.centered_velocity",
+        "plume.froude.layer_froude",
+        "plume.froude.layer_froude_output_dir",
+        "plume.froude.supercritical_footprint",
+        "plume.salinity_budget.write_rows"
+      ],
+      "notes": {
+        "summary": [
+          "参照格子のデータセットと出力時刻の列、ケース番号、U・V の保存方向、河口や塩分の設定を受け取る。",
+          "時刻ごとの層フルード数の分布を圧縮 NPZ に保存し、超臨界域の時系列 CSV と計算設定の JSON を書いて、結果ディレクトリを返す。",
+          "U と V の保存方向に lower または upper を指定しないと ValueError を出す。"
+        ],
+        "translation": "一時刻ずつ読み込み、水平分布の配列と分布範囲の時系列を書き出す。",
+        "sections": [
+          [
+            152,
+            160,
+            "U・V の保存方向を確認し、南側境界の塩分設定と海域マスクから河口を特定して、基準格子上の位置を求める。"
+          ],
+          [
+            161,
+            172,
+            "各時刻の塩分と流速を読み、開放境界を考慮して U・V を格子中心に移す。層の分布を計算し、超臨界域の面積と河口からの距離などを時系列に加える。"
+          ],
+          [
+            173,
+            185,
+            "浮動小数点の配列を float32 に変換して圧縮 NPZ に保存する。時系列 CSV と、換算重力の定義や格子形状などを記した設定 JSON を書き、結果フォルダーを返す。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.response_row": {
+      "name": "plume.froude.response_row",
+      "kind": "function",
+      "start": 188,
+      "end": 217,
+      "code": "def response_row(number, mouth_peak, legacy_peak, layer_history, layer_events, mixing_history, event):\n    \"\"\"Read user-selected tables and integrate one common event explicitly.\"\"\"\n    import csv\n\n    from .salinity_budget import time_integral\n\n    def rows(filename):\n        with Path(filename).open(encoding=\"utf-8\", newline=\"\") as stream:\n            return list(csv.DictReader(stream))\n\n    periods = [row for row in rows(layer_events) if row[\"event\"] == event]\n    if len(periods) != 1:\n        raise ValueError(f\"Expected exactly one event {event} in {layer_events}\")\n    period, = periods\n    start, end = int(float(period[\"start_seconds\"])), int(float(period[\"end_seconds\"]))\n    layer = {float(r[\"seconds\"]): r for r in rows(layer_history)}\n    mixing = [r for r in rows(mixing_history) if start <= float(r[\"seconds\"]) <= end]\n    times = [float(r[\"seconds\"]) for r in mixing]\n    if start not in layer or end not in layer or len(times) < 2 or (times[0], times[-1]) != (start, end):\n        raise ValueError(\"Selected tables must cover the same event endpoints\")\n    integrated_mixing, _ = time_integral(times, [float(r[\"mixing_total\"]) for r in mixing],\n                                        float(np.min(np.diff(times))))\n    return {\n        \"case\": number, \"mouth_fr_peak\": mouth_peak, \"legacy_fr_plot_peak\": legacy_peak,\n        \"peak_difference\": mouth_peak-legacy_peak, \"event\": event,\n        \"event_exchange_m3\": float(period[\"plume_base_volume_in\"]),\n        \"event_mixing_psu2_m3\": integrated_mixing,\n        \"layer_freshwater_change_m3\": (float(layer[end][\"layer_freshwater_m3\"]) -\n                                      float(layer[start][\"layer_freshwater_m3\"])),\n    }",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L188-L217",
+      "docstring": "Read user-selected tables and integrate one common event explicitly.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(number, mouth_peak, legacy_peak, layer_history, layer_events, mixing_history, event)",
+      "returns": null,
+      "hash": "56fd0e9c6a13543a48c75688e42dd2b23cf26b2c8cb730223d47d6153d439f45",
+      "calledBy": [
+        "plume.fr_comparison.compare_layer_response"
+      ],
+      "calls": [
+        "plume.salinity_budget.time_integral"
+      ],
+      "notes": {
+        "summary": [
+          "指定したイベント名を基に、イベント表、層の淡水量の時系列、混合の時系列を読み込み、ケースの応答を表す辞書を返す。",
+          "辞書には河口ピークの差、表に記録されたプルーム底面からの流入量、イベント中の混合の時間積分、層の淡水量の終値と初値の差が入る。",
+          "イベントが 1 件に特定できない場合や、双方の時系列で同じ開始・終了時刻を確認できない場合は ValueError を出す。"
+        ],
+        "translation": "利用者が選んだ表を読み込み、共通する一つのイベントについて明示的に積分する。",
+        "sections": [
+          [
+            194,
+            202,
+            "内部関数 rows が UTF-8 の CSV を辞書のリストに読み込み、指定名に一致するイベントから開始秒・終了秒を取り出す。"
+          ],
+          [
+            203,
+            209,
+            "イベント区間で混合の行を絞り、層と混合の両方で端点を確認する。混合の時刻差の最小値を渡して mixing_total を時間積分する。"
+          ],
+          [
+            210,
+            217,
+            "2 種類の河口ピークとその差に加え、イベント表の流入量、混合積分、層の淡水量の変化を辞書にまとめる。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.finite_mouth_fr_peak": {
+      "name": "plume.froude.finite_mouth_fr_peak",
+      "kind": "function",
+      "start": 220,
+      "end": 224,
+      "code": "def finite_mouth_fr_peak(values):\n    \"\"\"Maximum of finite physical mouth Fr samples, or NaN when none exist.\"\"\"\n    values = np.asarray(values, dtype=float)\n    finite = values[np.isfinite(values)]\n    return float(finite.max()) if finite.size else np.nan",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L220-L224",
+      "docstring": "Maximum of finite physical mouth Fr samples, or NaN when none exist.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(values)",
+      "returns": null,
+      "hash": "9211f1204e04c94e18dd830052160380562750f036c53e3ae30b918aa4b5a2f9",
+      "calledBy": [
+        "plume.froude.load_mouth_fr_peaks"
+      ],
+      "notes": {
+        "summary": [
+          "河口フルード数の値を浮動小数点配列に変換し、有限なサンプルだけから最大値を返す。",
+          "NaN や正負の無限大を除き、有限値が一つも残らなければ NaN を返す。"
+        ],
+        "translation": "有限な物理的河口フルード数のサンプルの最大値を返す。該当サンプルがなければ NaN を返す。",
+        "sections": [
+          [
+            222,
+            224,
+            "isfinite で有限値だけを選び、要素があれば最大値を float として返す。"
+          ]
+        ]
+      }
+    },
+    "plume.froude._mouth_csv_values": {
+      "name": "plume.froude._mouth_csv_values",
+      "kind": "function",
+      "start": 227,
+      "end": 260,
+      "code": "def _mouth_csv_values(path):\n    import csv\n    import re\n\n    tag = path.stem.removeprefix(\"mouth_comparison_\")\n    metadata = path.parent.parent / f\"metadata_{tag}.json\"\n    numbers = {}\n    if metadata.is_file():\n        import json\n\n        info = json.loads(metadata.read_text(encoding=\"utf-8\"))\n        numbers = info.get(\"case_numbers\", {})\n    values = {}\n    with path.open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n        reader = csv.DictReader(stream)\n        columns = reader.fieldnames or ()\n        if \"Fr\" not in columns:\n            detail = \"Fr_proxy only; physical Fr is required\" if \"Fr_proxy\" in columns else \"missing Fr column\"\n            raise ValueError(detail)\n        if \"case\" not in columns:\n            raise ValueError(\"missing case column\")\n        for row in reader:\n            label = row[\"case\"].strip()\n            match = re.fullmatch(r\"(?:Exp )?([0-8])\", label)\n            number = numbers.get(label)\n            if number is None:\n                if label == \"const\":\n                    number = 0\n                elif match:\n                    number = int(match[1])\n            if number is not None:\n                raw = row[\"Fr\"]\n                values.setdefault(number, []).append(float(raw) if raw else np.nan)\n    return values",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L227-L260",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "28e387078a7632bd3de5932c4ed247561787070d2e80c8458fd6b2f4e44e7b31",
+      "calledBy": [
+        "plume.froude.load_mouth_fr_peaks"
+      ],
+      "notes": {
+        "summary": [
+          "河口比較 CSV のパスを受け取り、物理的なフルード数の値をケース番号ごとに並べた辞書を返す。",
+          "ケース番号は対応するメタデータの指定を優先し、なければ const や Exp 0～8 などのラベルから判定する。番号が分からない行は飛ばし、Fr の空欄は NaN にする。",
+          "Fr 列または case 列がなければ ValueError を出し、Fr_proxy 列だけの場合は物理的な Fr が必要であることを示す。"
+        ],
+        "sections": [
+          [
+            231,
+            238,
+            "CSV 名から比較結果の識別子を取り、対応する metadata_<識別子>.json があれば case_numbers を読み込む。"
+          ],
+          [
+            240,
+            247,
+            "BOM に対応する UTF-8 で CSV を開き、Fr 列と case 列を確認する。"
+          ],
+          [
+            248,
+            260,
+            "メタデータと既定のラベル形式からケース番号を決め、Fr を数値化してケース別のリストに加える。"
+          ]
+        ]
+      }
+    },
+    "plume.froude.load_mouth_fr_peaks": {
+      "name": "plume.froude.load_mouth_fr_peaks",
+      "kind": "function",
+      "start": 263,
+      "end": 308,
+      "code": "def load_mouth_fr_peaks(series_dir, case_numbers, *, path=None):\n    \"\"\"Return physical peaks and their source path.\n\n    Search newest CSV first, taking a single file with every case and a finite\n    physical peak for each. An explicitly selected NPZ can describe one case\n    and needs an embedded non-proxy flag.\n    \"\"\"\n    from .fr_paths import comparison_case_tag\n\n    wanted = tuple(map(int, comparison_case_tag(case_numbers).split(\"-\")))\n    folder = Path(series_dir) / \"comparison_results\" / \"Fr\" / \"mouth\" / \"csv\"\n    if path is None:\n        candidates = sorted(\n            folder.glob(\"mouth_comparison_*.csv\"),\n            key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True,\n        )\n    else:\n        candidates = [Path(path).expanduser()]\n    if not candidates:\n        raise FileNotFoundError(f\"No mouth_comparison_*.csv in {folder}; run the calculation cell in mouth_fr_analysis.ipynb\")\n\n    problems = []\n    for candidate in candidates:\n        try:\n            if candidate.suffix.lower() == \".csv\":\n                values = _mouth_csv_values(candidate)\n            elif candidate.suffix.lower() == \".npz\":\n                with np.load(candidate, allow_pickle=False) as data:\n                    if \"Fr_is_proxy\" not in data or data[\"Fr_is_proxy\"].item() is not False:\n                        raise ValueError(\"NPZ does not establish physical Fr; use the parallel CSV\")\n                    if \"Fr\" not in data or \"case_number\" not in data:\n                        raise ValueError(\"NPZ needs Fr and case_number\")\n                    values = {int(data[\"case_number\"].item()): data[\"Fr\"]}\n            else:\n                raise ValueError(\"expected a CSV or NPZ\")\n            missing = set(wanted)-values.keys()\n            if missing:\n                raise ValueError(f\"missing cases {sorted(missing)}\")\n            peaks = {number: finite_mouth_fr_peak(values[number]) for number in wanted}\n            empty = [number for number, value in peaks.items() if not np.isfinite(value)]\n            if empty:\n                raise ValueError(f\"no finite physical Fr in cases {empty}\")\n            return peaks, candidate.resolve()\n        except (OSError, ValueError) as error:\n            problems.append(f\"{candidate}: {error}\")\n    raise ValueError(\"No physical mouth Fr for the requested cases. \" + \"; \".join(problems))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/froude.py#L263-L308",
+      "docstring": "Return physical peaks and their source path.\n\nSearch newest CSV first, taking a single file with every case and a finite\nphysical peak for each. An explicitly selected NPZ can describe one case\nand needs an embedded non-proxy flag.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(series_dir, case_numbers, *, path=None)",
+      "returns": null,
+      "hash": "9c189296970db6c0104af49d3bbc5fe30a1bf4fb37960add445474a56b66925a",
+      "calledBy": [
+        "plume.fr_comparison.compare_layer_response"
+      ],
+      "calls": [
+        "plume.fr_paths.comparison_case_tag",
+        "plume.froude._mouth_csv_values",
+        "plume.froude.finite_mouth_fr_peak"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "系列ディレクトリと対象ケース番号を受け取り、有限な物理的河口フルード数の最大値をケース別の辞書にまとめ、採用したファイルの絶対パスとともに返す。",
+          "パスを省略すると、更新日時の新しい比較 CSV から順に調べ、全ケースの有限な最大値を一つのファイルから採り、明示した NPZ を使うには、単一ケースの Fr と case_number に加えて Fr_is_proxy=False が必要になる。",
+          "候補が見つからなければ FileNotFoundError を出す。候補を調べても条件を満たせなければ、各ファイルの理由を含む ValueError を出す。"
+        ],
+        "translation": "物理的なフルード数のピークと、その出典ファイルのパスを返す。\n\n新しい CSV から順に調べ、全ケースを含み、ケースごとに有限な物理的フルード数のピークを得られる単一ファイルを選ぶ。明示的に選んだ NPZ が記述できるケースは一つで、代理指標を使っていないことを示すフラグがファイル内に必要になる。",
+        "sections": [
+          [
+            270,
+            282,
+            "対象ケース番号をそろえる。パスが未指定なら比較結果の CSV を更新時刻と名前の降順で並べ、指定があればそのファイルを候補にする。候補が空なら例外を出す。"
+          ],
+          [
+            284,
+            297,
+            "CSV はケース別に読み込む。NPZ は Fr_is_proxy が False であることと、Fr と case_number がそろうことを確認する。"
+          ],
+          [
+            298,
+            308,
+            "ケースの欠落と有限なピークの有無を確認し、最初に条件を満たしたファイルのピークと絶対パスを返す。すべて失敗したときは理由をまとめて報告する。"
+          ]
+        ]
+      }
+    }
+  }
+}

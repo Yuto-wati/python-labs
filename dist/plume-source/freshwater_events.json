@@ -1,0 +1,215 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.freshwater_events": {
+      "name": "plume.freshwater_events",
+      "kind": "module",
+      "start": 1,
+      "end": 143,
+      "file": "experiments/Fr/analysis/src/plume/freshwater_events.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_events.py#L1-L143",
+      "code": "\"\"\"Integrate fixed-region freshwater budgets at their observed output times.\"\"\"\n\nimport numpy as np\n\n\nOUTFLOW_RATES = (\"south_rest_out\", \"west_out\", \"east_out\", \"north_out\")\nBUDGET_RATES = (\"river_in\", *OUTFLOW_RATES, \"surface_in\")\n\n\ndef _history(rows):\n    rows = list(rows)\n    if not rows:\n        raise ValueError(\"Freshwater history requires at least one snapshot\")\n    seconds = np.asarray([row[\"seconds\"] for row in rows], dtype=float)\n    if not np.isfinite(seconds).all() or not (np.diff(seconds) > 0).all():\n        raise ValueError(\"Snapshot seconds must be finite and strictly increasing\")\n    return rows, seconds\n\n\ndef _cumulative_budgets(rows, seconds, max_gap_seconds, extra_rates):\n    if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"max_gap_seconds must be positive and finite\")\n    rate_keys = (*BUDGET_RATES, *extra_rates, \"abs_river_in\")\n    if len(rate_keys) != len(set(rate_keys)):\n        raise ValueError(\"Extra rate keys must be distinct from budget rates\")\n    rates = np.asarray([\n        [row.get(key, np.nan) for key in rate_keys[:-1]] for row in rows\n    ], dtype=float)\n    rates = np.column_stack((rates, np.abs(rates[:, 0])))\n\n    dt = np.diff(seconds)\n    timeline_valid = dt <= max_gap_seconds\n    finite_rates = np.isfinite(rates)\n    valid_intervals = timeline_valid[:, None] & finite_rates[:-1] & finite_rates[1:]\n    half_rates = np.where(finite_rates, rates * 0.5, 0.0)\n    sample_means = half_rates[:-1] + half_rates[1:]\n    amounts = np.vstack((\n        np.zeros(len(rate_keys)),\n        np.cumsum(np.where(valid_intervals, sample_means, 0.0) * dt[:, None], axis=0),\n    ))\n    amounts[1:] = np.where(np.logical_and.accumulate(valid_intervals, axis=0), amounts[1:], np.nan)\n\n    coverage = np.vstack((\n        np.ones(len(rate_keys)),\n        np.cumsum(valid_intervals * dt[:, None], axis=0) / (seconds[1:] - seconds[0])[:, None],\n    ))\n    timeline_coverage = np.r_[\n        1.0, np.cumsum(timeline_valid * dt) / (seconds[1:] - seconds[0]),\n    ]\n\n    storage = np.asarray([row[\"fw_m3\"] for row in rows], dtype=float)\n    storage = np.where(np.isfinite(storage), storage, np.nan)\n    change = storage - storage[0]\n    river, *others, surface = amounts[:, :len(BUDGET_RATES)].T\n    abs_river = amounts[:, -1]\n    residual = change + np.sum(others, axis=0) - river - surface\n    max_abs_residual = np.maximum.accumulate(np.abs(residual))\n    relative = np.full(len(rows), np.nan)\n    np.divide(max_abs_residual, abs_river, out=relative, where=abs_river > 0)\n\n    results = []\n    for i, second in enumerate(seconds):\n        result = {\n            \"start_seconds\": float(seconds[0]),\n            \"end_seconds\": float(second),\n            \"storage_start_m3\": float(storage[0]),\n            \"storage_end_m3\": float(storage[i]),\n            \"storage_change_m3\": float(change[i]),\n        }\n        for j, key in enumerate(rate_keys):\n            result[f\"{key}_m3\"] = float(amounts[i, j])\n            result[f\"{key}_coverage\"] = float(coverage[i, j])\n        result.update(\n            timeline_coverage=float(timeline_coverage[i]),\n            residual_m3=float(residual[i]),\n            abs_residual_m3=float(abs(residual[i])),\n            max_abs_residual_m3=float(max_abs_residual[i]),\n            relative_residual=float(relative[i]),\n        )\n        results.append(result)\n    return results\n\n\ndef cumulative_budget(rows, max_gap_seconds, *, extra_rates=()):\n    \"\"\"Return one cumulative budget per snapshot, relative to the first sample.\n\n    Each row contains elapsed `seconds`, `fw_m3`, and signed instantaneous\n    freshwater rates in m³/s. `river_in` and `surface_in` are positive into\n    the region. `south_rest_out`, `west_out`, `east_out`, and `north_out`\n    are positive out of the region. The river is excluded from the remaining\n    south boundary. Expected rates absent from a row count as missing.\n\n    Returns inventories and cumulative amounts in m³, coverage as fractions,\n    and the residual ΔV + sum(out) − river − surface. At each time,\n    relative_residual is the running largest |R| divided by the cumulative\n    integral of |river_in| (trapezoidal on the sampled absolute rates).\n    Integrals with incomplete coverage remain NaN. Extra rates are integrated\n    and reported without changing the residual equation or its denominator.\n    \"\"\"\n    rows, seconds = _history(rows)\n    return _cumulative_budgets(rows, seconds, max_gap_seconds, tuple(extra_rates))\n\n\ndef event_budget(rows, start_seconds, end_seconds, max_gap_seconds, *, extra_rates=()):\n    \"\"\"Return the cumulative budget over an event with exact observed endpoints.\"\"\"\n    rows, seconds = _history(rows)\n    if not (np.isfinite(start_seconds) and np.isfinite(end_seconds) and start_seconds < end_seconds):\n        raise ValueError(\"An event requires finite start and end seconds with start < end\")\n    start, end = np.searchsorted(seconds, (start_seconds, end_seconds))\n    if end == len(seconds) or seconds[start] != start_seconds or seconds[end] != end_seconds:\n        raise ValueError(f\"Event endpoints {start_seconds}, {end_seconds} are not both observed\")\n    selected = slice(start, end + 1)\n    return _cumulative_budgets(\n        rows[selected], seconds[selected], max_gap_seconds, tuple(extra_rates),\n    )[-1]\n\n\ndef control_difference(pulse, control, *, min_extra_inflow_m3, extra_rates=()):\n    \"\"\"Compare event budgets on the same observed interval, keeping signed terms.\n\n    Fractions normalize by a positive extra net river influx above the\n    requested minimum. Storage fractions use the difference of each case's\n    storage change, so unequal starting inventories do not enter the numerator.\n    A difference in surface input, when present, also has an inward-positive\n    fraction. Spatial, forcing, and reference-salinity compatibility are\n    checked by the caller.\n    \"\"\"\n    if not np.isfinite(min_extra_inflow_m3) or min_extra_inflow_m3 < 0:\n        raise ValueError(\"min_extra_inflow_m3 must be nonnegative and finite\")\n    keys = (\"start_seconds\", \"end_seconds\")\n    if any(pulse[key] != control[key] for key in keys):\n        raise ValueError(\"Pulse and steady-control budgets must share event endpoints\")\n\n    result = {key: pulse[key] for key in keys}\n    terms = (\"storage_start\", \"storage_end\", \"storage_change\", *BUDGET_RATES, \"residual\", *extra_rates)\n    for term in terms:\n        key = f\"{term}_m3\"\n        result[f\"delta_{key}\"] = pulse[key] - control[key]\n    extra_inflow = result[\"delta_river_in_m3\"]\n    meaningful = np.isfinite(extra_inflow) and extra_inflow > min_extra_inflow_m3\n    for term in (\"storage_change\", *OUTFLOW_RATES, \"surface_in\"):\n        result[f\"fraction_{term}\"] = result[f\"delta_{term}_m3\"] / extra_inflow if meaningful else np.nan\n    return result\n",
+      "docstring": "Integrate fixed-region freshwater budgets at their observed output times.",
+      "imports": [
+        [
+          3,
+          "import numpy as np"
+        ]
+      ],
+      "constants": [
+        [
+          6,
+          "OUTFLOW_RATES = (\"south_rest_out\", \"west_out\", \"east_out\", \"north_out\")"
+        ],
+        [
+          7,
+          "BUDGET_RATES = (\"river_in\", *OUTFLOW_RATES, \"surface_in\")"
+        ]
+      ],
+      "members": [
+        "plume.freshwater_events._history",
+        "plume.freshwater_events._cumulative_budgets",
+        "plume.freshwater_events.cumulative_budget",
+        "plume.freshwater_events.event_budget",
+        "plume.freshwater_events.control_difference"
+      ],
+      "notes": {
+        "summary": [
+          "一定範囲の淡水量と、そこを出入りした流量を時系列でまとめます。ケースごとの収支と、定常対照を引いた差を求める処理があります。"
+        ],
+        "translation": "固定した区域の淡水収支を、モデルが実際に出力した時刻で積分します。"
+      }
+    },
+    "plume.freshwater_events._history": {
+      "name": "plume.freshwater_events._history",
+      "kind": "function",
+      "start": 10,
+      "end": 17,
+      "code": "def _history(rows):\n    rows = list(rows)\n    if not rows:\n        raise ValueError(\"Freshwater history requires at least one snapshot\")\n    seconds = np.asarray([row[\"seconds\"] for row in rows], dtype=float)\n    if not np.isfinite(seconds).all() or not (np.diff(seconds) > 0).all():\n        raise ValueError(\"Snapshot seconds must be finite and strictly increasing\")\n    return rows, seconds",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_events.py#L10-L17",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows)",
+      "returns": null,
+      "hash": "38202c9a196a17981194f7612647bc534e9d0e14ad0792fc709e6c51ddf853aa",
+      "calledBy": [
+        "plume.freshwater_events.cumulative_budget",
+        "plume.freshwater_events.event_budget"
+      ],
+      "notes": {
+        "summary": [
+          "秒と観測値を含む行の並びを受け取ります。行はリスト、秒は数値配列にそろえて返し、行が空または秒が有限で厳密な昇順でなければ ValueError です。"
+        ]
+      }
+    },
+    "plume.freshwater_events._cumulative_budgets": {
+      "name": "plume.freshwater_events._cumulative_budgets",
+      "kind": "function",
+      "start": 20,
+      "end": 81,
+      "code": "def _cumulative_budgets(rows, seconds, max_gap_seconds, extra_rates):\n    if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"max_gap_seconds must be positive and finite\")\n    rate_keys = (*BUDGET_RATES, *extra_rates, \"abs_river_in\")\n    if len(rate_keys) != len(set(rate_keys)):\n        raise ValueError(\"Extra rate keys must be distinct from budget rates\")\n    rates = np.asarray([\n        [row.get(key, np.nan) for key in rate_keys[:-1]] for row in rows\n    ], dtype=float)\n    rates = np.column_stack((rates, np.abs(rates[:, 0])))\n\n    dt = np.diff(seconds)\n    timeline_valid = dt <= max_gap_seconds\n    finite_rates = np.isfinite(rates)\n    valid_intervals = timeline_valid[:, None] & finite_rates[:-1] & finite_rates[1:]\n    half_rates = np.where(finite_rates, rates * 0.5, 0.0)\n    sample_means = half_rates[:-1] + half_rates[1:]\n    amounts = np.vstack((\n        np.zeros(len(rate_keys)),\n        np.cumsum(np.where(valid_intervals, sample_means, 0.0) * dt[:, None], axis=0),\n    ))\n    amounts[1:] = np.where(np.logical_and.accumulate(valid_intervals, axis=0), amounts[1:], np.nan)\n\n    coverage = np.vstack((\n        np.ones(len(rate_keys)),\n        np.cumsum(valid_intervals * dt[:, None], axis=0) / (seconds[1:] - seconds[0])[:, None],\n    ))\n    timeline_coverage = np.r_[\n        1.0, np.cumsum(timeline_valid * dt) / (seconds[1:] - seconds[0]),\n    ]\n\n    storage = np.asarray([row[\"fw_m3\"] for row in rows], dtype=float)\n    storage = np.where(np.isfinite(storage), storage, np.nan)\n    change = storage - storage[0]\n    river, *others, surface = amounts[:, :len(BUDGET_RATES)].T\n    abs_river = amounts[:, -1]\n    residual = change + np.sum(others, axis=0) - river - surface\n    max_abs_residual = np.maximum.accumulate(np.abs(residual))\n    relative = np.full(len(rows), np.nan)\n    np.divide(max_abs_residual, abs_river, out=relative, where=abs_river > 0)\n\n    results = []\n    for i, second in enumerate(seconds):\n        result = {\n            \"start_seconds\": float(seconds[0]),\n            \"end_seconds\": float(second),\n            \"storage_start_m3\": float(storage[0]),\n            \"storage_end_m3\": float(storage[i]),\n            \"storage_change_m3\": float(change[i]),\n        }\n        for j, key in enumerate(rate_keys):\n            result[f\"{key}_m3\"] = float(amounts[i, j])\n            result[f\"{key}_coverage\"] = float(coverage[i, j])\n        result.update(\n            timeline_coverage=float(timeline_coverage[i]),\n            residual_m3=float(residual[i]),\n            abs_residual_m3=float(abs(residual[i])),\n            max_abs_residual_m3=float(max_abs_residual[i]),\n            relative_residual=float(relative[i]),\n        )\n        results.append(result)\n    return results",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_events.py#L20-L81",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows, seconds, max_gap_seconds, extra_rates)",
+      "returns": null,
+      "hash": "0cece185bc781f5cd848f747649a2f149931ace6bafde8c06e05cdc1087f38e7",
+      "calledBy": [
+        "plume.freshwater_events.cumulative_budget",
+        "plume.freshwater_events.event_budget"
+      ],
+      "notes": {
+        "summary": [
+          "時刻順の行、秒、最大間隔、追加の流量名を受け取り、各時刻までの流入出量と残差を辞書のリストで返します。最大間隔が正の有限値でないか、追加名が既存名などと重複すると ValueError です。欠けた流量を含む積分は NaN になります。"
+        ]
+      }
+    },
+    "plume.freshwater_events.cumulative_budget": {
+      "name": "plume.freshwater_events.cumulative_budget",
+      "kind": "function",
+      "start": 84,
+      "end": 101,
+      "code": "def cumulative_budget(rows, max_gap_seconds, *, extra_rates=()):\n    \"\"\"Return one cumulative budget per snapshot, relative to the first sample.\n\n    Each row contains elapsed `seconds`, `fw_m3`, and signed instantaneous\n    freshwater rates in m³/s. `river_in` and `surface_in` are positive into\n    the region. `south_rest_out`, `west_out`, `east_out`, and `north_out`\n    are positive out of the region. The river is excluded from the remaining\n    south boundary. Expected rates absent from a row count as missing.\n\n    Returns inventories and cumulative amounts in m³, coverage as fractions,\n    and the residual ΔV + sum(out) − river − surface. At each time,\n    relative_residual is the running largest |R| divided by the cumulative\n    integral of |river_in| (trapezoidal on the sampled absolute rates).\n    Integrals with incomplete coverage remain NaN. Extra rates are integrated\n    and reported without changing the residual equation or its denominator.\n    \"\"\"\n    rows, seconds = _history(rows)\n    return _cumulative_budgets(rows, seconds, max_gap_seconds, tuple(extra_rates))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_events.py#L84-L101",
+      "docstring": "Return one cumulative budget per snapshot, relative to the first sample.\n\nEach row contains elapsed `seconds`, `fw_m3`, and signed instantaneous\nfreshwater rates in m³/s. `river_in` and `surface_in` are positive into\nthe region. `south_rest_out`, `west_out`, `east_out`, and `north_out`\nare positive out of the region. The river is excluded from the remaining\nsouth boundary. Expected rates absent from a row count as missing.\n\nReturns inventories and cumulative amounts in m³, coverage as fractions,\nand the residual ΔV + sum(out) − river − surface. At each time,\nrelative_residual is the running largest |R| divided by the cumulative\nintegral of |river_in| (trapezoidal on the sampled absolute rates).\nIntegrals with incomplete coverage remain NaN. Extra rates are integrated\nand reported without changing the residual equation or its denominator.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, max_gap_seconds, *, extra_rates=())",
+      "returns": null,
+      "hash": "6d381361c467e65a2b5b58d5a373f26ab5e9e160f7101e33cb2bda6cff0bbf8b",
+      "calls": [
+        "plume.freshwater_events._cumulative_budgets",
+        "plume.freshwater_events._history"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力時刻ごとの淡水量と流入出の流量を受け取ります。最初の時刻から、出入りした量、値が得られた時間の割合、収支の残りを1時刻ずつ返します。時刻が有限な昇順でない、行がない、最大間隔が正の有限値でない場合は ValueError です。"
+        ],
+        "translation": "各出力について、最初の記録を起点に累積収支を一つ返します。\n\n各行には経過秒 seconds、淡水量 fw_m3 と符号付きの淡水流量（m³/s）が入ります。river_in と surface_in は流入を正とし、south_rest_out、west_out、east_out、north_out は流出を正とします。河口の流入は南側の残りの流出に含めません。無い流量は欠測です。\n\n貯留と累積量を m³、利用できた区間を割合で返し、残差は貯留の変化＋流出合計−河川流入−表面流入です。各時刻の相対残差はそれまでの最大絶対残差を河川流入の絶対値の累積積分（観測値を台形で積分）で割ります。積分に欠けがあれば NaN とし、追加の流量は残差の式や分母に加えず別途積分します。",
+        "sections": [
+          [
+            100,
+            100,
+            "_history に入力を渡し、空でないことと、秒が有限な昇順であることを確かめます。"
+          ],
+          [
+            101,
+            101,
+            "秒の差に両端の流量の平均を掛けて足す処理へ渡します。最初の記録からの出入りが、時刻ごとに辞書で返ります。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_events.event_budget": {
+      "name": "plume.freshwater_events.event_budget",
+      "kind": "function",
+      "start": 104,
+      "end": 115,
+      "code": "def event_budget(rows, start_seconds, end_seconds, max_gap_seconds, *, extra_rates=()):\n    \"\"\"Return the cumulative budget over an event with exact observed endpoints.\"\"\"\n    rows, seconds = _history(rows)\n    if not (np.isfinite(start_seconds) and np.isfinite(end_seconds) and start_seconds < end_seconds):\n        raise ValueError(\"An event requires finite start and end seconds with start < end\")\n    start, end = np.searchsorted(seconds, (start_seconds, end_seconds))\n    if end == len(seconds) or seconds[start] != start_seconds or seconds[end] != end_seconds:\n        raise ValueError(f\"Event endpoints {start_seconds}, {end_seconds} are not both observed\")\n    selected = slice(start, end + 1)\n    return _cumulative_budgets(\n        rows[selected], seconds[selected], max_gap_seconds, tuple(extra_rates),\n    )[-1]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_events.py#L104-L115",
+      "docstring": "Return the cumulative budget over an event with exact observed endpoints.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, start_seconds, end_seconds, max_gap_seconds, *, extra_rates=())",
+      "returns": null,
+      "hash": "2441c3b7e9b7a6aed1218547d5a632cfaf6ff00874b2c70ce0fcc58138722b23",
+      "calls": [
+        "plume.freshwater_events._cumulative_budgets",
+        "plume.freshwater_events._history"
+      ],
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "淡水の時系列と、開始・終了の秒、許容する記録間隔を受け取ります。指定の両端を含む期間だけで積分し、最後の収支を一つ返します。開始・終了の順が逆か、どちらかの秒が実際に記録されていなければ ValueError です。"
+        ],
+        "translation": "実際に出力された時刻を両端にして、1回の事象に対する累積収支を返します。",
+        "sections": [
+          [
+            106,
+            111,
+            "時刻を検査し、searchsorted で両端の位置を探します。その位置の記録時刻を読み直し、要求した秒と正確に合うことを確認します。"
+          ],
+          [
+            112,
+            115,
+            "終了時刻の行まで含めて切り出します。その範囲だけを積分し、リストの最後の収支を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_events.control_difference": {
+      "name": "plume.freshwater_events.control_difference",
+      "kind": "function",
+      "start": 118,
+      "end": 143,
+      "code": "def control_difference(pulse, control, *, min_extra_inflow_m3, extra_rates=()):\n    \"\"\"Compare event budgets on the same observed interval, keeping signed terms.\n\n    Fractions normalize by a positive extra net river influx above the\n    requested minimum. Storage fractions use the difference of each case's\n    storage change, so unequal starting inventories do not enter the numerator.\n    A difference in surface input, when present, also has an inward-positive\n    fraction. Spatial, forcing, and reference-salinity compatibility are\n    checked by the caller.\n    \"\"\"\n    if not np.isfinite(min_extra_inflow_m3) or min_extra_inflow_m3 < 0:\n        raise ValueError(\"min_extra_inflow_m3 must be nonnegative and finite\")\n    keys = (\"start_seconds\", \"end_seconds\")\n    if any(pulse[key] != control[key] for key in keys):\n        raise ValueError(\"Pulse and steady-control budgets must share event endpoints\")\n\n    result = {key: pulse[key] for key in keys}\n    terms = (\"storage_start\", \"storage_end\", \"storage_change\", *BUDGET_RATES, \"residual\", *extra_rates)\n    for term in terms:\n        key = f\"{term}_m3\"\n        result[f\"delta_{key}\"] = pulse[key] - control[key]\n    extra_inflow = result[\"delta_river_in_m3\"]\n    meaningful = np.isfinite(extra_inflow) and extra_inflow > min_extra_inflow_m3\n    for term in (\"storage_change\", *OUTFLOW_RATES, \"surface_in\"):\n        result[f\"fraction_{term}\"] = result[f\"delta_{term}_m3\"] / extra_inflow if meaningful else np.nan\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/freshwater_events.py#L118-L143",
+      "docstring": "Compare event budgets on the same observed interval, keeping signed terms.\n\nFractions normalize by a positive extra net river influx above the\nrequested minimum. Storage fractions use the difference of each case's\nstorage change, so unequal starting inventories do not enter the numerator.\nA difference in surface input, when present, also has an inward-positive\nfraction. Spatial, forcing, and reference-salinity compatibility are\nchecked by the caller.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(pulse, control, *, min_extra_inflow_m3, extra_rates=())",
+      "returns": null,
+      "hash": "83f0ea0e8d05c459b673df10d047644ce8b5848664847b55446a7d158bf1f1df",
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "同じ期間の変動ケースと定常対照の結果を引き算し、流入・流出・貯留変化の差を辞書で返します。河川からの追加流入量がしきい値を超えれば、その量を分母にした割合も返します。二つの期間が異なるか、しきい値が有限な0以上でなければ ValueError です。"
+        ],
+        "translation": "同じ観測期間の収支を、符号付きのまま比較します。\n\n割合の分母は指定した最小値を超える正の純河川流入の差です。貯留の割合は各ケースでの貯留変化の差を分子にするため、開始時の貯留量が異なっていても混ざりません。表面流入の差も、あるときは流入を正とした割合で表します。場所、境界で与えた条件、基準塩分が比べられることは呼び出し側で確認します。",
+        "sections": [
+          [
+            127,
+            135,
+            "しきい値と両ケースの時刻を確認します。同じ項目の変動ケースの値から対照の値を引き、delta_ で始まるキーに入れます。"
+          ],
+          [
+            136,
+            143,
+            "河川流入の差が有限でしきい値を超える場合に限り、流出差や貯留の変化量をその差で割ります。それ以外の割合は NaN です。"
+          ]
+        ]
+      }
+    }
+  }
+}

@@ -83,6 +83,29 @@ for (const name of ["builtins.list.sort", "builtins.str.split", "builtins.list.a
 }
 console.log(withRules.size + " rule tables, including " + detailedEntries.length + " detailed guides, passed");
 
+const plumeIndex = run("plumeSourceRows");
+assert.ok(plumeIndex.length > 200);
+for (const [name, kind, , start, end] of plumeIndex) {
+  assert.ok(env.index.entries.some(entry => entry.name === name && entry.kind === kind), name);
+  assert.ok(env.index.sources.get(name).endsWith("#L" + start + "-L" + end), name);
+}
+env.panel = new Element("section");
+run('renderDictionary(panel, createApiLesson("plume.section_views.SectionViews.draw_frame", "method"), index)');
+const sourceReader = env.panel.children.find(child => child.className?.includes("plume-source-reader"));
+assert.equal(sourceReader.children[0].textContent, "コードを読む");
+sourceReader.open = true;
+await sourceReader.events.toggle();
+assert.match(sourceReader.textContent, /研究リポジトリの 219〜259 行を開く[\s\S]*対数では0以下[\s\S]*color_settings/);
+const sourceCode = sourceReader.children[1].children.find(child => child.children[0]?.textContent === "元のコードを表示する");
+assert.equal(sourceCode.children.length, 1);
+sourceCode.open = true;
+sourceCode.events.toggle();
+const [, listing] = sourceCode.children[1].children;
+assert.ok(listing.children.some(child => child.className === "py-keyword"));
+assert.equal(listing.children.map(child => child instanceof Element ? child.textContent : child).join(""),
+  jsonCache.get("plume-source/section_views.json").entries["plume.section_views.SectionViews.draw_frame"].code);
+
+
 const baseLessons = run("lessons");
 env.practiceLesson = baseLessons.find(lesson => lesson.id === "fundamentals-execution");
 env.sample = env.practiceLesson.data[8];

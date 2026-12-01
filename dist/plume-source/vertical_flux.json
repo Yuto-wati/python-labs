@@ -1,0 +1,75 @@
+{
+  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "entries": {
+    "plume.vertical_flux": {
+      "name": "plume.vertical_flux",
+      "kind": "module",
+      "start": 1,
+      "end": 29,
+      "file": "experiments/Fr/analysis/src/plume/vertical_flux.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_flux.py#L1-L29",
+      "code": "\"\"\"Vertical diffusive salt flux on the existing KINACO section grid.\"\"\"\n\nimport numpy as np\n\n\ndef vertical_diffusive_flux(S_cross, K_cross, wet, z_center, z_grad):\n    \"\"\"Compute upward salt flux [psu m/s] between adjacent tracer centers.\"\"\"\n    # 上下のセルが両方とも海水の場合だけ評価\n    valid = (\n        wet[:-1] & wet[1:]\n        & np.isfinite(S_cross[:-1]) & np.isfinite(S_cross[1:])\n        & np.isfinite(K_cross[:-1]) & np.isfinite(K_cross[1:])\n        & (K_cross[:-1] >= 0) & (K_cross[1:] >= 0)\n    )\n    dz = np.diff(z_center)\n    dS_dz = np.diff(S_cross, axis=0) / dz[:, None]\n\n    # 補間先から上下のセル中心までの距離：内分公式\n    d0 = np.abs(z_grad - z_center[:-1])\n    d1 = np.abs(z_center[1:] - z_grad)\n    K_grad = (\n        d1[:, None] * K_cross[:-1]\n        + d0[:, None] * K_cross[1:]\n    ) / (d0 + d1)[:, None]\n\n    # 上向き正 [psu m/s]\n    flux = -K_grad * dS_dz\n    flux[~valid] = np.nan\n    return flux\n",
+      "docstring": "Vertical diffusive salt flux on the existing KINACO section grid.",
+      "imports": [
+        [
+          3,
+          "import numpy as np"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.vertical_flux.vertical_diffusive_flux"
+      ],
+      "notes": {
+        "summary": [
+          "鉛直方向に並ぶセル間で、拡散によって塩分がどれだけ移るかを求めます。セルは格子で区切った計算上の小さな区画です。"
+        ],
+        "translation": "既存のKINACOの断面格子で、鉛直方向の塩分の拡散フラックスを求めます。"
+      }
+    },
+    "plume.vertical_flux.vertical_diffusive_flux": {
+      "name": "plume.vertical_flux.vertical_diffusive_flux",
+      "kind": "function",
+      "start": 6,
+      "end": 29,
+      "code": "def vertical_diffusive_flux(S_cross, K_cross, wet, z_center, z_grad):\n    \"\"\"Compute upward salt flux [psu m/s] between adjacent tracer centers.\"\"\"\n    # 上下のセルが両方とも海水の場合だけ評価\n    valid = (\n        wet[:-1] & wet[1:]\n        & np.isfinite(S_cross[:-1]) & np.isfinite(S_cross[1:])\n        & np.isfinite(K_cross[:-1]) & np.isfinite(K_cross[1:])\n        & (K_cross[:-1] >= 0) & (K_cross[1:] >= 0)\n    )\n    dz = np.diff(z_center)\n    dS_dz = np.diff(S_cross, axis=0) / dz[:, None]\n\n    # 補間先から上下のセル中心までの距離：内分公式\n    d0 = np.abs(z_grad - z_center[:-1])\n    d1 = np.abs(z_center[1:] - z_grad)\n    K_grad = (\n        d1[:, None] * K_cross[:-1]\n        + d0[:, None] * K_cross[1:]\n    ) / (d0 + d1)[:, None]\n\n    # 上向き正 [psu m/s]\n    flux = -K_grad * dS_dz\n    flux[~valid] = np.nan\n    return flux",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_flux.py#L6-L29",
+      "docstring": "Compute upward salt flux [psu m/s] between adjacent tracer centers.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(S_cross, K_cross, wet, z_center, z_grad)",
+      "returns": null,
+      "hash": "e734530935672c38b3ce284338af3ae8bdef042dab7448e8f56b53481be8a9e1",
+      "notebooks": [
+        {
+          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "断面の塩分 S_cross、拡散係数 K_cross、海水の位置 wet、セル中心と計算位置の高さを受け取ります。上向きを正とする塩分の移動率をセルの間ごとに返し、上下が海水でない箇所や無効な係数には NaN を入れます。入力の形は演算で揃えられる必要があります。"
+        ],
+        "translation": "隣り合うセル中心間で、上向きの塩分フラックスを psu m/s で計算します。",
+        "sections": [
+          [
+            8,
+            16,
+            "上下がともに海水で、塩分が有限、拡散係数が有限かつ0以上のセル対を選びます。上と下の塩分の差を中心間の高さの差で割り、鉛直勾配を作ります。"
+          ],
+          [
+            18,
+            24,
+            "上下の中心から計算位置までの距離を測り、近い中心の拡散係数ほど重くして、計算位置の拡散係数を求めます。"
+          ],
+          [
+            26,
+            29,
+            "その拡散係数に勾配の負の値を掛けます。例えば上ほど塩分が増えるなら、拡散は下向きなので結果は負になり、無効なセル対は NaN になります。"
+          ]
+        ]
+      }
+    }
+  }
+}
