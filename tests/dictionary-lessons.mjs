@@ -106,6 +106,97 @@ assert.equal(listing.children.map(child => child instanceof Element ? child.text
   jsonCache.get("plume-source/section_views.json").entries["plume.section_views.SectionViews.draw_frame"].code);
 
 
+const researchSourcesUnderTest = [
+  ["plume.froude.reduced_gravity", "function", "froude"],
+  ["plume.section_views.SectionViews.draw_frame", "method", "section_views"],
+  ["plume.section_views.SectionViews", "class", "section_views"],
+  ["plume.froude", "module", "froude"]
+];
+const editorControls = new Map();
+env.editorControls = editorControls;
+env.editorTestLessons = [];
+env.editorTestCode = new Element("textarea");
+env.confirm = () => true;
+const appSource = read("app.js");
+runInContext(`
+  {
+    const lessons = editorTestLessons;
+    let selected = 0;
+    const state = {kinaco: {}, checkpoints: {}};
+    const code = editorTestCode;
+    const $ = id => {
+      if (!editorControls.has(id)) editorControls.set(id, document.createElement("div"));
+      return editorControls.get(id);
+    };
+    const document = {createElement: globalThis.document.createElement, querySelectorAll: () => []};
+    const window = {confirm};
+    const active = null;
+    const compactLayout = {matches: false};
+    const setCode = value => { code.value = value; };
+    const save = () => {};
+    const draftKey = lesson => lesson.id;
+    const startsInPractice = () => false;
+    const lessonDraft = () => undefined;
+    const lessonSample = lesson => lesson.data[8];
+    const invalidateVariableTypes = () => {};
+    const updateLines = () => {};
+    code.focus = () => {};
+    ${appSource.slice(appSource.indexOf("function practiceState("), appSource.indexOf("function renderNav("))}
+    ${appSource.slice(appSource.indexOf("function resetEditorCode("), appSource.indexOf('$("reset").onclick = resetEditorCode;'))}
+    ${appSource.slice(appSource.indexOf('code.addEventListener("input", () => {'), appSource.indexOf('code.addEventListener("scroll",'))}
+    globalThis.researchEditorTest = {
+      select(index) {
+        selected = index;
+        loadEditorMode(lessons[selected], practiceState().mode);
+      },
+      switchEditorMode, openResearchCode, resetEditorCode,
+      mode: () => practiceState().mode,
+      draft: mode => practiceState().drafts[mode]
+    };
+  }
+`, env, {filename: "app.js research editor tests"});
+const editorTest = env.researchEditorTest;
+for (const [name, kind, shard] of researchSourcesUnderTest) {
+  env.plumeSelection = run(`createApiLesson(${JSON.stringify(name)}, ${JSON.stringify(kind)})`);
+  env.editorTestLessons.push(env.plumeSelection);
+  editorTest.select(env.editorTestLessons.length - 1);
+  editorTest.switchEditorMode("blank");
+  const exerciseDraft = "print(7)  # 手元の練習\n";
+  env.editorTestCode.value = exerciseDraft;
+  env.editorTestCode.events.input();
+  env.panel = new Element("section");
+  env.openResearchCode = () => editorTest.openResearchCode(env.plumeSelection);
+  run("renderDictionary(panel, plumeSelection, index, openResearchCode)");
+  const actions = env.panel.children.find(child => child.className === "plume-source-actions");
+  const [button] = actions.children;
+  assert.equal(button.textContent, "研究コードをコード欄に移す");
+  const clicking = button.onclick();
+  assert.equal(button.disabled, true);
+  await clicking;
+  assert.equal(button.disabled, false);
+  assert.equal(editorTest.mode(), "research");
+  const original = jsonCache.get(`plume-source/${shard}.json`).entries[name];
+  assert.equal(env.editorTestCode.value, original.code, name);
+  assert.equal(editorControls.get("research-origin").href, original.url);
+  assert.equal(editorControls.get("research-origin").textContent, `研究リポジトリの ${original.start}〜${original.end} 行`);
+  assert.equal(editorControls.get("check").hidden, true);
+  env.editorTestCode.value += "\n# 研究用の編集";
+  env.editorTestCode.events.input();
+  editorTest.switchEditorMode("blank");
+  assert.equal(env.editorTestCode.value, exerciseDraft);
+  await button.onclick();
+  assert.equal(env.editorTestCode.value, original.code + "\n# 研究用の編集");
+  editorTest.resetEditorCode();
+  assert.equal(env.editorTestCode.value, original.code);
+  assert.equal(editorTest.draft("research"), undefined);
+  assert.equal(editorTest.draft("blank"), exerciseDraft);
+}
+env.panel = new Element("section");
+run('renderDictionary(panel, createApiLesson("numpy.mean", "function"), index, openResearchCode)');
+assert.ok(!env.panel.children.some(child => child.className === "plume-source-actions"));
+console.log("Research editor preserved four exact sources, independent drafts, and origin links");
+
+
 const baseLessons = run("lessons");
 env.practiceLesson = baseLessons.find(lesson => lesson.id === "fundamentals-execution");
 env.sample = env.practiceLesson.data[8];

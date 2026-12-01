@@ -396,3 +396,11 @@ button{-webkit-tap-highlight-color:transparent}
 .plume-source-reader .plume-source-code code{color:inherit;background:none;padding:0;white-space:inherit;overflow-wrap:normal;font:inherit}
 .plume-source-reader .plume-line-numbers{color:#aa9fbd;text-align:right;user-select:none}
 .plume-docstring{white-space:pre-wrap}
+
+.plume-source-actions{margin:10px 0}
+.plume-source-actions p:empty,#research-editor-status:empty{display:none}
+#research-editor{border-bottom:1px solid #38344e}
+#research-editor p{margin:0 0 8px}
+#research-editor a{color:#d9cdff;overflow-wrap:anywhere}
+#research-editor button{margin:0 4px 4px 0}
+@media(max-width:620px){.plume-source-actions button,#research-editor button{min-height:44px}}

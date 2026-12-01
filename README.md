@@ -36,7 +36,7 @@ Python未経験者が、KINACOの5種類の解析を白紙から書けるよう�
 
 研究コードとのずれは、研究リポジトリを最新の `main` に更新し、Python Labのルートから `python tools/check-research-sync.py /path/to/river-plume-research --markdown` を実行すると確認できます。Python 3.12とNode.jsを使い、研究コードを実行せずに解析します。未収録の名前、古いNotebook・`plume`参照、ファイル別の使用回数が表示されます。解析Notebookのトップレベルの関数は、未収録・引数違い・削除・一致をセル番号付きで確認できます。出典を指定していない教材は、必要に応じて旧研究版を `--previous-research` で渡すと削除も比較できます。収録済みの項目の使用回数も見るには `--all-uses` を指定します。除外名は `tools/research-sync-exclusions.txt` で編集でき、`--exclude` で別のリストも渡せます。メソッドの集計は静的に呼び出し先をたどれる範囲です。plumeの内部名も未収録一覧に出すには `--include-private` を指定します。
 
-研究コードの辞書に収録する原文は、`python tools/build-plume-source.py /path/to/river-plume-research <コミット>` で更新します。研究リポジトリの最新 `main` を取得し、上の同期ツールの関数・メソッドの差分を見て日本語の解説と行番号を `tools/plume-source-notes.json` で更新してから再生成してください。生成対象は `plume/*.py` です。Notebookからは参照先とセル番号を取得します。原文の照合には `python tests/plume-source.py /path/to/river-plume-research --require-notes` を実行してください。
+辞書からコード欄へ移す機能も、同じ `dist/plume-source/*.json` の原文を使います。研究コードの辞書に収録する原文は、`python tools/build-plume-source.py /path/to/river-plume-research <コミット>` で更新します。研究リポジトリの最新 `main` を取得し、上の同期ツールの関数・メソッドの差分を見て日本語の解説と行番号を `tools/plume-source-notes.json` で更新してから再生成してください。生成対象は `plume/*.py` です。Notebookからは参照先とセル番号を取得します。原文の照合には `python tests/plume-source.py /path/to/river-plume-research --require-notes` を実行してください。
 
 `dist/kinaco-api.json` は、添付リファレンスの付録から公式API名とリンクを抽出した索引です。更新時は `node tools/build-api-index.mjs <リファレンス.md>` で再生成します。
 

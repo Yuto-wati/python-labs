@@ -656,7 +656,7 @@ function apiPreparation(name, category, notes) {
   return "最初に " + (importLine || "import " + root) + " を書きます。as の後ろに別名がある場合、以降はその別名で呼び出せます。";
 }
 
-function renderApiDictionary(panel, lesson, searchIndex) {
+function renderApiDictionary(panel, lesson, searchIndex, openResearchEditor) {
   const {name, type} = lesson.apiLesson;
   const runtime = searchIndex?.notes[name] ?? (plumeCatalog[name]
     ? [plumeCatalog[name].kind, plumeCatalog[name].purpose, plumeSignatures[name]] : supplementalLessonNotes[name]);
@@ -690,7 +690,7 @@ function renderApiDictionary(panel, lesson, searchIndex) {
     practice.href = "index.html?lesson=" + plumePracticeId;
     panel.append(practice);
   }
-  appendPlumeSource(panel, name);
+  appendPlumeSource(panel, name, openResearchEditor);
   if (domain) {
     const background = dictionaryDetails("はじめて使うときに知っておくこと");
     background.append(dictionaryElement("p", domain));
@@ -730,10 +730,10 @@ function renderApiDictionary(panel, lesson, searchIndex) {
   }
 }
 
-function renderDictionary(panel, lesson, searchIndex) {
+function renderDictionary(panel, lesson, searchIndex, openResearchEditor) {
   panel.replaceChildren();
   if (lesson.apiLesson) {
-    renderApiDictionary(panel, lesson, searchIndex);
+    renderApiDictionary(panel, lesson, searchIndex, openResearchEditor);
     return;
   }
   const [, , , , , , , hint, example, , solution] = lesson.data;

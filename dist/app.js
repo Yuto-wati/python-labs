@@ -427,7 +427,7 @@ for (const button of paneButtons) {
 mobileRun.onclick = () => {
   if (active) execute();
   else if (document.body.dataset.pane !== "lesson") execute();
-  else if (startsInPractice(lessons[selected])) switchEditorMode(practiceState().mode === "blank" ? "blank" : "starter");
+  else if (startsInPractice(lessons[selected]) && practiceState().mode !== "research") switchEditorMode(practiceState().mode === "blank" ? "blank" : "starter");
   else showPane("code");
 };
 
@@ -471,7 +471,11 @@ function practiceState(lesson = lessons[selected]) {
   return state.kinaco[id] = restoreEditorSession(lesson, current, lessonDraft(lesson), lessonSample(lesson), defaultMode);
 }
 
+const researchSources = new Map();
+let editorModeRevision = 0;
+
 function editorSource(lesson, mode) {
+  if (mode === "research") return researchSources.get(lesson.id)?.code ?? "";
   if (mode === "example") return lessonSample(lesson);
   return {starter: lesson.data[9], blank: "", solution: lesson.data[10]}[mode];
 }
@@ -479,20 +483,67 @@ function editorSource(lesson, mode) {
 function renderEditorMode() {
   const lesson = lessons[selected];
   const {mode, passed} = practiceState(lesson);
-  const labels = {example: "見本", starter: "練習用コード", blank: "白紙", solution: "解答例"};
+  const labels = {research: "研究コード", example: "見本", starter: "練習用コード", blank: "白紙", solution: "解答例"};
   const checkpoint = Boolean(foundationCheckpoints[lesson.id]);
   $("training-mode").textContent = checkpoint && mode === "starter" ? "白紙の課題" : labels[mode];
   $("training-status").hidden = !checkpoint && !lesson.training?.checks;
   $("training-status").textContent = checkpoint ? (state.checkpoints[lesson.id]?.writing ? "白紙の課題は判定通過" : "白紙の課題は未判定")
     : passed === "blank" ? "白紙モードで判定通過" : passed === "starter" ? "補助つきで判定通過" : "未判定";
+  $("training-toolbar").hidden = !hasWritingExercise(lesson) || mode === "research";
+  $("check").hidden = mode === "research" || !(lesson.training?.checks || lesson.training?.checkOutput);
   $("check").disabled = Boolean(active);
+  renderResearchEditor(lesson, mode);
   for (const button of document.querySelectorAll("[data-training-mode]")) {
     button.setAttribute("aria-pressed", String(button.dataset.trainingMode === mode));
   }
 }
 
+function renderResearchEditor(lesson, mode) {
+  const visible = mode === "research";
+  const entry = visible ? researchSources.get(lesson.id) : undefined;
+  $("research-editor").hidden = !visible;
+  $("reset").hidden = visible;
+  $("research-reset").disabled = !entry;
+  $("research-origin").hidden = !entry;
+  if (entry) {
+    $("research-origin").href = entry.url;
+    $("research-origin").textContent = `研究リポジトリの ${entry.start}〜${entry.end} 行`;
+  }
+}
+
+async function fetchResearchSource(lesson) {
+  const entry = await loadPlumeEntry(lesson.apiLesson.name);
+  researchSources.set(lesson.id, entry);
+  return entry;
+}
+
+async function restoreResearchCode(lesson, revision) {
+  const status = $("research-editor-status");
+  status.textContent = "研究コードを読み込み中です。";
+  try {
+    const entry = await fetchResearchSource(lesson);
+    if (revision !== editorModeRevision) return;
+    status.textContent = "";
+    if (practiceState(lesson).drafts.research === undefined) setCode(entry.code);
+    renderResearchEditor(lesson, "research");
+  } catch {
+    if (revision === editorModeRevision) {
+      status.textContent = "研究コードを読み込めませんでした。「解説」からもう一度移せます。";
+    }
+  }
+}
+
+async function openResearchCode(lesson) {
+  const revision = editorModeRevision;
+  await fetchResearchSource(lesson);
+  if (lesson === lessons[selected] && revision === editorModeRevision) switchEditorMode("research");
+}
+
 function loadEditorMode(lesson, mode) {
+  const revision = ++editorModeRevision;
+  $("research-editor-status").textContent = "";
   setCode(practiceState(lesson).drafts[mode] ?? editorSource(lesson, mode));
+  if (mode === "research" && !researchSources.has(lesson.id)) void restoreResearchCode(lesson, revision);
   const practicing = mode === "starter" || mode === "blank";
   $("practice-reminder").hidden = !practicing;
   $("practice-reminder").open = practicing;
@@ -501,7 +552,9 @@ function loadEditorMode(lesson, mode) {
 
 function switchEditorMode(mode) {
   const lesson = lessons[selected];
-  practiceState(lesson).mode = mode;
+  const practice = practiceState(lesson);
+  if (mode === "research" && practice.mode !== "research") practice.beforeResearch = practice.mode;
+  practice.mode = mode;
   loadEditorMode(lesson, mode);
   if (lesson.training?.guided) $("guided-result").hidden = true;
   save();
@@ -633,7 +686,7 @@ function setCode(value) {
   invalidateVariableTypes();
   code.scrollTop = 0;
   code.scrollLeft = 0;
-  pythonEditor.reset(lessons[selected].fixture);
+  pythonEditor.reset(editorFixture(lessons[selected]));
   updateLines();
 }
 
@@ -677,7 +730,7 @@ function renderLessonNotes(lesson) {
       .map(text => dictionaryElement("p", text, "lesson-intro")));
   }
   renderLessonPrerequisites($("lesson-prerequisites"), lesson, lessonCourse, searchIndex);
-  renderDictionary($("inline-api"), lesson, searchIndex);
+  renderDictionary($("inline-api"), lesson, searchIndex, () => openResearchCode(lesson));
 }
 
 function recordFoundationCheckpoint(id, part) {
@@ -700,7 +753,6 @@ function renderGuidedPractice(lesson) {
   $("training-example").hidden = guided;
   $("training-starter").textContent = checkpoint ? "白紙の課題を開く" : guided ? "練習用コードを開く" : "補助つき";
   $("training-blank").hidden = guided;
-  $("check").hidden = !(lesson.training?.checks || lesson.training?.checkOutput);
   const button = $("toggle-lesson-reference");
   button.hidden = !guided;
   button.textContent = lesson.id === "fundamentals-execution" ? "操作の補足を見る" : "文法の見取り図・用語辞書を見る";
@@ -761,7 +813,6 @@ function select(index, scroll = true) {
     () => recordFoundationCheckpoint(lesson.id, "predictions"));
   renderLessonNotes(lesson);
   $("training-actions").hidden = !lesson.training;
-  $("training-toolbar").hidden = !hasWritingExercise(lesson);
   $("project-spec").hidden = !lesson.training?.project;
   renderGuidedPractice(lesson);
   loadEditorMode(lesson, practiceState(lesson).mode);
@@ -939,14 +990,16 @@ async function execute(check = false) {
   }
   const lesson = lessons[selected];
   const source = code.value;
+  const mode = practiceState(lesson).mode;
+  if (mode === "research") check = false;
   const checks = check ? lesson.training?.checks ?? "" : "";
   const checkOutput = check && lesson.training?.checkOutput;
   const execution = {
     lesson: selected, check: Boolean(checks || checkOutput), checkOutput,
     stdout: checkOutput ? [] : undefined, stdoutSize: 0, source, variableRevision,
-    mode: practiceState(lesson).mode
+    mode
   };
-  const fixture = lesson.fixture;
+  const fixture = editorFixture(lesson);
   const selectedFiles = [...fileInput.files];
   active = execution;
   showVariableTypes(undefined, "コードの実行後に変数の型を表示します。");
@@ -1069,8 +1122,12 @@ $("wrap-code").onclick = () => {
   renderWrap();
 };
 renderWrap();
+function editorFixture(lesson) {
+  return practiceState(lesson).mode === "research" ? "" : lesson.fixture;
+}
+
 $("download").onclick = () => {
-  const source = [lessons[selected].fixture, code.value].filter(Boolean).join("\n\n");
+  const source = [editorFixture(lessons[selected]), code.value].filter(Boolean).join("\n\n");
   const url = URL.createObjectURL(new Blob([source], {type: "text/x-python;charset=utf-8"}));
   const link = document.createElement("a");
   link.href = url;
@@ -1080,13 +1137,20 @@ $("download").onclick = () => {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 };
-$("reset").onclick = () => {
+function resetEditorCode() {
   const lesson = lessons[selected];
   const practice = practiceState(lesson);
   const initial = editorSource(lesson, practice.mode);
-  if (code.value !== initial && !window.confirm("このコードを初期状態に戻しますか？")) return;
+  const prompt = practice.mode === "research" ? "研究コードを原文に戻しますか？" : "このコードを初期状態に戻しますか？";
+  if (code.value !== initial && !window.confirm(prompt)) return;
   delete practice.drafts[practice.mode];
   switchEditorMode(practice.mode);
+}
+$("reset").onclick = resetEditorCode;
+$("research-reset").onclick = resetEditorCode;
+$("research-back").onclick = () => {
+  const lesson = lessons[selected];
+  switchEditorMode(practiceState(lesson).beforeResearch ?? (startsInPractice(lesson) ? "starter" : "example"));
 };
 $("clear").onclick = () => clearOutput(currentRunStatus());
 $("toggle-lesson-reference").onclick = event => {

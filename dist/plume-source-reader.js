@@ -29,6 +29,13 @@ function loadPlumeSource(shard) {
   return plumeSourceRequests.get(shard);
 }
 
+async function loadPlumeEntry(name) {
+  const {entries} = await loadPlumeSource(plumeCatalog[name].shard);
+  const entry = entries[name];
+  if (typeof entry?.code !== "string") throw new Error("Research source is unavailable");
+  return entry;
+}
+
 function plumeSourceCode(source, start) {
   const pre = dictionaryElement("pre", undefined, "plume-source-code");
   pre.tabIndex = 0;
@@ -122,9 +129,30 @@ function renderPlumeSource(body, entry) {
   body.append(code);
 }
 
-function appendPlumeSource(panel, name) {
+function appendPlumeSource(panel, name, openEditor) {
   const item = plumeCatalog[name];
   if (!item?.shard) return;
+  if (openEditor) {
+    const actions = dictionaryElement("div", undefined, "plume-source-actions");
+    const button = dictionaryElement("button", "研究コードをコード欄に移す", "secondary");
+    button.type = "button";
+    const status = dictionaryElement("p");
+    status.setAttribute("role", "status");
+    button.onclick = async () => {
+      button.disabled = true;
+      status.textContent = "研究コードを読み込み中です。";
+      try {
+        await openEditor();
+        status.textContent = "";
+      } catch {
+        status.textContent = "研究コードを読み込めませんでした。もう一度押すと再試行できます。";
+      } finally {
+        button.disabled = false;
+      }
+    };
+    actions.append(button, status);
+    panel.append(actions);
+  }
   const section = dictionaryDetails("コードを読む");
   section.className = "dictionary-fold plume-source-reader";
   const body = dictionaryElement("div");
@@ -137,9 +165,9 @@ function appendPlumeSource(panel, name) {
     fetching = true;
     body.textContent = "研究コードを読み込み中です。";
     try {
-      const {entries} = await loadPlumeSource(item.shard);
+      const entry = await loadPlumeEntry(name);
       body.replaceChildren();
-      renderPlumeSource(body, entries[name]);
+      renderPlumeSource(body, entry);
       loaded = true;
     } catch {
       body.textContent = "研究コードを読み込めませんでした。閉じてから開くと再試行できます。";
