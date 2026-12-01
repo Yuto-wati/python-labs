@@ -89,9 +89,18 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
+      # 再実行すると同じ実行内に github-pages が複数たまり deploy-pages が失敗するので、
+      # 試行ごとに別名で上げる。
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+          name: github-pages-${{ github.run_attempt }}
+
+      # アップロード直後は一覧に出ないことがあるので少し待つ。
+      - name: Wait for the artifact to be listed
+        run: sleep 20
 
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
