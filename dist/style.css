@@ -47,8 +47,8 @@ button{-webkit-tap-highlight-color:transparent}
   #practice-reminder:not([hidden]){display:block;padding:0 12px;background:#302b47;color:#f7f3ff;font-size:.875rem;line-height:1.6}
   #practice-reminder summary{cursor:pointer;min-height:44px;align-content:center;font-weight:700}
   #practice-reminder p{margin:0;padding-bottom:12px}
-  #symbols{display:flex;gap:3px;border-bottom:1px solid #38344e;padding:4px 5px;overflow-x:auto;overscroll-behavior-x:contain}
-  #symbols button{flex:1 0 44px}
+  #symbols{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:3px;border-bottom:1px solid #38344e;padding:4px 5px}
+  #symbols button{padding:0}
   #digits{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;padding:3px 5px 4px;border-bottom:1px solid #38344e}
   #symbols button,#digits button{border:0;border-radius:6px;background:#302b47;color:#eeeafc;font:600 16px var(--mono)}
   #digits button{min-width:0;min-height:44px;padding:0}
@@ -64,10 +64,10 @@ button{-webkit-tap-highlight-color:transparent}
   body[data-pane="code"] .output,
   body[data-pane="result"] #code-panel,
   body.keyboard-open .mobile-bar{display:none}
-  body.keyboard-open .editor-input-tools{position:sticky;top:var(--compact-header);z-index:1}
-  body.keyboard-open #code-panel{--editor-controls-space:218px}
+  body.keyboard-open .editor-input-tools{position:sticky;top:var(--compact-header);scroll-margin-top:var(--compact-header);z-index:1}
+  body.keyboard-open #code-panel{--editor-controls-space:calc(62px + var(--editor-input-height, 297px))}
   body.keyboard-open .code-area{height:clamp(115px,calc(var(--keyboard-viewport, 60svh) - var(--editor-controls-space)),460px)}
-  body.keyboard-open main{padding-bottom:0}
+  body.keyboard-open main{padding-bottom:max(0px,calc(100svh - var(--keyboard-viewport,100svh)))}
   #previous,#next{padding-inline:8px}
   .progress{min-width:0}
   .progress #count{white-space:normal;text-align:right}
@@ -355,7 +355,6 @@ button{-webkit-tap-highlight-color:transparent}
 .py-brace{color:#f3c0a0}
 @media(max-width:900px),(max-width:1400px) and (any-pointer:coarse){
   .code-edit-surface #code,#code-paint{font-size:1rem;line-height:25px}
-  body.keyboard-open #code-panel:has(#code-suggestions:not([hidden])){--editor-controls-space:274px}
 }
 @media(forced-colors:active){
   #code-paint{display:none}

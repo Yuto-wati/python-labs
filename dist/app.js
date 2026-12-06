@@ -439,15 +439,24 @@ function setMenu(open, restoreFocus = false) {
   if (restoreFocus) $("menu").focus({preventScroll: true});
 }
 
+const editorInputs = document.querySelector(".editor-input-tools");
+if (typeof ResizeObserver === "function") {
+  new ResizeObserver(() => {
+    if (editorInputs.offsetHeight) $("code-panel").style.setProperty("--editor-input-height", `${editorInputs.offsetHeight}px`);
+  }).observe(editorInputs);
+}
+
 if (window.visualViewport) {
   const viewport = window.visualViewport;
   const updateKeyboard = () => {
     const layoutHeight = Math.max(window.innerHeight, document.documentElement.clientHeight);
     const keyboardOpen = compactLayout.matches && document.activeElement === code &&
       viewport.scale <= 1.05 && layoutHeight - viewport.height > 105;
+    const opened = keyboardOpen && !document.body.classList.contains("keyboard-open");
     document.body.classList.toggle("keyboard-open", keyboardOpen);
     if (keyboardOpen) document.body.style.setProperty("--keyboard-viewport", `${viewport.height}px`);
     else document.body.style.removeProperty("--keyboard-viewport");
+    if (opened) editorInputs.scrollIntoView({block: "start"});
   };
   viewport.addEventListener("resize", updateKeyboard);
   compactLayout.addEventListener("change", updateKeyboard);
@@ -1068,17 +1077,7 @@ code.addEventListener("beforeinput", event => {
 
 for (const button of document.querySelectorAll("[data-insert]")) {
   button.addEventListener("pointerdown", event => event.preventDefault());
-  button.onclick = () => {
-    const token = button.dataset.insert;
-    const start = code.selectionStart;
-    const end = code.selectionEnd;
-    const pair = token.length === 2;
-    const value = pair ? token[0] + code.value.slice(start, end) + token[1] : token;
-    code.focus({preventScroll: true});
-    code.setRangeText(value, start, end, "end");
-    if (pair) code.setSelectionRange(start + 1, end + 1);
-    code.dispatchEvent(new Event("input"));
-  };
+  button.onclick = () => insertPythonSymbol(code, button.dataset.insert, button.hasAttribute("data-pair"));
 }
 
 function changeIndent(remove = false) {

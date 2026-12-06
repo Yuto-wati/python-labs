@@ -15,6 +15,15 @@ function pythonIndentBackspaceStart(source, caret, selectionEnd) {
   return previousStop;
 }
 
+function insertPythonSymbol(input, token, pair) {
+  const {selectionStart: start, selectionEnd: end} = input;
+  const value = pair ? token[0] + input.value.slice(start, end) + token[1] : token;
+  input.focus({preventScroll: true});
+  input.setRangeText(value, start, end, "end");
+  if (pair) input.setSelectionRange(start + 1, end + 1);
+  input.dispatchEvent(new Event("input"));
+}
+
 function createPythonEditor(input, paint, suggestions, trigger) {
   const surface = input.parentElement;
   let catalog = pythonEditorCatalog();

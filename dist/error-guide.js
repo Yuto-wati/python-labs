@@ -52,9 +52,20 @@ function explainPythonError({type, message = "", name, filename, source, dataLin
         return ["この位置では、行頭にこれ以上の字下げを置けません。", "該当行の左端を見て、同じまとまりにある前の行と字下げをそろえます。最も外側の行は左端から書き始めます。"];
       }
       return ["この行の字下げ幅が、前に作ったまとまりと合っていません。", "どの if や for の中にある行かを確認し、そのまとまりのほかの行と先頭の半角スペースの数を合わせます。"];
-    case "SyntaxError":
-      if (/U\+(?:FF(?:0[89]|1[0-9])|3000)\b/i.test(message)) {
-        return ["全角の数字・丸括弧・空白が、この位置で使われています。", "数字と丸括弧を半角で打ち直します。たとえば全角の ７・（・）を使わず、半角で print(7) と書きます。丸括弧の中の半角の空白はあっても実行できます。", "print(7)"];
+    case "SyntaxError": {
+      const invalid = message.match(/invalid (?:non-printable )?character\b.*?U\+([0-9a-f]+)\b/i);
+      if (invalid) {
+        const point = Number.parseInt(invalid[1], 16);
+        const quote = {0x2018: "'", 0x2019: "'", 0x201c: '"', 0x201d: '"'}[point];
+        const replacement = point >= 0xff01 && point <= 0xff5e ? String.fromCodePoint(point - 0xfee0)
+          : point === 0x3000 ? " " : quote;
+        if (replacement !== undefined) {
+          const found = String.fromCodePoint(point);
+          const explanation = quote ? "スマート引用符" : "全角の文字";
+          const half = replacement === " " ? "半角スペース" : `半角の「${replacement}」`;
+          return [`${explanation}「${found}」は、この位置でPythonの記号として使えません。`,
+            `エラーが示した「${found}」を${half}に打ち直します。`];
+        }
       }
       if (/expected ':'/.test(message)) {
         return ["Pythonが行末にコロン「:」を必要としています。", "if、for、def などでまとまりを始める行の末尾に、半角の : を書きます。", "depth = 10\nif depth > 0:\n    print(depth)  # 10"];
@@ -88,6 +99,7 @@ function explainPythonError({type, message = "", name, filename, source, dataLin
         return ["return や break などを使えるまとまりの外に、その命令が書かれています。", "return は def の中、break と continue は for や while の中に書きます。行頭の字下げで、その内側になっていることを確認します。"];
       }
       return ["Pythonがこの部分を文として組み立てられませんでした。", "示された行とその直前で、括弧・引用符の閉じ忘れ、カンマ、行末の : を確認します。示された行は、Pythonが書き方の問題に気づいた場所です。"];
+    }
     case "UnboundLocalError":
       name ??= message.match(/cannot access local variable ['"](.+?)['"]/)?.[1];
       return [name ? "関数の中で「" + name + "」に値を入れる前に、その名前を読もうとしました。" : "関数の中の変数を、値を入れる前に読もうとしました。", "if に入らない場合も含め、読まれる前に必ず代入されるか確かめます。", "def count(wet):\n    total = 0\n    if wet:\n        total = 1\n    return total"];

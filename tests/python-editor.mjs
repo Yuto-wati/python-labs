@@ -94,3 +94,28 @@ assert.equal(removeWithBackspace("if condition:\n|    run()"), null);
 assert.equal(removeWithBackspace("|"), null);
 assert.equal(indentBackspace("    print('a')", 1, 4), null);
 console.log("Python editor token colors, local names, libraries, fixtures, replacement ranges, and indent deletion passed");
+
+
+const html = readFileSync(new URL("../dist/index.html", import.meta.url), "utf8");
+const symbols = html.match(/<div id="symbols"[^>]*>([\s\S]*?)<\/div>/)[1];
+for (const token of ["!", "%", "|", "^", "~", "@", ";", "\\"]) {
+  const tag = symbols.split("\n").find(line => line.includes('data-insert="' + token + '"'));
+  assert.ok(tag?.includes('aria-label=') && !tag.includes('data-pair'), token);
+}
+assert.equal((symbols.match(/data-pair/g) ?? []).length, 5);
+const insert = runInContext("insertPythonSymbol", ctx);
+ctx.Event = Event;
+function applySymbol(token, pair) {
+  const input = {
+    value: "abc", selectionStart: 0, selectionEnd: 3,
+    focus() {},
+    setRangeText(text) { this.value = text; },
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+    dispatchEvent(event) { assert.equal(event.type, "input"); }
+  };
+  insert(input, token, pair);
+  return [input.value, input.selectionStart, input.selectionEnd];
+}
+assert.equal(applySymbol("!", false)[0], "!");
+assert.equal(applySymbol("!=", false)[0], "!=");
+assert.deepEqual(applySymbol("()", true), ["(abc)", 1, 4]);

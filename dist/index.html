@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Pythonの基礎からデータ分析と微積分まで、ブラウザで手を動かして学べる実習室。">
 <title>Python Lab — Python の実習室</title>
-<link rel="stylesheet" href="style.css?v=37">
+<link rel="stylesheet" href="style.css?v=38">
 <link rel="stylesheet" href="grammar-concepts.css?v=2">
 <script src="lessons.js?v=4" defer></script><script src="fundamentals.js?v=10" defer></script><script src="expression-rules.js?v=2" defer></script><script src="object-foundations.js?v=8" defer></script><script src="call-practice.js?v=4" defer></script><script src="tutorial.js?v=3" defer></script>
 <script src="foundation-guided.js?v=2" defer></script><script src="foundation-writing-steps.js?v=3" defer></script><script src="foundation-arithmetic-steps.js" defer></script><script src="foundation-comparison-steps.js" defer></script><script src="foundation-tuple-steps.js?v=2" defer></script><script src="foundation-loop-steps.js" defer></script><script src="foundation-text-steps.js" defer></script><script src="foundation-mapping-steps.js?v=2" defer></script><script src="foundation-value-steps.js" defer></script><script src="foundation-control-steps.js" defer></script><script src="foundation-collection-steps.js?v=2" defer></script><script src="foundation-function-steps.js?v=3" defer></script><script src="foundation-object-steps.js?v=2" defer></script><script src="foundation-selection-steps.js?v=2" defer></script>
@@ -23,9 +23,9 @@
 <script src="api-practice-plans.js?v=2" defer></script><script src="api-practice-numeric.js" defer></script><script src="api-practice-standard.js?v=3" defer></script><script src="dictionary-string-practice.js" defer></script><script src="dictionary-mapping-practice.js" defer></script><script src="api-practice-extended.js" defer></script><script src="api-practice-arrays.js" defer></script><script src="api-practice-values.js" defer></script>
 <script src="api-practice-coverage-sys.js" defer></script><script src="api-practice-coverage-arrays.js" defer></script><script src="api-practice-coverage-numpy.js" defer></script><script src="api-practice-coverage-standard.js" defer></script><script src="api-practice-coverage-plots.js" defer></script><script src="api-practice-coverage-objects.js" defer></script>
 <script src="api-practice-fr-core.js?v=2" defer></script><script src="api-practice-fr-pillow.js" defer></script><script src="api-practice-fr-standard.js" defer></script><script src="api-practice-fr-plot.js?v=2" defer></script><script src="api-practice-research-standard.js?v=3" defer></script><script src="api-practice-research-members.js" defer></script><script src="api-practice-research-model.js?v=2" defer></script><script src="api-practice-fr-new-analysis.js" defer></script><script src="api-practice-research-outputs.js" defer></script><script src="api-practice.js?v=9" defer></script><script src="api-knowledge-checks.js?v=16" defer></script>
-<script src="fr-learning-path.js?v=14" defer></script><script src="lesson-course.js?v=26" defer></script><script src="api-coverage-prerequisites-standard.js?v=8" defer></script><script src="api-coverage-prerequisites-analysis.js?v=9" defer></script><script src="lesson-prerequisites.js?v=36" defer></script><script src="lesson-members.js?v=30" defer></script><script src="error-guide.js?v=9" defer></script>
+<script src="fr-learning-path.js?v=14" defer></script><script src="lesson-course.js?v=26" defer></script><script src="api-coverage-prerequisites-standard.js?v=8" defer></script><script src="api-coverage-prerequisites-analysis.js?v=9" defer></script><script src="lesson-prerequisites.js?v=36" defer></script><script src="lesson-members.js?v=30" defer></script><script src="error-guide.js?v=10" defer></script>
 <script src="grammar-concepts-values.js" defer></script><script src="grammar-concepts-blocks.js?v=2" defer></script><script src="grammar-concepts.js?v=14" defer></script>
-<script src="python-grammar.js" defer></script><script src="python-editor-language.js" defer></script><script src="python-editor.js?v=2" defer></script><script src="plume-source-reader.js?v=2" defer></script><script src="app.js?v=51" defer></script>
+<script src="python-grammar.js" defer></script><script src="python-editor-language.js" defer></script><script src="python-editor.js?v=3" defer></script><script src="plume-source-reader.js?v=2" defer></script><script src="app.js?v=52" defer></script>
 </head>
 <body>
 <aside class="sidebar" id="lesson-menu" aria-label="学習メニュー">
@@ -123,7 +123,32 @@
         <div class="editor-input-tools">
           <div id="editor-tools"><button id="indent">＋ 字下げ</button><button id="outdent">− 字下げ</button><button id="wrap-code" type="button" aria-pressed="false">折り返す</button><button id="suggest-code" type="button" aria-expanded="false" aria-controls="code-suggestions" title="候補を表示（Ctrl + Space）">入力候補</button></div>
           <div id="symbols" role="group" aria-label="Python の記号入力">
-            <button type="button" data-insert="()">()</button><button type="button" data-insert="[]">[]</button><button type="button" data-insert="{}">{}</button><button type="button" data-insert="&amp;">&amp;</button><button type="button" data-insert="&quot;&quot;" aria-label="二重引用符のペアを入力">""</button><button type="button" data-insert="''" aria-label="一重引用符のペアを入力">''</button><button type="button" data-insert=":">:</button><button type="button" data-insert="_">_</button><button type="button" data-insert="=">=</button><button type="button" data-insert=",">,</button><button type="button" data-insert=".">.</button><button type="button" data-insert="+">+</button><button type="button" data-insert="-">-</button><button type="button" data-insert="*">*</button><button type="button" data-insert="/">/</button><button type="button" data-insert="&lt;">&lt;</button><button type="button" data-insert="&gt;">&gt;</button><button type="button" data-insert="#">#</button>
+            <button type="button" data-insert="()" data-pair>()</button>
+            <button type="button" data-insert="[]" data-pair>[]</button>
+            <button type="button" data-insert="{}" data-pair>{}</button>
+            <button type="button" data-insert="&quot;&quot;" data-pair aria-label="二重引用符のペアを入力">&quot;&quot;</button>
+            <button type="button" data-insert="&#x27;&#x27;" data-pair aria-label="一重引用符のペアを入力">&#x27;&#x27;</button>
+            <button type="button" data-insert=":">:</button>
+            <button type="button" data-insert="_">_</button>
+            <button type="button" data-insert=",">,</button>
+            <button type="button" data-insert=".">.</button>
+            <button type="button" data-insert="#">#</button>
+            <button type="button" data-insert=";" aria-label="セミコロン ;">;</button>
+            <button type="button" data-insert="\" aria-label="バックスラッシュ \">\</button>
+            <button type="button" data-insert="=">=</button>
+            <button type="button" data-insert="+">+</button>
+            <button type="button" data-insert="-">-</button>
+            <button type="button" data-insert="*">*</button>
+            <button type="button" data-insert="/">/</button>
+            <button type="button" data-insert="%" aria-label="パーセント %">%</button>
+            <button type="button" data-insert="&lt;">&lt;</button>
+            <button type="button" data-insert="&gt;">&gt;</button>
+            <button type="button" data-insert="!" aria-label="感嘆符 !">!</button>
+            <button type="button" data-insert="&amp;">&amp;</button>
+            <button type="button" data-insert="|" aria-label="縦棒 |">|</button>
+            <button type="button" data-insert="^" aria-label="キャレット ^">^</button>
+            <button type="button" data-insert="~" aria-label="チルダ ~">~</button>
+            <button type="button" data-insert="@" aria-label="アットマーク @">@</button>
           </div>
           <div id="digits" role="group" aria-label="数字の入力">
             <button type="button" data-insert="1">1</button><button type="button" data-insert="2">2</button><button type="button" data-insert="3">3</button><button type="button" data-insert="4">4</button><button type="button" data-insert="5">5</button><button type="button" data-insert="6">6</button><button type="button" data-insert="7">7</button><button type="button" data-insert="8">8</button><button type="button" data-insert="9">9</button><button type="button" data-insert="0">0</button>
