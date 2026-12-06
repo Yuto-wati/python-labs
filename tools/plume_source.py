@@ -5,7 +5,8 @@ from hashlib import sha256
 from pathlib import PurePosixPath
 import subprocess
 
-MODULES = PurePosixPath("experiments/Fr/analysis/src/plume")
+ANALYSIS_DIRS = (PurePosixPath("analysis"), PurePosixPath("experiments/Fr/analysis"))
+PLUME_DIRECTORY = PurePosixPath("src/plume")
 SOURCE_ROOT = "https://github.com/Yuto-wati/river-plume-research/blob/"
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
@@ -35,12 +36,15 @@ def code_hash(code):
 
 
 def module_sources(checkout, revision):
-    for file in git_files(checkout, revision):
-        path = PurePosixPath(file)
-        if path.parent == MODULES and path.suffix == ".py":
-            name = "plume" if path.stem == "__init__" else "plume." + path.stem
-            source = git_text(checkout, revision, file)
-            yield name, file, source, ast.parse(source, filename=file)
+    paths = [PurePosixPath(file) for file in git_files(checkout, revision) if file.endswith(".py")]
+    for analysis in ANALYSIS_DIRS:
+        modules = [path for path in paths if path.parent == analysis / PLUME_DIRECTORY]
+        if modules:
+            for path in modules:
+                name = "plume" if path.stem == "__init__" else "plume." + path.stem
+                source = git_text(checkout, revision, path)
+                yield name, str(path), source, ast.parse(source, filename=str(path))
+            return
 
 
 def module_definitions(tree, module):

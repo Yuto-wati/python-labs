@@ -13,7 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORY = ROOT / "dist/plume-source"
 sys.path.insert(0, str(ROOT / "tools"))
-from plume_source import definition_changes
+from plume_source import ANALYSIS_DIRS, PLUME_DIRECTORY, definition_changes
 
 
 def read_json(path):
@@ -37,7 +37,7 @@ def verify(checkout=None, require_notes=False):
         module, = (entry for entry in table.values() if entry["kind"] == "module")
         file = module["file"]
         files[module["name"]] = (file, module["code"])
-        assert file.startswith("experiments/Fr/analysis/src/plume/") and file.endswith(".py")
+        assert any(file.startswith(f"{directory / PLUME_DIRECTORY}/") for directory in ANALYSIS_DIRS) and file.endswith(".py")
         assert module["end"] == len(module["code"].splitlines())
         if checkout:
             original = subprocess.check_output(["git", "-C", checkout, "show", f"{revision}:{file}"])

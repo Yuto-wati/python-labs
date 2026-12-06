@@ -2,27 +2,52 @@
 
 import importlib.util
 import json
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import sys
 
 
 script = Path(__file__).resolve().parent.parent / "tools/check-research-sync.py"
+sys.path.insert(0, str(script.parent))
+from plume_source import ANALYSIS_DIRS, PLUME_DIRECTORY, module_sources
+
 spec = importlib.util.spec_from_file_location("research_sync", script)
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
 
 
 class ResearchSyncTest(unittest.TestCase):
+    def test_source_layout_follows_the_requested_git_revision(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", root, *args], text=True, stderr=subprocess.DEVNULL).strip()
+
+            git("init")
+            for directory in reversed(ANALYSIS_DIRS):
+                path = root / directory / PLUME_DIRECTORY / "__init__.py"
+                path.parent.mkdir(parents=True)
+                path.write_text("def main(): return 1\n", encoding="utf-8")
+                git("add", ".")
+                git("-c", "user.name=Python Lab", "-c", "user.email=tests@example.invalid", "commit", "-m", str(directory))
+            for directory, revision in zip(ANALYSIS_DIRS, ("HEAD", "HEAD~1"), strict=True):
+                entries = list(module_sources(root, git("rev-parse", revision)))
+                self.assertEqual([entry[1] for entry in entries], [str(directory / PLUME_DIRECTORY / "__init__.py")])
+
     def test_notebook_aliases_relative_imports_and_counts(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / sync.MODULES).mkdir(parents=True)
+            analysis = ANALYSIS_DIRS[0]
+            modules = analysis / PLUME_DIRECTORY
+            (root / modules).mkdir(parents=True)
             (root / sync.SETTINGS / "2").mkdir(parents=True)
-            (root / sync.MODULES / "section.py").write_text(
+            (root / modules / "section.py").write_text(
                 "from .fr_paths import result_path as output\noutput('a.png', 1)\n", encoding="utf-8"
             )
-            (root / sync.MODULES / "fr_paths.py").write_text("def result_path(): pass\n", encoding="utf-8")
+            (root / modules / "fr_paths.py").write_text("def result_path(): pass\n", encoding="utf-8")
             notebook = {
                 "cells": [
                     {"cell_type": "markdown", "source": "import ignored"},
@@ -31,7 +56,7 @@ class ResearchSyncTest(unittest.TestCase):
                     {"cell_type": "code", "source": "ax.pcolormesh([])\nout('a.png', 2)\nout('b.png', 3)"},
                 ]
             }
-            path = root / sync.ANALYSIS / "Fr.ipynb"
+            path = root / analysis / "Fr.ipynb"
             path.write_text(json.dumps(notebook), encoding="utf-8")
             settings = root / sync.SETTINGS / "2" / "settings.py"
             settings.write_text("import numpy as np\nnp.trapezoid([])", encoding="utf-8")
@@ -48,8 +73,9 @@ class ResearchSyncTest(unittest.TestCase):
         notebook = "analysis.ipynb"
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / sync.ANALYSIS).mkdir(parents=True)
-            (root / sync.ANALYSIS / notebook).write_text(json.dumps({"cells": [
+            analysis = ANALYSIS_DIRS[1]
+            (root / analysis).mkdir(parents=True)
+            (root / analysis / notebook).write_text(json.dumps({"cells": [
                 {"cell_type": "markdown", "source": "def ignored(): pass"},
                 {"cell_type": "code", "source":
                     "def fetch(case, *, draw=True): pass\ndef extra(value): pass\n"

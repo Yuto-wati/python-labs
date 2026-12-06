@@ -55,11 +55,11 @@ const plumeSignatures = {
   "plume.froude.load_mouth_fr_peaks": "(series_dir, case_numbers, *, path=None)"
 };
 
-for (const [name, kind, shard, start, end, summary, signature, returns] of plumeSourceRows) {
+for (const [name, kind, shard, start, end, summary, signature, returns, sourceUrl] of plumeSourceRows) {
   const existing = plumeCatalog[name];
   const internal = name.split(".").slice(1).some(part => part.startsWith("_"));
   plumeCatalog[name] = {...existing, kind, shard, start, end, internal,
     purpose: existing?.purpose ?? (summary || "研究コードの " + name.split(".").at(-1) + " の定義、行番号と関連する呼び出しを確認できます。"),
-    url: plumeSource + shard + ".py#L" + start + "-L" + end};
+    url: sourceUrl ?? plumeSource + shard + ".py#L" + start + "-L" + end};
   if (signature) plumeSignatures[name] = signature + (returns ? " -> " + returns : "");
 }

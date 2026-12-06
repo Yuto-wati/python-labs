@@ -57,6 +57,9 @@ jobs:
       - name: Dictionary lessons
         run: node tests/dictionary-lessons.mjs
 
+      - name: Research sync report
+        run: python tests/check-research-sync.py
+
       - name: Research source dictionary
         run: python tests/plume-source.py --require-notes
 

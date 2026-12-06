@@ -13,8 +13,6 @@ import subprocess
 
 
 ROOT = Path(__file__).resolve().parent.parent
-ANALYSIS = Path("experiments/Fr/analysis")
-MODULES = ANALYSIS / "src/plume"
 SETTINGS = Path("experiment-settings/Fr_2")
 NOTEBOOK_REF = re.compile(r"(?<![\w.-])([\w][\w.-]*\.ipynb)\b")
 PLUME_REF = re.compile(r"\bplume((?:\.\w+)+)")
@@ -164,10 +162,20 @@ def parse(source, location):
         return ast.parse(cleaned, filename=location)
 
 
+def analysis_directory(checkout):
+    from plume_source import ANALYSIS_DIRS
+
+    return next((path for path in ANALYSIS_DIRS if (checkout / path).is_dir()), ANALYSIS_DIRS[0])
+
+
 def research_inventory(checkout):
+    from plume_source import PLUME_DIRECTORY
+
+    analysis = analysis_directory(checkout)
+    modules_directory = analysis / PLUME_DIRECTORY
     paths = sorted({
-        *(checkout / ANALYSIS).glob("*.ipynb"),
-        *(checkout / MODULES).glob("*.py"),
+        *(checkout / analysis).glob("*.ipynb"),
+        *(checkout / modules_directory).glob("*.py"),
         *(checkout / SETTINGS).rglob("*.ipynb"),
         *(checkout / SETTINGS).rglob("*.py"),
     })
@@ -176,7 +184,7 @@ def research_inventory(checkout):
     modules = {}
     for path in paths:
         relative = path.relative_to(checkout)
-        in_package = relative.parent == MODULES
+        in_package = relative.parent == modules_directory
         analyzer = Inventory("plume" if in_package else "")
         for location, source in source_blocks(path):
             tree = parse(source, location)
@@ -203,8 +211,9 @@ def function_definitions(tree):
 
 
 def notebook_definitions(checkout):
+    analysis = analysis_directory(checkout)
     definitions = defaultdict(set)
-    for path in sorted((checkout / ANALYSIS).glob("*.ipynb")):
+    for path in sorted((checkout / analysis).glob("*.ipynb")):
         for location, source in source_blocks(path):
             cell = int(location.rsplit("(cell ", 1)[1][:-1])
             for name, signature in function_definitions(parse(source, location)):
@@ -346,7 +355,7 @@ def is_private_plume(name):
 
 
 def main():
-    from plume_source import definition_changes, function_hashes
+    from plume_source import PLUME_DIRECTORY, definition_changes, function_hashes
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
@@ -358,7 +367,8 @@ def main():
     parser.add_argument("--exclude", type=Path, default=Path(__file__).with_name("research-sync-exclusions.txt"))
     args = parser.parse_args()
     checkout = args.checkout.resolve()
-    for directory in (ANALYSIS, MODULES, SETTINGS):
+    analysis = analysis_directory(checkout)
+    for directory in (analysis / PLUME_DIRECTORY, SETTINGS):
         if not (checkout / directory).is_dir():
             parser.error(f"研究リポジトリのフォルダーがありません: {checkout / directory}")
     ignored = [line.split("#", 1)[0].strip() for line in args.exclude.read_text(encoding="utf-8").splitlines()]
@@ -369,8 +379,9 @@ def main():
     known_definitions = current_definitions.keys()
     if args.previous_research:
         previous = args.previous_research.resolve()
-        if not (previous / ANALYSIS).is_dir():
-            parser.error(f"以前の研究リポジトリのフォルダーがありません: {previous / ANALYSIS}")
+        previous_analysis = analysis_directory(previous)
+        if not (previous / previous_analysis).is_dir():
+            parser.error(f"以前の研究リポジトリのフォルダーがありません: {previous / previous_analysis}")
         known_definitions = current_definitions.keys() | notebook_definitions(previous).keys()
     taught_definitions = lesson_notebook_definitions(catalog["base"], known_definitions)
     missing_defs, changed_defs, obsolete_defs, matching_defs = notebook_differences(current_definitions, taught_definitions)

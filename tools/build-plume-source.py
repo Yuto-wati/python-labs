@@ -115,10 +115,10 @@ class Calls(sync.Inventory):
         self.bindings[node.name] = name if name in self.definitions else None
 
 
-def notebook_calls(checkout, revision, entries, definitions, aliases):
+def notebook_calls(checkout, revision, analysis, entries, definitions, aliases):
     for file in git_files(checkout, revision):
         path = PurePosixPath(file)
-        if path.suffix != ".ipynb" or not (path.parent == sync.ANALYSIS or path.is_relative_to(sync.SETTINGS)):
+        if path.suffix != ".ipynb" or not (path.parent == analysis or path.is_relative_to(sync.SETTINGS)):
             continue
         analyzer = Calls(entries, definitions, aliases)
         notebook = json.loads(git_text(checkout, revision, file))
@@ -179,7 +179,8 @@ def collect(checkout, revision, notes):
             entries[caller]["calls"] = sorted(called)
             for name in called:
                 entries[name].setdefault("calledBy", []).append(caller)
-    for name, caller in notebook_calls(checkout, revision, entries, definitions, aliases):
+    analysis = PurePosixPath(sources[0][1]).parents[2]
+    for name, caller in notebook_calls(checkout, revision, analysis, entries, definitions, aliases):
         entries[name].setdefault("notebooks", []).append(caller)
     unknown = set(notes) - set(entries)
     if unknown:
@@ -201,7 +202,7 @@ def write_dictionary(output, revision, shards):
         for name, entry in content["entries"].items():
             summary = entry["notes"].get("summary", [])
             rows.append([name, entry["kind"], shard, entry["start"], entry["end"],
-                         summary[0] if summary else "", entry.get("signature", ""), entry.get("returns", "")])
+                         summary[0] if summary else "", entry.get("signature", ""), entry.get("returns", ""), entry["url"]])
     version = code_hash(json.dumps(shards, ensure_ascii=False, sort_keys=True))[:16]
     script = f"const plumeRevision = {json.dumps(revision)};\nconst plumeSourceVersion = {json.dumps(version)};\nconst plumeSourceRows = "
     (output / "index.js").write_text(script + json.dumps(rows, ensure_ascii=False, indent=1) + ";\n", encoding="utf-8")
