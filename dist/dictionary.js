@@ -675,7 +675,8 @@ function renderApiDictionary(panel, lesson, searchIndex, openResearchEditor) {
   const title = dictionaryElement("h3", "使い方");
   const category = type || runtime?.[0];
   const plumeItem = plumeCatalog[name] ?? researchSyntaxCatalog[name];
-  const authoredPurpose = [plumeItem?.purpose, behavior?.summary, guide?.purpose, authored?.purpose, dictionarySupplement[name]?.[1]?.split("\n\n", 1)[0]]
+  const authoredPurpose = (plumeItem?.shard && plumeItem.purpose) ||
+    [plumeItem?.purpose, behavior?.summary, guide?.purpose, authored?.purpose, dictionarySupplement[name]?.[1]?.split("\n\n", 1)[0]]
     .map(value => beginnerJapanese(value, name)).find(Boolean);
   const runtimePurpose = beginnerJapanese(runtime?.[1], name) ?? "";
   const domain = beginnerDomain(name);

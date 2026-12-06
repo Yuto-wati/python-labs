@@ -1,0 +1,476 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.particle_saved": {
+      "name": "plume.particle_saved",
+      "kind": "module",
+      "start": 1,
+      "end": 207,
+      "file": "analysis/src/plume/particle_saved.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L1-L207",
+      "code": "\"\"\"Versioned, typed intermediate archives for Fr particle analyses.\"\"\"\n\nfrom dataclasses import replace\nfrom pathlib import Path\nimport json\nfrom types import SimpleNamespace\n\nimport numpy as np\n\nfrom .budget_csv import read_budget_rows\nfrom .fr_paths import analysis_result_dir, analysis_result_path, typed_result_path\nfrom .intermediate import CALC_VERSION, describe_run, differences, manifest_path, publish_intermediate, reuse_intermediate\nfrom .particle_tracks import ParticleTracks\nfrom .particles import CATEGORY_CODES, ParticleReleaseResult, _particle_groups, _particle_paths\nfrom .salinity_budget import write_rows\nfrom .salinity_budget_io import read_run_config\n\n\nDILUTION = \"particle_dilution_analysis\"\nRELEASE = \"particle_release_analysis\"\nTRACKS = \"particle_tracks.npz\"\nPOSITIONS = \"release_positions.npz\"\nCODES = tuple(CATEGORY_CODES.values())\n\n\ndef release_inputs(config, namelist):\n    inputs = [config.runinfo_path, config.topomask_path, config.metric_z_path]\n    for group in _particle_groups(namelist, \"particle_input\"):\n        filename = group[\"filename\"]\n        if isinstance(filename, list):\n            filename = next(value for value in filename if value is not None)\n        inputs.append(config.case_dir / group.get(\"inputdir\", str(config.input_dir)) / filename)\n    return inputs\n\n\ndef save_tracks(path, tracks, releases, counts, config, interfaces, snapshot_seconds):\n    np.savez_compressed(\n        path, ids=tracks.ids, category=tracks.category, release=tracks.release, seconds=tracks.seconds,\n        position_grid=tracks.positions, probe_s=tracks.salinity, age_s=tracks.age,\n        release_seconds=np.asarray(releases, dtype=np.int64),\n        release_counts=np.asarray([[group.get(code, 0) for code in CODES] for group in counts], dtype=np.int64),\n        shape_zyx=config.shape_zyx, dx=config.delta_x, dy=config.delta_y,\n        z_interfaces=interfaces, snapshot_seconds=snapshot_seconds,\n    )\n\n\ndef read_tracks(path):\n    with np.load(path, allow_pickle=False) as values:\n        tracks = ParticleTracks(values[\"seconds\"], values[\"ids\"], values[\"category\"], values[\"release\"],\n                                values[\"position_grid\"], values[\"probe_s\"], values[\"age_s\"])\n        releases = tuple(values[\"release_seconds\"])\n        counts = [dict(zip(CODES, row)) for row in values[\"release_counts\"]]\n    return tracks, releases, counts\n\n\ndef tracks_for_case(case_dir, case_number, *, time_selection, model_version, mouth_y, mode, save):\n    from .particle_dilution import prepare_case_tracks, run_case_tracks\n\n    dataset, paths, selected, releases, counts, inputs = prepare_case_tracks(\n        case_dir, time_selection=time_selection, model_version=model_version, mouth_y=mouth_y,\n    )\n    folder = analysis_result_dir(case_dir, \"particles\", \"tracks\")\n    descriptor = describe_run(DILUTION, {\"TIME_SELECTION\": time_selection},\n                              inputs=inputs, stamps=selected)\n    path = typed_result_path(folder / TRACKS, case_number)\n    estimate = sum(sum(group.values()) for group in counts) * len(selected) * 5 * 4\n    print(f\"ケース {case_number}: 軌跡の配列は圧縮前 最大約 {estimate / 10**6:.2f} MB（{len(selected)} 時刻）。\")\n    if (save or mode == \"saved_only\") and reuse_intermediate(folder, descriptor, mode, tag=case_number):\n        print(f\"ケース {case_number}: 軌跡NPZ {path.stat().st_size / 10**6:.2f} MB。\")\n        return read_tracks(path)\n    tracks = run_case_tracks(dataset, paths, selected, releases, counts)\n    if save:\n        with publish_intermediate(folder, descriptor, tag=case_number) as stage:\n            save_tracks(analysis_result_path(stage, TRACKS, case_number), tracks, releases, counts,\n                        dataset.config, dataset.z_interfaces, [t for t in selected if t in paths])\n        print(f\"ケース {case_number}: 軌跡NPZ {path.stat().st_size / 10**6:.2f} MB を保存しました。\")\n    return tracks, releases, counts\n\n\ndef _scatter_key(hours, release, category):\n    return f\"h{float(hours):.17g}_r{release}_{category}\"\n\n\ndef _save_releases(output, number, result, hours, rows):\n    cfg = result.config\n    write_rows(analysis_result_path(output, \"release_history.csv\", number), rows)\n    arrays = {_scatter_key(*key): value for key, value in result.scatter_m.items()}\n    np.savez_compressed(\n        analysis_result_path(output, POSITIONS, number), **arrays, surface_wet=result.surface_wet,\n        release_seconds=result.release_seconds, elapsed_hours=hours, categories=result.categories,\n        grave_verified=result.grave_verified, grave_status=result.grave_status, grave_reason=result.grave_reason,\n        shape_zyx=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y, salt_threshold=result.salt_threshold,\n        bottom_z_m=result.bottom_z_m, open_sides=[bool(getattr(cfg, \"open_\" + side)) for side in \"wens\"],\n    )\n\n\ndef _read_release(output, number):\n    rows = read_budget_rows(typed_result_path(output / \"release_history.csv\", number))\n    with np.load(typed_result_path(output / POSITIONS, number), allow_pickle=False) as arrays:\n        config = SimpleNamespace(\n            shape_zyx=tuple(arrays[\"shape_zyx\"]), delta_x=arrays[\"dx\"].item(), delta_y=arrays[\"dy\"].item(),\n            **{\"open_\" + side: bool(flag) for side, flag in zip(\"wens\", arrays[\"open_sides\"])},\n        )\n        hours = tuple(arrays[\"elapsed_hours\"])\n        releases, categories = tuple(arrays[\"release_seconds\"]), tuple(arrays[\"categories\"])\n        keys = [(hour, k, category) for hour in hours for k in range(1, len(releases) + 1) for category in categories]\n        scatter = {key: arrays[_scatter_key(*key)] for key in keys if _scatter_key(*key) in arrays}\n        return ParticleReleaseResult(\n            config, releases, categories, rows, scatter, arrays[\"surface_wet\"], bool(arrays[\"grave_verified\"]),\n            arrays[\"bottom_z_m\"].item(), arrays[\"salt_threshold\"].item(), arrays[\"grave_status\"].item(),\n            arrays[\"grave_reason\"].item(),\n        ), hours\n\n\ndef _release_settings(number, categories, mouth_y, salt_threshold, grave_path):\n    return {\"CATEGORIES\": categories, \"MOUTH_Y\": mouth_y, \"SALINITY_THRESHOLD\": salt_threshold,\n            \"GRAVE_CSV\": None if grave_path is None else str(Path(grave_path).expanduser().resolve()),\n            \"CASE_NUMBER\": number}\n\n\ndef calculate_releases(case_dir, number, *, hours, categories, mouth_y, salt_threshold, grave_path, mode):\n    import f90nml\n    from .particles import _snapshots, analyze_releases, read_grave_csv\n\n    cfg = read_run_config(case_dir)\n    paths = _snapshots(cfg)\n    settings = _release_settings(number, categories, mouth_y, salt_threshold, grave_path)\n    nml = f90nml.read(cfg.runinfo_path)\n    inputs = release_inputs(cfg, nml)\n    inputs.extend(paths.values())\n    if grave_path is not None:\n        inputs.append(Path(grave_path).expanduser())\n    elif nml.get(\"particles\", {}).get(\"gravefile\"):\n        inputs.extend(_particle_paths(cfg, \"PARTICLE_GRAVE\").values())\n    descriptor = describe_run(RELEASE, settings, inputs=inputs, stamps=sorted(paths))\n    descriptor[\"elapsed_hours\"] = list(hours)\n    output = analysis_result_dir(case_dir, \"particles\", \"release_fate\")\n    if not reuse_intermediate(output, descriptor, mode, tag=number):\n        result = analyze_releases(\n            case_dir, elapsed_hours=hours, categories=categories, mouth_y=mouth_y, salt_threshold=salt_threshold,\n            grave_events=None if grave_path is None else read_grave_csv(Path(grave_path).expanduser()),\n        )\n        rows = [dict(**row, case=number, mouth_y_grid=mouth_y, salinity_threshold_psu=salt_threshold,\n                     grave_source=settings[\"GRAVE_CSV\"] or \"\") for row in result.rows]\n        with publish_intermediate(output, descriptor, tag=number) as stage:\n            _save_releases(stage, number, result, hours, rows)\n        path = typed_result_path(output / POSITIONS, number)\n        print(f\"ケース {number}: 投入回の位置NPZ {path.stat().st_size / 10**6:.2f} MB を保存しました。\")\n        return output, result\n    result, _ = _read_release(output, number)\n    return output, result\n\n\ndef load_releases(case_dir, number, *, hours, categories, mouth_y, salt_threshold, grave_path):\n    from .intermediate import calculation_settings\n\n    output = analysis_result_dir(case_dir, \"particles\", \"release_fate\")\n    settings = _release_settings(number, categories, mouth_y, salt_threshold, grave_path)\n    expected = {\"analysis\": RELEASE, \"calc_version\": CALC_VERSION[RELEASE],\n                \"settings\": calculation_settings(RELEASE, settings)}\n    reuse_intermediate(output, expected, \"saved_only\", tag=number, offline=True)\n    result, saved_hours = _read_release(output, number)\n    extra = tuple(hour for hour in hours if hour not in saved_hours)\n    if extra:\n        result = _reconstruct_scatter(case_dir, number, result, extra)\n    return output, result\n\n\ndef _reconstruct_scatter(case_dir, number, result, hours):\n    output = analysis_result_dir(case_dir, \"particles\", \"tracks\")\n    expected = {\"analysis\": DILUTION, \"calc_version\": CALC_VERSION[DILUTION]}\n    path = typed_result_path(output / TRACKS, number)\n    if not path.is_file() or differences(output, expected, tag=number, offline=True):\n        print(f\"ケース {number}: {hours} h の散布図の時刻が保存されていません。粒子位置または軌跡を計算してください。\")\n        return result\n    release_folder = analysis_result_dir(case_dir, \"particles\", \"release_fate\")\n    release_manifest = json.loads(manifest_path(release_folder, number).read_text(encoding=\"utf-8\"))\n    track_manifest = json.loads(manifest_path(output, number).read_text(encoding=\"utf-8\"))\n    release_inputs_by_path = {entry[\"path\"]: entry for entry in release_manifest[\"inputs\"]}\n    if any(release_inputs_by_path.get(entry[\"path\"]) != entry for entry in track_manifest[\"inputs\"]):\n        print(f\"ケース {number}: 軌跡と投入位置の元データが一致しません。\")\n        return result\n    with np.load(path, allow_pickle=False) as values:\n        tracks, releases, _ = read_tracks(path)\n        cfg = result.config\n        if (tuple(values[\"shape_zyx\"]) != cfg.shape_zyx or values[\"dx\"] != cfg.delta_x\n                or values[\"dy\"] != cfg.delta_y or releases != result.release_seconds):\n            print(f\"ケース {number}: 軌跡の格子または投入時刻が位置の保存結果と異なります。\")\n            return result\n        z_edges, available = values[\"z_interfaces\"], set(values[\"snapshot_seconds\"])\n    columns = {time: i for i, time in enumerate(tracks.seconds) if time in available}\n    scatter = dict(result.scatter_m)\n    for hour in hours:\n        for release, start in enumerate(releases, 1):\n            requested = start + hour * 3600\n            second = round(requested)\n            if not np.isclose(requested, second, atol=1e-6, rtol=0) or second not in columns:\n                print(f\"ケース {number}: 投入 {release} の {hour:g} h は保存した軌跡に時刻がありません。\")\n                continue\n            positions = tracks.positions[:, columns[second], :]\n            for category in result.categories:\n                mask = ((tracks.release == release) & (tracks.category == CATEGORY_CODES[category])\n                        & np.isfinite(positions).all(axis=1))\n                xy = positions[mask].astype(float)\n                z = np.interp(xy[:, 2], np.arange(len(z_edges)), z_edges)\n                scatter[hour, release, category] = np.column_stack((xy[:, 0]*cfg.delta_x, xy[:, 1]*cfg.delta_y, z))\n    return replace(result, scatter_m=scatter)\n",
+      "docstring": "Versioned, typed intermediate archives for Fr particle analyses.",
+      "imports": [
+        [
+          3,
+          "from dataclasses import replace"
+        ],
+        [
+          4,
+          "from pathlib import Path"
+        ],
+        [
+          5,
+          "import json"
+        ],
+        [
+          6,
+          "from types import SimpleNamespace"
+        ],
+        [
+          8,
+          "import numpy as np"
+        ],
+        [
+          10,
+          "from .budget_csv import read_budget_rows"
+        ],
+        [
+          11,
+          "from .fr_paths import analysis_result_dir, analysis_result_path, typed_result_path"
+        ],
+        [
+          12,
+          "from .intermediate import CALC_VERSION, describe_run, differences, manifest_path, publish_intermediate, reuse_intermediate"
+        ],
+        [
+          13,
+          "from .particle_tracks import ParticleTracks"
+        ],
+        [
+          14,
+          "from .particles import CATEGORY_CODES, ParticleReleaseResult, _particle_groups, _particle_paths"
+        ],
+        [
+          15,
+          "from .salinity_budget import write_rows"
+        ],
+        [
+          16,
+          "from .salinity_budget_io import read_run_config"
+        ]
+      ],
+      "constants": [
+        [
+          19,
+          "DILUTION = \"particle_dilution_analysis\""
+        ],
+        [
+          20,
+          "RELEASE = \"particle_release_analysis\""
+        ],
+        [
+          21,
+          "TRACKS = \"particle_tracks.npz\""
+        ],
+        [
+          22,
+          "POSITIONS = \"release_positions.npz\""
+        ],
+        [
+          23,
+          "CODES = tuple(CATEGORY_CODES.values())"
+        ]
+      ],
+      "members": [
+        "plume.particle_saved.release_inputs",
+        "plume.particle_saved.save_tracks",
+        "plume.particle_saved.read_tracks",
+        "plume.particle_saved.tracks_for_case",
+        "plume.particle_saved._scatter_key",
+        "plume.particle_saved._save_releases",
+        "plume.particle_saved._read_release",
+        "plume.particle_saved._release_settings",
+        "plume.particle_saved.calculate_releases",
+        "plume.particle_saved.load_releases",
+        "plume.particle_saved._reconstruct_scatter"
+      ],
+      "notes": {
+        "summary": [
+          "Fr 粒子解析の軌跡と投入回別の結果を、型付きのケース別ファイルに保存して再利用します。",
+          "入力・設定・計算バージョンを照合し、描画時刻の位置が未保存なら一致する軌跡から復元を試みます。"
+        ],
+        "translation": "Fr 粒子解析用の、バージョンと型を持つ中間アーカイブです。"
+      }
+    },
+    "plume.particle_saved.release_inputs": {
+      "name": "plume.particle_saved.release_inputs",
+      "kind": "function",
+      "start": 26,
+      "end": 33,
+      "code": "def release_inputs(config, namelist):\n    inputs = [config.runinfo_path, config.topomask_path, config.metric_z_path]\n    for group in _particle_groups(namelist, \"particle_input\"):\n        filename = group[\"filename\"]\n        if isinstance(filename, list):\n            filename = next(value for value in filename if value is not None)\n        inputs.append(config.case_dir / group.get(\"inputdir\", str(config.input_dir)) / filename)\n    return inputs",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L26-L33",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(config, namelist)",
+      "returns": null,
+      "hash": "b43b985ca906db53d3cfc84b00d24c3c8bab2efd1ff8b18935df6c2fcd21b462",
+      "calledBy": [
+        "plume.particle_dilution.prepare_case_tracks",
+        "plume.particle_saved.calculate_releases"
+      ],
+      "calls": [
+        "plume.particles._particle_groups"
+      ],
+      "notes": {
+        "summary": [
+          "ケース設定と RUNINFO の namelist を受け取り、指紋の対象となる入力パスを返します。",
+          "RUNINFO、地形マスク、鉛直格子に加え、各 particle_input グループで指定された投入ファイルを含めます。"
+        ]
+      }
+    },
+    "plume.particle_saved.save_tracks": {
+      "name": "plume.particle_saved.save_tracks",
+      "kind": "function",
+      "start": 36,
+      "end": 44,
+      "code": "def save_tracks(path, tracks, releases, counts, config, interfaces, snapshot_seconds):\n    np.savez_compressed(\n        path, ids=tracks.ids, category=tracks.category, release=tracks.release, seconds=tracks.seconds,\n        position_grid=tracks.positions, probe_s=tracks.salinity, age_s=tracks.age,\n        release_seconds=np.asarray(releases, dtype=np.int64),\n        release_counts=np.asarray([[group.get(code, 0) for code in CODES] for group in counts], dtype=np.int64),\n        shape_zyx=config.shape_zyx, dx=config.delta_x, dy=config.delta_y,\n        z_interfaces=interfaces, snapshot_seconds=snapshot_seconds,\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L36-L44",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(path, tracks, releases, counts, config, interfaces, snapshot_seconds)",
+      "returns": null,
+      "hash": "4de32b0f4745d4efcc4e7236b532db9ed86f50c4139aadcaa7af543422566818",
+      "calledBy": [
+        "plume.particle_saved.tracks_for_case"
+      ],
+      "notes": {
+        "summary": [
+          "保存先と粒子軌跡、投入時刻・個数、格子設定、鉛直界面、実在するスナップショット時刻を受け取ります。",
+          "ID、位置、塩分、AGE と格子・投入情報を圧縮 NPZ に書き出します。"
+        ]
+      }
+    },
+    "plume.particle_saved.read_tracks": {
+      "name": "plume.particle_saved.read_tracks",
+      "kind": "function",
+      "start": 47,
+      "end": 53,
+      "code": "def read_tracks(path):\n    with np.load(path, allow_pickle=False) as values:\n        tracks = ParticleTracks(values[\"seconds\"], values[\"ids\"], values[\"category\"], values[\"release\"],\n                                values[\"position_grid\"], values[\"probe_s\"], values[\"age_s\"])\n        releases = tuple(values[\"release_seconds\"])\n        counts = [dict(zip(CODES, row)) for row in values[\"release_counts\"]]\n    return tracks, releases, counts",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L47-L53",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "45dde4c97ad4eed48321559e0842b5a46c3f4d793e36407c2953d6ec95193fcb",
+      "calls": [
+        "plume.particle_tracks.ParticleTracks"
+      ],
+      "calledBy": [
+        "plume.particle_saved.tracks_for_case",
+        "plume.particle_saved._reconstruct_scatter"
+      ],
+      "notes": {
+        "summary": [
+          "軌跡 NPZ のパスを受け取り、pickle を無効にして配列を読み込みます。",
+          "ParticleTracks、投入時刻のタプル、カテゴリーコード別投入数の辞書のリストを返します。"
+        ]
+      }
+    },
+    "plume.particle_saved.tracks_for_case": {
+      "name": "plume.particle_saved.tracks_for_case",
+      "kind": "function",
+      "start": 56,
+      "end": 77,
+      "code": "def tracks_for_case(case_dir, case_number, *, time_selection, model_version, mouth_y, mode, save):\n    from .particle_dilution import prepare_case_tracks, run_case_tracks\n\n    dataset, paths, selected, releases, counts, inputs = prepare_case_tracks(\n        case_dir, time_selection=time_selection, model_version=model_version, mouth_y=mouth_y,\n    )\n    folder = analysis_result_dir(case_dir, \"particles\", \"tracks\")\n    descriptor = describe_run(DILUTION, {\"TIME_SELECTION\": time_selection},\n                              inputs=inputs, stamps=selected)\n    path = typed_result_path(folder / TRACKS, case_number)\n    estimate = sum(sum(group.values()) for group in counts) * len(selected) * 5 * 4\n    print(f\"ケース {case_number}: 軌跡の配列は圧縮前 最大約 {estimate / 10**6:.2f} MB（{len(selected)} 時刻）。\")\n    if (save or mode == \"saved_only\") and reuse_intermediate(folder, descriptor, mode, tag=case_number):\n        print(f\"ケース {case_number}: 軌跡NPZ {path.stat().st_size / 10**6:.2f} MB。\")\n        return read_tracks(path)\n    tracks = run_case_tracks(dataset, paths, selected, releases, counts)\n    if save:\n        with publish_intermediate(folder, descriptor, tag=case_number) as stage:\n            save_tracks(analysis_result_path(stage, TRACKS, case_number), tracks, releases, counts,\n                        dataset.config, dataset.z_interfaces, [t for t in selected if t in paths])\n        print(f\"ケース {case_number}: 軌跡NPZ {path.stat().st_size / 10**6:.2f} MB を保存しました。\")\n    return tracks, releases, counts",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L56-L77",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, case_number, *, time_selection, model_version, mouth_y, mode, save)",
+      "returns": null,
+      "hash": "7c80ae43cbf273b89ba3c525a32e45c168d3d19d0fe47e5dc0d998251ba8a15d",
+      "calls": [
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path",
+        "plume.fr_paths.typed_result_path",
+        "plume.intermediate.describe_run",
+        "plume.intermediate.publish_intermediate",
+        "plume.intermediate.reuse_intermediate",
+        "plume.particle_dilution.prepare_case_tracks",
+        "plume.particle_dilution.run_case_tracks",
+        "plume.particle_saved.read_tracks",
+        "plume.particle_saved.save_tracks"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_dilution_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース、時刻のスライス、モデルバージョン、河口座標、保存設定を受け取ります。",
+          "設定と入力が一致する保存済みの軌跡を再利用するか、粒子ファイルを読んで計算します。必要に応じて圧縮 NPZ を保存し、軌跡・投入時刻・投入数を返します。"
+        ],
+        "sections": [
+          [
+            56,
+            67,
+            "軌跡の入力・時刻を選び、保存済みデータを比較する記述子とケース別 NPZ パスを用意して、配列の最大サイズを表示します。"
+          ],
+          [
+            68,
+            77,
+            "有効な保存結果を読み込める場合は再利用します。それ以外では軌跡を計算し、保存指定に応じて NPZ を公開します。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_saved._scatter_key": {
+      "name": "plume.particle_saved._scatter_key",
+      "kind": "function",
+      "start": 80,
+      "end": 81,
+      "code": "def _scatter_key(hours, release, category):\n    return f\"h{float(hours):.17g}_r{release}_{category}\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L80-L81",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(hours, release, category)",
+      "returns": null,
+      "hash": "406f597707a6b59b642d67a74e727ee096a39489707c112590d329de5b92ec8d",
+      "calledBy": [
+        "plume.particle_saved._save_releases",
+        "plume.particle_saved._read_release"
+      ],
+      "notes": {
+        "summary": [
+          "投入後の時間、投入番号、カテゴリーを受け取ります。",
+          "時間を最大 17 桁の有効数字で表し、三つの値を結合した NPZ 配列キーを返します。"
+        ]
+      }
+    },
+    "plume.particle_saved._save_releases": {
+      "name": "plume.particle_saved._save_releases",
+      "kind": "function",
+      "start": 84,
+      "end": 94,
+      "code": "def _save_releases(output, number, result, hours, rows):\n    cfg = result.config\n    write_rows(analysis_result_path(output, \"release_history.csv\", number), rows)\n    arrays = {_scatter_key(*key): value for key, value in result.scatter_m.items()}\n    np.savez_compressed(\n        analysis_result_path(output, POSITIONS, number), **arrays, surface_wet=result.surface_wet,\n        release_seconds=result.release_seconds, elapsed_hours=hours, categories=result.categories,\n        grave_verified=result.grave_verified, grave_status=result.grave_status, grave_reason=result.grave_reason,\n        shape_zyx=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y, salt_threshold=result.salt_threshold,\n        bottom_z_m=result.bottom_z_m, open_sides=[bool(getattr(cfg, \"open_\" + side)) for side in \"wens\"],\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L84-L94",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(output, number, result, hours, rows)",
+      "returns": null,
+      "hash": "cf080b933715a76115ccfc78bdb7524987ade7dfcda9ab4090e28f170f34c83a",
+      "calls": [
+        "plume.fr_paths.analysis_result_path",
+        "plume.particle_saved._scatter_key",
+        "plume.salinity_budget.write_rows"
+      ],
+      "calledBy": [
+        "plume.particle_saved.calculate_releases"
+      ],
+      "notes": {
+        "summary": [
+          "保存先、ケース番号、投入解析結果、描画時刻、集計行を受け取ります。",
+          "ケース別 CSV に集計行を、ケース別の圧縮 NPZ に散布座標、水域、格子、GRAVE の確認情報を保存します。"
+        ]
+      }
+    },
+    "plume.particle_saved._read_release": {
+      "name": "plume.particle_saved._read_release",
+      "kind": "function",
+      "start": 97,
+      "end": 112,
+      "code": "def _read_release(output, number):\n    rows = read_budget_rows(typed_result_path(output / \"release_history.csv\", number))\n    with np.load(typed_result_path(output / POSITIONS, number), allow_pickle=False) as arrays:\n        config = SimpleNamespace(\n            shape_zyx=tuple(arrays[\"shape_zyx\"]), delta_x=arrays[\"dx\"].item(), delta_y=arrays[\"dy\"].item(),\n            **{\"open_\" + side: bool(flag) for side, flag in zip(\"wens\", arrays[\"open_sides\"])},\n        )\n        hours = tuple(arrays[\"elapsed_hours\"])\n        releases, categories = tuple(arrays[\"release_seconds\"]), tuple(arrays[\"categories\"])\n        keys = [(hour, k, category) for hour in hours for k in range(1, len(releases) + 1) for category in categories]\n        scatter = {key: arrays[_scatter_key(*key)] for key in keys if _scatter_key(*key) in arrays}\n        return ParticleReleaseResult(\n            config, releases, categories, rows, scatter, arrays[\"surface_wet\"], bool(arrays[\"grave_verified\"]),\n            arrays[\"bottom_z_m\"].item(), arrays[\"salt_threshold\"].item(), arrays[\"grave_status\"].item(),\n            arrays[\"grave_reason\"].item(),\n        ), hours",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L97-L112",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(output, number)",
+      "returns": null,
+      "hash": "811a267010763b9cb4351ca01a8c628a79a688c16935309e3574550e017e4df7",
+      "calls": [
+        "plume.budget_csv.read_budget_rows",
+        "plume.fr_paths.typed_result_path",
+        "plume.particle_saved._scatter_key",
+        "plume.particles.ParticleReleaseResult"
+      ],
+      "calledBy": [
+        "plume.particle_saved.calculate_releases",
+        "plume.particle_saved.load_releases"
+      ],
+      "notes": {
+        "summary": [
+          "保存先とケース番号を受け取り、履歴 CSV と位置 NPZ を開きます。",
+          "描画に必要な設定や保存座標を組み立て、復元した ParticleReleaseResult と保存時刻のタプルを返します。"
+        ]
+      }
+    },
+    "plume.particle_saved._release_settings": {
+      "name": "plume.particle_saved._release_settings",
+      "kind": "function",
+      "start": 115,
+      "end": 118,
+      "code": "def _release_settings(number, categories, mouth_y, salt_threshold, grave_path):\n    return {\"CATEGORIES\": categories, \"MOUTH_Y\": mouth_y, \"SALINITY_THRESHOLD\": salt_threshold,\n            \"GRAVE_CSV\": None if grave_path is None else str(Path(grave_path).expanduser().resolve()),\n            \"CASE_NUMBER\": number}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L115-L118",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(number, categories, mouth_y, salt_threshold, grave_path)",
+      "returns": null,
+      "hash": "791f40c8118b123dd6aaecac48cf719089a335477d85b1185a05d8d88cf11356",
+      "calledBy": [
+        "plume.particle_saved.calculate_releases",
+        "plume.particle_saved.load_releases"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、カテゴリー、河口座標、塩分閾値、任意の GRAVE ファイルを受け取ります。",
+          "ホーム展開・絶対パス化した GRAVE パスまたは None と、他の計算設定を辞書で返します。"
+        ]
+      }
+    },
+    "plume.particle_saved.calculate_releases": {
+      "name": "plume.particle_saved.calculate_releases",
+      "kind": "function",
+      "start": 121,
+      "end": 151,
+      "code": "def calculate_releases(case_dir, number, *, hours, categories, mouth_y, salt_threshold, grave_path, mode):\n    import f90nml\n    from .particles import _snapshots, analyze_releases, read_grave_csv\n\n    cfg = read_run_config(case_dir)\n    paths = _snapshots(cfg)\n    settings = _release_settings(number, categories, mouth_y, salt_threshold, grave_path)\n    nml = f90nml.read(cfg.runinfo_path)\n    inputs = release_inputs(cfg, nml)\n    inputs.extend(paths.values())\n    if grave_path is not None:\n        inputs.append(Path(grave_path).expanduser())\n    elif nml.get(\"particles\", {}).get(\"gravefile\"):\n        inputs.extend(_particle_paths(cfg, \"PARTICLE_GRAVE\").values())\n    descriptor = describe_run(RELEASE, settings, inputs=inputs, stamps=sorted(paths))\n    descriptor[\"elapsed_hours\"] = list(hours)\n    output = analysis_result_dir(case_dir, \"particles\", \"release_fate\")\n    if not reuse_intermediate(output, descriptor, mode, tag=number):\n        result = analyze_releases(\n            case_dir, elapsed_hours=hours, categories=categories, mouth_y=mouth_y, salt_threshold=salt_threshold,\n            grave_events=None if grave_path is None else read_grave_csv(Path(grave_path).expanduser()),\n        )\n        rows = [dict(**row, case=number, mouth_y_grid=mouth_y, salinity_threshold_psu=salt_threshold,\n                     grave_source=settings[\"GRAVE_CSV\"] or \"\") for row in result.rows]\n        with publish_intermediate(output, descriptor, tag=number) as stage:\n            _save_releases(stage, number, result, hours, rows)\n        path = typed_result_path(output / POSITIONS, number)\n        print(f\"ケース {number}: 投入回の位置NPZ {path.stat().st_size / 10**6:.2f} MB を保存しました。\")\n        return output, result\n    result, _ = _read_release(output, number)\n    return output, result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L121-L151",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, number, *, hours, categories, mouth_y, salt_threshold, grave_path, mode)",
+      "returns": null,
+      "hash": "47444417b9259effeea4faa20956df5a867460b8c3ce8b837535c7d2ca5f73c4",
+      "calls": [
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.typed_result_path",
+        "plume.intermediate.describe_run",
+        "plume.intermediate.publish_intermediate",
+        "plume.intermediate.reuse_intermediate",
+        "plume.particle_saved._read_release",
+        "plume.particle_saved._release_settings",
+        "plume.particle_saved._save_releases",
+        "plume.particle_saved.release_inputs",
+        "plume.particles._particle_paths",
+        "plume.particles._snapshots",
+        "plume.particles.analyze_releases",
+        "plume.particles.read_grave_csv",
+        "plume.salinity_budget_io.read_run_config"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_release_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケースと投入解析の設定を受け取り、関連ファイルと描画時刻を含む計算記述子を作ります。",
+          "一致する結果を再利用するか、粒子の投入後の状態を計算して履歴 CSV と位置 NPZ を保存し、保存先と結果を返します。",
+          "粒子出力が利用できない場合や、保存結果が指定モードの条件を満たさない場合は読み込み・検証側の例外が伝わります。"
+        ],
+        "sections": [
+          [
+            121,
+            137,
+            "RUNINFO、投入ファイル、粒子スナップショット、対象の GRAVE ファイル、描画時刻を使って保存結果の比較条件を作ります。"
+          ],
+          [
+            138,
+            151,
+            "再利用できないときは解析を行い、ケースなどの情報を加えた集計行と座標を段階的に保存します。再利用できる場合は既存の結果を読み込みます。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_saved.load_releases": {
+      "name": "plume.particle_saved.load_releases",
+      "kind": "function",
+      "start": 154,
+      "end": 166,
+      "code": "def load_releases(case_dir, number, *, hours, categories, mouth_y, salt_threshold, grave_path):\n    from .intermediate import calculation_settings\n\n    output = analysis_result_dir(case_dir, \"particles\", \"release_fate\")\n    settings = _release_settings(number, categories, mouth_y, salt_threshold, grave_path)\n    expected = {\"analysis\": RELEASE, \"calc_version\": CALC_VERSION[RELEASE],\n                \"settings\": calculation_settings(RELEASE, settings)}\n    reuse_intermediate(output, expected, \"saved_only\", tag=number, offline=True)\n    result, saved_hours = _read_release(output, number)\n    extra = tuple(hour for hour in hours if hour not in saved_hours)\n    if extra:\n        result = _reconstruct_scatter(case_dir, number, result, extra)\n    return output, result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L154-L166",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, number, *, hours, categories, mouth_y, salt_threshold, grave_path)",
+      "returns": null,
+      "hash": "c231c35415aa2415818e66b6fd94102840adaae82d6c36b5afb0831e51d4a78c",
+      "calls": [
+        "plume.fr_paths.analysis_result_dir",
+        "plume.intermediate.calculation_settings",
+        "plume.intermediate.reuse_intermediate",
+        "plume.particle_saved._read_release",
+        "plume.particle_saved._reconstruct_scatter",
+        "plume.particle_saved._release_settings"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_release_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケースと描画時刻、カテゴリー、河口座標、塩分閾値、GRAVE 設定を受け取ります。",
+          "元の生データを要求しないモードで保存結果のバージョンと設定を照合し、保存先と結果を返します。",
+          "要求時刻の散布座標が欠けていれば、保存済み軌跡を利用した復元を試みます。"
+        ],
+        "sections": [
+          [
+            154,
+            162,
+            "投入解析の保存フォルダを決め、分析種別、計算バージョン、設定に一致する成果物をオフラインで検証して復元します。"
+          ],
+          [
+            163,
+            166,
+            "描画したい時刻のうち保存時刻に含まれないものだけを抽出し、必要な場合に軌跡からの復元を呼び出します。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_saved._reconstruct_scatter": {
+      "name": "plume.particle_saved._reconstruct_scatter",
+      "kind": "function",
+      "start": 169,
+      "end": 207,
+      "code": "def _reconstruct_scatter(case_dir, number, result, hours):\n    output = analysis_result_dir(case_dir, \"particles\", \"tracks\")\n    expected = {\"analysis\": DILUTION, \"calc_version\": CALC_VERSION[DILUTION]}\n    path = typed_result_path(output / TRACKS, number)\n    if not path.is_file() or differences(output, expected, tag=number, offline=True):\n        print(f\"ケース {number}: {hours} h の散布図の時刻が保存されていません。粒子位置または軌跡を計算してください。\")\n        return result\n    release_folder = analysis_result_dir(case_dir, \"particles\", \"release_fate\")\n    release_manifest = json.loads(manifest_path(release_folder, number).read_text(encoding=\"utf-8\"))\n    track_manifest = json.loads(manifest_path(output, number).read_text(encoding=\"utf-8\"))\n    release_inputs_by_path = {entry[\"path\"]: entry for entry in release_manifest[\"inputs\"]}\n    if any(release_inputs_by_path.get(entry[\"path\"]) != entry for entry in track_manifest[\"inputs\"]):\n        print(f\"ケース {number}: 軌跡と投入位置の元データが一致しません。\")\n        return result\n    with np.load(path, allow_pickle=False) as values:\n        tracks, releases, _ = read_tracks(path)\n        cfg = result.config\n        if (tuple(values[\"shape_zyx\"]) != cfg.shape_zyx or values[\"dx\"] != cfg.delta_x\n                or values[\"dy\"] != cfg.delta_y or releases != result.release_seconds):\n            print(f\"ケース {number}: 軌跡の格子または投入時刻が位置の保存結果と異なります。\")\n            return result\n        z_edges, available = values[\"z_interfaces\"], set(values[\"snapshot_seconds\"])\n    columns = {time: i for i, time in enumerate(tracks.seconds) if time in available}\n    scatter = dict(result.scatter_m)\n    for hour in hours:\n        for release, start in enumerate(releases, 1):\n            requested = start + hour * 3600\n            second = round(requested)\n            if not np.isclose(requested, second, atol=1e-6, rtol=0) or second not in columns:\n                print(f\"ケース {number}: 投入 {release} の {hour:g} h は保存した軌跡に時刻がありません。\")\n                continue\n            positions = tracks.positions[:, columns[second], :]\n            for category in result.categories:\n                mask = ((tracks.release == release) & (tracks.category == CATEGORY_CODES[category])\n                        & np.isfinite(positions).all(axis=1))\n                xy = positions[mask].astype(float)\n                z = np.interp(xy[:, 2], np.arange(len(z_edges)), z_edges)\n                scatter[hour, release, category] = np.column_stack((xy[:, 0]*cfg.delta_x, xy[:, 1]*cfg.delta_y, z))\n    return replace(result, scatter_m=scatter)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L169-L207",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(case_dir, number, result, hours)",
+      "returns": null,
+      "hash": "7360c37e79ca1fd1d495c652866bf0acfdbe402f7088a07c6f6f159413a76777",
+      "calledBy": [
+        "plume.particle_saved.load_releases"
+      ],
+      "calls": [
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.typed_result_path",
+        "plume.intermediate.differences",
+        "plume.intermediate.manifest_path",
+        "plume.particle_saved.read_tracks"
+      ],
+      "notes": {
+        "summary": [
+          "ケース、投入解析結果、追加の描画時刻を受け取り、両方のマニフェスト・格子・投入時刻と軌跡の利用可能性を点検します。",
+          "一致する観測時刻に限り、各投入・カテゴリーの粒子を抽出し、格子位置をメートルへ換算して散布座標を追加した結果を返します。",
+          "軌跡が未保存または設定・入力が不一致なら理由を表示し、受け取った結果を返します。"
+        ]
+      }
+    }
+  }
+}

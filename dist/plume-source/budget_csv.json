@@ -1,0 +1,65 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.budget_csv": {
+      "name": "plume.budget_csv",
+      "kind": "module",
+      "start": 1,
+      "end": 25,
+      "file": "analysis/src/plume/budget_csv.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_csv.py#L1-L25",
+      "code": "\"\"\"Read typed records from budget CSVs written by the analysis notebooks.\"\"\"\n\nimport csv\nfrom pathlib import Path\n\n\ndef read_budget_rows(path, *, text_fields=(\"case\", \"event\", \"stamp\", \"source\", \"method\")):\n    \"\"\"Parse numeric/boolean fields, using NaN for empty cells and preserving text identifiers.\"\"\"\n    def decode(key, value):\n        if value in (None, \"\"):\n            return float(\"nan\")\n        if key in text_fields:\n            return value\n        if value in (\"True\", \"False\"):\n            return value == \"True\"\n        try:\n            return int(value)\n        except ValueError:\n            try:\n                return float(value)\n            except ValueError:\n                return value\n\n    with Path(path).open(encoding=\"utf-8\", newline=\"\") as stream:\n        return [{key: decode(key, value) for key, value in row.items()} for row in csv.DictReader(stream)]\n",
+      "docstring": "Read typed records from budget CSVs written by the analysis notebooks.",
+      "imports": [
+        [
+          3,
+          "import csv"
+        ],
+        [
+          4,
+          "from pathlib import Path"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.budget_csv.read_budget_rows"
+      ],
+      "notes": {
+        "summary": [
+          "Notebook が保存した収支 CSV を型付きの行データに変換します。"
+        ],
+        "translation": "解析 Notebook が書き出した収支 CSV から、型付きレコードを読み取ります。"
+      }
+    },
+    "plume.budget_csv.read_budget_rows": {
+      "name": "plume.budget_csv.read_budget_rows",
+      "kind": "function",
+      "start": 7,
+      "end": 25,
+      "code": "def read_budget_rows(path, *, text_fields=(\"case\", \"event\", \"stamp\", \"source\", \"method\")):\n    \"\"\"Parse numeric/boolean fields, using NaN for empty cells and preserving text identifiers.\"\"\"\n    def decode(key, value):\n        if value in (None, \"\"):\n            return float(\"nan\")\n        if key in text_fields:\n            return value\n        if value in (\"True\", \"False\"):\n            return value == \"True\"\n        try:\n            return int(value)\n        except ValueError:\n            try:\n                return float(value)\n            except ValueError:\n                return value\n\n    with Path(path).open(encoding=\"utf-8\", newline=\"\") as stream:\n        return [{key: decode(key, value) for key, value in row.items()} for row in csv.DictReader(stream)]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_csv.py#L7-L25",
+      "docstring": "Parse numeric/boolean fields, using NaN for empty cells and preserving text identifiers.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path, *, text_fields=('case', 'event', 'stamp', 'source', 'method'))",
+      "returns": null,
+      "hash": "54663a8859fa57c80def730094f115468270e42b27114c5c1a47f43eba6abdea",
+      "calledBy": [
+        "plume.column_saved.show_column",
+        "plume.freshwater_thickness.load_case_tables",
+        "plume.freshwater_thickness.load_freshwater_comparison",
+        "plume.particle_saved._read_release",
+        "plume.salinity_saved.salt_case_tables",
+        "plume.salinity_saved.load_salt_plots"
+      ],
+      "notes": {
+        "summary": [
+          "CSV パスと文字列として扱う列名の集合を受け取り、列名をキーとする辞書のリストを返します。",
+          "空欄は NaN、文字列指定外の値は真偽値・整数・浮動小数点数の順に変換を試み、変換に当てはまらない値は文字列のまま保持します。",
+          "CSV ファイルを開けない場合は読み込みエラーが伝わります。"
+        ],
+        "translation": "空欄を NaN にし、文字列の識別子を保持しながら、数値と真偽値のフィールドを解析します。"
+      }
+    }
+  }
+}

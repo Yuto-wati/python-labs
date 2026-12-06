@@ -1,13 +1,13 @@
 {
-  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
   "entries": {
     "plume.vertical_flux": {
       "name": "plume.vertical_flux",
       "kind": "module",
       "start": 1,
       "end": 29,
-      "file": "experiments/Fr/analysis/src/plume/vertical_flux.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_flux.py#L1-L29",
+      "file": "analysis/src/plume/vertical_flux.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_flux.py#L1-L29",
       "code": "\"\"\"Vertical diffusive salt flux on the existing KINACO section grid.\"\"\"\n\nimport numpy as np\n\n\ndef vertical_diffusive_flux(S_cross, K_cross, wet, z_center, z_grad):\n    \"\"\"Compute upward salt flux [psu m/s] between adjacent tracer centers.\"\"\"\n    # 上下のセルが両方とも海水の場合だけ評価\n    valid = (\n        wet[:-1] & wet[1:]\n        & np.isfinite(S_cross[:-1]) & np.isfinite(S_cross[1:])\n        & np.isfinite(K_cross[:-1]) & np.isfinite(K_cross[1:])\n        & (K_cross[:-1] >= 0) & (K_cross[1:] >= 0)\n    )\n    dz = np.diff(z_center)\n    dS_dz = np.diff(S_cross, axis=0) / dz[:, None]\n\n    # 補間先から上下のセル中心までの距離：内分公式\n    d0 = np.abs(z_grad - z_center[:-1])\n    d1 = np.abs(z_center[1:] - z_grad)\n    K_grad = (\n        d1[:, None] * K_cross[:-1]\n        + d0[:, None] * K_cross[1:]\n    ) / (d0 + d1)[:, None]\n\n    # 上向き正 [psu m/s]\n    flux = -K_grad * dS_dz\n    flux[~valid] = np.nan\n    return flux\n",
       "docstring": "Vertical diffusive salt flux on the existing KINACO section grid.",
       "imports": [
@@ -33,19 +33,17 @@
       "start": 6,
       "end": 29,
       "code": "def vertical_diffusive_flux(S_cross, K_cross, wet, z_center, z_grad):\n    \"\"\"Compute upward salt flux [psu m/s] between adjacent tracer centers.\"\"\"\n    # 上下のセルが両方とも海水の場合だけ評価\n    valid = (\n        wet[:-1] & wet[1:]\n        & np.isfinite(S_cross[:-1]) & np.isfinite(S_cross[1:])\n        & np.isfinite(K_cross[:-1]) & np.isfinite(K_cross[1:])\n        & (K_cross[:-1] >= 0) & (K_cross[1:] >= 0)\n    )\n    dz = np.diff(z_center)\n    dS_dz = np.diff(S_cross, axis=0) / dz[:, None]\n\n    # 補間先から上下のセル中心までの距離：内分公式\n    d0 = np.abs(z_grad - z_center[:-1])\n    d1 = np.abs(z_center[1:] - z_grad)\n    K_grad = (\n        d1[:, None] * K_cross[:-1]\n        + d0[:, None] * K_cross[1:]\n    ) / (d0 + d1)[:, None]\n\n    # 上向き正 [psu m/s]\n    flux = -K_grad * dS_dz\n    flux[~valid] = np.nan\n    return flux",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_flux.py#L6-L29",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_flux.py#L6-L29",
       "docstring": "Compute upward salt flux [psu m/s] between adjacent tracer centers.",
       "decorators": [],
       "internal": false,
       "signature": "(S_cross, K_cross, wet, z_center, z_grad)",
       "returns": null,
       "hash": "e734530935672c38b3ce284338af3ae8bdef042dab7448e8f56b53481be8a9e1",
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
-          "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
-        }
+      "calledBy": [
+        "plume.analysis_preview._vertical_flux",
+        "plume.demo_sections.prepare_section_demo",
+        "plume.flux_case.write_case_flux"
       ],
       "notes": {
         "summary": [

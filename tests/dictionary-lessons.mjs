@@ -95,7 +95,10 @@ const sourceReader = env.panel.children.find(child => child.className?.includes(
 assert.equal(sourceReader.children[0].textContent, "コードを読む");
 sourceReader.open = true;
 await sourceReader.events.toggle();
-assert.match(sourceReader.textContent, /研究リポジトリの 219〜259 行を開く[\s\S]*対数では0以下[\s\S]*color_settings/);
+const frameEntry = jsonCache.get("plume-source/section_views.json").entries["plume.section_views.SectionViews.draw_frame"];
+assert.ok(sourceReader.textContent.includes(`研究リポジトリの ${frameEntry.start}〜${frameEntry.end} 行を開く`));
+assert.ok(sourceReader.textContent.includes(frameEntry.notes.sections[0][2]));
+assert.match(sourceReader.textContent, /color_settings/);
 const sourceCode = sourceReader.children[1].children.find(child => child.children[0]?.textContent === "元のコードを表示する");
 assert.equal(sourceCode.children.length, 1);
 sourceCode.open = true;

@@ -1,13 +1,13 @@
 {
-  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
   "entries": {
     "plume.kinaco_io": {
       "name": "plume.kinaco_io",
       "kind": "module",
       "start": 1,
       "end": 58,
-      "file": "experiments/Fr/analysis/src/plume/kinaco_io.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/kinaco_io.py#L1-L58",
+      "file": "analysis/src/plume/kinaco_io.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/kinaco_io.py#L1-L58",
       "code": "\"\"\"Read the raw array layout used by the existing KINACO analysis notebooks.\"\"\"\n\nimport re\nfrom math import prod\nfrom pathlib import Path\n\nimport numpy as np\nfrom numpy.typing import NDArray\n\n\ndef map_raw_array(path: str | Path, shape: tuple[int, ...], dtype: str) -> np.memmap:\n    \"\"\"Map a headerless array read-only after checking its exact byte count.\"\"\"\n    if not shape or any(size <= 0 for size in shape):\n        raise ValueError(f\"Expected positive array dimensions, got {shape}\")\n    path = Path(path)\n    expected = prod(shape) * np.dtype(dtype).itemsize\n    actual = path.stat().st_size\n    if actual != expected:\n        raise ValueError(f\"{path}: size mismatch, expected {expected} bytes, found {actual}\")\n    return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape, order=\"C\")\n\n\ndef mask_values(values: NDArray[np.floating], wet: NDArray[np.bool_]) -> NDArray[np.floating]:\n    \"\"\"Copy values, setting land and nonfinite samples to NaN.\"\"\"\n    if values.shape != wet.shape:\n        raise ValueError(f\"Values and wet mask must have the same shape: {values.shape}, {wet.shape}\")\n    result = values.copy()\n    result[~wet | ~np.isfinite(result)] = np.nan\n    return result\n\n\ndef read_surface_salinity(\n    case_dir: str | Path,\n    stamp: str,\n    *,\n    shape_zyx: tuple[int, int, int],\n    layer: int | None = None,\n) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:\n    \"\"\"Read one (y, x) salinity plane and its wet mask from a case directory.\n\n    S is big-endian float32. TOPOMASK is int8 on the same tracer grid,\n    with zero on land. In the notebook's bottom-to-top ordering, the\n    surface is the last layer. The returned values use float64 like the\n    notebook, while the Boolean mask distinguishes land from missing water.\n    \"\"\"\n    if re.fullmatch(r\"[0-9][0-9_]*\", stamp) is None:\n        raise ValueError(f\"Invalid KINACO output stamp: {stamp!r}\")\n    nz, _, _ = shape_zyx\n    if layer is None:\n        layer = nz - 1\n    if not 0 <= layer < nz:\n        raise ValueError(f\"Layer {layer} is outside [0, {nz})\")\n\n    case_dir = Path(case_dir)\n    raw = map_raw_array(case_dir / \"S\" / f\"S.{stamp}\", shape_zyx, \">f4\")\n    topomask = map_raw_array(case_dir / \"TOPOMASK\", shape_zyx, \"i1\")\n    wet = topomask[layer] != 0\n    return mask_values(raw[layer].astype(np.float64), wet), wet\n",
       "docstring": "Read the raw array layout used by the existing KINACO analysis notebooks.",
       "imports": [
@@ -51,7 +51,7 @@
       "start": 11,
       "end": 20,
       "code": "def map_raw_array(path: str | Path, shape: tuple[int, ...], dtype: str) -> np.memmap:\n    \"\"\"Map a headerless array read-only after checking its exact byte count.\"\"\"\n    if not shape or any(size <= 0 for size in shape):\n        raise ValueError(f\"Expected positive array dimensions, got {shape}\")\n    path = Path(path)\n    expected = prod(shape) * np.dtype(dtype).itemsize\n    actual = path.stat().st_size\n    if actual != expected:\n        raise ValueError(f\"{path}: size mismatch, expected {expected} bytes, found {actual}\")\n    return np.memmap(path, dtype=dtype, mode=\"r\", shape=shape, order=\"C\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/kinaco_io.py#L11-L20",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/kinaco_io.py#L11-L20",
       "docstring": "Map a headerless array read-only after checking its exact byte count.",
       "decorators": [],
       "internal": false,
@@ -94,7 +94,7 @@
       "start": 23,
       "end": 29,
       "code": "def mask_values(values: NDArray[np.floating], wet: NDArray[np.bool_]) -> NDArray[np.floating]:\n    \"\"\"Copy values, setting land and nonfinite samples to NaN.\"\"\"\n    if values.shape != wet.shape:\n        raise ValueError(f\"Values and wet mask must have the same shape: {values.shape}, {wet.shape}\")\n    result = values.copy()\n    result[~wet | ~np.isfinite(result)] = np.nan\n    return result",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/kinaco_io.py#L23-L29",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/kinaco_io.py#L23-L29",
       "docstring": "Copy values, setting land and nonfinite samples to NaN.",
       "decorators": [],
       "internal": false,
@@ -105,7 +105,8 @@
         "plume.kinaco_io.read_surface_salinity",
         "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
         "plume.salinity_budget_io.FixedReferenceCase.read_field",
-        "plume.section_views.SectionViews.mask_values"
+        "plume.section_views.SectionViews.mask_values",
+        "plume.section_views._read_saved_frame"
       ],
       "notes": {
         "summary": [
@@ -120,7 +121,7 @@
       "start": 32,
       "end": 58,
       "code": "def read_surface_salinity(\n    case_dir: str | Path,\n    stamp: str,\n    *,\n    shape_zyx: tuple[int, int, int],\n    layer: int | None = None,\n) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:\n    \"\"\"Read one (y, x) salinity plane and its wet mask from a case directory.\n\n    S is big-endian float32. TOPOMASK is int8 on the same tracer grid,\n    with zero on land. In the notebook's bottom-to-top ordering, the\n    surface is the last layer. The returned values use float64 like the\n    notebook, while the Boolean mask distinguishes land from missing water.\n    \"\"\"\n    if re.fullmatch(r\"[0-9][0-9_]*\", stamp) is None:\n        raise ValueError(f\"Invalid KINACO output stamp: {stamp!r}\")\n    nz, _, _ = shape_zyx\n    if layer is None:\n        layer = nz - 1\n    if not 0 <= layer < nz:\n        raise ValueError(f\"Layer {layer} is outside [0, {nz})\")\n\n    case_dir = Path(case_dir)\n    raw = map_raw_array(case_dir / \"S\" / f\"S.{stamp}\", shape_zyx, \">f4\")\n    topomask = map_raw_array(case_dir / \"TOPOMASK\", shape_zyx, \"i1\")\n    wet = topomask[layer] != 0\n    return mask_values(raw[layer].astype(np.float64), wet), wet",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/kinaco_io.py#L32-L58",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/kinaco_io.py#L32-L58",
       "docstring": "Read one (y, x) salinity plane and its wet mask from a case directory.\n\nS is big-endian float32. TOPOMASK is int8 on the same tracer grid,\nwith zero on land. In the notebook's bottom-to-top ordering, the\nsurface is the last layer. The returned values use float64 like the\nnotebook, while the Boolean mask distinguishes land from missing water.",
       "decorators": [],
       "internal": false,

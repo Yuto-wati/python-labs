@@ -1,0 +1,102 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.richardson_analysis": {
+      "name": "plume.richardson_analysis",
+      "kind": "module",
+      "start": 1,
+      "end": 96,
+      "file": "analysis/src/plume/richardson_analysis.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/richardson_analysis.py#L1-L96",
+      "code": "\"\"\"Richardson number summaries and saved section calculations.\"\"\"\n\nfrom contextlib import ExitStack\n\nimport numpy as np\n\nfrom .analysis_parallel import Timing\nfrom .fr_paths import saved_result_path\nfrom .intermediate import publish_intermediate, reuse_intermediate\n\n\ndef calculate_richardson(buoyancy2, shear2, shear2_min):\n    valid = np.isfinite(buoyancy2) & np.isfinite(shear2) & (shear2 > shear2_min)\n    ri = np.full(buoyancy2.shape, np.nan)\n    # where指定で、無効な分母による割り算そのものを避ける。\n    np.divide(buoyancy2, shear2, out=ri, where=valid)\n    ri[~np.isfinite(ri)] = np.nan\n    return ri\n\n\ndef process_richardson(sections, views, case_dir, analysis_dir, case_number, draw):\n    shear2_min = sections.shear2_min\n\n    variables = (\"BFREQ2\", \"SFREQ2\", \"Ri\")\n    if not sections.save_arrays and sections.intermediate_reuse == \"saved_only\":\n        raise ValueError(\"SAVE_ARRAYS=True で計算してから保存結果を利用してください。\")\n    if sections.save_arrays and sections.intermediate_reuse == \"saved_only\":\n        for view in views:\n            for variable in variables:\n                reuse_intermediate(sections.output_folder(variable, view, analysis_dir),\n                                   sections._signature(variable, view), \"saved_only\",\n                                   tag=sections._tag(case_number), offline=True)\n        return\n    timing = Timing()\n    n_files, s_files = sections.list_files(\"BFREQ2\", case_dir), sections.list_files(\"SFREQ2\", case_dir)\n    if n_files.keys() != s_files.keys():\n        raise ValueError(\n            f\"時刻不一致。SFREQ2にない: {sorted(n_files.keys()-s_files.keys())[:5]}, \"\n            f\"BFREQ2にない: {sorted(s_files.keys()-n_files.keys())[:5]}\"\n        )\n    if shear2_min < 0 or not np.isfinite(shear2_min):\n        raise ValueError(\"SHEAR2_MINは有限の0以上の値にしてください\")\n    if not sections.grid_layout[\"BFREQ2\"] == sections.grid_layout[\"SFREQ2\"] == sections.grid_layout[\"Ri\"]:\n        raise ValueError(\"BFREQ2、SFREQ2、Riは同じ格子配置を指定してください\")\n    stamps = sections.selected_stamps(n_files)\n    inputs = sections.source_files(case_dir, (mapping[stamp] for stamp in stamps for mapping in (n_files, s_files)))\n    for view in views:\n        destinations = {v: sections.output_folder(v, view, analysis_dir) for v in variables}\n        descriptors = {v: sections.computation_descriptor(v, view, inputs, stamps) for v in variables} if sections.save_arrays else {}\n        if sections.save_arrays and all(\n            reuse_intermediate(destinations[v], descriptors[v], sections.intermediate_reuse, tag=sections._tag(case_number))\n            for v in variables\n        ):\n            continue\n        geo = sections.geometry(case_dir)\n        with ExitStack() as stack:\n            folders = {v: stack.enter_context(publish_intermediate(destinations[v], descriptors[v],\n                       tag=sections._tag(case_number), case_number=case_number))\n                       if sections.save_arrays else destinations[v] for v in variables}\n            for v, folder in folders.items():\n                sections.prepare_output(v, view, geo, case_dir, analysis_dir, case_number, folder=folder)\n            rows = {v: [] for v in folders}\n            writers = ({v: stack.enter_context(sections.writer_for(folders[v], v, case_number)) for v in folders}\n                       if draw else {})\n            for i, stamp in enumerate(stamps):\n                with timing.measure(\"read\"):\n                    raw_n = sections.read_view(n_files[stamp], \"BFREQ2\", view)\n                    raw_s = sections.read_view(s_files[stamp], \"SFREQ2\", view)\n                with timing.measure(\"calculate\"):\n                    n2 = sections.mask_values(raw_n, view, geo)\n                    s2 = sections.mask_values(raw_s, view, geo)\n                    ri = calculate_richardson(n2, s2, shear2_min)\n                fields = {\"BFREQ2\": n2, \"SFREQ2\": s2, \"Ri\": ri}\n                for variable, values in fields.items():\n                    with timing.measure(\"calculate\"):\n                        if sections.save_arrays:\n                            np.save(saved_result_path(folders[variable] / f\"{variable}.{stamp}.npy\", case_number), values)\n                        row = sections.summary_row(i, stamp, values)\n                        if variable == \"Ri\":\n                            finite = values[np.isfinite(values)]\n                            row[\"fraction_Ri_negative\"] = float(np.mean(finite < 0)) if finite.size else np.nan\n                            row[\"fraction_0_le_Ri_lt_reference\"] = float(np.mean((finite >= 0) & (finite < sections.ri_reference))) if finite.size else np.nan\n                            # 分母はRiを計算できた格子点数。体積割合ではない。\n                        elif variable == \"SFREQ2\":\n                            row[\"negative_count\"] = int(np.sum(np.isfinite(s2) & (s2 < 0)))\n                            row[\"excluded_small_shear_count\"] = int(np.sum(np.isfinite(s2) & (s2 >= 0) & (s2 <= shear2_min)))\n                        rows[variable].append(row)\n                    if draw:\n                        with timing.measure(\"draw\"):\n                            sections.draw_frame(variable, view, values, stamp, geo, folders[variable], writers[variable], case_number)\n                del fields, n2, s2, ri, values\n                if i == 0 or (i+1)%20 == 0 or i+1 == len(stamps):\n                    print(f\"Richardson/{view}: {i+1}/{len(stamps)}  {stamp}\")\n            for variable in folders:\n                sections.finish_summary(folders[variable], variable, stamps, rows[variable], case_number, draw_mean=draw)\n    timing.report(f\"ケース {case_number} Richardson\")\n",
+      "docstring": "Richardson number summaries and saved section calculations.",
+      "imports": [
+        [
+          3,
+          "from contextlib import ExitStack"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ],
+        [
+          7,
+          "from .analysis_parallel import Timing"
+        ],
+        [
+          8,
+          "from .fr_paths import saved_result_path"
+        ],
+        [
+          9,
+          "from .intermediate import publish_intermediate, reuse_intermediate"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.richardson_analysis.calculate_richardson",
+        "plume.richardson_analysis.process_richardson"
+      ],
+      "notes": {
+        "summary": [
+          "浮力振動数二乗 BFREQ2 とせん断振動数二乗 SFREQ2 から、勾配 Richardson 数 Ri の断面を計算します。",
+          "ケースと時刻ごとに三つの量をまとめて処理し、設定に応じて中間配列、集計、断面図を保存します。"
+        ],
+        "translation": "Richardson 数の集計と断面の計算・保存。"
+      }
+    },
+    "plume.richardson_analysis.calculate_richardson": {
+      "name": "plume.richardson_analysis.calculate_richardson",
+      "kind": "function",
+      "start": 12,
+      "end": 18,
+      "code": "def calculate_richardson(buoyancy2, shear2, shear2_min):\n    valid = np.isfinite(buoyancy2) & np.isfinite(shear2) & (shear2 > shear2_min)\n    ri = np.full(buoyancy2.shape, np.nan)\n    # where指定で、無効な分母による割り算そのものを避ける。\n    np.divide(buoyancy2, shear2, out=ri, where=valid)\n    ri[~np.isfinite(ri)] = np.nan\n    return ri",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/richardson_analysis.py#L12-L18",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(buoyancy2, shear2, shear2_min)",
+      "returns": null,
+      "hash": "72aaba28ec45d1932e7a52460e2f0061058eb4e4eb2e58123793216c076a4f11",
+      "calledBy": [
+        "plume.richardson_analysis.process_richardson"
+      ],
+      "notes": {
+        "summary": [
+          "浮力振動数二乗 buoyancy2、せん断振動数二乗 shear2、下限 shear2_min を受け取ります。",
+          "両方が有限で shear2 が下限を超える格子点だけを割り算に使い、その他の格子点や非有限な計算結果は NaN にします。"
+        ]
+      }
+    },
+    "plume.richardson_analysis.process_richardson": {
+      "name": "plume.richardson_analysis.process_richardson",
+      "kind": "function",
+      "start": 21,
+      "end": 96,
+      "code": "def process_richardson(sections, views, case_dir, analysis_dir, case_number, draw):\n    shear2_min = sections.shear2_min\n\n    variables = (\"BFREQ2\", \"SFREQ2\", \"Ri\")\n    if not sections.save_arrays and sections.intermediate_reuse == \"saved_only\":\n        raise ValueError(\"SAVE_ARRAYS=True で計算してから保存結果を利用してください。\")\n    if sections.save_arrays and sections.intermediate_reuse == \"saved_only\":\n        for view in views:\n            for variable in variables:\n                reuse_intermediate(sections.output_folder(variable, view, analysis_dir),\n                                   sections._signature(variable, view), \"saved_only\",\n                                   tag=sections._tag(case_number), offline=True)\n        return\n    timing = Timing()\n    n_files, s_files = sections.list_files(\"BFREQ2\", case_dir), sections.list_files(\"SFREQ2\", case_dir)\n    if n_files.keys() != s_files.keys():\n        raise ValueError(\n            f\"時刻不一致。SFREQ2にない: {sorted(n_files.keys()-s_files.keys())[:5]}, \"\n            f\"BFREQ2にない: {sorted(s_files.keys()-n_files.keys())[:5]}\"\n        )\n    if shear2_min < 0 or not np.isfinite(shear2_min):\n        raise ValueError(\"SHEAR2_MINは有限の0以上の値にしてください\")\n    if not sections.grid_layout[\"BFREQ2\"] == sections.grid_layout[\"SFREQ2\"] == sections.grid_layout[\"Ri\"]:\n        raise ValueError(\"BFREQ2、SFREQ2、Riは同じ格子配置を指定してください\")\n    stamps = sections.selected_stamps(n_files)\n    inputs = sections.source_files(case_dir, (mapping[stamp] for stamp in stamps for mapping in (n_files, s_files)))\n    for view in views:\n        destinations = {v: sections.output_folder(v, view, analysis_dir) for v in variables}\n        descriptors = {v: sections.computation_descriptor(v, view, inputs, stamps) for v in variables} if sections.save_arrays else {}\n        if sections.save_arrays and all(\n            reuse_intermediate(destinations[v], descriptors[v], sections.intermediate_reuse, tag=sections._tag(case_number))\n            for v in variables\n        ):\n            continue\n        geo = sections.geometry(case_dir)\n        with ExitStack() as stack:\n            folders = {v: stack.enter_context(publish_intermediate(destinations[v], descriptors[v],\n                       tag=sections._tag(case_number), case_number=case_number))\n                       if sections.save_arrays else destinations[v] for v in variables}\n            for v, folder in folders.items():\n                sections.prepare_output(v, view, geo, case_dir, analysis_dir, case_number, folder=folder)\n            rows = {v: [] for v in folders}\n            writers = ({v: stack.enter_context(sections.writer_for(folders[v], v, case_number)) for v in folders}\n                       if draw else {})\n            for i, stamp in enumerate(stamps):\n                with timing.measure(\"read\"):\n                    raw_n = sections.read_view(n_files[stamp], \"BFREQ2\", view)\n                    raw_s = sections.read_view(s_files[stamp], \"SFREQ2\", view)\n                with timing.measure(\"calculate\"):\n                    n2 = sections.mask_values(raw_n, view, geo)\n                    s2 = sections.mask_values(raw_s, view, geo)\n                    ri = calculate_richardson(n2, s2, shear2_min)\n                fields = {\"BFREQ2\": n2, \"SFREQ2\": s2, \"Ri\": ri}\n                for variable, values in fields.items():\n                    with timing.measure(\"calculate\"):\n                        if sections.save_arrays:\n                            np.save(saved_result_path(folders[variable] / f\"{variable}.{stamp}.npy\", case_number), values)\n                        row = sections.summary_row(i, stamp, values)\n                        if variable == \"Ri\":\n                            finite = values[np.isfinite(values)]\n                            row[\"fraction_Ri_negative\"] = float(np.mean(finite < 0)) if finite.size else np.nan\n                            row[\"fraction_0_le_Ri_lt_reference\"] = float(np.mean((finite >= 0) & (finite < sections.ri_reference))) if finite.size else np.nan\n                            # 分母はRiを計算できた格子点数。体積割合ではない。\n                        elif variable == \"SFREQ2\":\n                            row[\"negative_count\"] = int(np.sum(np.isfinite(s2) & (s2 < 0)))\n                            row[\"excluded_small_shear_count\"] = int(np.sum(np.isfinite(s2) & (s2 >= 0) & (s2 <= shear2_min)))\n                        rows[variable].append(row)\n                    if draw:\n                        with timing.measure(\"draw\"):\n                            sections.draw_frame(variable, view, values, stamp, geo, folders[variable], writers[variable], case_number)\n                del fields, n2, s2, ri, values\n                if i == 0 or (i+1)%20 == 0 or i+1 == len(stamps):\n                    print(f\"Richardson/{view}: {i+1}/{len(stamps)}  {stamp}\")\n            for variable in folders:\n                sections.finish_summary(folders[variable], variable, stamps, rows[variable], case_number, draw_mean=draw)\n    timing.report(f\"ケース {case_number} Richardson\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/richardson_analysis.py#L21-L96",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(sections, views, case_dir, analysis_dir, case_number, draw)",
+      "returns": null,
+      "hash": "079dfc7b3d7526ec7db791b9eecd7a6a35f855b4859d5b4ee3d110bd41de7c0e",
+      "calls": [
+        "plume.analysis_parallel.Timing",
+        "plume.analysis_parallel.Timing.measure",
+        "plume.analysis_parallel.Timing.report",
+        "plume.fr_paths.saved_result_path",
+        "plume.intermediate.publish_intermediate",
+        "plume.intermediate.reuse_intermediate",
+        "plume.richardson_analysis.calculate_richardson"
+      ],
+      "notes": {
+        "summary": [
+          "SectionViews、ケース情報、ビューの列、描画の指定を受け取り、同時刻の BFREQ2 と SFREQ2 を順に読んで水域の Ri を計算します。",
+          "各変数の配列を設定に応じて保存し、Ri が負または基準未満の有効格子点割合や、SFREQ2 の除外数も集計します。",
+          "時刻や格子配置の不一致、負または非有限の下限値、配列未保存なのに saved_only を指定した場合には ValueError を出します。"
+        ]
+      }
+    }
+  }
+}

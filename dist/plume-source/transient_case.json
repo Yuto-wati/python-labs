@@ -1,0 +1,129 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.transient_case": {
+      "name": "plume.transient_case",
+      "kind": "module",
+      "start": 1,
+      "end": 103,
+      "file": "analysis/src/plume/transient_case.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient_case.py#L1-L103",
+      "code": "\"\"\"Run one independently printable transient case, including file I/O timings.\"\"\"\n\nimport json\nfrom functools import partial\nfrom time import perf_counter\n\nimport f90nml\nimport numpy as np\n\nfrom .analysis_parallel import TimedDataset, Timing\nfrom .fr_paths import analysis_result_dir, analysis_result_path, result_folder_label\nfrom .froude import SALINITY_RATIO_SOURCE, load_layer_froude_snapshot, load_mouth_fr_pulse\n\n\ndef run_transient_case(number, case_dir, peak_values, peak_source, options):\n    _transient_case(number, case_dir, peak_values, peak_source, **options)\n\n\ndef _transient_case(number, case_dir, peak_values, peak_source, *,\n                       COORDINATE_BINS, DEMO, DIFFT_POSITION, EVENT_SECONDS, EXCHANGE_FACE_SIDES,\n                       INCLUDE_LAYER_FROUDE, MAKE_MOVING_COORDINATES, MAKE_PULSE_SUMMARY,\n                       MAX_GAP_SECONDS, MOUTH_Y, PULSE_WINDOW_WIDTHS, RIVER_SALINITY,\n                       SALINITY_CUTS, S_REF, TARGET, TIME_SELECTION, X_INDEX):\n    from .column_transport import ColumnRun, configured_boundary_salinity, detect_mouth\n    from .salinity_budget import Region\n    from .salinity_budget_io import FixedReferenceCase\n    from .transient import DemoTransientCase, event_window, forcing_scale, summarize_case\n\n    timing = Timing()\n    started = perf_counter()\n    ds = DemoTransientCase() if DEMO else FixedReferenceCase.open(\n        case_dir, model_version=\"recorded in RUNINFO\", acknowledge_ssh_omission=True,\n    )\n    ds = TimedDataset(ds, timing)\n    cfg = ds.config\n    available = ds.stamps if DEMO else [row.stamp for row in ds.output_times((\"S\", \"DIFFT\"))]\n    stamps = available[TIME_SELECTION]\n    gap = cfg.output_interval_seconds if MAX_GAP_SECONDS is None else MAX_GAP_SECONDS\n    if not stamps:\n        raise ValueError(\"時間指定に一致する S・DIFFT がありません\")\n    if gap is None:\n        raise ValueError(\"MAX_GAP_SECONDS を指定してください\")\n    mouth = None\n    mouth_xy = None\n    if DEMO:\n        mouth_xy = (200., 100.)\n    elif MAKE_MOVING_COORDINATES or (MAKE_PULSE_SUMMARY and number != 0):\n        nz, ny, nx = cfg.shape_zyx\n        south = configured_boundary_salinity(cfg, f90nml.read(cfg.runinfo_path), \"SOUTH\", (nz, nx))\n        mouth = detect_mouth(ds.read_wet_mask(), south, mouth_y=MOUTH_Y, river_salinity=RIVER_SALINITY)\n        mouth_xy = (.5*(mouth.x.start+mouth.x.stop)*cfg.delta_x, mouth.y*cfg.delta_y)\n    layer_at = None\n    if INCLUDE_LAYER_FROUDE:\n        layer_at = partial(ds.layer_at, target=TARGET) if DEMO else partial(load_layer_froude_snapshot, case_dir, number, TARGET)\n    exchange_transport = None\n    if DEMO:\n        exchange_transport = ds.transport\n    elif EXCHANGE_FACE_SIDES:\n        _, ny, nx = cfg.shape_zyx\n        run = ColumnRun(ds, EXCHANGE_FACE_SIDES, mouth_y=MOUTH_Y, river_salinity=RIVER_SALINITY)\n        exchange_transport = partial(run.layer_transport, region=Region(1, nx-1, 1, ny-1),\n                                     diffusivity_position=DIFFT_POSITION)\n    data = summarize_case(ds, stamps, x_index=X_INDEX, target=TARGET, s_ref=S_REF, cuts=SALINITY_CUTS,\n                          mouth_xy=mouth_xy, coordinate_bins=COORDINATE_BINS if MAKE_MOVING_COORDINATES else None,\n                          layer_at=layer_at, exchange_transport=exchange_transport, max_gap_seconds=gap,\n                          diffusivity_position=DIFFT_POSITION,\n                          reuse_exchange_salinity=not DEMO and bool(EXCHANGE_FACE_SIDES))\n    phase = None\n    phase_source = None\n    if MAKE_PULSE_SUMMARY and number != 0:\n        if DEMO:\n            phase, phase_source = (6600., 1200.), \"demo\"\n        elif peak_source and peak_source != \"settings:MOUTH_FR_PEAKS\":\n            phase = load_mouth_fr_pulse(peak_source, number, start_stamp=cfg.start_stamp)\n            if phase is not None:\n                phase_source = peak_source\n        if phase is None:\n            phase, phase_source = forcing_scale(ds, mouth.wet_zx), \"V_SOUTH\"\n            print(f\"ケース {number}: 時刻付き河口 Fr がないため V_SOUTH で位相を求めます。\")\n    if phase is not None:\n        window = event_window(data[\"seconds\"], phase, EVENT_SECONDS, PULSE_WINDOW_WIDTHS)\n        data.update(event_window_s=np.asarray(window), pulse_peak_s=np.array(phase[0]), pulse_width_s=np.array(phase[1]),\n                    normalized_time=(data[\"seconds\"]-phase[0])/phase[1])\n    condition = f\"S_{TARGET:g}_x_{X_INDEX}\"\n    if INCLUDE_LAYER_FROUDE:\n        condition += f\"_{SALINITY_RATIO_SOURCE}\"\n    folder = analysis_result_dir(case_dir, \"transient_response\", condition)\n    np.savez_compressed(analysis_result_path(folder, \"summary.npz\", number), **data)\n    settings = {\"target_psu\": TARGET, \"s_ref_psu\": S_REF, \"section_x_index\": X_INDEX,\n                \"mouth_xy_m\": mouth_xy, \"salinity_cuts_psu\": SALINITY_CUTS, \"max_gap_seconds\": gap,\n                \"event_seconds\": EVENT_SECONDS, \"ssh_omitted\": True,\n                \"diifft_grid\": \"tracer center\" if DIFFT_POSITION == \"center\" else \"upper w face\",\n                \"face_sides\": EXCHANGE_FACE_SIDES,\n                \"mouth_fr_peak\": peak_values.get(number),\n                \"mouth_fr_source\": peak_source if number in peak_values else None,\n                \"pulse_source\": phase_source, \"pulse_window_widths\": PULSE_WINDOW_WIDTHS,\n                \"pulse_definition\": \"FWHM above the initial sample\"}\n    analysis_result_path(folder, \"settings.json\", number).write_text(\n        json.dumps(settings, indent=2, ensure_ascii=False), encoding=\"utf-8\",\n    )\n    print(f\"ケース {number}: {result_folder_label(folder)}\")\n    timing.seconds[\"calculate\"] = perf_counter() - started - timing.seconds[\"read\"]\n    timing.report(f\"ケース {number} 過渡応答\")\n",
+      "docstring": "Run one independently printable transient case, including file I/O timings.",
+      "imports": [
+        [
+          3,
+          "import json"
+        ],
+        [
+          4,
+          "from functools import partial"
+        ],
+        [
+          5,
+          "from time import perf_counter"
+        ],
+        [
+          7,
+          "import f90nml"
+        ],
+        [
+          8,
+          "import numpy as np"
+        ],
+        [
+          10,
+          "from .analysis_parallel import TimedDataset, Timing"
+        ],
+        [
+          11,
+          "from .fr_paths import analysis_result_dir, analysis_result_path, result_folder_label"
+        ],
+        [
+          12,
+          "from .froude import SALINITY_RATIO_SOURCE, load_layer_froude_snapshot, load_mouth_fr_pulse"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.transient_case.run_transient_case",
+        "plume.transient_case._transient_case"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、入力ディレクトリ、河口 Fr のピークと出典、設定を受け取るケース単位の実行処理を提供します。",
+          "過渡応答の集計と設定を保存し、別ケースと独立して保存先や読み込みと計算の時間を表示できます。"
+        ],
+        "translation": "ファイル入出力の計時を含め、出力メッセージを独立して表示できる過渡応答の 1 ケースを実行します。"
+      }
+    },
+    "plume.transient_case.run_transient_case": {
+      "name": "plume.transient_case.run_transient_case",
+      "kind": "function",
+      "start": 15,
+      "end": 16,
+      "code": "def run_transient_case(number, case_dir, peak_values, peak_source, options):\n    _transient_case(number, case_dir, peak_values, peak_source, **options)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient_case.py#L15-L16",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(number, case_dir, peak_values, peak_source, options)",
+      "returns": null,
+      "hash": "5e9e3da4bdc03462e443e7ffe49fffe7e7684272c4f20e21a7a84b99fd3dadd0",
+      "calls": [
+        "plume.transient_case._transient_case"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、ディレクトリ、河口 Fr のピークと出典、キーワード設定をまとめた options を受け取ります。",
+          "options を展開して内部の実行関数に渡し、集計と設定を保存させます。戻り値は None です。"
+        ]
+      }
+    },
+    "plume.transient_case._transient_case": {
+      "name": "plume.transient_case._transient_case",
+      "kind": "function",
+      "start": 19,
+      "end": 103,
+      "code": "def _transient_case(number, case_dir, peak_values, peak_source, *,\n                       COORDINATE_BINS, DEMO, DIFFT_POSITION, EVENT_SECONDS, EXCHANGE_FACE_SIDES,\n                       INCLUDE_LAYER_FROUDE, MAKE_MOVING_COORDINATES, MAKE_PULSE_SUMMARY,\n                       MAX_GAP_SECONDS, MOUTH_Y, PULSE_WINDOW_WIDTHS, RIVER_SALINITY,\n                       SALINITY_CUTS, S_REF, TARGET, TIME_SELECTION, X_INDEX):\n    from .column_transport import ColumnRun, configured_boundary_salinity, detect_mouth\n    from .salinity_budget import Region\n    from .salinity_budget_io import FixedReferenceCase\n    from .transient import DemoTransientCase, event_window, forcing_scale, summarize_case\n\n    timing = Timing()\n    started = perf_counter()\n    ds = DemoTransientCase() if DEMO else FixedReferenceCase.open(\n        case_dir, model_version=\"recorded in RUNINFO\", acknowledge_ssh_omission=True,\n    )\n    ds = TimedDataset(ds, timing)\n    cfg = ds.config\n    available = ds.stamps if DEMO else [row.stamp for row in ds.output_times((\"S\", \"DIFFT\"))]\n    stamps = available[TIME_SELECTION]\n    gap = cfg.output_interval_seconds if MAX_GAP_SECONDS is None else MAX_GAP_SECONDS\n    if not stamps:\n        raise ValueError(\"時間指定に一致する S・DIFFT がありません\")\n    if gap is None:\n        raise ValueError(\"MAX_GAP_SECONDS を指定してください\")\n    mouth = None\n    mouth_xy = None\n    if DEMO:\n        mouth_xy = (200., 100.)\n    elif MAKE_MOVING_COORDINATES or (MAKE_PULSE_SUMMARY and number != 0):\n        nz, ny, nx = cfg.shape_zyx\n        south = configured_boundary_salinity(cfg, f90nml.read(cfg.runinfo_path), \"SOUTH\", (nz, nx))\n        mouth = detect_mouth(ds.read_wet_mask(), south, mouth_y=MOUTH_Y, river_salinity=RIVER_SALINITY)\n        mouth_xy = (.5*(mouth.x.start+mouth.x.stop)*cfg.delta_x, mouth.y*cfg.delta_y)\n    layer_at = None\n    if INCLUDE_LAYER_FROUDE:\n        layer_at = partial(ds.layer_at, target=TARGET) if DEMO else partial(load_layer_froude_snapshot, case_dir, number, TARGET)\n    exchange_transport = None\n    if DEMO:\n        exchange_transport = ds.transport\n    elif EXCHANGE_FACE_SIDES:\n        _, ny, nx = cfg.shape_zyx\n        run = ColumnRun(ds, EXCHANGE_FACE_SIDES, mouth_y=MOUTH_Y, river_salinity=RIVER_SALINITY)\n        exchange_transport = partial(run.layer_transport, region=Region(1, nx-1, 1, ny-1),\n                                     diffusivity_position=DIFFT_POSITION)\n    data = summarize_case(ds, stamps, x_index=X_INDEX, target=TARGET, s_ref=S_REF, cuts=SALINITY_CUTS,\n                          mouth_xy=mouth_xy, coordinate_bins=COORDINATE_BINS if MAKE_MOVING_COORDINATES else None,\n                          layer_at=layer_at, exchange_transport=exchange_transport, max_gap_seconds=gap,\n                          diffusivity_position=DIFFT_POSITION,\n                          reuse_exchange_salinity=not DEMO and bool(EXCHANGE_FACE_SIDES))\n    phase = None\n    phase_source = None\n    if MAKE_PULSE_SUMMARY and number != 0:\n        if DEMO:\n            phase, phase_source = (6600., 1200.), \"demo\"\n        elif peak_source and peak_source != \"settings:MOUTH_FR_PEAKS\":\n            phase = load_mouth_fr_pulse(peak_source, number, start_stamp=cfg.start_stamp)\n            if phase is not None:\n                phase_source = peak_source\n        if phase is None:\n            phase, phase_source = forcing_scale(ds, mouth.wet_zx), \"V_SOUTH\"\n            print(f\"ケース {number}: 時刻付き河口 Fr がないため V_SOUTH で位相を求めます。\")\n    if phase is not None:\n        window = event_window(data[\"seconds\"], phase, EVENT_SECONDS, PULSE_WINDOW_WIDTHS)\n        data.update(event_window_s=np.asarray(window), pulse_peak_s=np.array(phase[0]), pulse_width_s=np.array(phase[1]),\n                    normalized_time=(data[\"seconds\"]-phase[0])/phase[1])\n    condition = f\"S_{TARGET:g}_x_{X_INDEX}\"\n    if INCLUDE_LAYER_FROUDE:\n        condition += f\"_{SALINITY_RATIO_SOURCE}\"\n    folder = analysis_result_dir(case_dir, \"transient_response\", condition)\n    np.savez_compressed(analysis_result_path(folder, \"summary.npz\", number), **data)\n    settings = {\"target_psu\": TARGET, \"s_ref_psu\": S_REF, \"section_x_index\": X_INDEX,\n                \"mouth_xy_m\": mouth_xy, \"salinity_cuts_psu\": SALINITY_CUTS, \"max_gap_seconds\": gap,\n                \"event_seconds\": EVENT_SECONDS, \"ssh_omitted\": True,\n                \"diifft_grid\": \"tracer center\" if DIFFT_POSITION == \"center\" else \"upper w face\",\n                \"face_sides\": EXCHANGE_FACE_SIDES,\n                \"mouth_fr_peak\": peak_values.get(number),\n                \"mouth_fr_source\": peak_source if number in peak_values else None,\n                \"pulse_source\": phase_source, \"pulse_window_widths\": PULSE_WINDOW_WIDTHS,\n                \"pulse_definition\": \"FWHM above the initial sample\"}\n    analysis_result_path(folder, \"settings.json\", number).write_text(\n        json.dumps(settings, indent=2, ensure_ascii=False), encoding=\"utf-8\",\n    )\n    print(f\"ケース {number}: {result_folder_label(folder)}\")\n    timing.seconds[\"calculate\"] = perf_counter() - started - timing.seconds[\"read\"]\n    timing.report(f\"ケース {number} 過渡応答\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient_case.py#L19-L103",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(number, case_dir, peak_values, peak_source, *, COORDINATE_BINS, DEMO, DIFFT_POSITION, EVENT_SECONDS, EXCHANGE_FACE_SIDES, INCLUDE_LAYER_FROUDE, MAKE_MOVING_COORDINATES, MAKE_PULSE_SUMMARY, MAX_GAP_SECONDS, MOUTH_Y, PULSE_WINDOW_WIDTHS, RIVER_SALINITY, SALINITY_CUTS, S_REF, TARGET, TIME_SELECTION, X_INDEX)",
+      "returns": null,
+      "hash": "64925519e2618cbe4ed46ca83f1a89bcd8c90687c53e5482cc63e8bc2843f7e7",
+      "calledBy": [
+        "plume.transient_case.run_transient_case"
+      ],
+      "calls": [
+        "plume.analysis_parallel.TimedDataset",
+        "plume.analysis_parallel.TimedDataset.read_wet_mask",
+        "plume.analysis_parallel.Timing",
+        "plume.analysis_parallel.Timing.report",
+        "plume.column_transport.ColumnRun",
+        "plume.column_transport.ColumnRun.layer_transport",
+        "plume.column_transport.configured_boundary_salinity",
+        "plume.column_transport.detect_mouth",
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path",
+        "plume.fr_paths.result_folder_label",
+        "plume.froude.load_layer_froude_snapshot",
+        "plume.froude.load_mouth_fr_pulse",
+        "plume.salinity_budget.Region",
+        "plume.salinity_budget_io.FixedReferenceCase.open",
+        "plume.transient.DemoTransientCase",
+        "plume.transient.event_window",
+        "plume.transient.forcing_scale",
+        "plume.transient.summarize_case"
+      ],
+      "notes": {
+        "summary": [
+          "デモまたは固定基準格子のケースから選択時刻の S と DIFFT を処理し、必要に応じて河口位置、層 Fr、境界輸送も使います。",
+          "パルスの位相を河口 Fr、代替の V_SOUTH、またはデモ定数から求め、summary.npz と settings.json に結果と出典を保存します。",
+          "選択時刻が空、または最大許容時間間隔を設定からも出力間隔からも取得できない場合は ValueError を出します。"
+        ]
+      }
+    }
+  }
+}

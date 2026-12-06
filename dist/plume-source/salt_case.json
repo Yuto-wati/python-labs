@@ -1,0 +1,120 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.salt_case": {
+      "name": "plume.salt_case",
+      "kind": "module",
+      "start": 1,
+      "end": 110,
+      "file": "analysis/src/plume/salt_case.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salt_case.py#L1-L110",
+      "code": "\"\"\"Compute independent salt budgets before publishing cases and series comparisons.\"\"\"\n\nfrom time import perf_counter\nimport numpy as np\n\nfrom .analysis_parallel import Timing\nfrom .salinity_budget import Region, budget_history, event_budget\n\n\ndef demo_inputs(case_number):\n    times = np.array([0, 100, 240, 360])\n    stamps = tuple(f\"0000000_{t // 3600:02d}{t // 60 % 60:02d}{t % 60:02d}\" for t in times)\n    edges = np.arange(-4., 1.)\n    wet = np.ones((4, 4, 4), dtype=bool)\n    dz = 1.\n    dx, dy = 10., 20.\n    scaling = 1e-4 * case_number\n    region = Region(1, 3, 1, 3)\n    _, _, core = region.with_halo(*wet.shape[1:])\n\n    def read_salinity(stamp):\n        t = times[stamps.index(stamp)]\n        profile = np.array([35. - scaling * t, 33., 31., 30.])\n        return np.broadcast_to(profile[:, None, None], wet.shape), wet\n\n    def read_transport(stamp):\n        diffusion = 0.001 * case_number\n        # 2×2 cells. Flux densities integrate to (scaling × area) for\n        # the full column and (diffusion × area) for the plume.\n        data = {}\n        for side in (\"west\", \"east\", \"south\", \"north\"):\n            data[f\"salt_flux_{side}\"] = np.zeros((4, 2))\n            data[f\"wet_{side}\"] = np.ones((4, 2), dtype=bool)\n            data[f\"base_{side}\"] = np.full(2, -2.)\n        east = data[\"salt_flux_east\"]\n        east[0] = (scaling - diffusion) * 2 * dx / dz\n        east[2] = diffusion * 2 * dx / dz\n        data.update(\n            u=np.zeros(wet.shape), v=np.zeros(wet.shape), w=np.zeros(wet.shape),\n            fz=np.full((3, 4, 4), diffusion), z_flux=np.array([-3., -2., -1.]),\n        )\n        return data\n\n    return (stamps, times, read_salinity, edges, dx, dy, core, read_transport), region\n\n\ndef compute_salt_case(label, number, case, events, layer_targets, analyze_plume, mouth, zones, options):\n    timing = Timing()\n    started = perf_counter()\n    DEMO, TARGET, LAYER_S_REF, LAYER_RAW_TRANSPORT, LAYER_FACE_BASE_METHOD, INTERFACE_EDGE_SLOPE = (\n        options[key] for key in (\"DEMO\", \"TARGET\", \"LAYER_S_REF\", \"LAYER_RAW_TRANSPORT\",\n                                 \"LAYER_FACE_BASE_METHOD\", \"INTERFACE_EDGE_SLOPE\")\n    )\n    stamps, seconds, read_salt, edges, dx, dy, core, read_flux, gap = case\n    if DEMO:\n        (inputs, _) = demo_inputs(number)\n        read_salt, read_flux = inputs[2], inputs[7]\n\n    def measured(reader):\n        if reader is None:\n            return None\n\n        def read(stamp):\n            with timing.measure(\"read\"):\n                return reader(stamp)\n        return read\n\n    read_salt, read_flux = measured(read_salt), measured(read_flux)\n    target_histories = {}\n    for threshold in layer_targets if analyze_plume else (TARGET,):\n        target_histories[threshold] = budget_history(\n            stamps, seconds, read_salt, edges, dx, dy, core,\n            max_gap_seconds=gap, read_transport=read_flux, analyze_plume=analyze_plume,\n            target=threshold, classify_layer=analyze_plume, s_ref=LAYER_S_REF,\n            mouth=mouth, zone_masks=zones,\n            face_base_method=LAYER_FACE_BASE_METHOD if LAYER_RAW_TRANSPORT and not DEMO else None,\n            interface_edge_slope=INTERFACE_EDGE_SLOPE,\n        )\n    first_target, history = next(iter(target_histories.items()))\n    if len(target_histories) > 1:\n        for threshold, rows in target_histories.items():\n            if threshold == first_target:\n                continue\n            for row, layer_row in zip(history, rows):\n                row.update({f\"target_{threshold:g}_{key}\": value for key, value in layer_row.items()\n                            if key.startswith((\"plume_\", \"layer_\", \"offshore_\", \"radial_\"))})\n    print(label, len(history), \"時刻\", history[0][\"stamp\"], \"→\", history[-1][\"stamp\"])\n    shallow = [row[\"plume_diffusion_shallow_columns\"] for row in history\n               if row.get(\"plume_diffusion_shallow_columns\", 0) > 0]\n    if shallow:\n        print(f\"{label}: 最上段の拡散点より浅い界面が {len(shallow)} 時刻にあります（最大 {max(shallow)} 列）。この列では最上段の F_z をそのまま界面の拡散に使います。\")\n    if read_flux is None:\n        print(\"補助輸送の指定なし。基準格子上の蓄積量を計算しました。\")\n    else:\n        missing_flux = sum(not row[\"transport_available\"] for row in history)\n        if missing_flux:\n            print(f\"補助入力が欠けた時刻: {missing_flux} / {len(history)}\")\n\n    case_summary = []\n    for event, (start, end) in events.items():\n        amounts = event_budget(history, start, end, gap, target=first_target)\n        for threshold, rows in target_histories.items():\n            if threshold != first_target:\n                amounts.update({f\"target_{threshold:g}_{key}\": value for key, value in\n                                event_budget(rows, start, end, gap, target=threshold).items()\n                                if key.startswith(\"plume_\")})\n        case_summary.append(dict(case=label, event=event, **amounts))\n    timing.seconds[\"calculate\"] = perf_counter() - started - timing.seconds[\"read\"]\n    timing.report(f\"ケース {number} 塩分収支\")\n    return history, case_summary\n",
+      "docstring": "Compute independent salt budgets before publishing cases and series comparisons.",
+      "imports": [
+        [
+          3,
+          "from time import perf_counter"
+        ],
+        [
+          4,
+          "import numpy as np"
+        ],
+        [
+          6,
+          "from .analysis_parallel import Timing"
+        ],
+        [
+          7,
+          "from .salinity_budget import Region, budget_history, event_budget"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.salt_case.demo_inputs",
+        "plume.salt_case.compute_salt_case"
+      ],
+      "notes": {
+        "summary": [
+          "ケースごとに塩分収支の履歴とイベント集計を独立に計算します。",
+          "デモ用の合成塩分・輸送データを提供し、実データでは閾値別の低塩分層の診断も履歴にまとめます。"
+        ],
+        "translation": "ケース別の結果やシリーズ比較を公開する前に、塩分収支を独立に計算します。"
+      }
+    },
+    "plume.salt_case.demo_inputs": {
+      "name": "plume.salt_case.demo_inputs",
+      "kind": "function",
+      "start": 10,
+      "end": 44,
+      "code": "def demo_inputs(case_number):\n    times = np.array([0, 100, 240, 360])\n    stamps = tuple(f\"0000000_{t // 3600:02d}{t // 60 % 60:02d}{t % 60:02d}\" for t in times)\n    edges = np.arange(-4., 1.)\n    wet = np.ones((4, 4, 4), dtype=bool)\n    dz = 1.\n    dx, dy = 10., 20.\n    scaling = 1e-4 * case_number\n    region = Region(1, 3, 1, 3)\n    _, _, core = region.with_halo(*wet.shape[1:])\n\n    def read_salinity(stamp):\n        t = times[stamps.index(stamp)]\n        profile = np.array([35. - scaling * t, 33., 31., 30.])\n        return np.broadcast_to(profile[:, None, None], wet.shape), wet\n\n    def read_transport(stamp):\n        diffusion = 0.001 * case_number\n        # 2×2 cells. Flux densities integrate to (scaling × area) for\n        # the full column and (diffusion × area) for the plume.\n        data = {}\n        for side in (\"west\", \"east\", \"south\", \"north\"):\n            data[f\"salt_flux_{side}\"] = np.zeros((4, 2))\n            data[f\"wet_{side}\"] = np.ones((4, 2), dtype=bool)\n            data[f\"base_{side}\"] = np.full(2, -2.)\n        east = data[\"salt_flux_east\"]\n        east[0] = (scaling - diffusion) * 2 * dx / dz\n        east[2] = diffusion * 2 * dx / dz\n        data.update(\n            u=np.zeros(wet.shape), v=np.zeros(wet.shape), w=np.zeros(wet.shape),\n            fz=np.full((3, 4, 4), diffusion), z_flux=np.array([-3., -2., -1.]),\n        )\n        return data\n\n    return (stamps, times, read_salinity, edges, dx, dy, core, read_transport), region",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salt_case.py#L10-L44",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_number)",
+      "returns": null,
+      "hash": "e4b8a6ae58d6358fd0d3a6ecad9d6dbc5cb7281789215448d097cf4aacdff068",
+      "calls": [
+        "plume.salinity_budget.Region",
+        "plume.salinity_budget.Region.with_halo"
+      ],
+      "calledBy": [
+        "plume.salt_case.compute_salt_case"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号を受け取り、小さな湿潤格子の四時刻の塩分と輸送を生成するデモ入力を作ります。",
+          "時刻、格子、塩分・輸送の読み込み関数と内部領域を元の Region とともに返し、ケース番号に応じて塩分変化率と拡散量を変えます。"
+        ],
+        "sections": [
+          [
+            10,
+            24,
+            "四時刻と固定格子、ハローを含む湿潤領域を用意し、最下層の塩分だけが時間に比例して変わる読み込み関数を作ります。"
+          ],
+          [
+            26,
+            44,
+            "境界の湿潤マスク、東端塩分輸送、鉛直拡散を与える読み込み関数を作り、履歴計算に必要な入力一式と領域を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.salt_case.compute_salt_case": {
+      "name": "plume.salt_case.compute_salt_case",
+      "kind": "function",
+      "start": 47,
+      "end": 110,
+      "code": "def compute_salt_case(label, number, case, events, layer_targets, analyze_plume, mouth, zones, options):\n    timing = Timing()\n    started = perf_counter()\n    DEMO, TARGET, LAYER_S_REF, LAYER_RAW_TRANSPORT, LAYER_FACE_BASE_METHOD, INTERFACE_EDGE_SLOPE = (\n        options[key] for key in (\"DEMO\", \"TARGET\", \"LAYER_S_REF\", \"LAYER_RAW_TRANSPORT\",\n                                 \"LAYER_FACE_BASE_METHOD\", \"INTERFACE_EDGE_SLOPE\")\n    )\n    stamps, seconds, read_salt, edges, dx, dy, core, read_flux, gap = case\n    if DEMO:\n        (inputs, _) = demo_inputs(number)\n        read_salt, read_flux = inputs[2], inputs[7]\n\n    def measured(reader):\n        if reader is None:\n            return None\n\n        def read(stamp):\n            with timing.measure(\"read\"):\n                return reader(stamp)\n        return read\n\n    read_salt, read_flux = measured(read_salt), measured(read_flux)\n    target_histories = {}\n    for threshold in layer_targets if analyze_plume else (TARGET,):\n        target_histories[threshold] = budget_history(\n            stamps, seconds, read_salt, edges, dx, dy, core,\n            max_gap_seconds=gap, read_transport=read_flux, analyze_plume=analyze_plume,\n            target=threshold, classify_layer=analyze_plume, s_ref=LAYER_S_REF,\n            mouth=mouth, zone_masks=zones,\n            face_base_method=LAYER_FACE_BASE_METHOD if LAYER_RAW_TRANSPORT and not DEMO else None,\n            interface_edge_slope=INTERFACE_EDGE_SLOPE,\n        )\n    first_target, history = next(iter(target_histories.items()))\n    if len(target_histories) > 1:\n        for threshold, rows in target_histories.items():\n            if threshold == first_target:\n                continue\n            for row, layer_row in zip(history, rows):\n                row.update({f\"target_{threshold:g}_{key}\": value for key, value in layer_row.items()\n                            if key.startswith((\"plume_\", \"layer_\", \"offshore_\", \"radial_\"))})\n    print(label, len(history), \"時刻\", history[0][\"stamp\"], \"→\", history[-1][\"stamp\"])\n    shallow = [row[\"plume_diffusion_shallow_columns\"] for row in history\n               if row.get(\"plume_diffusion_shallow_columns\", 0) > 0]\n    if shallow:\n        print(f\"{label}: 最上段の拡散点より浅い界面が {len(shallow)} 時刻にあります（最大 {max(shallow)} 列）。この列では最上段の F_z をそのまま界面の拡散に使います。\")\n    if read_flux is None:\n        print(\"補助輸送の指定なし。基準格子上の蓄積量を計算しました。\")\n    else:\n        missing_flux = sum(not row[\"transport_available\"] for row in history)\n        if missing_flux:\n            print(f\"補助入力が欠けた時刻: {missing_flux} / {len(history)}\")\n\n    case_summary = []\n    for event, (start, end) in events.items():\n        amounts = event_budget(history, start, end, gap, target=first_target)\n        for threshold, rows in target_histories.items():\n            if threshold != first_target:\n                amounts.update({f\"target_{threshold:g}_{key}\": value for key, value in\n                                event_budget(rows, start, end, gap, target=threshold).items()\n                                if key.startswith(\"plume_\")})\n        case_summary.append(dict(case=label, event=event, **amounts))\n    timing.seconds[\"calculate\"] = perf_counter() - started - timing.seconds[\"read\"]\n    timing.report(f\"ケース {number} 塩分収支\")\n    return history, case_summary",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salt_case.py#L47-L110",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(label, number, case, events, layer_targets, analyze_plume, mouth, zones, options)",
+      "returns": null,
+      "hash": "9de4d4da130b65047ade3e953abfd2c253f930ca9cbeb45ee54edfac4435fbb3",
+      "calls": [
+        "plume.analysis_parallel.Timing",
+        "plume.analysis_parallel.Timing.measure",
+        "plume.analysis_parallel.Timing.report",
+        "plume.salinity_budget.budget_history",
+        "plume.salinity_budget.event_budget",
+        "plume.salt_case.demo_inputs"
+      ],
+      "notes": {
+        "summary": [
+          "ケースの塩分・輸送読み込み関数と格子、イベント、閾値、領域情報、計算オプションを受け取ります。",
+          "閾値ごとの収支履歴から主履歴とイベント集計を作り、追加の閾値で得た層・沖側などの指標には閾値付きの列名を付けます。",
+          "処理時刻、浅い界面や欠けた輸送入力の状況、経過時間を表示して二つの表を返します。"
+        ]
+      }
+    }
+  }
+}

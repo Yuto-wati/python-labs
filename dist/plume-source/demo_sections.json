@@ -1,0 +1,223 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.demo_sections": {
+      "name": "plume.demo_sections",
+      "kind": "module",
+      "start": 1,
+      "end": 98,
+      "file": "analysis/src/plume/demo_sections.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/demo_sections.py#L1-L98",
+      "code": "\"\"\"Small deterministic KINACO-style inputs for the distribution notebooks.\"\"\"\n\nfrom pathlib import Path\nfrom tempfile import mkdtemp\nfrom types import SimpleNamespace\n\nimport numpy as np\n\nfrom .fr_paths import saved_result_path\nfrom .intermediate import describe_run, publish_intermediate\nfrom .vertical_flux import vertical_diffusive_flux\n\nNX, NY, NZ = 6, 5, 4\nSTAMPS = (\"0000000_000000\", \"0000000_001000\", \"0000000_002100\")\n\n\ndef demo_grid():\n    return SimpleNamespace(delta_x=100., delta_y=100., delta_z=1.)\n\n\ndef prepare_section_demo(*, upstream_flux=False):\n    \"\"\"Use a fresh temporary directory so the actual experiment is untouched.\"\"\"\n    root = Path(mkdtemp(prefix=\"plume-demo-\")) / \"Fr_1\"\n    k, j, i = np.indices((NZ, NY, NX))\n    wet = np.ones(k.shape, dtype=bool)\n    wet[:2, 0, 0] = False\n    z_edges = np.arange(-NZ, 1, dtype=float)\n    z_center = (z_edges[:-1] + z_edges[1:]) / 2\n    z_grad = (z_center[:-1] + z_center[1:]) / 2\n    for name in (\"const\", \"1\"):\n        case = root / name\n        case.mkdir(parents=True)\n        (case / \"RUNINFO\").write_text('&RUNINFO\\n start_date=\"0000000_000000\"\\n/\\n', encoding=\"utf-8\")\n        wet.astype(\"i1\").tofile(case / \"TOPOMASK\")\n        data = {}\n        for step, stamp in enumerate(STAMPS):\n            change = 0 if name == \"const\" else step * .3\n            salinity = 34.5 + j*.2 + i*.1 - k*.9 - change\n            variables = {\"S\": salinity, \"SSH\": .01 + j[-1]*.004 + change*.01,\n                         \"U\": .05 + i*.01, \"V\": .3 + j*.05 + change, \"W\": .001 - k*.0002,\n                         \"TKE\": .001 + k*.0001, \"GLS\": .002 + j*.0001,\n                         \"VISCT\": .003 + i*.0001, \"DIFFT\": .003 + k*.0001,\n                         \"BFREQ2\": .004 + k*.0001, \"SFREQ2\": .01 + i*.001}\n            for variable, field in variables.items():\n                folder = case / variable\n                folder.mkdir(exist_ok=True)\n                field.astype(\">f4\").tofile(folder / f\"{variable}.{stamp}\")\n            data[stamp] = (salinity, variables[\"DIFFT\"])\n        if upstream_flux:\n            output = case / \"analysis_results/FLUX/S_vertical_lazy/x_2\"\n            number = 0 if name == \"const\" else 1\n            inputs = [case / \"RUNINFO\", case / \"TOPOMASK\", *(case / v / f\"{v}.{t}\" for v in (\"S\", \"DIFFT\") for t in STAMPS)]\n            descriptor = describe_run(\"vertical_diffusive_flux_reformed-Copy1\", {\"DEMO\": True},\n                                      inputs=inputs, stamps=STAMPS)\n            with publish_intermediate(output, descriptor, case_number=number) as stage:\n                np.save(saved_result_path(stage / \"processed_times.npy\", number), np.asarray(STAMPS))\n                np.savez(saved_result_path(stage / \"coordinates.npz\", number),\n                         x_idx=2, z_edges=z_edges, z_center=z_center, z_grad=z_grad)\n                for stamp, (salt, diffusivity) in data.items():\n                    flux = vertical_diffusive_flux(salt[:, :, 2], diffusivity[:, :, 2], wet[:, :, 2], z_center, z_grad)\n                    np.save(saved_result_path(stage / f\"F_z_x_2.{stamp}.npy\", number), flux)\n    print(f\"合成データの作業フォルダ: {root}\")\n    return root\n\n\ndef prepare_layer_froude_demo():\n    \"\"\"Build the small full-grid and saved budget tables used by the response demo.\"\"\"\n    from .fr_paths import saved_result_path\n    from .salinity_budget import write_rows\n\n    root = prepare_section_demo()\n    labels = ((\"const\", 0, .103), (\"1\", 1, .310))\n    for label, _, _ in labels:\n        case = root / label\n        (case / \"RUNINFO\").write_text(\n            f'&RUNINFO\\n start_date=\"{STAMPS[0]}\", end_date=\"{STAMPS[-1]}\", dtime=10\\n/\\n'\n            f'&GEOMETRY\\n dimx={NX}, dimy={NY}, dimz={NZ}, delta_x=100, delta_y=100, delta_z=1,\\n'\n            ' topomask=\"TOPOMASK\", metric_z=\"METRIC_Z\", open_s=T, open_n=T\\n/\\n'\n            '&INPUT\\n varname=\"S_SOUTH\", filename=\"S_SOUTH\", mode=\"CONSTANT\"\\n/\\n',\n            encoding=\"utf-8\",\n        )\n        np.ones(NZ, dtype=\">f8\").tofile(case / \"METRIC_Z\")\n        wet = np.fromfile(case / \"TOPOMASK\", dtype=\"i1\").reshape(NZ, NY, NX)\n        np.where(wet[:, 0, :], 20, 35).astype(\">f4\").tofile(case / \"S_SOUTH\")\n    mouth = saved_result_path(root / \"comparison_results/Fr/mouth/mouth_comparison.csv\", \"0-1\")\n    write_rows(mouth, [{\"case\": label, \"Fr\": peak} for label, _, peak in labels])\n    tables = {}\n    for label, number, _ in labels:\n        base = root / label / \"demo_response\"\n        base.mkdir()\n        layer, events, mixing = (base / f\"{name}.csv\" for name in (\"layer\", \"events\", \"mixing\"))\n        write_rows(layer, [{\"seconds\": 0, \"layer_freshwater_m3\": 0},\n                           {\"seconds\": 600, \"layer_freshwater_m3\": 100 * (number + 1)}])\n        write_rows(events, [{\"event\": \"all\", \"start_seconds\": 0, \"end_seconds\": 600,\n                            \"plume_base_volume_in\": 200 * (number + 1)}])\n        write_rows(mixing, [{\"seconds\": t, \"mixing_total\": number + 1} for t in (0, 600)])\n        tables[number] = layer, events, mixing, \"all\"\n    return root, tables\n",
+      "docstring": "Small deterministic KINACO-style inputs for the distribution notebooks.",
+      "imports": [
+        [
+          3,
+          "from pathlib import Path"
+        ],
+        [
+          4,
+          "from tempfile import mkdtemp"
+        ],
+        [
+          5,
+          "from types import SimpleNamespace"
+        ],
+        [
+          7,
+          "import numpy as np"
+        ],
+        [
+          9,
+          "from .fr_paths import saved_result_path"
+        ],
+        [
+          10,
+          "from .intermediate import describe_run, publish_intermediate"
+        ],
+        [
+          11,
+          "from .vertical_flux import vertical_diffusive_flux"
+        ]
+      ],
+      "constants": [
+        [
+          14,
+          "STAMPS = (\"0000000_000000\", \"0000000_001000\", \"0000000_002100\")"
+        ]
+      ],
+      "members": [
+        "plume.demo_sections.demo_grid",
+        "plume.demo_sections.prepare_section_demo",
+        "plume.demo_sections.prepare_layer_froude_demo"
+      ],
+      "notes": {
+        "summary": [
+          "配布用 Notebook で実行できるよう、小規模な KINACO 形式の合成格子と解析入力を作ります。固定した配列式を使い、一時ディレクトリに断面や応答比較の例を用意します。"
+        ],
+        "translation": "配布用 Notebook のための、小規模で再現可能な KINACO 形式の入力データ。"
+      }
+    },
+    "plume.demo_sections.demo_grid": {
+      "name": "plume.demo_sections.demo_grid",
+      "kind": "function",
+      "start": 17,
+      "end": 18,
+      "code": "def demo_grid():\n    return SimpleNamespace(delta_x=100., delta_y=100., delta_z=1.)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/demo_sections.py#L17-L18",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "()",
+      "returns": null,
+      "hash": "3c7895eece573a3c8f2ab34eb3d21d5425d52e314d91cb0d62a6275e555127c5",
+      "calledBy": [
+        "plume.flux_case.grid_run",
+        "plume.fr_comparison.load_geometry",
+        "plume.section_views.SectionViews.geometry"
+      ],
+      "notes": {
+        "summary": [
+          "引数なしで、格子間隔を持つ SimpleNamespace を返します。水平 x・y 方向は 100 m、鉛直 z 方向は 1 m です。"
+        ]
+      }
+    },
+    "plume.demo_sections.prepare_section_demo": {
+      "name": "plume.demo_sections.prepare_section_demo",
+      "kind": "function",
+      "start": 21,
+      "end": 63,
+      "code": "def prepare_section_demo(*, upstream_flux=False):\n    \"\"\"Use a fresh temporary directory so the actual experiment is untouched.\"\"\"\n    root = Path(mkdtemp(prefix=\"plume-demo-\")) / \"Fr_1\"\n    k, j, i = np.indices((NZ, NY, NX))\n    wet = np.ones(k.shape, dtype=bool)\n    wet[:2, 0, 0] = False\n    z_edges = np.arange(-NZ, 1, dtype=float)\n    z_center = (z_edges[:-1] + z_edges[1:]) / 2\n    z_grad = (z_center[:-1] + z_center[1:]) / 2\n    for name in (\"const\", \"1\"):\n        case = root / name\n        case.mkdir(parents=True)\n        (case / \"RUNINFO\").write_text('&RUNINFO\\n start_date=\"0000000_000000\"\\n/\\n', encoding=\"utf-8\")\n        wet.astype(\"i1\").tofile(case / \"TOPOMASK\")\n        data = {}\n        for step, stamp in enumerate(STAMPS):\n            change = 0 if name == \"const\" else step * .3\n            salinity = 34.5 + j*.2 + i*.1 - k*.9 - change\n            variables = {\"S\": salinity, \"SSH\": .01 + j[-1]*.004 + change*.01,\n                         \"U\": .05 + i*.01, \"V\": .3 + j*.05 + change, \"W\": .001 - k*.0002,\n                         \"TKE\": .001 + k*.0001, \"GLS\": .002 + j*.0001,\n                         \"VISCT\": .003 + i*.0001, \"DIFFT\": .003 + k*.0001,\n                         \"BFREQ2\": .004 + k*.0001, \"SFREQ2\": .01 + i*.001}\n            for variable, field in variables.items():\n                folder = case / variable\n                folder.mkdir(exist_ok=True)\n                field.astype(\">f4\").tofile(folder / f\"{variable}.{stamp}\")\n            data[stamp] = (salinity, variables[\"DIFFT\"])\n        if upstream_flux:\n            output = case / \"analysis_results/FLUX/S_vertical_lazy/x_2\"\n            number = 0 if name == \"const\" else 1\n            inputs = [case / \"RUNINFO\", case / \"TOPOMASK\", *(case / v / f\"{v}.{t}\" for v in (\"S\", \"DIFFT\") for t in STAMPS)]\n            descriptor = describe_run(\"vertical_diffusive_flux_reformed-Copy1\", {\"DEMO\": True},\n                                      inputs=inputs, stamps=STAMPS)\n            with publish_intermediate(output, descriptor, case_number=number) as stage:\n                np.save(saved_result_path(stage / \"processed_times.npy\", number), np.asarray(STAMPS))\n                np.savez(saved_result_path(stage / \"coordinates.npz\", number),\n                         x_idx=2, z_edges=z_edges, z_center=z_center, z_grad=z_grad)\n                for stamp, (salt, diffusivity) in data.items():\n                    flux = vertical_diffusive_flux(salt[:, :, 2], diffusivity[:, :, 2], wet[:, :, 2], z_center, z_grad)\n                    np.save(saved_result_path(stage / f\"F_z_x_2.{stamp}.npy\", number), flux)\n    print(f\"合成データの作業フォルダ: {root}\")\n    return root",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/demo_sections.py#L21-L63",
+      "docstring": "Use a fresh temporary directory so the actual experiment is untouched.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(*, upstream_flux=False)",
+      "returns": null,
+      "hash": "25d02761b233e6fe8483a74aa3d21f354c432d61a111848ea305eb03a082b3e7",
+      "calls": [
+        "plume.fr_paths.saved_result_path",
+        "plume.intermediate.describe_run",
+        "plume.intermediate.publish_intermediate",
+        "plume.vertical_flux.vertical_diffusive_flux"
+      ],
+      "calledBy": [
+        "plume.demo_sections.prepare_layer_froude_demo"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/Richardson_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "analysis/SSH_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/SSH_analysis.ipynb"
+        },
+        {
+          "file": "analysis/S_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "analysis/interface_band_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/interface_band_analysis.ipynb"
+        },
+        {
+          "file": "analysis/isohaline_comparison_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/isohaline_comparison_analysis.ipynb"
+        },
+        {
+          "file": "analysis/mouth_fr_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/mouth_fr_analysis.ipynb"
+        },
+        {
+          "file": "analysis/turbulence_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "analysis/velocity_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/velocity_analysis.ipynb"
+        },
+        {
+          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "一時ディレクトリの Fr_1 に const と 1 を用意し、6×5×4 格子のマスクと 3 時刻分の塩分・速度・乱流量などを書き出します。upstream_flux=True では、x インデックス 2 の鉛直拡散フラックスも中間結果として保存します。作業フォルダを表示し、その Path を返します。"
+        ],
+        "translation": "実際の実験データに手を加えずに済むよう、新しい一時ディレクトリを使います。",
+        "sections": [
+          [
+            23,
+            34,
+            "一時ディレクトリの Fr_1 以下にケースを作り、縦に 4 層の格子に湿潤マスクと鉛直座標を用意します。"
+          ],
+          [
+            35,
+            48,
+            "const は時間変化を 0 とし、ケース 1 は時刻ごとに 0.3 を変化量に加えます。各変数を時刻付きのビッグエンディアン float32 ファイルにします。"
+          ],
+          [
+            49,
+            63,
+            "upstream_flux が有効なら x インデックス 2 の各時刻を切り出し、鉛直拡散フラックスと時刻・座標を保存します。最後に Fr_1 のパスを返します。"
+          ]
+        ]
+      }
+    },
+    "plume.demo_sections.prepare_layer_froude_demo": {
+      "name": "plume.demo_sections.prepare_layer_froude_demo",
+      "kind": "function",
+      "start": 66,
+      "end": 98,
+      "code": "def prepare_layer_froude_demo():\n    \"\"\"Build the small full-grid and saved budget tables used by the response demo.\"\"\"\n    from .fr_paths import saved_result_path\n    from .salinity_budget import write_rows\n\n    root = prepare_section_demo()\n    labels = ((\"const\", 0, .103), (\"1\", 1, .310))\n    for label, _, _ in labels:\n        case = root / label\n        (case / \"RUNINFO\").write_text(\n            f'&RUNINFO\\n start_date=\"{STAMPS[0]}\", end_date=\"{STAMPS[-1]}\", dtime=10\\n/\\n'\n            f'&GEOMETRY\\n dimx={NX}, dimy={NY}, dimz={NZ}, delta_x=100, delta_y=100, delta_z=1,\\n'\n            ' topomask=\"TOPOMASK\", metric_z=\"METRIC_Z\", open_s=T, open_n=T\\n/\\n'\n            '&INPUT\\n varname=\"S_SOUTH\", filename=\"S_SOUTH\", mode=\"CONSTANT\"\\n/\\n',\n            encoding=\"utf-8\",\n        )\n        np.ones(NZ, dtype=\">f8\").tofile(case / \"METRIC_Z\")\n        wet = np.fromfile(case / \"TOPOMASK\", dtype=\"i1\").reshape(NZ, NY, NX)\n        np.where(wet[:, 0, :], 20, 35).astype(\">f4\").tofile(case / \"S_SOUTH\")\n    mouth = saved_result_path(root / \"comparison_results/Fr/mouth/mouth_comparison.csv\", \"0-1\")\n    write_rows(mouth, [{\"case\": label, \"Fr\": peak} for label, _, peak in labels])\n    tables = {}\n    for label, number, _ in labels:\n        base = root / label / \"demo_response\"\n        base.mkdir()\n        layer, events, mixing = (base / f\"{name}.csv\" for name in (\"layer\", \"events\", \"mixing\"))\n        write_rows(layer, [{\"seconds\": 0, \"layer_freshwater_m3\": 0},\n                           {\"seconds\": 600, \"layer_freshwater_m3\": 100 * (number + 1)}])\n        write_rows(events, [{\"event\": \"all\", \"start_seconds\": 0, \"end_seconds\": 600,\n                            \"plume_base_volume_in\": 200 * (number + 1)}])\n        write_rows(mixing, [{\"seconds\": t, \"mixing_total\": number + 1} for t in (0, 600)])\n        tables[number] = layer, events, mixing, \"all\"\n    return root, tables",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/demo_sections.py#L66-L98",
+      "docstring": "Build the small full-grid and saved budget tables used by the response demo.",
+      "decorators": [],
+      "internal": false,
+      "signature": "()",
+      "returns": null,
+      "hash": "14cda7fa8929bc95a21e87649284bf5d467ed6ee3b00d22e78049525559de90f",
+      "calls": [
+        "plume.demo_sections.prepare_section_demo",
+        "plume.fr_paths.saved_result_path",
+        "plume.salinity_budget.write_rows"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/layer_froude_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/layer_froude_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "断面デモを作成し、const と 1 の RUNINFO、鉛直メトリック、南境界の塩分入力を全格子用に整えます。河口 Fr の比較 CSV と、各ケースの淡水量・イベント・混合量を含む応答用 CSV を書き出します。ルートと、ケース番号から 3 本の CSV パスとイベント名への対応表を返します。"
+        ],
+        "translation": "応答デモで使う小規模な全格子入力と、保存済み収支表を作ります。",
+        "sections": [
+          [
+            68,
+            84,
+            "断面デモの格子を再利用し、RUNINFO に格子寸法、開境界、S_SOUTH を記述します。南境界の湿潤セルには塩分 20、残りには 35 を書きます。"
+          ],
+          [
+            85,
+            98,
+            "河口 Fr の代表値 0.103 と 0.310 を比較 CSV に保存します。0 秒と 600 秒の淡水量・混合量に加えてイベント表を作り、ケース番号別にパスをまとめます。"
+          ]
+        ]
+      }
+    }
+  }
+}

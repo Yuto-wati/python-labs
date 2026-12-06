@@ -1,0 +1,225 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.freshwater_case": {
+      "name": "plume.freshwater_case",
+      "kind": "module",
+      "start": 1,
+      "end": 138,
+      "file": "analysis/src/plume/freshwater_case.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L1-L138",
+      "code": "\"\"\"Compute one freshwater case without notebook globals or cross-case state.\"\"\"\n\nfrom contextlib import contextmanager\nfrom tempfile import TemporaryDirectory\nfrom time import perf_counter\n\nimport numpy as np\n\nfrom .analysis_parallel import TimedDataset, Timing\nfrom .freshwater_events import cumulative_budget, event_budget\nfrom .freshwater_thickness import ThicknessWriter\nfrom .freshwater_transport import diagnose_snapshot\nfrom .vertical_mixing import cumulative_mixing, mixing_snapshot, require_zero_background_diffusion\n\n\ndef case_samples(case, times, layout, companion):\n    x0, x1, y0, y1 = layout.bounds\n    for entry in times:\n        salt, wet = case.read_salinity(entry.stamp, x_slice=slice(x0, x1), y_slice=slice(y0, y1))\n        path = companion / f\"freshwater.{entry.stamp}.npz\" if companion is not None else None\n        if path is not None and path.is_file():\n            with np.load(path, allow_pickle=False) as fields:\n                yield entry, salt, wet, fields\n        else:\n            yield entry, salt, wet, None\n\n\ndef summarize_case(label, history, gap, events, depth, EXTRA_RATES, SENSITIVITY_STRIDE):\n    rows = []\n    by_time = {row[\"seconds\"]: row for row in history}\n    for event, (start, end) in events.items():\n        result = event_budget(history, start, end, gap, extra_rates=EXTRA_RATES)\n        if depth is not None:\n            adv = result[\"vertical_adv_up_m3\"]\n            diff = result[\"vertical_diff_up_m3\"]\n            for layer, direction in ((\"upper\", -1), (\"lower\", 1)):\n                delta = by_time[end][f\"{layer}_fw_m3\"] - by_time[start][f\"{layer}_fw_m3\"]\n                result[f\"{layer}_storage_change_m3\"] = delta\n                result[f\"{layer}_residual_m3\"] = (\n                    delta + result[f\"{layer}_lateral_out_m3\"] + direction * (adv + diff)\n                    - result[f\"{layer}_surface_in_m3\"]\n                )\n        if SENSITIVITY_STRIDE > 1 and np.isfinite(result[\"max_abs_residual_m3\"]):\n            selected = [row for row in history if start <= row[\"seconds\"] <= end]\n            coarse = selected[::SENSITIVITY_STRIDE]\n            if coarse[-1] is not selected[-1]:\n                coarse.append(selected[-1])\n            if len(coarse) < len(selected):\n                check = event_budget(coarse, start, end, gap * SENSITIVITY_STRIDE)\n                result[\"thinned_residual_m3\"] = check[\"residual_m3\"]\n                result[\"thinned_river_in_m3\"] = check[\"river_in_m3\"]\n        rows.append(dict(case=label, event=event, **result))\n    return rows\n\n\ndef mixing_inputs(dataset, layout, demo, face_side):\n    if face_side not in (None, \"upper\", \"lower\"):\n        raise ValueError(\"FZ_S_DIFF_FACE_SIDE must be None, 'upper' or 'lower'\")\n    if demo:\n        if face_side is not None:\n            raise ValueError(\"The FZ_S_DIFF comparison requires measured instantaneous output, not DEMO\")\n        return None, None\n    require_zero_background_diffusion(dataset.config.vertical_diffusivity)\n    x0, x1, y0, y1 = layout.bounds\n    section = np.s_[:, y0:y1, x0:x1]\n\n    def read_diffusivity(stamp):\n        return dataset.read_field(\"DIFFT\", stamp)[section]\n\n    def read_diffusive_flux(stamp):\n        field = dataset.read_field(\"FZ_S_DIFF\", stamp)[section]\n        return field[:-1] if face_side == \"upper\" else field[1:]\n\n    return read_diffusivity, read_diffusive_flux if face_side else None\n\n\n@contextmanager\ndef thickness_writer(path, layout, count):\n    if path is None:\n        yield None\n        return\n    with TemporaryDirectory(prefix=\"frames-\", dir=path.parents[4]) as folder:\n        writer = ThicknessWriter(folder, layout, count)\n        try:\n            yield writer\n        finally:\n            writer.close()\n\n\ndef process_case(label, case, dataset, options, zones, events, extra_rates, depth, geometry_basis,\n                 surface_mode, keep_plot, archive, count):\n    layout, z_edges, area, gap, read_samples = case\n    timing = Timing()\n    start = perf_counter()\n    DEMO, FZ_S_DIFF_FACE_SIDE, DO_VERTICAL_MIXING, SALINITY_EDGES, DIFFT_POSITION, MIXING_TARGET, S_REF = (\n        options[key] for key in (\"DEMO\", \"FZ_S_DIFF_FACE_SIDE\", \"DO_VERTICAL_MIXING\", \"SALINITY_EDGES\",\n                                 \"DIFFT_POSITION\", \"MIXING_TARGET\", \"S_REF\")\n    )\n    if DO_VERTICAL_MIXING:\n        read_diffusivity, read_diffusive_flux = mixing_inputs(\n            TimedDataset(dataset, timing), layout, DEMO, FZ_S_DIFF_FACE_SIDE,\n        )\n    limit = 1e-12\n    history = []\n    samples = iter(read_samples() if callable(read_samples) else read_samples)\n    with thickness_writer(archive, layout, count) as writer:\n        for _ in range(count):\n            with timing.measure(\"read\"):\n                entry, salt, wet, auxiliary = next(samples)\n            row, thickness = diagnose_snapshot(\n                salt, wet, z_edges, area, layout, S_REF, geometry_basis=geometry_basis,\n                surface_mode=surface_mode, auxiliary=auxiliary, depth_m=depth,\n                salinity_edges=SALINITY_EDGES, zone_masks=zones,\n            )\n            if DO_VERTICAL_MIXING:\n                diffusivity = np.full_like(salt, .002, dtype=float) if DEMO else read_diffusivity(entry.stamp)\n                row.update(mixing_snapshot(\n                    salt, diffusivity, wet, z_edges, area, SALINITY_EDGES, target=MIXING_TARGET,\n                    depth_m=depth, zone_masks=zones, diffusivity_position=DIFFT_POSITION,\n                    diffusive_flux=read_diffusive_flux(entry.stamp) if read_diffusive_flux else None,\n                ))\n            history.append(dict(stamp=entry.stamp, seconds=entry.seconds, **row))\n            if writer is not None:\n                writer.append(entry.stamp, entry.seconds, thickness)\n            elif keep_plot:\n                frame = thickness.astype(np.float32)\n                limit = max(limit, float(np.max(np.abs(frame), initial=0., where=np.isfinite(frame))))\n        if writer is not None:\n            writer.save(archive, label)\n            limit = writer.limit\n    if hasattr(samples, \"close\"):\n        samples.close()\n    accum = cumulative_budget(history, gap, extra_rates=extra_rates)\n    summaries = summarize_case(label, history, gap, events, depth, extra_rates, options[\"SENSITIVITY_STRIDE\"])\n    mixing = cumulative_mixing(history, gap) if archive is not None and DO_VERTICAL_MIXING else None\n    timing.seconds[\"calculate\"] = perf_counter() - start - timing.seconds[\"read\"]\n    timing.report(f\"{label} 淡水輸送（{len(history)}時刻）\")\n    return history, accum, summaries, thickness, limit, mixing\n",
+      "docstring": "Compute one freshwater case without notebook globals or cross-case state.",
+      "imports": [
+        [
+          3,
+          "from contextlib import contextmanager"
+        ],
+        [
+          4,
+          "from tempfile import TemporaryDirectory"
+        ],
+        [
+          5,
+          "from time import perf_counter"
+        ],
+        [
+          7,
+          "import numpy as np"
+        ],
+        [
+          9,
+          "from .analysis_parallel import TimedDataset, Timing"
+        ],
+        [
+          10,
+          "from .freshwater_events import cumulative_budget, event_budget"
+        ],
+        [
+          11,
+          "from .freshwater_thickness import ThicknessWriter"
+        ],
+        [
+          12,
+          "from .freshwater_transport import diagnose_snapshot"
+        ],
+        [
+          13,
+          "from .vertical_mixing import cumulative_mixing, mixing_snapshot, require_zero_background_diffusion"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.freshwater_case.case_samples",
+        "plume.freshwater_case.summarize_case",
+        "plume.freshwater_case.mixing_inputs",
+        "plume.freshwater_case.thickness_writer",
+        "plume.freshwater_case.process_case"
+      ],
+      "notes": {
+        "summary": [
+          "1ケース分の塩分と補助場を時刻順に読み、淡水量・輸送・淡水厚を計算します。",
+          "履歴から累積値とイベント収支を集計し、設定に応じて鉛直混合の診断と淡水厚の保存を行います。"
+        ],
+        "translation": "ノートブックのグローバル変数や他ケースと共有する状態を使わず、1ケースの淡水診断を計算します。"
+      }
+    },
+    "plume.freshwater_case.case_samples": {
+      "name": "plume.freshwater_case.case_samples",
+      "kind": "function",
+      "start": 16,
+      "end": 25,
+      "code": "def case_samples(case, times, layout, companion):\n    x0, x1, y0, y1 = layout.bounds\n    for entry in times:\n        salt, wet = case.read_salinity(entry.stamp, x_slice=slice(x0, x1), y_slice=slice(y0, y1))\n        path = companion / f\"freshwater.{entry.stamp}.npz\" if companion is not None else None\n        if path is not None and path.is_file():\n            with np.load(path, allow_pickle=False) as fields:\n                yield entry, salt, wet, fields\n        else:\n            yield entry, salt, wet, None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L16-L25",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case, times, layout, companion)",
+      "returns": null,
+      "hash": "bf04dc18efa21b867b70f91dad2fc8a0ead24ca72aa0f6604b42bc0fc0483a6e",
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース、時刻列、領域の配置、補助データの場所を受け取るジェネレーターです。",
+          "各時刻の塩分・湿潤マスクを領域内で読み込み、補助NPZが存在すればその内容を、存在しなければ None を添えて返します。"
+        ],
+        "sections": [
+          [
+            16,
+            20,
+            "対象領域の添字範囲で各時刻の塩分と湿潤マスクを読み、対応する補助ファイル名を決めます。"
+          ],
+          [
+            21,
+            25,
+            "補助ファイルがあれば開いている間に1時刻分を渡し、存在しなければ補助場を None として渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_case.summarize_case": {
+      "name": "plume.freshwater_case.summarize_case",
+      "kind": "function",
+      "start": 28,
+      "end": 53,
+      "code": "def summarize_case(label, history, gap, events, depth, EXTRA_RATES, SENSITIVITY_STRIDE):\n    rows = []\n    by_time = {row[\"seconds\"]: row for row in history}\n    for event, (start, end) in events.items():\n        result = event_budget(history, start, end, gap, extra_rates=EXTRA_RATES)\n        if depth is not None:\n            adv = result[\"vertical_adv_up_m3\"]\n            diff = result[\"vertical_diff_up_m3\"]\n            for layer, direction in ((\"upper\", -1), (\"lower\", 1)):\n                delta = by_time[end][f\"{layer}_fw_m3\"] - by_time[start][f\"{layer}_fw_m3\"]\n                result[f\"{layer}_storage_change_m3\"] = delta\n                result[f\"{layer}_residual_m3\"] = (\n                    delta + result[f\"{layer}_lateral_out_m3\"] + direction * (adv + diff)\n                    - result[f\"{layer}_surface_in_m3\"]\n                )\n        if SENSITIVITY_STRIDE > 1 and np.isfinite(result[\"max_abs_residual_m3\"]):\n            selected = [row for row in history if start <= row[\"seconds\"] <= end]\n            coarse = selected[::SENSITIVITY_STRIDE]\n            if coarse[-1] is not selected[-1]:\n                coarse.append(selected[-1])\n            if len(coarse) < len(selected):\n                check = event_budget(coarse, start, end, gap * SENSITIVITY_STRIDE)\n                result[\"thinned_residual_m3\"] = check[\"residual_m3\"]\n                result[\"thinned_river_in_m3\"] = check[\"river_in_m3\"]\n        rows.append(dict(case=label, event=event, **result))\n    return rows",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L28-L53",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(label, history, gap, events, depth, EXTRA_RATES, SENSITIVITY_STRIDE)",
+      "returns": null,
+      "hash": "daf045ca461ac66b793e7ce6f88bea381c47bbf52d1e36484e39135408e863e0",
+      "calls": [
+        "plume.freshwater_events.event_budget"
+      ],
+      "calledBy": [
+        "plume.freshwater_case.process_case"
+      ],
+      "notes": {
+        "summary": [
+          "ケース名、時系列、最大出力間隔、イベント、固定深度と間引き設定を受け取ります。",
+          "各イベントの収支を集計し、固定深度を指定した場合は上下層の貯留変化量と、鉛直フラックスの向きを反映した残差を加えます。",
+          "有限な残差を評価できるイベントでは、時刻を間引いた再計算による残差と河川流入量も追加できます。"
+        ]
+      }
+    },
+    "plume.freshwater_case.mixing_inputs": {
+      "name": "plume.freshwater_case.mixing_inputs",
+      "kind": "function",
+      "start": 56,
+      "end": 74,
+      "code": "def mixing_inputs(dataset, layout, demo, face_side):\n    if face_side not in (None, \"upper\", \"lower\"):\n        raise ValueError(\"FZ_S_DIFF_FACE_SIDE must be None, 'upper' or 'lower'\")\n    if demo:\n        if face_side is not None:\n            raise ValueError(\"The FZ_S_DIFF comparison requires measured instantaneous output, not DEMO\")\n        return None, None\n    require_zero_background_diffusion(dataset.config.vertical_diffusivity)\n    x0, x1, y0, y1 = layout.bounds\n    section = np.s_[:, y0:y1, x0:x1]\n\n    def read_diffusivity(stamp):\n        return dataset.read_field(\"DIFFT\", stamp)[section]\n\n    def read_diffusive_flux(stamp):\n        field = dataset.read_field(\"FZ_S_DIFF\", stamp)[section]\n        return field[:-1] if face_side == \"upper\" else field[1:]\n\n    return read_diffusivity, read_diffusive_flux if face_side else None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L56-L74",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(dataset, layout, demo, face_side)",
+      "returns": null,
+      "hash": "5d88998f064c37a6d6c1de47cae9c986fba6ab0dc9d91016fb45c35b29af099b",
+      "calls": [
+        "plume.vertical_mixing.require_zero_background_diffusion"
+      ],
+      "calledBy": [
+        "plume.freshwater_case.process_case"
+      ],
+      "notes": {
+        "summary": [
+          "データセット、領域、デモ設定、FZ_S_DIFF の格納面指定を受け取ります。",
+          "実測では範囲内の DIFFT と、指定があれば内部面の FZ_S_DIFF を時刻別に読み込む関数を返し、デモでは (None, None) を返します。",
+          "無効な面指定、デモのフラックス比較指定、非ゼロの背景鉛直拡散は ValueError になります。"
+        ]
+      }
+    },
+    "plume.freshwater_case.thickness_writer": {
+      "name": "plume.freshwater_case.thickness_writer",
+      "kind": "function",
+      "start": 77,
+      "end": 87,
+      "code": "@contextmanager\ndef thickness_writer(path, layout, count):\n    if path is None:\n        yield None\n        return\n    with TemporaryDirectory(prefix=\"frames-\", dir=path.parents[4]) as folder:\n        writer = ThicknessWriter(folder, layout, count)\n        try:\n            yield writer\n        finally:\n            writer.close()",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L77-L87",
+      "docstring": null,
+      "decorators": [
+        "contextmanager"
+      ],
+      "internal": false,
+      "signature": "(path, layout, count)",
+      "returns": null,
+      "hash": "a46355477ca058211bcd6c7426710423015745a61e5f7118db4676c6e57204bc",
+      "calls": [
+        "plume.freshwater_thickness.ThicknessWriter",
+        "plume.freshwater_thickness.ThicknessWriter.close"
+      ],
+      "calledBy": [
+        "plume.freshwater_case.process_case"
+      ],
+      "notes": {
+        "summary": [
+          "出力パス、領域配置、フレーム数を受け取るコンテキストマネージャーです。",
+          "出力先があれば一時ディレクトリに淡水厚を書き込むオブジェクトを作り、処理終了時に閉じます。",
+          "出力を指定しない場合は None を渡します。"
+        ]
+      }
+    },
+    "plume.freshwater_case.process_case": {
+      "name": "plume.freshwater_case.process_case",
+      "kind": "function",
+      "start": 90,
+      "end": 138,
+      "code": "def process_case(label, case, dataset, options, zones, events, extra_rates, depth, geometry_basis,\n                 surface_mode, keep_plot, archive, count):\n    layout, z_edges, area, gap, read_samples = case\n    timing = Timing()\n    start = perf_counter()\n    DEMO, FZ_S_DIFF_FACE_SIDE, DO_VERTICAL_MIXING, SALINITY_EDGES, DIFFT_POSITION, MIXING_TARGET, S_REF = (\n        options[key] for key in (\"DEMO\", \"FZ_S_DIFF_FACE_SIDE\", \"DO_VERTICAL_MIXING\", \"SALINITY_EDGES\",\n                                 \"DIFFT_POSITION\", \"MIXING_TARGET\", \"S_REF\")\n    )\n    if DO_VERTICAL_MIXING:\n        read_diffusivity, read_diffusive_flux = mixing_inputs(\n            TimedDataset(dataset, timing), layout, DEMO, FZ_S_DIFF_FACE_SIDE,\n        )\n    limit = 1e-12\n    history = []\n    samples = iter(read_samples() if callable(read_samples) else read_samples)\n    with thickness_writer(archive, layout, count) as writer:\n        for _ in range(count):\n            with timing.measure(\"read\"):\n                entry, salt, wet, auxiliary = next(samples)\n            row, thickness = diagnose_snapshot(\n                salt, wet, z_edges, area, layout, S_REF, geometry_basis=geometry_basis,\n                surface_mode=surface_mode, auxiliary=auxiliary, depth_m=depth,\n                salinity_edges=SALINITY_EDGES, zone_masks=zones,\n            )\n            if DO_VERTICAL_MIXING:\n                diffusivity = np.full_like(salt, .002, dtype=float) if DEMO else read_diffusivity(entry.stamp)\n                row.update(mixing_snapshot(\n                    salt, diffusivity, wet, z_edges, area, SALINITY_EDGES, target=MIXING_TARGET,\n                    depth_m=depth, zone_masks=zones, diffusivity_position=DIFFT_POSITION,\n                    diffusive_flux=read_diffusive_flux(entry.stamp) if read_diffusive_flux else None,\n                ))\n            history.append(dict(stamp=entry.stamp, seconds=entry.seconds, **row))\n            if writer is not None:\n                writer.append(entry.stamp, entry.seconds, thickness)\n            elif keep_plot:\n                frame = thickness.astype(np.float32)\n                limit = max(limit, float(np.max(np.abs(frame), initial=0., where=np.isfinite(frame))))\n        if writer is not None:\n            writer.save(archive, label)\n            limit = writer.limit\n    if hasattr(samples, \"close\"):\n        samples.close()\n    accum = cumulative_budget(history, gap, extra_rates=extra_rates)\n    summaries = summarize_case(label, history, gap, events, depth, extra_rates, options[\"SENSITIVITY_STRIDE\"])\n    mixing = cumulative_mixing(history, gap) if archive is not None and DO_VERTICAL_MIXING else None\n    timing.seconds[\"calculate\"] = perf_counter() - start - timing.seconds[\"read\"]\n    timing.report(f\"{label} 淡水輸送（{len(history)}時刻）\")\n    return history, accum, summaries, thickness, limit, mixing",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L90-L138",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(label, case, dataset, options, zones, events, extra_rates, depth, geometry_basis, surface_mode, keep_plot, archive, count)",
+      "returns": null,
+      "hash": "1860c415ac8c7eeadc5641ab3334cc56f1248ffaa6a11cf074a7c04550bb3ef3",
+      "calls": [
+        "plume.analysis_parallel.TimedDataset",
+        "plume.analysis_parallel.Timing",
+        "plume.analysis_parallel.Timing.measure",
+        "plume.analysis_parallel.Timing.report",
+        "plume.freshwater_case.mixing_inputs",
+        "plume.freshwater_case.summarize_case",
+        "plume.freshwater_case.thickness_writer",
+        "plume.freshwater_events.cumulative_budget",
+        "plume.freshwater_transport.diagnose_snapshot",
+        "plume.vertical_mixing.cumulative_mixing",
+        "plume.vertical_mixing.mixing_snapshot"
+      ],
+      "notes": {
+        "summary": [
+          "ケースの領域・鉛直座標・出力間隔・読み込み関数と、淡水診断の設定を受け取ります。",
+          "指定フレーム数の淡水量と輸送を計算し、鉛直混合を有効にしたデモでは一様な拡散係数 0.002 を使います。",
+          "時系列、累積収支、イベント集計、最終淡水厚、色範囲の上限、保存時の累積混合を返します。"
+        ]
+      }
+    }
+  }
+}

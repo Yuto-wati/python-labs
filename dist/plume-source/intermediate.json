@@ -1,0 +1,740 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.intermediate": {
+      "name": "plume.intermediate",
+      "kind": "module",
+      "start": 1,
+      "end": 294,
+      "file": "analysis/src/plume/intermediate.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L1-L294",
+      "code": "\"\"\"Record, verify and publish extension-first intermediate result bundles.\"\"\"\n\nfrom contextlib import contextmanager\nfrom dataclasses import asdict, is_dataclass\nfrom datetime import datetime, timezone\nimport fcntl\nfrom hashlib import sha256\nimport json\nfrom pathlib import Path\nimport subprocess\nfrom tempfile import TemporaryDirectory\n\nfrom .fr_paths import _split_result_root, typed_result_path\n\nCALC_VERSION = dict.fromkeys((\n    \"S_analysis\", \"SSH_analysis\", \"velocity_analysis\", \"turbulence_analysis\", \"Richardson_analysis\",\n    \"vertical_diffusive_flux_reformed-Copy1\", \"interface_band_analysis\", \"isohaline_comparison_analysis\",\n    \"mouth_fr_analysis\", \"layer_froude_analysis\", \"transient_response_analysis\",\n    \"salinity_budget_analysis\", \"freshwater_transport_analysis\", \"particle_release_analysis\",\n    \"particle_dilution_analysis\",\n), 1)\nFRAME_STYLE = frozenset({\"DPI\", \"FIGSIZE\", \"FPS\", \"MAKE_PNG\", \"MAKE_GIF\", \"SHOW_FIGURES\"})\nSECTION_STYLE = FRAME_STYLE | {\"PLOT_SETTINGS\", \"CONTOUR_SALINITY\"}\nCOMPARISON_STYLE = FRAME_STYLE | {\"CASE_COLORS\", \"REFERENCE_COLOR\", \"CASE_LINEWIDTH\",\n                                 \"REFERENCE_LINEWIDTH\", \"LEGEND_COLUMNS\"}\nDRAWING_SETTINGS = {\n    \"S_analysis\": SECTION_STYLE,\n    \"SSH_analysis\": SECTION_STYLE,\n    \"velocity_analysis\": SECTION_STYLE,\n    \"turbulence_analysis\": SECTION_STYLE,\n    \"Richardson_analysis\": SECTION_STYLE,\n    \"vertical_diffusive_flux_reformed-Copy1\": FRAME_STYLE | {\"FLUX_LIMIT\", \"LINEAR_THRESHOLD\"},\n    \"interface_band_analysis\": FRAME_STYLE | {\"PROFILE_YLIM\", \"TURBULENCE_YLIMS\"},\n    \"isohaline_comparison_analysis\": COMPARISON_STYLE | {\"CONTOUR_SALINITY\", \"SURFACE_XLIM\",\n                                                       \"SURFACE_YLIM\", \"CROSS_YLIM\", \"CROSS_ZLIM\"},\n    \"mouth_fr_analysis\": COMPARISON_STYLE | {\"CONTOUR_SALINITY\"},\n    \"layer_froude_analysis\": FRAME_STYLE,\n    \"transient_response_analysis\": FRAME_STYLE,\n    \"salinity_budget_analysis\": FRAME_STYLE | {\"FIGURE_CASES\"},\n    \"freshwater_transport_analysis\": FRAME_STYLE | {\"FIGURE_CASES\", \"FRESHWATER_LINTHRESH\"},\n    \"particle_release_analysis\": FRAME_STYLE,\n    \"particle_dilution_analysis\": FRAME_STYLE,\n}\nINTERMEDIATE_EXTENSIONS = frozenset({\"npy\", \"npz\", \"csv\", \"json\"})\nMODES = (\"auto\", \"recompute\", \"saved_only\")\n\n\ndef validate_reuse(mode):\n    if mode not in MODES:\n        raise ValueError('INTERMEDIATE_REUSE は \"auto\"、\"recompute\"、\"saved_only\" のいずれかです。')\n    return mode\n\n\ndef _json_value(value):\n    if isinstance(value, slice):\n        return {\"slice\": [value.start, value.stop, value.step]}\n    if isinstance(value, Path):\n        return str(value)\n    if is_dataclass(value):\n        return _json_value(asdict(value))\n    if isinstance(value, dict):\n        return {str(key): _json_value(item) for key, item in value.items()}\n    if isinstance(value, (list, tuple, range)):\n        return [_json_value(item) for item in value]\n    return value\n\n\ndef calculation_settings(analysis, values):\n    if analysis not in CALC_VERSION:\n        raise ValueError(f\"未知の解析です: {analysis}\")\n    return _json_value({name: value for name, value in values.items()\n                        if name not in DRAWING_SETTINGS[analysis] and name not in {\"INTERMEDIATE_REUSE\", \"PARALLEL_CASES\", \"PARALLEL_FRAMES\"}})\n\n\ndef _digest(path):\n    digest = sha256()\n    with path.open(\"rb\") as stream:\n        for block in iter(lambda: stream.read(1024 * 1024), b\"\"):\n            digest.update(block)\n    return digest.hexdigest()\n\n\ndef _fingerprint(path):\n    path = Path(path).absolute()\n    stat = path.stat()\n    return {\"path\": str(path), \"size\": stat.st_size, \"mtime_ns\": stat.st_mtime_ns}\n\n\ndef describe_run(analysis, values, *, inputs, stamps, upstream=()):\n    \"\"\"Snapshot the paths/size/mtime of each file actually selected for computation.\"\"\"\n    return {\"analysis\": analysis, \"calc_version\": CALC_VERSION[analysis],\n            \"settings\": calculation_settings(analysis, values),\n            \"inputs\": [_fingerprint(path) for path in sorted({Path(p) for p in inputs})],\n            \"stamps\": list(stamps),\n            \"upstream\": [{\"path\": str(Path(path).absolute()), \"sha256\": _digest(Path(path))}\n                         for path in upstream]}\n\n\ndef manifest_path(folder, tag=None, *, filename=\"manifest.json\"):\n    return typed_result_path(Path(folder) / filename, tag)\n\n\ndef _load_manifest(folder, tag, filename):\n    path = manifest_path(folder, tag, filename=filename)\n    try:\n        data = json.loads(path.read_text(encoding=\"utf-8\"))\n        if (data[\"format\"] != 1 or not isinstance(data[\"files\"], list) or not data[\"files\"]\n                or not isinstance(data[\"settings\"], dict) or not data[\"created_utc\"]\n                or \"git_commit\" not in data):\n            raise ValueError(\"format\")\n        return data, []\n    except FileNotFoundError:\n        return None, [f\"manifest がありません（作成条件不明）: {path}\"]\n    except (OSError, ValueError, KeyError, TypeError):\n        return None, [f\"manifest が壊れているか形式を認識できません: {path}\"]\n\n\ndef _root_and_leaf(folder):\n    root, parts = _split_result_root(Path(folder) / \"manifest.json\")\n    return root, parts[:-1]\n\n\ndef _member(root, leaf, name):\n    path = Path(name)\n    if (path.is_absolute() or \"..\" in path.parts or not path.parts\n            or path.parts[0] not in INTERMEDIATE_EXTENSIONS or path.parts[1:-1] != leaf):\n        raise ValueError(f\"manifest に不正なファイル名があります: {name}\")\n    return root / path\n\n\ndef verify_intermediate(folder, tag=None, *, filename=\"manifest.json\"):\n    \"\"\"Return Japanese missing or damaged file findings for a copied bundle.\"\"\"\n    data, problems = _load_manifest(folder, tag, filename)\n    if data is None:\n        return problems\n    root, leaf = _root_and_leaf(folder)\n    try:\n        for entry in data[\"files\"]:\n            path = _member(root, leaf, entry[\"path\"])\n            try:\n                if path.stat().st_size != entry[\"size\"] or _digest(path) != entry[\"sha256\"]:\n                    problems.append(f\"サイズまたは SHA-256 が一致しません: {path}\")\n            except FileNotFoundError:\n                problems.append(f\"保存ファイルがありません: {path}\")\n            except OSError as error:\n                problems.append(f\"保存ファイルを読めません: {path}（{error}）\")\n    except (KeyError, TypeError, ValueError) as error:\n        problems.append(f\"manifest の保存ファイル一覧を確認してください: {error}\")\n    return problems\n\n\ndef differences(folder, expected, *, tag=None, offline=False, verify=True, filename=\"manifest.json\"):\n    data, problems = _load_manifest(folder, tag, filename)\n    if data is None:\n        return problems\n    for key, value in expected.items():\n        old = data.get(key)\n        if key == \"settings\" and isinstance(old, dict):\n            for name in sorted(old.keys() | value.keys()):\n                if name not in old or name not in value or old[name] != value[name]:\n                    problems.append(f\"{name}: 保存時 {old.get(name)!r} → 現在 {value.get(name)!r}\")\n        elif old != value:\n            if key in (\"inputs\", \"stamps\", \"upstream\"):\n                labels = {\"inputs\": \"入力ファイル\", \"stamps\": \"出力時刻\", \"upstream\": \"上流の manifest\"}\n                previous = old if isinstance(old, list) else []\n                first = next(((a, b) for a, b in zip(previous, value) if a != b), None)\n                detail = f\"保存時 {len(previous)} 件 → 現在 {len(value)} 件\"\n                if first:\n                    detail += f\"（最初の差: {first[0]!r} → {first[1]!r}）\"\n                problems.append(f\"{labels[key]} ({key}): {detail}\")\n            else:\n                problems.append(f\"{key}: 保存時 {old!r} → 現在 {value!r}\")\n    try:\n        for entry in data.get(\"upstream\", ()):\n            path = Path(entry[\"path\"])\n            if not path.is_file() or _digest(path) != entry[\"sha256\"]:\n                problems.append(f\"上流が作り直されているか見つかりません: {path}。下流の計算セルを回し直してください。\")\n        if offline:\n            for entry in data.get(\"inputs\", ()):\n                try:\n                    current = _fingerprint(entry[\"path\"])\n                except (FileNotFoundError, PermissionError):\n                    continue  # a backup can be redrawn without the raw files\n                if current != entry:\n                    problems.append(f\"元データが更新されています: {entry['path']}。\")\n    except (OSError, KeyError, TypeError, ValueError) as error:\n        problems.append(f\"manifest の入力情報を照合できません: {error}\")\n    return problems + (verify_intermediate(folder, tag, filename=filename) if verify else [])\n\n\ndef reuse_intermediate(folder, expected, mode, *, tag=None, offline=False, filename=\"manifest.json\"):\n    validate_reuse(mode)\n    if mode == \"recompute\":\n        return False\n    problems = differences(folder, expected, tag=tag, offline=offline, filename=filename)\n    if problems:\n        message = \"\\n\".join(problems)\n        if mode == \"saved_only\":\n            raise ValueError(f\"{message}\\n設定を戻すか、INTERMEDIATE_REUSE=\\\"auto\\\" で計算セルを実行してください。\")\n        print(message)\n        return False\n    data, _ = _load_manifest(folder, tag, filename)\n    print(f\"再利用しました（{data['created_utc']}、コミット {data['git_commit']}）: {folder}\")\n    return True\n\n\ndef _git_version():\n    try:\n        checkout = Path(__file__).resolve().parent\n        def run(*args):\n            return subprocess.check_output([\"git\", \"-C\", str(checkout), *args],\n                                           stderr=subprocess.DEVNULL, text=True, timeout=5).strip()\n        return run(\"rev-parse\", \"HEAD\"), bool(run(\"status\", \"--porcelain\"))\n    except (OSError, subprocess.SubprocessError):\n        return None, None\n\n\ndef _check_input_snapshot(descriptor):\n    for entry in descriptor[\"inputs\"]:\n        try:\n            current = _fingerprint(entry[\"path\"])\n        except OSError as error:\n            raise ValueError(f\"計算中に元の入力を参照できなくなりました: {entry['path']}\") from error\n        if current != entry:\n            raise ValueError(f\"計算中に元データが更新されました: {entry['path']}\")\n    for entry in descriptor[\"upstream\"]:\n        path = Path(entry[\"path\"])\n        if not path.is_file() or _digest(path) != entry[\"sha256\"]:\n            raise ValueError(f\"計算中に上流が作り直されました。計算セルを回し直してください: {path}\")\n\n\n@contextmanager\ndef publish_intermediate(folder, descriptor, *, tag=None, case_number=None, archive_case_files=True, filename=\"manifest.json\"):\n    \"\"\"Stage new intermediates on the same filesystem and publish the manifest last.\"\"\"\n    folder = Path(folder)\n    root, leaf = _root_and_leaf(folder)\n    root.mkdir(parents=True, exist_ok=True)\n    with TemporaryDirectory(prefix=\".intermediate-\", dir=root) as temp:\n        stage = Path(temp) / root.name\n        yield stage.joinpath(*leaf)\n        files = sorted(path for path in stage.rglob(\"*\") if path.is_file())\n        if not files:\n            raise ValueError(f\"保存する中間ファイルがありません: {folder}\")\n        _check_input_snapshot(descriptor)\n        created = datetime.now(timezone.utc)\n        commit, dirty = _git_version()\n        entries = [{\"path\": path.relative_to(stage).as_posix(), \"size\": path.stat().st_size,\n                    \"sha256\": _digest(path)} for path in files]\n        data = {\"format\": 1, **descriptor, \"created_utc\": created.isoformat(), \"git_commit\": commit,\n                \"git_dirty\": dirty, \"files\": entries, \"total_bytes\": sum(entry[\"size\"] for entry in entries)}\n        marker = manifest_path(folder, tag, filename=filename)\n        staged_marker = Path(temp) / \"completed.json\"\n        staged_marker.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding=\"utf-8\")\n        targets = [_member(root, leaf, entry[\"path\"]) for entry in entries]\n        with (root.parent / f\".{root.name}.intermediate.lock\").open(\"a+b\") as lock:\n            fcntl.flock(lock, fcntl.LOCK_EX)\n            _publish_bundle(folder, root, leaf, tag, case_number, archive_case_files,\n                            files, targets, staged_marker, marker, created, filename)\n    print(f\"中間出力を保存しました: {marker}\")\n\n\ndef _publish_bundle(folder, root, leaf, tag, case_number, archive_case_files,\n                    files, targets, staged_marker, marker, created, filename):\n    previous = []\n    old, _ = _load_manifest(folder, tag, filename)\n    if old:\n        try:\n            previous.extend(_member(root, leaf, entry[\"path\"]) for entry in old[\"files\"])\n        except (KeyError, TypeError, ValueError):\n            pass  # only recognized result paths may be moved\n    if archive_case_files and case_number is not None:\n        for kind in INTERMEDIATE_EXTENSIONS:\n            directory = root.joinpath(kind, *leaf)\n            previous.extend(path for path in directory.glob(f\"*_{case_number}.{kind}\") if path.is_file())\n    previous = list(dict.fromkeys([marker, *targets, *previous]))\n    archive_stamp = created.strftime(\"%Y%m%dT%H%M%S.%fZ\")\n    moved, published = [], []\n    try:\n        for path in previous:\n            if path.is_file():\n                archive = path.parent / \"_old\" / archive_stamp / path.name\n                archive.parent.mkdir(parents=True, exist_ok=True)\n                path.replace(archive)\n                moved.append((path, archive))\n        for source, target in zip([*files, staged_marker], [*targets, marker]):\n            target.parent.mkdir(parents=True, exist_ok=True)\n            source.replace(target)\n            published.append(target)\n    except BaseException:\n        for target in reversed(published):\n            target.unlink()\n        for path, archive in reversed(moved):\n            archive.replace(path)\n        raise\n",
+      "docstring": "Record, verify and publish extension-first intermediate result bundles.",
+      "imports": [
+        [
+          3,
+          "from contextlib import contextmanager"
+        ],
+        [
+          4,
+          "from dataclasses import asdict, is_dataclass"
+        ],
+        [
+          5,
+          "from datetime import datetime, timezone"
+        ],
+        [
+          6,
+          "import fcntl"
+        ],
+        [
+          7,
+          "from hashlib import sha256"
+        ],
+        [
+          8,
+          "import json"
+        ],
+        [
+          9,
+          "from pathlib import Path"
+        ],
+        [
+          10,
+          "import subprocess"
+        ],
+        [
+          11,
+          "from tempfile import TemporaryDirectory"
+        ],
+        [
+          13,
+          "from .fr_paths import _split_result_root, typed_result_path"
+        ]
+      ],
+      "constants": [
+        [
+          15,
+          "CALC_VERSION = dict.fromkeys((\n    \"S_analysis\", \"SSH_analysis\", \"velocity_analysis\", \"turbulence_analysis\", \"Richardson_analysis\",\n    \"vertical_diffusive_flux_reformed-Copy1\", \"interface_band_analysis\", \"isohaline_comparison_analysis\",\n    \"mouth_fr_analysis\", \"layer_froude_analysis\", \"transient_response_analysis\",\n    \"salinity_budget_analysis\", \"freshwater_transport_analysis\", \"particle_release_analysis\",\n    \"particle_dilution_analysis\",\n), 1)"
+        ],
+        [
+          22,
+          "FRAME_STYLE = frozenset({\"DPI\", \"FIGSIZE\", \"FPS\", \"MAKE_PNG\", \"MAKE_GIF\", \"SHOW_FIGURES\"})"
+        ],
+        [
+          23,
+          "SECTION_STYLE = FRAME_STYLE | {\"PLOT_SETTINGS\", \"CONTOUR_SALINITY\"}"
+        ],
+        [
+          24,
+          "COMPARISON_STYLE = FRAME_STYLE | {\"CASE_COLORS\", \"REFERENCE_COLOR\", \"CASE_LINEWIDTH\",\n                                 \"REFERENCE_LINEWIDTH\", \"LEGEND_COLUMNS\"}"
+        ],
+        [
+          26,
+          "DRAWING_SETTINGS = {\n    \"S_analysis\": SECTION_STYLE,\n    \"SSH_analysis\": SECTION_STYLE,\n    \"velocity_analysis\": SECTION_STYLE,\n    \"turbulence_analysis\": SECTION_STYLE,\n    \"Richardson_analysis\": SECTION_STYLE,\n    \"vertical_diffusive_flux_reformed-Copy1\": FRAME_STYLE | {\"FLUX_LIMIT\", \"LINEAR_THRESHOLD\"},\n    \"interface_band_analysis\": FRAME_STYLE | {\"PROFILE_YLIM\", \"TURBULENCE_YLIMS\"},\n    \"isohaline_comparison_analysis\": COMPARISON_STYLE | {\"CONTOUR_SALINITY\", \"SURFACE_XLIM\",\n                                                       \"SURFACE_YLIM\", \"CROSS_YLIM\", \"CROSS_ZLIM\"},\n    \"mouth_fr_analysis\": COMPARISON_STYLE | {\"CONTOUR_SALINITY\"},\n    \"layer_froude_analysis\": FRAME_STYLE,\n    \"transient_response_analysis\": FRAME_STYLE,\n    \"salinity_budget_analysis\": FRAME_STYLE | {\"FIGURE_CASES\"},\n    \"freshwater_transport_analysis\": FRAME_STYLE | {\"FIGURE_CASES\", \"FRESHWATER_LINTHRESH\"},\n    \"particle_release_analysis\": FRAME_STYLE,\n    \"particle_dilution_analysis\": FRAME_STYLE,\n}"
+        ],
+        [
+          44,
+          "INTERMEDIATE_EXTENSIONS = frozenset({\"npy\", \"npz\", \"csv\", \"json\"})"
+        ],
+        [
+          45,
+          "MODES = (\"auto\", \"recompute\", \"saved_only\")"
+        ]
+      ],
+      "members": [
+        "plume.intermediate.validate_reuse",
+        "plume.intermediate._json_value",
+        "plume.intermediate.calculation_settings",
+        "plume.intermediate._digest",
+        "plume.intermediate._fingerprint",
+        "plume.intermediate.describe_run",
+        "plume.intermediate.manifest_path",
+        "plume.intermediate._load_manifest",
+        "plume.intermediate._root_and_leaf",
+        "plume.intermediate._member",
+        "plume.intermediate.verify_intermediate",
+        "plume.intermediate.differences",
+        "plume.intermediate.reuse_intermediate",
+        "plume.intermediate._git_version",
+        "plume.intermediate._check_input_snapshot",
+        "plume.intermediate.publish_intermediate",
+        "plume.intermediate._publish_bundle"
+      ],
+      "notes": {
+        "summary": [
+          "計算時の設定・入力・上流の履歴と、出力のサイズおよび SHA-256 を記録します。",
+          "拡張子別の出力先への保存と、保存済み中間結果の再利用判定を扱います。"
+        ],
+        "translation": "拡張子を先頭のフォルダーに置く中間成果物の一式を記録・検証し、出力先に反映します。"
+      }
+    },
+    "plume.intermediate.validate_reuse": {
+      "name": "plume.intermediate.validate_reuse",
+      "kind": "function",
+      "start": 48,
+      "end": 51,
+      "code": "def validate_reuse(mode):\n    if mode not in MODES:\n        raise ValueError('INTERMEDIATE_REUSE は \"auto\"、\"recompute\"、\"saved_only\" のいずれかです。')\n    return mode",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L48-L51",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(mode)",
+      "returns": null,
+      "hash": "fe39e59c859515fe4c1db3fbd0cf5f217be3e24d4c7613e438c1abd4ff4ed155",
+      "calledBy": [
+        "plume.analysis_settings.load_analysis_settings",
+        "plume.intermediate.reuse_intermediate"
+      ],
+      "notes": {
+        "summary": [
+          "中間結果の再利用モードを受け取ります。",
+          "auto・recompute・saved_only のいずれかであればその値を返し、それ以外では ValueError を送出します。"
+        ]
+      }
+    },
+    "plume.intermediate._json_value": {
+      "name": "plume.intermediate._json_value",
+      "kind": "function",
+      "start": 54,
+      "end": 65,
+      "code": "def _json_value(value):\n    if isinstance(value, slice):\n        return {\"slice\": [value.start, value.stop, value.step]}\n    if isinstance(value, Path):\n        return str(value)\n    if is_dataclass(value):\n        return _json_value(asdict(value))\n    if isinstance(value, dict):\n        return {str(key): _json_value(item) for key, item in value.items()}\n    if isinstance(value, (list, tuple, range)):\n        return [_json_value(item) for item in value]\n    return value",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L54-L65",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(value)",
+      "returns": null,
+      "hash": "2d757e72cb690295ce958b7eb058db1c9b630dd0f5a3f07bd2fec555a4be4a17",
+      "calls": [
+        "plume.intermediate._json_value"
+      ],
+      "calledBy": [
+        "plume.intermediate._json_value",
+        "plume.intermediate.calculation_settings"
+      ],
+      "notes": {
+        "summary": [
+          "値を受け取り、slice を開始・終了・刻みの辞書、Path を文字列、データクラスを辞書に変換します。",
+          "辞書の値とリスト・タプル・range の要素も再帰的に変換し、その他の値はそのまま返します。"
+        ]
+      }
+    },
+    "plume.intermediate.calculation_settings": {
+      "name": "plume.intermediate.calculation_settings",
+      "kind": "function",
+      "start": 68,
+      "end": 72,
+      "code": "def calculation_settings(analysis, values):\n    if analysis not in CALC_VERSION:\n        raise ValueError(f\"未知の解析です: {analysis}\")\n    return _json_value({name: value for name, value in values.items()\n                        if name not in DRAWING_SETTINGS[analysis] and name not in {\"INTERMEDIATE_REUSE\", \"PARALLEL_CASES\", \"PARALLEL_FRAMES\"}})",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L68-L72",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(analysis, values)",
+      "returns": null,
+      "hash": "039751a098eff440294888f3dfee50c0921b630cccc905dbf3e4411d9727805c",
+      "calledBy": [
+        "plume.analysis_preview.intermediate_markdown",
+        "plume.budget_runs.find_budget_bundle",
+        "plume.budget_runs.budget_explicit_cases",
+        "plume.flux_case.saved_flux_signature",
+        "plume.fr_comparison._saved_salinity_signature",
+        "plume.interface_band._profile_signature",
+        "plume.intermediate.describe_run",
+        "plume.particle_saved.load_releases",
+        "plume.section_views.SectionViews._signature"
+      ],
+      "calls": [
+        "plume.intermediate._json_value"
+      ],
+      "notes": {
+        "summary": [
+          "解析名と設定辞書を受け取ります。",
+          "その解析固有の描画設定、再利用モード、並列数を除外し、残った値を JSON 向けに変換して返します。",
+          "未登録の解析名は ValueError になります。"
+        ]
+      }
+    },
+    "plume.intermediate._digest": {
+      "name": "plume.intermediate._digest",
+      "kind": "function",
+      "start": 75,
+      "end": 80,
+      "code": "def _digest(path):\n    digest = sha256()\n    with path.open(\"rb\") as stream:\n        for block in iter(lambda: stream.read(1024 * 1024), b\"\"):\n            digest.update(block)\n    return digest.hexdigest()",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L75-L80",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "2a910d742393058e1d0e47f68d38c5a527145626da18a5636398d0d170c63c90",
+      "calledBy": [
+        "plume.intermediate.describe_run",
+        "plume.intermediate.verify_intermediate",
+        "plume.intermediate.differences",
+        "plume.intermediate._check_input_snapshot",
+        "plume.intermediate.publish_intermediate"
+      ],
+      "notes": {
+        "summary": [
+          "ファイルの Path を受け取り、バイナリを 1 MiB ずつ読み込みます。",
+          "全内容の SHA-256 を16進文字列で返し、ファイルを開けない場合は読み込みエラーが伝わります。"
+        ]
+      }
+    },
+    "plume.intermediate._fingerprint": {
+      "name": "plume.intermediate._fingerprint",
+      "kind": "function",
+      "start": 83,
+      "end": 86,
+      "code": "def _fingerprint(path):\n    path = Path(path).absolute()\n    stat = path.stat()\n    return {\"path\": str(path), \"size\": stat.st_size, \"mtime_ns\": stat.st_mtime_ns}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L83-L86",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "ac1ff2581fdf29592318e8648f592bb0cf9fe90d3c907fb807209e146519cc54",
+      "calledBy": [
+        "plume.intermediate.describe_run",
+        "plume.intermediate.differences",
+        "plume.intermediate._check_input_snapshot"
+      ],
+      "notes": {
+        "summary": [
+          "入力パスを絶対パスに変換して stat を呼びます。",
+          "絶対パスの文字列、バイト数、ナノ秒単位の更新時刻を辞書で返し、ファイルの情報を取得できなければ例外が伝わります。"
+        ]
+      }
+    },
+    "plume.intermediate.describe_run": {
+      "name": "plume.intermediate.describe_run",
+      "kind": "function",
+      "start": 89,
+      "end": 96,
+      "code": "def describe_run(analysis, values, *, inputs, stamps, upstream=()):\n    \"\"\"Snapshot the paths/size/mtime of each file actually selected for computation.\"\"\"\n    return {\"analysis\": analysis, \"calc_version\": CALC_VERSION[analysis],\n            \"settings\": calculation_settings(analysis, values),\n            \"inputs\": [_fingerprint(path) for path in sorted({Path(p) for p in inputs})],\n            \"stamps\": list(stamps),\n            \"upstream\": [{\"path\": str(Path(path).absolute()), \"sha256\": _digest(Path(path))}\n                         for path in upstream]}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L89-L96",
+      "docstring": "Snapshot the paths/size/mtime of each file actually selected for computation.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(analysis, values, *, inputs, stamps, upstream=())",
+      "returns": null,
+      "hash": "179b60d206d50a06ba775f28093ebf7b77b7deea18324b37132aeb76ecf61823",
+      "calledBy": [
+        "plume.column_saved._column_descriptor",
+        "plume.demo_sections.prepare_section_demo",
+        "plume.flux_case.compute_case_flux",
+        "plume.fr_comparison.calculate_salinity",
+        "plume.freshwater_thickness.thickness_descriptor",
+        "plume.interface_band._profile_transaction",
+        "plume.particle_saved.tracks_for_case",
+        "plume.particle_saved.calculate_releases",
+        "plume.salinity_saved.salt_descriptor",
+        "plume.section_views.SectionViews.computation_descriptor"
+      ],
+      "calls": [
+        "plume.intermediate._digest",
+        "plume.intermediate._fingerprint",
+        "plume.intermediate.calculation_settings"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "解析名・設定・入力パス・出力時刻・上流の manifest を受け取ります。",
+          "計算用設定とバージョン、入力ファイルの記録、出力時刻、上流 manifest の絶対パスと SHA-256 を含む辞書を返します。",
+          "未登録の解析名は KeyError になり、入力や manifest を読めない場合はファイル関連の例外が伝わります。"
+        ],
+        "translation": "実際の計算対象として選んだ各ファイルのパス・サイズ・更新時刻を記録します。",
+        "sections": [
+          [
+            89,
+            92,
+            "解析の計算バージョンと、描画などの設定を除いた計算用設定を記録します。"
+          ],
+          [
+            93,
+            96,
+            "重複を除いた入力パスをソートして記録し、出力時刻と上流 manifest の SHA-256 を追加します。"
+          ]
+        ]
+      }
+    },
+    "plume.intermediate.manifest_path": {
+      "name": "plume.intermediate.manifest_path",
+      "kind": "function",
+      "start": 99,
+      "end": 100,
+      "code": "def manifest_path(folder, tag=None, *, filename=\"manifest.json\"):\n    return typed_result_path(Path(folder) / filename, tag)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L99-L100",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(folder, tag=None, *, filename='manifest.json')",
+      "returns": null,
+      "hash": "d0300159ce0fcc9ee166288b605f1817c35d7e4be32c057a8f83543ab3690e5f",
+      "calledBy": [
+        "plume.interface_band.collect_interface_flux",
+        "plume.intermediate._load_manifest",
+        "plume.intermediate.publish_intermediate",
+        "plume.particle_saved._reconstruct_scatter"
+      ],
+      "calls": [
+        "plume.fr_paths.typed_result_path"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/particle_release_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダー、任意のタグ、ファイル名を受け取ります。",
+          "既定名 manifest.json とタグに対応する拡張子別の出力パスを Path で返します。"
+        ],
+        "sections": [
+          [
+            99,
+            100,
+            "フォルダーとファイル名を結合し、タグ付きの拡張子別パスの組み立てを typed_result_path に委ねます。"
+          ]
+        ]
+      }
+    },
+    "plume.intermediate._load_manifest": {
+      "name": "plume.intermediate._load_manifest",
+      "kind": "function",
+      "start": 103,
+      "end": 115,
+      "code": "def _load_manifest(folder, tag, filename):\n    path = manifest_path(folder, tag, filename=filename)\n    try:\n        data = json.loads(path.read_text(encoding=\"utf-8\"))\n        if (data[\"format\"] != 1 or not isinstance(data[\"files\"], list) or not data[\"files\"]\n                or not isinstance(data[\"settings\"], dict) or not data[\"created_utc\"]\n                or \"git_commit\" not in data):\n            raise ValueError(\"format\")\n        return data, []\n    except FileNotFoundError:\n        return None, [f\"manifest がありません（作成条件不明）: {path}\"]\n    except (OSError, ValueError, KeyError, TypeError):\n        return None, [f\"manifest が壊れているか形式を認識できません: {path}\"]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L103-L115",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(folder, tag, filename)",
+      "returns": null,
+      "hash": "5c522609bd2a7a1f12cc0a0d264002d5abdc22a079ad84c0c567fa19e287f530",
+      "calls": [
+        "plume.intermediate.manifest_path"
+      ],
+      "calledBy": [
+        "plume.intermediate.verify_intermediate",
+        "plume.intermediate.differences",
+        "plume.intermediate.reuse_intermediate",
+        "plume.intermediate._publish_bundle"
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダー、タグ、ファイル名から manifest を UTF-8 の JSON として読みます。",
+          "形式番号・ファイル一覧・設定・作成時刻・コミット欄を確認し、成功時は辞書と空の指摘リストを返します。",
+          "ファイルがなければ欠落、解析や形式に問題があれば破損・形式不明の指摘を返します。"
+        ]
+      }
+    },
+    "plume.intermediate._root_and_leaf": {
+      "name": "plume.intermediate._root_and_leaf",
+      "kind": "function",
+      "start": 118,
+      "end": 120,
+      "code": "def _root_and_leaf(folder):\n    root, parts = _split_result_root(Path(folder) / \"manifest.json\")\n    return root, parts[:-1]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L118-L120",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(folder)",
+      "returns": null,
+      "hash": "fe22d5268334efeeee9dee6761bb0dadba2a2c64de8f9720f89f5d1177acda46",
+      "calls": [
+        "plume.fr_paths._split_result_root"
+      ],
+      "calledBy": [
+        "plume.intermediate.verify_intermediate",
+        "plume.intermediate.publish_intermediate"
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダーから manifest の仮パスを組み立てます。",
+          "出力ルートと、ルート以下でファイル名を除いたフォルダー部分を返します。"
+        ]
+      }
+    },
+    "plume.intermediate._member": {
+      "name": "plume.intermediate._member",
+      "kind": "function",
+      "start": 123,
+      "end": 128,
+      "code": "def _member(root, leaf, name):\n    path = Path(name)\n    if (path.is_absolute() or \"..\" in path.parts or not path.parts\n            or path.parts[0] not in INTERMEDIATE_EXTENSIONS or path.parts[1:-1] != leaf):\n        raise ValueError(f\"manifest に不正なファイル名があります: {name}\")\n    return root / path",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L123-L128",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(root, leaf, name)",
+      "returns": null,
+      "hash": "5bad55c4ffc82edcb318b9c1a2db191dbbae63cef326e027844d34be41b3e726",
+      "calledBy": [
+        "plume.intermediate.verify_intermediate",
+        "plume.intermediate.publish_intermediate",
+        "plume.intermediate._publish_bundle"
+      ],
+      "notes": {
+        "summary": [
+          "出力ルート、目的フォルダーの構成要素、manifest 内の相対名を受け取ります。",
+          "許可された拡張子フォルダーの下で目的フォルダーに属するパスを返します。",
+          "絶対パスや親参照、許可外のフォルダーがあれば ValueError を送出します。"
+        ]
+      }
+    },
+    "plume.intermediate.verify_intermediate": {
+      "name": "plume.intermediate.verify_intermediate",
+      "kind": "function",
+      "start": 131,
+      "end": 149,
+      "code": "def verify_intermediate(folder, tag=None, *, filename=\"manifest.json\"):\n    \"\"\"Return Japanese missing or damaged file findings for a copied bundle.\"\"\"\n    data, problems = _load_manifest(folder, tag, filename)\n    if data is None:\n        return problems\n    root, leaf = _root_and_leaf(folder)\n    try:\n        for entry in data[\"files\"]:\n            path = _member(root, leaf, entry[\"path\"])\n            try:\n                if path.stat().st_size != entry[\"size\"] or _digest(path) != entry[\"sha256\"]:\n                    problems.append(f\"サイズまたは SHA-256 が一致しません: {path}\")\n            except FileNotFoundError:\n                problems.append(f\"保存ファイルがありません: {path}\")\n            except OSError as error:\n                problems.append(f\"保存ファイルを読めません: {path}（{error}）\")\n    except (KeyError, TypeError, ValueError) as error:\n        problems.append(f\"manifest の保存ファイル一覧を確認してください: {error}\")\n    return problems",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L131-L149",
+      "docstring": "Return Japanese missing or damaged file findings for a copied bundle.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(folder, tag=None, *, filename='manifest.json')",
+      "returns": null,
+      "hash": "b84e19c4733706f85cc7d78a8b29a8dcbada16b619a9ee3ed1f521fe960e5dff",
+      "calledBy": [
+        "plume.interface_band.collect_interface_flux",
+        "plume.intermediate.differences"
+      ],
+      "calls": [
+        "plume.intermediate._digest",
+        "plume.intermediate._load_manifest",
+        "plume.intermediate._member",
+        "plume.intermediate._root_and_leaf"
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダー、任意のタグ、manifest 名を受け取ります。",
+          "manifest の各ファイルのサイズと SHA-256 を照合し、欠落、破損、読み込み失敗、不正なファイル一覧の指摘を日本語のリストで返します。",
+          "問題がなければ空リストを返します。"
+        ],
+        "translation": "コピーした成果物一式について、ファイル欠落や破損の指摘を日本語で返します。"
+      }
+    },
+    "plume.intermediate.differences": {
+      "name": "plume.intermediate.differences",
+      "kind": "function",
+      "start": 152,
+      "end": 188,
+      "code": "def differences(folder, expected, *, tag=None, offline=False, verify=True, filename=\"manifest.json\"):\n    data, problems = _load_manifest(folder, tag, filename)\n    if data is None:\n        return problems\n    for key, value in expected.items():\n        old = data.get(key)\n        if key == \"settings\" and isinstance(old, dict):\n            for name in sorted(old.keys() | value.keys()):\n                if name not in old or name not in value or old[name] != value[name]:\n                    problems.append(f\"{name}: 保存時 {old.get(name)!r} → 現在 {value.get(name)!r}\")\n        elif old != value:\n            if key in (\"inputs\", \"stamps\", \"upstream\"):\n                labels = {\"inputs\": \"入力ファイル\", \"stamps\": \"出力時刻\", \"upstream\": \"上流の manifest\"}\n                previous = old if isinstance(old, list) else []\n                first = next(((a, b) for a, b in zip(previous, value) if a != b), None)\n                detail = f\"保存時 {len(previous)} 件 → 現在 {len(value)} 件\"\n                if first:\n                    detail += f\"（最初の差: {first[0]!r} → {first[1]!r}）\"\n                problems.append(f\"{labels[key]} ({key}): {detail}\")\n            else:\n                problems.append(f\"{key}: 保存時 {old!r} → 現在 {value!r}\")\n    try:\n        for entry in data.get(\"upstream\", ()):\n            path = Path(entry[\"path\"])\n            if not path.is_file() or _digest(path) != entry[\"sha256\"]:\n                problems.append(f\"上流が作り直されているか見つかりません: {path}。下流の計算セルを回し直してください。\")\n        if offline:\n            for entry in data.get(\"inputs\", ()):\n                try:\n                    current = _fingerprint(entry[\"path\"])\n                except (FileNotFoundError, PermissionError):\n                    continue  # a backup can be redrawn without the raw files\n                if current != entry:\n                    problems.append(f\"元データが更新されています: {entry['path']}。\")\n    except (OSError, KeyError, TypeError, ValueError) as error:\n        problems.append(f\"manifest の入力情報を照合できません: {error}\")\n    return problems + (verify_intermediate(folder, tag, filename=filename) if verify else [])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L152-L188",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(folder, expected, *, tag=None, offline=False, verify=True, filename='manifest.json')",
+      "returns": null,
+      "hash": "79c3a1d9c531e41dec527314f135e5e0bb6501dceaafd789c6b210cca2183b71",
+      "calledBy": [
+        "plume.analysis_preview.intermediate_markdown",
+        "plume.budget_runs.find_budget_bundle",
+        "plume.fr2_panels._saved_field",
+        "plume.intermediate.reuse_intermediate",
+        "plume.particle_saved._reconstruct_scatter"
+      ],
+      "calls": [
+        "plume.intermediate._digest",
+        "plume.intermediate._fingerprint",
+        "plume.intermediate._load_manifest",
+        "plume.intermediate.verify_intermediate"
+      ],
+      "notes": {
+        "summary": [
+          "出力場所と期待する実行情報を受け取り、保存時の設定、時刻、入力情報などとの差を日本語のリストで返します。",
+          "保存済み manifest に記録された上流の SHA-256 を照合し、offline=True では参照できる元入力の更新も調べます。",
+          "verify=True では保存ファイルの検証結果も加え、照合できない入力情報は指摘にします。"
+        ]
+      }
+    },
+    "plume.intermediate.reuse_intermediate": {
+      "name": "plume.intermediate.reuse_intermediate",
+      "kind": "function",
+      "start": 191,
+      "end": 204,
+      "code": "def reuse_intermediate(folder, expected, mode, *, tag=None, offline=False, filename=\"manifest.json\"):\n    validate_reuse(mode)\n    if mode == \"recompute\":\n        return False\n    problems = differences(folder, expected, tag=tag, offline=offline, filename=filename)\n    if problems:\n        message = \"\\n\".join(problems)\n        if mode == \"saved_only\":\n            raise ValueError(f\"{message}\\n設定を戻すか、INTERMEDIATE_REUSE=\\\"auto\\\" で計算セルを実行してください。\")\n        print(message)\n        return False\n    data, _ = _load_manifest(folder, tag, filename)\n    print(f\"再利用しました（{data['created_utc']}、コミット {data['git_commit']}）: {folder}\")\n    return True",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L191-L204",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(folder, expected, mode, *, tag=None, offline=False, filename='manifest.json')",
+      "returns": null,
+      "hash": "c6ebfef337a9f7f90f66d567948a65c79e315ea17b4209d8f9a5552c3569227d",
+      "calledBy": [
+        "plume.budget_runs.find_budget_bundle",
+        "plume.column_saved.calculate_column",
+        "plume.flux_case.compute_case_flux",
+        "plume.flux_case.plot_case_flux",
+        "plume.fr_comparison.calculate_salinity",
+        "plume.fr_comparison._load_salinity_bundle",
+        "plume.interface_band._profile_transaction",
+        "plume.interface_band.calculate_profile_cases",
+        "plume.interface_band.draw_saved_profiles",
+        "plume.particle_saved.tracks_for_case",
+        "plume.particle_saved.calculate_releases",
+        "plume.particle_saved.load_releases",
+        "plume.richardson_analysis.process_richardson",
+        "plume.section_views.SectionViews.process_cases",
+        "plume.section_views.SectionViews.draw_saved_variable"
+      ],
+      "calls": [
+        "plume.intermediate._load_manifest",
+        "plume.intermediate.differences",
+        "plume.intermediate.validate_reuse"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダー、期待する実行情報と再利用モードを受け取ります。",
+          "recompute は検証せず False を返し、照合に通った結果は保存時刻とコミットを表示して True を返します。",
+          "照合に失敗すると auto は差分を表示して False を返し、saved_only は差分付きの ValueError を送出します。"
+        ],
+        "sections": [
+          [
+            191,
+            195,
+            "再利用モードを検証し、recompute 以外では実行情報と保存済みファイルを照合します。"
+          ],
+          [
+            196,
+            201,
+            "差があれば saved_only で例外にし、auto では差を表示して再計算を促す False を返します。"
+          ],
+          [
+            202,
+            204,
+            "照合できた manifest を読み直して保存日時とコミットを表示し、True を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.intermediate._git_version": {
+      "name": "plume.intermediate._git_version",
+      "kind": "function",
+      "start": 207,
+      "end": 215,
+      "code": "def _git_version():\n    try:\n        checkout = Path(__file__).resolve().parent\n        def run(*args):\n            return subprocess.check_output([\"git\", \"-C\", str(checkout), *args],\n                                           stderr=subprocess.DEVNULL, text=True, timeout=5).strip()\n        return run(\"rev-parse\", \"HEAD\"), bool(run(\"status\", \"--porcelain\"))\n    except (OSError, subprocess.SubprocessError):\n        return None, None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L207-L215",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "()",
+      "returns": null,
+      "hash": "fa9e7fd9b390045e62de8279390e1f4a09ba332f7ead966305b47b7b850ab823",
+      "calledBy": [
+        "plume.intermediate.publish_intermediate"
+      ],
+      "notes": {
+        "summary": [
+          "モジュールのディレクトリを基準に Git の HEAD と作業ツリーの状態を読み取ります。",
+          "コミット文字列と変更の有無を返し、Git の起動・実行に失敗すれば両方を None にします。"
+        ]
+      }
+    },
+    "plume.intermediate._check_input_snapshot": {
+      "name": "plume.intermediate._check_input_snapshot",
+      "kind": "function",
+      "start": 218,
+      "end": 229,
+      "code": "def _check_input_snapshot(descriptor):\n    for entry in descriptor[\"inputs\"]:\n        try:\n            current = _fingerprint(entry[\"path\"])\n        except OSError as error:\n            raise ValueError(f\"計算中に元の入力を参照できなくなりました: {entry['path']}\") from error\n        if current != entry:\n            raise ValueError(f\"計算中に元データが更新されました: {entry['path']}\")\n    for entry in descriptor[\"upstream\"]:\n        path = Path(entry[\"path\"])\n        if not path.is_file() or _digest(path) != entry[\"sha256\"]:\n            raise ValueError(f\"計算中に上流が作り直されました。計算セルを回し直してください: {path}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L218-L229",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(descriptor)",
+      "returns": null,
+      "hash": "46acbf0747aba209b6e5b5cd3d5501195444186d6f4f7a280ad68b07bf4e045a",
+      "calls": [
+        "plume.intermediate._digest",
+        "plume.intermediate._fingerprint"
+      ],
+      "calledBy": [
+        "plume.intermediate.publish_intermediate"
+      ],
+      "notes": {
+        "summary": [
+          "計算開始時の入力と上流 manifest の記録を受け取ります。",
+          "入力のメタデータと上流の SHA-256 を現在のファイルと照合し、正常時は None を返します。",
+          "入力が読めなくなった場合や、記録後に入力・上流が変わった場合は ValueError を送出します。"
+        ]
+      }
+    },
+    "plume.intermediate.publish_intermediate": {
+      "name": "plume.intermediate.publish_intermediate",
+      "kind": "function",
+      "start": 232,
+      "end": 259,
+      "code": "@contextmanager\ndef publish_intermediate(folder, descriptor, *, tag=None, case_number=None, archive_case_files=True, filename=\"manifest.json\"):\n    \"\"\"Stage new intermediates on the same filesystem and publish the manifest last.\"\"\"\n    folder = Path(folder)\n    root, leaf = _root_and_leaf(folder)\n    root.mkdir(parents=True, exist_ok=True)\n    with TemporaryDirectory(prefix=\".intermediate-\", dir=root) as temp:\n        stage = Path(temp) / root.name\n        yield stage.joinpath(*leaf)\n        files = sorted(path for path in stage.rglob(\"*\") if path.is_file())\n        if not files:\n            raise ValueError(f\"保存する中間ファイルがありません: {folder}\")\n        _check_input_snapshot(descriptor)\n        created = datetime.now(timezone.utc)\n        commit, dirty = _git_version()\n        entries = [{\"path\": path.relative_to(stage).as_posix(), \"size\": path.stat().st_size,\n                    \"sha256\": _digest(path)} for path in files]\n        data = {\"format\": 1, **descriptor, \"created_utc\": created.isoformat(), \"git_commit\": commit,\n                \"git_dirty\": dirty, \"files\": entries, \"total_bytes\": sum(entry[\"size\"] for entry in entries)}\n        marker = manifest_path(folder, tag, filename=filename)\n        staged_marker = Path(temp) / \"completed.json\"\n        staged_marker.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding=\"utf-8\")\n        targets = [_member(root, leaf, entry[\"path\"]) for entry in entries]\n        with (root.parent / f\".{root.name}.intermediate.lock\").open(\"a+b\") as lock:\n            fcntl.flock(lock, fcntl.LOCK_EX)\n            _publish_bundle(folder, root, leaf, tag, case_number, archive_case_files,\n                            files, targets, staged_marker, marker, created, filename)\n    print(f\"中間出力を保存しました: {marker}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L232-L259",
+      "docstring": "Stage new intermediates on the same filesystem and publish the manifest last.",
+      "decorators": [
+        "contextmanager"
+      ],
+      "internal": false,
+      "signature": "(folder, descriptor, *, tag=None, case_number=None, archive_case_files=True, filename='manifest.json')",
+      "returns": null,
+      "hash": "fe93128802a1e20a4d7badba0720085f00b8116d0b4f7c62951ae68aaaa29117",
+      "calledBy": [
+        "plume.column_saved.calculate_column",
+        "plume.demo_sections.prepare_section_demo",
+        "plume.flux_case.compute_case_flux",
+        "plume.fr_comparison.calculate_salinity",
+        "plume.interface_band._profile_transaction",
+        "plume.particle_saved.tracks_for_case",
+        "plume.particle_saved.calculate_releases",
+        "plume.richardson_analysis.process_richardson",
+        "plume.section_views._write_section_case"
+      ],
+      "calls": [
+        "plume.intermediate._check_input_snapshot",
+        "plume.intermediate._digest",
+        "plume.intermediate._git_version",
+        "plume.intermediate._member",
+        "plume.intermediate._publish_bundle",
+        "plume.intermediate._root_and_leaf",
+        "plume.intermediate.manifest_path"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダーと実行情報を受け取り、with ブロック内で一時出力先の Path を渡します。",
+          "ブロック完了後に入力を再検証し、出力と SHA-256 の一覧を作成して、排他ロックのもとで中間ファイルの後に manifest を反映します。",
+          "一時出力が空、または計算中に入力が変わった場合は ValueError を送出します。"
+        ],
+        "translation": "新しい中間成果物を同一ファイルシステムに一時保存し、最後に manifest を反映します。",
+        "sections": [
+          [
+            232,
+            240,
+            "出力ルートの下に一時ディレクトリを作り、呼び出し側に一時出力先を渡します。"
+          ],
+          [
+            241,
+            250,
+            "出力の有無と入力の不変を確認し、各ファイルのサイズと SHA-256、保存時刻、Git 情報を記録します。"
+          ],
+          [
+            251,
+            259,
+            "manifest を一時ファイルに書き、最終パスを検証してロックを取得したうえで成果物を反映します。"
+          ]
+        ]
+      }
+    },
+    "plume.intermediate._publish_bundle": {
+      "name": "plume.intermediate._publish_bundle",
+      "kind": "function",
+      "start": 262,
+      "end": 294,
+      "code": "def _publish_bundle(folder, root, leaf, tag, case_number, archive_case_files,\n                    files, targets, staged_marker, marker, created, filename):\n    previous = []\n    old, _ = _load_manifest(folder, tag, filename)\n    if old:\n        try:\n            previous.extend(_member(root, leaf, entry[\"path\"]) for entry in old[\"files\"])\n        except (KeyError, TypeError, ValueError):\n            pass  # only recognized result paths may be moved\n    if archive_case_files and case_number is not None:\n        for kind in INTERMEDIATE_EXTENSIONS:\n            directory = root.joinpath(kind, *leaf)\n            previous.extend(path for path in directory.glob(f\"*_{case_number}.{kind}\") if path.is_file())\n    previous = list(dict.fromkeys([marker, *targets, *previous]))\n    archive_stamp = created.strftime(\"%Y%m%dT%H%M%S.%fZ\")\n    moved, published = [], []\n    try:\n        for path in previous:\n            if path.is_file():\n                archive = path.parent / \"_old\" / archive_stamp / path.name\n                archive.parent.mkdir(parents=True, exist_ok=True)\n                path.replace(archive)\n                moved.append((path, archive))\n        for source, target in zip([*files, staged_marker], [*targets, marker]):\n            target.parent.mkdir(parents=True, exist_ok=True)\n            source.replace(target)\n            published.append(target)\n    except BaseException:\n        for target in reversed(published):\n            target.unlink()\n        for path, archive in reversed(moved):\n            archive.replace(path)\n        raise",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L262-L294",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(folder, root, leaf, tag, case_number, archive_case_files, files, targets, staged_marker, marker, created, filename)",
+      "returns": null,
+      "hash": "592394860b77613f38f84e53aea126d1e2b663153f17c510fc308f1a8603d6a8",
+      "calledBy": [
+        "plume.intermediate.publish_intermediate"
+      ],
+      "calls": [
+        "plume.intermediate._load_manifest",
+        "plume.intermediate._member"
+      ],
+      "notes": {
+        "summary": [
+          "新旧の出力の位置と一時 manifest を受け取ります。",
+          "以前の manifest と関連ファイル、設定に応じたケース別ファイルを時刻付きの _old に移し、新しいファイルを manifest の前に配置します。",
+          "途中で例外が出れば配置済みの新しいファイルを取り除いて旧ファイルを戻し、例外を再送出します。"
+        ]
+      }
+    }
+  }
+}

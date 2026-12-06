@@ -1,14 +1,14 @@
 {
-  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
   "entries": {
     "plume.column_transport": {
       "name": "plume.column_transport",
       "kind": "module",
       "start": 1,
-      "end": 480,
-      "file": "experiments/Fr/analysis/src/plume/column_transport.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L1-L480",
-      "code": "\"\"\"Common fixed-grid water, salt and freshwater accounting for KINACO C grids.\n\nFaces have positive coordinate signs. Tracer arrays use (z, y, x), bottom\nfirst. A compact array stores either the lower or upper face of every cell.\n\"\"\"\n\nfrom dataclasses import dataclass\n\nimport numpy as np\n\nfrom .salinity_budget import Region, time_integral\n\n\n@dataclass(frozen=True)\nclass Mouth:\n    y: int\n    x: slice\n    wet_zx: np.ndarray\n\n\ndef detect_mouth(wet, south_salinity, *, mouth_y=20, river_salinity=20.0, atol=1e-5):\n    \"\"\"Match the contiguous channel at the cut against the southern tracer input.\"\"\"\n    wet = np.asarray(wet, dtype=bool)\n    south_salinity = np.asarray(south_salinity)\n    if wet.ndim != 3 or south_salinity.shape != wet[:, 0, :].shape:\n        raise ValueError(\"Expected TOPOMASK (nz,ny,nx) and S_SOUTH (nz,nx)\")\n    if not isinstance(mouth_y, (int, np.integer)) or not 0 < mouth_y < wet.shape[1]:\n        raise ValueError(\"mouth_y must select an interior y face\")\n    channel = wet[:, mouth_y - 1, :]\n    columns = np.flatnonzero(channel[-1])\n    if not columns.size or not np.array_equal(columns, np.arange(columns[0], columns[-1] + 1)):\n        raise ValueError(\"Expected one contiguous surface channel immediately upstream of the mouth\")\n    if not np.isfinite(south_salinity).all():\n        raise ValueError(\"S_SOUTH contains missing values\")\n    river = np.isclose(south_salinity, river_salinity, atol=atol, rtol=0)\n    if not np.array_equal(channel, river) or np.any(channel & ~wet[:, mouth_y, :]):\n        raise ValueError(\"S_SOUTH and TOPOMASK disagree on the wet river opening\")\n    return Mouth(mouth_y, slice(int(columns[0]), int(columns[-1]) + 1), channel)\n\n\ndef face_mask(wet, axis, *, open_lower=False, open_upper=False):\n    \"\"\"Wet flow connections, including configured open exterior faces.\"\"\"\n    a = np.moveaxis(np.asarray(wet, dtype=bool), axis, -1)\n    faces = np.zeros((*a.shape[:-1], a.shape[-1] + 1), dtype=bool)\n    faces[..., 1:-1] = a[..., :-1] & a[..., 1:]\n    faces[..., 0] = a[..., 0] if open_lower else False\n    faces[..., -1] = a[..., -1] if open_upper else False\n    return np.moveaxis(faces, -1, axis)\n\n\ndef expand_compact(values, axis, side, *, omitted=None):\n    \"\"\"Insert the missing exterior face from a verified array, or mark it missing.\"\"\"\n    a = np.moveaxis(np.asarray(values, dtype=float), axis, -1)\n    face = np.full((*a.shape[:-1], a.shape[-1] + 1), np.nan)\n    if omitted is not None and np.shape(omitted) != a.shape[:-1]:\n        raise ValueError(\"Omitted face must match the exterior section shape\")\n    if side == \"lower\":\n        face[..., :-1] = a\n        if omitted is not None:\n            face[..., -1] = omitted\n    elif side == \"upper\":\n        face[..., 1:] = a\n        if omitted is not None:\n            face[..., 0] = omitted\n    else:\n        raise ValueError(\"Choose 'lower' or 'upper' for the stored compact face\")\n    return np.moveaxis(face, -1, axis)\n\n\ndef diagnose_compact_side(values, wet, axis, *, open_lower=False, open_upper=False, atol=1e-8):\n    \"\"\"Count finite nonzero velocities on prescribed impermeable faces.\"\"\"\n    faces = np.moveaxis(face_mask(wet, axis, open_lower=open_lower, open_upper=open_upper), axis, -1)\n    values = np.moveaxis(np.asarray(values), axis, -1)\n    result = {}\n    for side, candidate in ((\"lower\", faces[..., :-1]), (\"upper\", faces[..., 1:])):\n        valid = ~candidate & np.isfinite(values)\n        result[side] = {\n            \"finite_closed_faces\": int(valid.sum()),\n            \"nonzero_closed_faces\": int(np.count_nonzero(valid & (np.abs(values) > atol))),\n        }\n    return result\n\n\ndef face_transport(salt, wet, velocity, area, axis, side, *,\n                   method=\"centered\", boundaries=(False, False), outside=(None, None),\n                   omitted=None, model_salt=None):\n    \"\"\"Return positive-axis water [m³/s] and salt [psu m³/s] on all faces.\"\"\"\n    if method not in {\"centered\", \"upwind\"}:\n        raise ValueError(\"method must be 'centered' or 'upwind'\")\n    valid = face_mask(wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n    speed = expand_compact(velocity, axis, side, omitted=omitted)\n    if speed.shape != valid.shape or np.shape(salt) != np.shape(wet):\n        raise ValueError(\"Velocity, salinity and TOPOMASK must describe the same compact grid\")\n    water = np.where(valid, speed * area, 0.0)\n    if model_salt is not None:\n        model_salt = np.asarray(model_salt, dtype=float)\n        if model_salt.shape != valid.shape:\n            raise ValueError(\"Model transport must have verified complete face shape\")\n        return water, np.where(valid, model_salt, 0.0)\n\n    s = np.moveaxis(np.asarray(salt, dtype=float), axis, -1)\n    lower = s[..., :1] if outside[0] is None else np.broadcast_to(outside[0], s.shape[:-1])[..., None]\n    upper = s[..., -1:] if outside[1] is None else np.broadcast_to(outside[1], s.shape[:-1])[..., None]\n    left = np.concatenate((lower, s), axis=-1)\n    right = np.concatenate((s, upper), axis=-1)\n    if method == \"centered\":\n        donor = (left + right) * .5\n    else:\n        donor = np.where(np.moveaxis(water, axis, -1) >= 0, left, right)\n    return water, np.where(water == 0, 0.0, water * np.moveaxis(donor, -1, axis))\n\n\ndef column_snapshot(salt, wet, ssh, z_edges, dx, dy, region: Region, mouth: Mouth,\n                    water_x, water_y, salt_x, salt_y, *, s_ref=35.0):\n    \"\"\"Integrate tracer inventories and each outward face on the same domain.\"\"\"\n    _, ny, nx = wet.shape\n    region.with_halo(ny, nx)  # validate bounds\n    if region.y0 != mouth.y or not region.x0 <= mouth.x.start < mouth.x.stop <= region.x1:\n        raise ValueError(\"Control volume must contain the mouth along its southern face\")\n    if not np.isfinite(s_ref) or s_ref <= 0:\n        raise ValueError(\"s_ref must be positive and finite\")\n    x = slice(region.x0, region.x1)\n    y = slice(region.y0, region.y1)\n    core = np.s_[:, y, x]\n    volume = np.diff(z_edges)[:, None, None] * dx * dy\n    fixed_volume = np.sum(np.where(wet[core], volume, 0.0))\n    inventory = np.sum(np.where(wet[core], salt[core] * volume, 0.0))\n    sea = np.asarray(ssh)\n    if sea.shape != (ny, nx):\n        raise ValueError(\"SSH must have shape (ny,nx)\")\n    surface_volume = np.sum(np.where(wet[-1, y, x], sea[y, x] * dx * dy, 0.0))\n    row = dict(reference_volume=float(fixed_volume), water_volume=float(fixed_volume + surface_volume),\n               salt_inventory=float(inventory), freshwater_inventory=float(fixed_volume - inventory/s_ref))\n    for name, fx, fy in ((\"water\", water_x, water_y), (\"salt\", salt_x, salt_y)):\n        south = -fy[:, region.y0, x]\n        river = fy[:, region.y0, :]\n        # Sum the complement directly so a bad river point does not contaminate\n        # the separate south-outside-mouth flux.\n        complement = south[~mouth.wet_zx[:, x]]\n        for key, value in {\n            \"west_out\": -fx[:, y, region.x0],\n            \"east_out\": fx[:, y, region.x1],\n            \"south_out\": complement,\n            \"north_out\": fy[:, region.y1, x],\n            \"river_in\": river[mouth.wet_zx],\n        }.items():\n            row[f\"{name}_{key}\"] = float(np.sum(value, dtype=np.float64))\n    for key in SIDE_TERMS:\n        row[f\"freshwater_{key}\"] = row[f\"water_{key}\"] - row[f\"salt_{key}\"]/s_ref\n    return row\n\n\nSIDE_TERMS = (\"west_out\", \"east_out\", \"south_out\", \"north_out\", \"river_in\")\n\n\ndef column_event(rows, start, end, max_gap_seconds, *, s_ref=35.0, mean_salt=False):\n    \"\"\"Mean salt rates are end-stamped interval means; water is instantaneous.\"\"\"\n    selected = [row for row in rows if start <= row[\"seconds\"] <= end]\n    if len(selected) < 2 or selected[0][\"seconds\"] != start or selected[-1][\"seconds\"] != end:\n        raise ValueError(\"The event needs exact endpoints and at least two times\")\n    seconds = np.asarray([row[\"seconds\"] for row in selected])\n    dt = np.diff(seconds)\n    if np.any(dt <= 0):\n        raise ValueError(\"Times must increase strictly\")\n    result = {}\n    for name, key in ((\"water\", \"water_volume\"), (\"salt\", \"salt_inventory\"),\n                      (\"freshwater\", \"freshwater_inventory\")):\n        result[f\"{name}_storage_change\"] = selected[-1][key] - selected[0][key]\n    result[\"ssh_storage_change_m3\"] = (\n        result[\"water_storage_change\"] -\n        (selected[-1][\"reference_volume\"] - selected[0][\"reference_volume\"])\n    )\n    for key in SIDE_TERMS:\n        for tracer in (\"water\", \"salt\"):\n            field = f\"{tracer}_{key}\"\n            rates = [row[field] for row in selected]\n            if tracer == \"salt\" and mean_salt:\n                complete = np.array_equal(dt, [row[\"mean_interval_seconds\"] for row in selected[1:]])\n                ok = complete and np.all(dt <= max_gap_seconds) and np.isfinite(rates[1:]).all()\n                value = float(np.dot(dt, rates[1:])) if ok else np.nan\n            else:\n                value, _ = time_integral(seconds, rates, max_gap_seconds)\n            result[field] = value\n        result[f\"freshwater_{key}\"] = result[f\"water_{key}\"] - result[f\"salt_{key}\"]/s_ref\n    for tracer in (\"water\", \"salt\", \"freshwater\"):\n        residual = (result[f\"{tracer}_storage_change\"]\n                    + sum(result[f\"{tracer}_{side}\"] for side in SIDE_TERMS[:-1])\n                    - result[f\"{tracer}_river_in\"])\n        result[f\"{tracer}_residual\"] = residual\n        river_rates = [abs(row[f\"{tracer}_river_in\"]) for row in selected]\n        if mean_salt and tracer in {\"salt\", \"freshwater\"}:\n            if tracer == \"freshwater\":\n                river_rates = [\n                    abs((a[\"water_river_in\"] + b[\"water_river_in\"])*.5 - b[\"salt_river_in\"]/s_ref)\n                    for a, b in zip(selected, selected[1:])\n                ]\n            else:\n                river_rates = river_rates[1:]\n            denom = float(np.dot(dt, river_rates)) if complete and np.all(dt <= max_gap_seconds) else np.nan\n            if tracer == \"freshwater\" and not np.isfinite(result[\"water_river_in\"]):\n                denom = np.nan\n        else:\n            denom, _ = time_integral(seconds, river_rates, max_gap_seconds)\n        result[f\"{tracer}_absolute_river_integral\"] = denom\n        result[f\"{tracer}_relative_residual\"] = abs(residual)/denom if denom > 0 else np.nan\n    # Only the independent water budget includes SSH, so remove it before\n    # applying the freshwater identity to the fixed-grid tracer budgets.\n    result[\"identity_error_m3\"] = (\n        result[\"freshwater_residual\"] - result[\"water_residual\"]\n        + result[\"ssh_storage_change_m3\"] + result[\"salt_residual\"]/s_ref\n    )\n    return result\n\n\ndef configured_boundary_salinity(config, namelist, side, shape):\n    \"\"\"Read a configured constant exterior salinity, or None for zero-gradient.\"\"\"\n    from .salinity_budget_io import _map_field\n\n    variable = f\"S_{side}\"\n    groups = namelist.get(\"input\", [])\n    for group in groups if isinstance(groups, list) else [groups]:\n        if group.get(\"varname\", \"\").upper() != variable:\n            continue\n        filename = group.get(\"filename\")\n        if group.get(\"mode\", \"CONSTANT\").upper() != \"CONSTANT\" or not isinstance(filename, str):\n            raise ValueError(f\"{variable}: verify a time-dependent or indexed boundary input before use\")\n        if filename.startswith(\"$\"):\n            return np.full(shape, float(filename[1:]))\n        return _map_field(config.input_dir / filename, shape, (\">f4\", \">f8\"))\n    return None\n\n\nclass ColumnRun:\n    \"\"\"Read one Fr snapshot at a time and reuse the same control-volume geometry.\"\"\"\n\n    def __init__(self, dataset, face_sides, *, mouth_y=20, river_salinity=20.0,\n                 s_ref=35.0, region=None, boundary_velocity_dir=None, mean_sides=None):\n        import f90nml\n\n        self.dataset = dataset\n        self.config = cfg = dataset.config\n        self.wet = dataset.read_wet_mask()\n        _, ny, nx = cfg.shape_zyx\n        self.face_sides = dict(face_sides)\n        if not {\"U\", \"V\"} <= self.face_sides.keys() or any(\n            side not in {\"lower\", \"upper\"} for side in self.face_sides.values()\n        ):\n            raise ValueError(\"Set 'lower' or 'upper' for U and V after diagnosing the face orientation\")\n        self.namelist = f90nml.read(cfg.runinfo_path)\n        if cfg.cycle_x or cfg.cycle_y or cfg.horizontal_diffusivity != 0:\n            raise ValueError(\"This diagnostic requires a nonperiodic case and DIFF_H=0\")\n        if self.namelist.get(\"parameters\", {}).get(\"radi_tracers\") is not False:\n            raise ValueError(\"This boundary reconstruction requires explicit RADI_TRACERS=F\")\n        self.boundary_velocity_dir = boundary_velocity_dir\n        self.mean_sides = dict(mean_sides or {})\n        self.boundaries = ((bool(cfg.open_w), bool(cfg.open_e)), (bool(cfg.open_s), bool(cfg.open_n)))\n        self.outside = (\n            (configured_boundary_salinity(cfg, self.namelist, \"WEST\", (cfg.shape_zyx[0], ny)),\n             configured_boundary_salinity(cfg, self.namelist, \"EAST\", (cfg.shape_zyx[0], ny))),\n            (configured_boundary_salinity(cfg, self.namelist, \"SOUTH\", (cfg.shape_zyx[0], nx)),\n             configured_boundary_salinity(cfg, self.namelist, \"NORTH\", (cfg.shape_zyx[0], nx))),\n        )\n        if self.outside[1][0] is None:\n            raise ValueError(\"S_SOUTH is required to check the mouth\")\n        self.mouth = detect_mouth(self.wet, self.outside[1][0], mouth_y=mouth_y,\n                                  river_salinity=river_salinity)\n        self.region = Region(0, nx, mouth_y, ny) if region is None else region\n        self.s_ref = s_ref\n\n    def _omitted_velocity(self, variable, stamp):\n        from pathlib import Path\n\n        if self.boundary_velocity_dir is None:\n            return None\n        path = Path(self.boundary_velocity_dir) / f\"velocity.{stamp}.npz\"\n        if not path.is_file():\n            return None\n        with np.load(path, allow_pickle=False) as data:\n            return data[variable] if variable in data else None\n\n    def _mean_flux(self, variable, stamp, axis):\n        from .salinity_budget_io import _map_field\n\n        nz, ny, nx = self.config.shape_zyx\n        compact = (nz, ny, nx)\n        complete = list(compact)\n        complete[axis] += 1\n        path = self.dataset.field_path(variable, stamp, mean=True)\n        # Layout is declared, not inferred from file size (f4/f8 byte counts\n        # can collide on small synthetic grids).\n        shape = complete if self.mean_sides[variable] == \"complete\" else compact\n        values = _map_field(path, tuple(shape), (\">f4\", \">f8\"))\n        if self.mean_sides[variable] == \"complete\":\n            return values\n        return expand_compact(values, axis, self.mean_sides[variable])\n\n    def layer_transport(self, stamp, region, *, method=\"centered\"):\n        \"\"\"Build instantaneous layer inputs on an interior region plus one-cell halo.\n\n        DIFFT is interpreted on tracer centers here only when enabled in the\n        notebook after the model's DIFFT output placement has been confirmed.\n        \"\"\"\n        if \"W\" not in self.face_sides:\n            raise ValueError(\"Set FACE_SIDES['W'] after diagnosing the compact W output\")\n        cfg = self.config\n        y, x, _ = region.with_halo(*cfg.shape_zyx[1:])\n        if region.x0 == 0 or region.y0 == 0 or region.x1 == cfg.shape_zyx[2] or region.y1 == cfg.shape_zyx[1]:\n            raise ValueError(\"Layer reconstruction requires a halo past each region boundary\")\n        local = np.s_[:, y, x]\n        salt, _ = self.dataset.read_salinity(stamp)\n        thickness = np.diff(self.dataset.z_interfaces)[:, None, None]\n        result = {}\n        for var, axis, area, boundaries, outside, sides in (\n            (\"U\", 2, thickness*cfg.delta_y, self.boundaries[0], self.outside[0],\n             {\"west\": np.s_[:, region.y0:region.y1, region.x0],\n              \"east\": np.s_[:, region.y0:region.y1, region.x1]}),\n            (\"V\", 1, thickness*cfg.delta_x, self.boundaries[1], self.outside[1],\n             {\"south\": np.s_[:, region.y0, region.x0:region.x1],\n              \"north\": np.s_[:, region.y1, region.x0:region.x1]}),\n            (\"W\", 0, 1.0, (False, not cfg.rigid_lid), (None, None), {}),\n        ):\n            velocity = self.dataset.read_field(var, stamp)\n            face_wet = face_mask(self.wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n            velocity_faces = np.where(face_wet, expand_compact(\n                velocity, axis, self.face_sides[var], omitted=self._omitted_velocity(var, stamp),\n            ), 0.0)\n            along_axis = np.moveaxis(velocity_faces, axis, -1)\n            centered = np.moveaxis(.5*(along_axis[..., :-1] + along_axis[..., 1:]), -1, axis)\n            result[var.lower()] = np.where(self.wet[local], centered[local], np.nan)\n            if sides:\n                _, flux = face_transport(salt, self.wet, velocity, area, axis, self.face_sides[var],\n                                         method=method, boundaries=boundaries, outside=outside)\n                density = flux / area\n                for key, position in sides.items():\n                    result[f\"salt_flux_{key}\"] = density[position]\n                    result[f\"wet_{key}\"] = face_wet[position]\n                    result[f\"velocity_{key}\"] = velocity_faces[position]\n        diffusivity = self.dataset.read_field(\"DIFFT\", stamp)[local]\n        result[\"kz\"] = 0.5*(diffusivity[:-1] + diffusivity[1:])\n        return result\n\n    def history(self, stamps):\n        \"\"\"Return centered/upwind histories and the selected transport provenance.\"\"\"\n        from .salinity_budget_io import _interval_seconds\n\n        if not stamps:\n            raise ValueError(\"Select at least one output time\")\n        averaged = (\"TX_S\", \"TY_S\")\n        available = [\n            (var, stamp) for var in averaged for stamp in stamps[1:]\n            if self.dataset.field_path(var, stamp, mean=True).is_file()\n        ]\n        use_mean = bool(available)\n        intervals = set()\n        if use_mean:\n            if len(available) != len(averaged) * (len(stamps) - 1):\n                raise ValueError(\"TX_S and TY_S means must cover every selected interval endpoint\")\n            if any(self.mean_sides.get(var) not in {\"lower\", \"upper\", \"complete\"} for var in averaged):\n                raise ValueError(\"Verify the face layout of TX_S and TY_S, then set MEAN_FACE_SIDES\")\n            defaults = self.namelist.get(\"output_default\", {})\n            groups = self.namelist.get(\"output\", [])\n            for group in groups if isinstance(groups, list) else [groups]:\n                if group.get(\"varname\", \"\").upper() in averaged:\n                    interval = group.get(\"interval\", defaults.get(\"interval\"))\n                    if group.get(\"mean\", defaults.get(\"mean\")) and interval:\n                        intervals.add(_interval_seconds(interval))\n            if len(intervals) != 1:\n                raise ValueError(\"Confirm identical MEAN=T output intervals for TX_S and TY_S in RUNINFO\")\n\n        results = {\"model_mean\": []} if use_mean else {\"centered\": [], \"upwind\": []}\n        cfg = self.config\n        dz = np.diff(self.dataset.z_interfaces)[:, None, None]\n        for i, stamp in enumerate(stamps):\n            salt, _ = self.dataset.read_salinity(stamp)\n            velocities = [self.dataset.read_field(var, stamp) for var in (\"U\", \"V\")]\n            ssh = self.dataset.read_field(\"SSH\", stamp)\n            for method, rows in results.items():\n                fluxes = []\n                for var, mean_var, velocity, axis, area, boundaries, outside in zip(\n                    (\"U\", \"V\"), averaged, velocities, (2, 1), (dz*cfg.delta_y, dz*cfg.delta_x),\n                    self.boundaries, self.outside,\n                ):\n                    mean = None\n                    if use_mean:\n                        if i:\n                            mean = self._mean_flux(mean_var, stamp, axis)\n                        else:\n                            shape = list(self.wet.shape)\n                            shape[axis] += 1\n                            mean = np.full(shape, np.nan)\n                    fluxes.append(face_transport(\n                        salt, self.wet, velocity, area, axis, self.face_sides[var],\n                        method=\"centered\" if use_mean else method, boundaries=boundaries,\n                        outside=outside, omitted=self._omitted_velocity(var, stamp), model_salt=mean,\n                    ))\n                (wx, sx), (wy, sy) = fluxes\n                row = column_snapshot(salt, self.wet, ssh, self.dataset.z_interfaces,\n                                      cfg.delta_x, cfg.delta_y, self.region, self.mouth,\n                                      wx, wy, sx, sy, s_ref=self.s_ref)\n                row.update(stamp=stamp, seconds=self.dataset._elapsed_seconds(stamp), source=method)\n                if use_mean:\n                    row[\"mean_interval_seconds\"] = next(iter(intervals))\n                rows.append(row)\n        return results\n\n\ndef diagnose_case_faces(dataset, stamps, *, atol=1e-8):\n    \"\"\"Aggregate closed-face violations for U, V and W over selected snapshots.\"\"\"\n    cfg = dataset.config\n    wet = dataset.read_wet_mask()\n    results = []\n    for variable, axis, boundaries in (\n        (\"U\", 2, (cfg.open_w, cfg.open_e)), (\"V\", 1, (cfg.open_s, cfg.open_n)),\n        (\"W\", 0, (False, False)),\n    ):\n        by_side = {\"lower\": [0, 0], \"upper\": [0, 0]}\n        for stamp in stamps:\n            field = dataset.read_field(variable, stamp)\n            for side, counts in diagnose_compact_side(\n                field, wet, axis, open_lower=boundaries[0], open_upper=boundaries[1], atol=atol\n            ).items():\n                by_side[side][0] += counts[\"finite_closed_faces\"]\n                by_side[side][1] += counts[\"nonzero_closed_faces\"]\n        for side, (total, nonzero) in by_side.items():\n            results.append(dict(variable=variable, stored_side=side,\n                                finite_closed_faces=total, nonzero_closed_faces=nonzero))\n    return results\n\n\ndef column_events(histories, events, max_gap_seconds, s_ref):\n    \"\"\"Evaluate all transport methods with one event definition.\"\"\"\n    records = []\n    for method, rows in histories.items():\n        for label, (start, end) in events.items():\n            record = column_event(rows, start, end, max_gap_seconds, s_ref=s_ref,\n                                  mean_salt=method == \"model_mean\")\n            records.append(dict(event=label, source=method, **record))\n    return records\n\n\ndef display_column_events(records, threshold):\n    \"\"\"Show one compact row per quantity, method and event.\"\"\"\n    import warnings\n\n    from IPython.display import Markdown, display\n\n    header = \"| Event / method | Quantity | Δ inventory | W out | E out | S out | N out | River in | Residual | Relative | Identity [m³] |\"\n    separator = \"|---|---|\" + \"---:|\" * 9\n    lines = [header, separator]\n    for record in records:\n        for name in (\"water\", \"salt\", \"freshwater\"):\n            fields = [record[f\"{name}_{term}\"] for term in (\"storage_change\", *SIDE_TERMS,\n                                                           \"residual\", \"relative_residual\")]\n            cells = [f\"{val:.5g}\" for val in (*fields, record[\"identity_error_m3\"])]\n            lines.append(f\"| {record['event']} / {record['source']} | {name} | \" + \" | \".join(cells) + \" |\")\n            relative = fields[-1]\n            if not np.isfinite(fields[-2]):\n                warnings.warn(f\"{record['event']} {record['source']} {name}: incomplete storage or \"\n                              \"face coverage; check the selected open boundaries and output intervals\",\n                              stacklevel=2)\n            elif np.isfinite(relative) and relative > threshold:\n                warnings.warn(f\"{record['event']} {record['source']} {name}: relative residual \"\n                              f\"{relative:.3g} exceeds {threshold:g}\", stacklevel=2)\n    if records:\n        display(Markdown(\"\\n\".join(lines)))\n\n\ndef save_column_diagnostics(output, case_number, histories, records, metadata):\n    \"\"\"Write case-numbered diagnostics alongside the calling notebook's outputs.\"\"\"\n    import json\n\n    from .fr_paths import analysis_result_path\n    from .salinity_budget import write_rows\n\n    for source, rows in histories.items():\n        write_rows(analysis_result_path(output, f\"column_{source}_history.csv\", case_number), rows)\n    write_rows(analysis_result_path(output, \"column_events.csv\", case_number), records)\n    analysis_result_path(output, \"column_settings.json\", case_number).write_text(\n        json.dumps(metadata, indent=2, ensure_ascii=False), encoding=\"utf-8\"\n    )\n",
+      "end": 553,
+      "file": "analysis/src/plume/column_transport.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L1-L553",
+      "code": "\"\"\"Common fixed-grid water, salt and freshwater accounting for KINACO C grids.\n\nFaces have positive coordinate signs. Tracer arrays use (z, y, x), bottom\nfirst. A compact array stores either the lower or upper face of every cell.\n\"\"\"\n\nfrom dataclasses import dataclass\n\nimport numpy as np\n\nfrom .salinity_budget import Region, time_integral\n\n\n@dataclass(frozen=True)\nclass Mouth:\n    y: int\n    x: slice\n    wet_zx: np.ndarray\n\n    def local_xy(self, x0, y0, dx, dy):\n        \"\"\"Mouth (x,y) in meters from the southwest face of the selected region.\"\"\"\n        return ((.5 * (self.x.start + self.x.stop) - x0) * dx, (self.y - y0) * dy)\n\n\ndef detect_mouth(wet, south_salinity, *, mouth_y=20, river_salinity=20.0, atol=1e-5):\n    \"\"\"Match the contiguous channel at the cut against the southern tracer input.\"\"\"\n    wet = np.asarray(wet, dtype=bool)\n    south_salinity = np.asarray(south_salinity)\n    if wet.ndim != 3 or south_salinity.shape != wet[:, 0, :].shape:\n        raise ValueError(\"Expected TOPOMASK (nz,ny,nx) and S_SOUTH (nz,nx)\")\n    if not isinstance(mouth_y, (int, np.integer)) or not 0 < mouth_y < wet.shape[1]:\n        raise ValueError(\"mouth_y must select an interior y face\")\n    channel = wet[:, mouth_y - 1, :]\n    columns = np.flatnonzero(channel[-1])\n    if not columns.size or not np.array_equal(columns, np.arange(columns[0], columns[-1] + 1)):\n        raise ValueError(\"Expected one contiguous surface channel immediately upstream of the mouth\")\n    if not np.isfinite(south_salinity).all():\n        raise ValueError(\"S_SOUTH contains missing values\")\n    river = np.isclose(south_salinity, river_salinity, atol=atol, rtol=0)\n    if not np.array_equal(channel, river) or np.any(channel & ~wet[:, mouth_y, :]):\n        raise ValueError(\"S_SOUTH and TOPOMASK disagree on the wet river opening\")\n    return Mouth(mouth_y, slice(int(columns[0]), int(columns[-1]) + 1), channel)\n\n\ndef face_mask(wet, axis, *, open_lower=False, open_upper=False):\n    \"\"\"Wet flow connections, including configured open exterior faces.\"\"\"\n    a = np.moveaxis(np.asarray(wet, dtype=bool), axis, -1)\n    faces = np.zeros((*a.shape[:-1], a.shape[-1] + 1), dtype=bool)\n    faces[..., 1:-1] = a[..., :-1] & a[..., 1:]\n    faces[..., 0] = a[..., 0] if open_lower else False\n    faces[..., -1] = a[..., -1] if open_upper else False\n    return np.moveaxis(faces, -1, axis)\n\n\ndef expand_compact(values, axis, side, *, omitted=None):\n    \"\"\"Insert the missing exterior face from a verified array, or mark it missing.\"\"\"\n    a = np.moveaxis(np.asarray(values, dtype=float), axis, -1)\n    face = np.full((*a.shape[:-1], a.shape[-1] + 1), np.nan)\n    if omitted is not None and np.shape(omitted) != a.shape[:-1]:\n        raise ValueError(\"Omitted face must match the exterior section shape\")\n    if side == \"lower\":\n        face[..., :-1] = a\n        if omitted is not None:\n            face[..., -1] = omitted\n    elif side == \"upper\":\n        face[..., 1:] = a\n        if omitted is not None:\n            face[..., 0] = omitted\n    else:\n        raise ValueError(\"Choose 'lower' or 'upper' for the stored compact face\")\n    return np.moveaxis(face, -1, axis)\n\n\ndef diagnose_compact_side(values, wet, axis, *, open_lower=False, open_upper=False, atol=1e-8):\n    \"\"\"Count finite nonzero velocities on prescribed impermeable faces.\"\"\"\n    faces = np.moveaxis(face_mask(wet, axis, open_lower=open_lower, open_upper=open_upper), axis, -1)\n    values = np.moveaxis(np.asarray(values), axis, -1)\n    result = {}\n    for side, candidate in ((\"lower\", faces[..., :-1]), (\"upper\", faces[..., 1:])):\n        valid = ~candidate & np.isfinite(values)\n        result[side] = {\n            \"finite_closed_faces\": int(valid.sum()),\n            \"nonzero_closed_faces\": int(np.count_nonzero(valid & (np.abs(values) > atol))),\n        }\n    return result\n\n\ndef face_transport(salt, wet, velocity, area, axis, side, *,\n                   method=\"centered\", boundaries=(False, False), outside=(None, None),\n                   omitted=None, model_salt=None):\n    \"\"\"Return positive-axis water [m³/s] and salt [psu m³/s] on all faces.\"\"\"\n    if method not in {\"centered\", \"upwind\"}:\n        raise ValueError(\"method must be 'centered' or 'upwind'\")\n    valid = face_mask(wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n    speed = expand_compact(velocity, axis, side, omitted=omitted)\n    if speed.shape != valid.shape or np.shape(salt) != np.shape(wet):\n        raise ValueError(\"Velocity, salinity and TOPOMASK must describe the same compact grid\")\n    water = np.where(valid, speed * area, 0.0)\n    if model_salt is not None:\n        model_salt = np.asarray(model_salt, dtype=float)\n        if model_salt.shape != valid.shape:\n            raise ValueError(\"Model transport must have verified complete face shape\")\n        return water, np.where(valid, model_salt, 0.0)\n\n    s = np.moveaxis(np.asarray(salt, dtype=float), axis, -1)\n    lower = s[..., :1] if outside[0] is None else np.broadcast_to(outside[0], s.shape[:-1])[..., None]\n    upper = s[..., -1:] if outside[1] is None else np.broadcast_to(outside[1], s.shape[:-1])[..., None]\n    left = np.concatenate((lower, s), axis=-1)\n    right = np.concatenate((s, upper), axis=-1)\n    if method == \"centered\":\n        donor = (left + right) * .5\n    else:\n        donor = np.where(np.moveaxis(water, axis, -1) >= 0, left, right)\n    return water, np.where(water == 0, 0.0, water * np.moveaxis(donor, -1, axis))\n\n\ndef column_snapshot(salt, wet, ssh, z_edges, dx, dy, region: Region, mouth: Mouth,\n                    water_x, water_y, salt_x, salt_y, *, s_ref=35.0):\n    \"\"\"Integrate tracer inventories and each outward face on the same domain.\"\"\"\n    _, ny, nx = wet.shape\n    region.with_halo(ny, nx)  # validate bounds\n    if region.y0 != mouth.y or not region.x0 <= mouth.x.start < mouth.x.stop <= region.x1:\n        raise ValueError(\"Control volume must contain the mouth along its southern face\")\n    if not np.isfinite(s_ref) or s_ref <= 0:\n        raise ValueError(\"s_ref must be positive and finite\")\n    x = slice(region.x0, region.x1)\n    y = slice(region.y0, region.y1)\n    core = np.s_[:, y, x]\n    volume = np.diff(z_edges)[:, None, None] * dx * dy\n    fixed_volume = np.sum(np.where(wet[core], volume, 0.0))\n    inventory = np.sum(np.where(wet[core], salt[core] * volume, 0.0))\n    sea = np.asarray(ssh)\n    if sea.shape != (ny, nx):\n        raise ValueError(\"SSH must have shape (ny,nx)\")\n    surface_wet = wet[-1, y, x]\n    surface_volume = np.sum(np.where(surface_wet, sea[y, x] * dx * dy, 0.0))\n    surface_salt_storage = np.sum(\n        sea[y, x][surface_wet] * salt[-1, y, x][surface_wet], dtype=np.float64,\n    ) * dx * dy\n    row = dict(reference_volume=float(fixed_volume), water_volume=float(fixed_volume + surface_volume),\n               salt_inventory=float(inventory), freshwater_inventory=float(fixed_volume - inventory/s_ref),\n               ssh_salt_storage_m3psu=float(surface_salt_storage))\n    for name, fx, fy in ((\"water\", water_x, water_y), (\"salt\", salt_x, salt_y)):\n        south = -fy[:, region.y0, x]\n        river = fy[:, region.y0, :]\n        # Sum the complement directly so a bad river point does not contaminate\n        # the separate south-outside-mouth flux.\n        complement = south[~mouth.wet_zx[:, x]]\n        for key, value in {\n            \"west_out\": -fx[:, y, region.x0],\n            \"east_out\": fx[:, y, region.x1],\n            \"south_out\": complement,\n            \"north_out\": fy[:, region.y1, x],\n            \"river_in\": river[mouth.wet_zx],\n        }.items():\n            row[f\"{name}_{key}\"] = float(np.sum(value, dtype=np.float64))\n    for key in SIDE_TERMS:\n        row[f\"freshwater_{key}\"] = row[f\"water_{key}\"] - row[f\"salt_{key}\"]/s_ref\n    return row\n\n\nSIDE_TERMS = (\"west_out\", \"east_out\", \"south_out\", \"north_out\", \"river_in\")\n\n\ndef column_event(rows, start, end, max_gap_seconds, *, s_ref=35.0, mean_salt=False):\n    \"\"\"Integrate endpoint-stamped means when available, otherwise use instantaneous rates.\"\"\"\n    selected = [row for row in rows if start <= row[\"seconds\"] <= end]\n    if len(selected) < 2 or selected[0][\"seconds\"] != start or selected[-1][\"seconds\"] != end:\n        raise ValueError(\"The event needs exact endpoints and at least two times\")\n    seconds = np.asarray([row[\"seconds\"] for row in selected])\n    dt = np.diff(seconds)\n    if np.any(dt <= 0):\n        raise ValueError(\"Times must increase strictly\")\n    result = {}\n    for name, key in ((\"water\", \"water_volume\"), (\"salt\", \"salt_inventory\"),\n                      (\"freshwater\", \"freshwater_inventory\")):\n        result[f\"{name}_storage_change\"] = selected[-1][key] - selected[0][key]\n    result[\"ssh_storage_change_m3\"] = (\n        result[\"water_storage_change\"] -\n        (selected[-1][\"reference_volume\"] - selected[0][\"reference_volume\"])\n    )\n    result[\"ssh_salt_storage_m3psu\"] = (\n        selected[-1].get(\"ssh_salt_storage_m3psu\", np.nan)\n        - selected[0].get(\"ssh_salt_storage_m3psu\", np.nan)\n    )\n    mean_water = mean_salt and all(row.get(\"water_rate_source\") == \"interval_mean\" for row in selected[1:])\n    complete_mean_window = mean_salt and np.all(dt <= max_gap_seconds) and np.array_equal(\n        dt, [row[\"mean_interval_seconds\"] for row in selected[1:]],\n    )\n    result[\"water_rate_source\"] = \"interval_mean\" if mean_water else \"instantaneous\"\n    for key in SIDE_TERMS:\n        for tracer, use_mean in ((\"water\", mean_water), (\"salt\", mean_salt)):\n            field = f\"{tracer}_{key}\"\n            rates = [row[field] for row in selected]\n            if use_mean:\n                ok = complete_mean_window and np.isfinite(rates[1:]).all()\n                value = float(np.dot(dt, rates[1:])) if ok else np.nan\n            else:\n                value, _ = time_integral(seconds, rates, max_gap_seconds)\n            result[field] = value\n        result[f\"freshwater_{key}\"] = result[f\"water_{key}\"] - result[f\"salt_{key}\"]/s_ref\n    for tracer in (\"water\", \"salt\", \"freshwater\"):\n        residual = (result[f\"{tracer}_storage_change\"]\n                    + sum(result[f\"{tracer}_{side}\"] for side in SIDE_TERMS[:-1])\n                    - result[f\"{tracer}_river_in\"])\n        result[f\"{tracer}_residual\"] = residual\n        river_rates = [abs(row[f\"{tracer}_river_in\"]) for row in selected]\n        if mean_salt and (tracer != \"water\" or mean_water):\n            if tracer == \"freshwater\" and not mean_water:\n                river_rates = [\n                    abs((a[\"water_river_in\"] + b[\"water_river_in\"])*.5 - b[\"salt_river_in\"]/s_ref)\n                    for a, b in zip(selected, selected[1:])\n                ]\n            else:\n                river_rates = river_rates[1:]\n            denom = float(np.dot(dt, river_rates)) if complete_mean_window else np.nan\n            if tracer == \"freshwater\" and not np.isfinite(result[\"water_river_in\"]):\n                denom = np.nan\n        else:\n            denom, _ = time_integral(seconds, river_rates, max_gap_seconds)\n        result[f\"{tracer}_absolute_river_integral\"] = denom\n        result[f\"{tracer}_relative_residual\"] = abs(residual)/denom if denom > 0 else np.nan\n    river_volume = result[\"water_absolute_river_integral\"]\n    result[\"ssh_storage_relative\"] = (\n        abs(result[\"ssh_storage_change_m3\"])/river_volume if river_volume > 0 else np.nan\n    )\n    # Only the independent water budget includes SSH, so remove it before\n    # applying the freshwater identity to the fixed-grid tracer budgets.\n    result[\"identity_error_m3\"] = (\n        result[\"freshwater_residual\"] - result[\"water_residual\"]\n        + result[\"ssh_storage_change_m3\"] + result[\"salt_residual\"]/s_ref\n    )\n    return result\n\n\ndef configured_boundary_salinity(config, namelist, side, shape):\n    \"\"\"Read a configured constant exterior salinity, or None for zero-gradient.\"\"\"\n    from .salinity_budget_io import _map_field\n\n    variable = f\"S_{side}\"\n    groups = namelist.get(\"input\", [])\n    for group in groups if isinstance(groups, list) else [groups]:\n        if group.get(\"varname\", \"\").upper() != variable:\n            continue\n        filename = group.get(\"filename\")\n        if group.get(\"mode\", \"CONSTANT\").upper() != \"CONSTANT\" or not isinstance(filename, str):\n            raise ValueError(f\"{variable}: verify a time-dependent or indexed boundary input before use\")\n        if filename.startswith(\"$\"):\n            return np.full(shape, float(filename[1:]))\n        return _map_field(config.input_dir / filename, shape, (\">f4\", \">f8\"))\n    return None\n\n\nclass ColumnRun:\n    \"\"\"Read one Fr snapshot at a time and reuse the same control-volume geometry.\"\"\"\n\n    def __init__(self, dataset, face_sides, *, mouth_y=20, river_salinity=20.0,\n                 s_ref=35.0, region=None, boundary_velocity_dir=None, mean_sides=None):\n        import f90nml\n\n        self.dataset = dataset\n        self.config = cfg = dataset.config\n        self.wet = dataset.read_wet_mask()\n        _, ny, nx = cfg.shape_zyx\n        self.face_sides = dict(face_sides)\n        if not {\"U\", \"V\"} <= self.face_sides.keys() or any(\n            side not in {\"lower\", \"upper\"} for side in self.face_sides.values()\n        ):\n            raise ValueError(\"Set 'lower' or 'upper' for U and V after diagnosing the face orientation\")\n        self.namelist = f90nml.read(cfg.runinfo_path)\n        if cfg.cycle_x or cfg.cycle_y or cfg.horizontal_diffusivity != 0:\n            raise ValueError(\"This diagnostic requires a nonperiodic case and DIFF_H=0\")\n        if self.namelist.get(\"parameters\", {}).get(\"radi_tracers\") is not False:\n            raise ValueError(\"This boundary reconstruction requires explicit RADI_TRACERS=F\")\n        self.boundary_velocity_dir = boundary_velocity_dir\n        self.mean_sides = dict(mean_sides or {})\n        self.boundaries = ((bool(cfg.open_w), bool(cfg.open_e)), (bool(cfg.open_s), bool(cfg.open_n)))\n        self.outside = (\n            (configured_boundary_salinity(cfg, self.namelist, \"WEST\", (cfg.shape_zyx[0], ny)),\n             configured_boundary_salinity(cfg, self.namelist, \"EAST\", (cfg.shape_zyx[0], ny))),\n            (configured_boundary_salinity(cfg, self.namelist, \"SOUTH\", (cfg.shape_zyx[0], nx)),\n             configured_boundary_salinity(cfg, self.namelist, \"NORTH\", (cfg.shape_zyx[0], nx))),\n        )\n        if self.outside[1][0] is None:\n            raise ValueError(\"S_SOUTH is required to check the mouth\")\n        self.mouth = detect_mouth(self.wet, self.outside[1][0], mouth_y=mouth_y,\n                                  river_salinity=river_salinity)\n        self.region = Region(0, nx, mouth_y, ny) if region is None else region\n        self.s_ref = s_ref\n\n    def omitted_velocity(self, variable, stamp):\n        from pathlib import Path\n\n        if self.boundary_velocity_dir is None:\n            return None\n        path = Path(self.boundary_velocity_dir) / f\"velocity.{stamp}.npz\"\n        if not path.is_file():\n            return None\n        with np.load(path, allow_pickle=False) as data:\n            return data[variable] if variable in data else None\n\n    def _mean_faces(self, variable, stamp, axis):\n        from .salinity_budget_io import _map_field\n\n        nz, ny, nx = self.config.shape_zyx\n        compact = (nz, ny, nx)\n        complete = list(compact)\n        complete[axis] += 1\n        path = self.dataset.field_path(variable, stamp, mean=True)\n        # Layout is declared, not inferred from file size (f4/f8 byte counts\n        # can collide on small synthetic grids).\n        shape = complete if self.mean_sides[variable] == \"complete\" else compact\n        values = _map_field(path, tuple(shape), (\">f4\", \">f8\"))\n        if self.mean_sides[variable] == \"complete\":\n            return values\n        return expand_compact(values, axis, self.mean_sides[variable])\n\n    def _mean_interval(self, variables):\n        from .salinity_budget_io import _interval_seconds\n\n        defaults = self.namelist.get(\"output_default\", {})\n        groups = self.namelist.get(\"output\", [])\n        if not isinstance(groups, list):\n            groups = [groups]\n        intervals = {}\n        for group in groups:\n            variable = group.get(\"varname\", \"\").upper()\n            interval = group.get(\"interval\", defaults.get(\"interval\"))\n            if variable not in variables or not group.get(\"mean\", defaults.get(\"mean\")) or not interval:\n                continue\n            seconds = _interval_seconds(interval)\n            if variable in intervals and intervals[variable] != seconds:\n                raise ValueError(f\"Conflicting MEAN=T output intervals for {variable} in RUNINFO\")\n            intervals[variable] = seconds\n        if intervals.keys() != set(variables) or len(set(intervals.values())) != 1:\n            raise ValueError(f\"Confirm identical MEAN=T output intervals for {', '.join(variables)} in RUNINFO\")\n        return next(iter(intervals.values()))\n\n    def layer_transport(self, stamp, region, *, method=\"centered\", diffusivity_position=\"center\",\n                        allow_exterior=False, salinity=None):\n        \"\"\"Build instantaneous layer inputs on an interior region plus one-cell halo.\n\n        The DIFFT placement is supplied by the caller after verifying the model output.\n        salinity may supply the already-read tracer array for stamp, in (z, y, x) order.\n        \"\"\"\n        if \"W\" not in self.face_sides:\n            raise ValueError(\"Set FACE_SIDES['W'] after diagnosing the compact W output\")\n        cfg = self.config\n        from .vertical_mixing import diffusivity_on_spans, require_zero_background_diffusion\n\n        require_zero_background_diffusion(cfg.vertical_diffusivity)\n        y, x, _ = region.with_halo(*cfg.shape_zyx[1:])\n        if not allow_exterior and (region.x0 == 0 or region.y0 == 0\n                                   or region.x1 == cfg.shape_zyx[2] or region.y1 == cfg.shape_zyx[1]):\n            raise ValueError(\"Layer reconstruction requires a halo past each region boundary\")\n        local = np.s_[:, y, x]\n        if salinity is None:\n            salinity, _ = self.dataset.read_salinity(stamp)\n        elif np.shape(salinity) != cfg.shape_zyx:\n            raise ValueError(\"salinity must have the full grid shape (z, y, x)\")\n        thickness = np.diff(self.dataset.z_interfaces)[:, None, None]\n        result = {}\n        for var, axis, area, boundaries, outside, sides in (\n            (\"U\", 2, thickness*cfg.delta_y, self.boundaries[0], self.outside[0],\n             {\"west\": np.s_[:, region.y0:region.y1, region.x0],\n              \"east\": np.s_[:, region.y0:region.y1, region.x1]}),\n            (\"V\", 1, thickness*cfg.delta_x, self.boundaries[1], self.outside[1],\n             {\"south\": np.s_[:, region.y0, region.x0:region.x1],\n              \"north\": np.s_[:, region.y1, region.x0:region.x1]}),\n            (\"W\", 0, 1.0, (False, not cfg.rigid_lid), (None, None), {}),\n        ):\n            velocity = self.dataset.read_field(var, stamp)\n            face_wet = face_mask(self.wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n            velocity_faces = np.where(face_wet, expand_compact(\n                velocity, axis, self.face_sides[var], omitted=self.omitted_velocity(var, stamp),\n            ), 0.0)\n            along_axis = np.moveaxis(velocity_faces, axis, -1)\n            centered = np.moveaxis(.5*(along_axis[..., :-1] + along_axis[..., 1:]), -1, axis)\n            result[var.lower()] = np.where(self.wet[local], centered[local], np.nan)\n            if sides:\n                _, flux = face_transport(salinity, self.wet, velocity, area, axis, self.face_sides[var],\n                                         method=method, boundaries=boundaries, outside=outside)\n                density = flux / area\n                for key, position in sides.items():\n                    result[f\"salt_flux_{key}\"] = density[position]\n                    result[f\"wet_{key}\"] = face_wet[position]\n                    result[f\"velocity_{key}\"] = velocity_faces[position]\n        diffusivity = self.dataset.read_field(\"DIFFT\", stamp)[local]\n        result[\"kz\"] = diffusivity_on_spans(diffusivity, position=diffusivity_position)\n        if diffusivity_position == \"w_upper\":\n            result[\"z_flux\"] = self.dataset.z_interfaces[1:-1]\n        return result\n\n    def history(self, stamps):\n        \"\"\"Return centered/upwind histories and the selected transport provenance.\"\"\"\n        if not stamps:\n            raise ValueError(\"Select at least one output time\")\n        water_variables = (\"U\", \"V\")\n        averaged = (\"TX_S\", \"TY_S\")\n        available = [\n            (var, stamp) for var in averaged for stamp in stamps[1:]\n            if self.dataset.field_path(var, stamp, mean=True).is_file()\n        ]\n        use_mean = bool(available)\n        mean_water = False\n        if use_mean:\n            if len(available) != len(averaged) * (len(stamps) - 1):\n                raise ValueError(\"TX_S and TY_S means must cover every selected interval endpoint\")\n            water_mean_count = sum(self.dataset.field_path(var, stamp, mean=True).is_file()\n                                   for var in water_variables for stamp in stamps[1:])\n            mean_water = bool(water_mean_count)\n            if mean_water and water_mean_count != len(water_variables) * (len(stamps) - 1):\n                raise ValueError(\"U and V means must cover every selected interval endpoint\")\n            required = (*averaged, *water_variables) if mean_water else averaged\n            if any(self.mean_sides.get(var) not in {\"lower\", \"upper\", \"complete\"} for var in required):\n                raise ValueError(f\"Verify the face layout of {', '.join(required)}, then set MEAN_FACE_SIDES\")\n            mean_interval = self._mean_interval(required)\n\n        results = {\"model_mean\": []} if use_mean else {\"centered\": [], \"upwind\": []}\n        cfg = self.config\n        dz = np.diff(self.dataset.z_interfaces)[:, None, None]\n        areas = (dz*cfg.delta_y, dz*cfg.delta_x)\n        axes = (2, 1)\n        if mean_water:\n            mean_masks = tuple(face_mask(self.wet, axis, open_lower=bounds[0], open_upper=bounds[1])\n                               for axis, bounds in zip(axes, self.boundaries))\n        for i, stamp in enumerate(stamps):\n            salt, _ = self.dataset.read_salinity(stamp)\n            ssh = self.dataset.read_field(\"SSH\", stamp)\n            if mean_water:\n                # A missing outlying mean face cannot be supplied by an\n                # instantaneous boundary velocity.\n                fluxes = [\n                    (np.where(mask, self._mean_faces(var, stamp, axis)*area if i else np.nan, 0.),\n                     np.where(mask, self._mean_faces(salt_var, stamp, axis) if i else np.nan, 0.))\n                    for var, salt_var, axis, area, mask in zip(water_variables, averaged, axes, areas, mean_masks)\n                ]\n            else:\n                velocities = [self.dataset.read_field(var, stamp) for var in water_variables]\n                means = [None, None]\n                if use_mean:\n                    means = [self._mean_faces(var, stamp, axis) if i\n                             else np.full(face_mask(self.wet, axis).shape, np.nan)\n                             for var, axis in zip(averaged, axes)]\n            for method, rows in results.items():\n                if not mean_water:\n                    fluxes = [\n                        face_transport(\n                            salt, self.wet, velocity, area, axis, self.face_sides[var],\n                            method=\"centered\" if use_mean else method, boundaries=boundaries,\n                            outside=outside, omitted=self.omitted_velocity(var, stamp), model_salt=mean,\n                        )\n                        for var, velocity, axis, area, boundaries, outside, mean in zip(\n                            water_variables, velocities, axes, areas, self.boundaries, self.outside, means,\n                        )\n                    ]\n                (wx, sx), (wy, sy) = fluxes\n                row = column_snapshot(salt, self.wet, ssh, self.dataset.z_interfaces,\n                                      cfg.delta_x, cfg.delta_y, self.region, self.mouth,\n                                      wx, wy, sx, sy, s_ref=self.s_ref)\n                row.update(stamp=stamp, seconds=self.dataset._elapsed_seconds(stamp), source=method)\n                if use_mean:\n                    row[\"mean_interval_seconds\"] = mean_interval\n                row[\"water_rate_source\"] = \"interval_mean\" if mean_water else \"instantaneous\"\n                rows.append(row)\n        return results\n\n\ndef diagnose_case_faces(dataset, stamps, *, atol=1e-8):\n    \"\"\"Aggregate closed-face violations for U, V and W over selected snapshots.\"\"\"\n    cfg = dataset.config\n    wet = dataset.read_wet_mask()\n    results = []\n    for variable, axis, boundaries in (\n        (\"U\", 2, (cfg.open_w, cfg.open_e)), (\"V\", 1, (cfg.open_s, cfg.open_n)),\n        (\"W\", 0, (False, False)),\n    ):\n        by_side = {\"lower\": [0, 0], \"upper\": [0, 0]}\n        for stamp in stamps:\n            field = dataset.read_field(variable, stamp)\n            for side, counts in diagnose_compact_side(\n                field, wet, axis, open_lower=boundaries[0], open_upper=boundaries[1], atol=atol\n            ).items():\n                by_side[side][0] += counts[\"finite_closed_faces\"]\n                by_side[side][1] += counts[\"nonzero_closed_faces\"]\n        for side, (total, nonzero) in by_side.items():\n            results.append(dict(variable=variable, stored_side=side,\n                                finite_closed_faces=total, nonzero_closed_faces=nonzero))\n    return results\n\n\ndef column_events(histories, events, max_gap_seconds, s_ref):\n    \"\"\"Evaluate all transport methods with one event definition.\"\"\"\n    records = []\n    for method, rows in histories.items():\n        for label, (start, end) in events.items():\n            record = column_event(rows, start, end, max_gap_seconds, s_ref=s_ref,\n                                  mean_salt=method == \"model_mean\")\n            records.append(dict(event=label, source=method, **record))\n    return records\n\n\ndef display_column_events(records, threshold):\n    \"\"\"Show one compact row per quantity, method and event.\"\"\"\n    import warnings\n\n    from IPython.display import Markdown, display\n\n    header = \"| Event / method | Quantity | Δ inventory | W out | E out | S out | N out | River in | Residual | Relative | Identity [m³] |\"\n    separator = \"|---|---|\" + \"---:|\" * 9\n    lines = [header, separator]\n    for record in records:\n        for name in (\"water\", \"salt\", \"freshwater\"):\n            fields = [record[f\"{name}_{term}\"] for term in (\"storage_change\", *SIDE_TERMS,\n                                                           \"residual\", \"relative_residual\")]\n            cells = [f\"{val:.5g}\" for val in (*fields, record[\"identity_error_m3\"])]\n            lines.append(f\"| {record['event']} / {record['source']} | {name} | \" + \" | \".join(cells) + \" |\")\n            relative = fields[-1]\n            if not np.isfinite(fields[-2]):\n                warnings.warn(f\"{record['event']} {record['source']} {name}: incomplete storage or \"\n                              \"face coverage; check the selected open boundaries and output intervals\",\n                              stacklevel=2)\n            elif np.isfinite(relative) and relative > threshold:\n                warnings.warn(f\"{record['event']} {record['source']} {name}: relative residual \"\n                              f\"{relative:.3g} exceeds {threshold:g}\", stacklevel=2)\n    if records:\n        display(Markdown(\"\\n\".join(lines)))\n        ssh_lines = [\n            \"| Event / method | Water rates | Δ SSH salt storage [psu m³] | Relative SSH volume |\",\n            \"|---|---|---:|---:|\",\n            *(f\"| {r['event']} / {r['source']} | {r['water_rate_source']} | \"\n              f\"{r['ssh_salt_storage_m3psu']:.5g} | {r['ssh_storage_relative']:.5g} |\" for r in records),\n        ]\n        display(Markdown(\"\\n\".join(ssh_lines)))\n\n\ndef save_column_diagnostics(output, case_number, histories, records, metadata):\n    \"\"\"Write case-numbered diagnostics alongside the calling notebook's outputs.\"\"\"\n    import json\n\n    from .fr_paths import analysis_result_path\n    from .salinity_budget import write_rows\n\n    for source, rows in histories.items():\n        write_rows(analysis_result_path(output, f\"column_{source}_history.csv\", case_number), rows)\n    write_rows(analysis_result_path(output, \"column_events.csv\", case_number), records)\n    metadata = {**metadata, \"water_rate_source\": {\n        source: rows[0].get(\"water_rate_source\", \"instantaneous\")\n        for source, rows in histories.items() if rows\n    }}\n    analysis_result_path(output, \"column_settings.json\", case_number).write_text(\n        json.dumps(metadata, indent=2, ensure_ascii=False), encoding=\"utf-8\"\n    )\n",
       "docstring": "Common fixed-grid water, salt and freshwater accounting for KINACO C grids.\n\nFaces have positive coordinate signs. Tracer arrays use (z, y, x), bottom\nfirst. A compact array stores either the lower or upper face of every cell.",
       "imports": [
         [
@@ -26,7 +26,7 @@
       ],
       "constants": [
         [
-          153,
+          162,
           "SIDE_TERMS = (\"west_out\", \"east_out\", \"south_out\", \"north_out\", \"river_in\")"
         ]
       ],
@@ -48,19 +48,20 @@
       ],
       "notes": {
         "summary": [
-          "KINACOの固定格子で、領域内にある水・塩分・淡水と、各境界を通る量を同じ範囲で集計します。",
-          "流速の向きと保存位置を確かめ、時刻ごとの値からイベント期間の収支や残差を求めます。"
+          "KINACO の固定 C 格子上で、水・塩・淡水の全水柱貯留量と境界輸送を求めます。",
+          "面の向きと開境界を考慮して瞬時速度から輸送を再構成でき、モデルの期間平均出力がそろうときはそれも利用します。",
+          "イベントの時間積分、残差、海面変位の寄与を算出し、結果の表示・保存も行います。"
         ],
-        "translation": "KINACOのC格子で、水・塩分・淡水の固定格子収支を共通の手順で計算します。\n\n面の値は座標軸の正方向を正とします。トレーサーの配列は (z, y, x) の順で、z は底から並びます。コンパクトな配列には、各セルの座標が小さい側か大きい側の面のうち、一方が格納されています。"
+        "translation": "KINACO の C 格子における、固定格子上の水・塩・淡水に共通する収支計算です。\n\n面の正の向きは座標が増える向きです。トレーサー配列は海底側から並ぶ (z, y, x) 順です。コンパクト配列では各セルの低座標側または高座標側の面を格納します。"
       }
     },
     "plume.column_transport.Mouth": {
       "name": "plume.column_transport.Mouth",
       "kind": "class",
       "start": 14,
-      "end": 18,
-      "code": "@dataclass(frozen=True)\nclass Mouth:\n    y: int\n    x: slice\n    wet_zx: np.ndarray",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L14-L18",
+      "end": 22,
+      "code": "@dataclass(frozen=True)\nclass Mouth:\n    y: int\n    x: slice\n    wet_zx: np.ndarray\n\n    def local_xy(self, x0, y0, dx, dy):\n        \"\"\"Mouth (x,y) in meters from the southwest face of the selected region.\"\"\"\n        return ((.5 * (self.x.start + self.x.stop) - x0) * dx, (self.y - y0) * dy)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L14-L22",
       "docstring": null,
       "decorators": [
         "dataclass(frozen=True)"
@@ -72,25 +73,47 @@
         "x: slice",
         "wet_zx: np.ndarray"
       ],
-      "members": [],
+      "members": [
+        "plume.column_transport.Mouth.local_xy"
+      ],
       "calledBy": [
         "plume.column_transport.detect_mouth"
       ],
       "notes": {
         "summary": [
-          "河口を表すデータクラスです。",
-          "河口がある y 方向の面番号 y、表層で河口にあたる x の範囲、全 x 列について深さごとに河口が開いている位置を示す wet_zx を保持します。",
-          "生成後は属性に別の値を代入すると FrozenInstanceError になります。"
+          "河口を横切る y 面の添字、河口が占める x 方向の範囲、鉛直・沿岸断面の湿潤マスクを保持します。",
+          "局所座標における河口中心をメートルで求められる、フィールド再代入不可のデータクラスです。"
         ]
+      }
+    },
+    "plume.column_transport.Mouth.local_xy": {
+      "name": "plume.column_transport.Mouth.local_xy",
+      "kind": "method",
+      "start": 20,
+      "end": 22,
+      "code": "    def local_xy(self, x0, y0, dx, dy):\n        \"\"\"Mouth (x,y) in meters from the southwest face of the selected region.\"\"\"\n        return ((.5 * (self.x.start + self.x.stop) - x0) * dx, (self.y - y0) * dy)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L20-L22",
+      "docstring": "Mouth (x,y) in meters from the southwest face of the selected region.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, x0, y0, dx, dy)",
+      "returns": null,
+      "hash": "fc7cf3b5c630cc1f6b6b16ebba34afcde70c89fbaf1d563500950d60285454f0",
+      "notes": {
+        "summary": [
+          "選択領域の南西端の水平添字と格子間隔を受け取ります。",
+          "河口の x 範囲の中央と y 面の添字を局所座標に変換し、メートル単位の (x, y) を返します。"
+        ],
+        "translation": "選択領域の南西側の格子面を原点とした、メートル単位の河口の (x, y) 座標です。"
       }
     },
     "plume.column_transport.detect_mouth": {
       "name": "plume.column_transport.detect_mouth",
       "kind": "function",
-      "start": 21,
-      "end": 38,
+      "start": 25,
+      "end": 42,
       "code": "def detect_mouth(wet, south_salinity, *, mouth_y=20, river_salinity=20.0, atol=1e-5):\n    \"\"\"Match the contiguous channel at the cut against the southern tracer input.\"\"\"\n    wet = np.asarray(wet, dtype=bool)\n    south_salinity = np.asarray(south_salinity)\n    if wet.ndim != 3 or south_salinity.shape != wet[:, 0, :].shape:\n        raise ValueError(\"Expected TOPOMASK (nz,ny,nx) and S_SOUTH (nz,nx)\")\n    if not isinstance(mouth_y, (int, np.integer)) or not 0 < mouth_y < wet.shape[1]:\n        raise ValueError(\"mouth_y must select an interior y face\")\n    channel = wet[:, mouth_y - 1, :]\n    columns = np.flatnonzero(channel[-1])\n    if not columns.size or not np.array_equal(columns, np.arange(columns[0], columns[-1] + 1)):\n        raise ValueError(\"Expected one contiguous surface channel immediately upstream of the mouth\")\n    if not np.isfinite(south_salinity).all():\n        raise ValueError(\"S_SOUTH contains missing values\")\n    river = np.isclose(south_salinity, river_salinity, atol=atol, rtol=0)\n    if not np.array_equal(channel, river) or np.any(channel & ~wet[:, mouth_y, :]):\n        raise ValueError(\"S_SOUTH and TOPOMASK disagree on the wet river opening\")\n    return Mouth(mouth_y, slice(int(columns[0]), int(columns[-1]) + 1), channel)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L21-L38",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L25-L42",
       "docstring": "Match the contiguous channel at the cut against the southern tracer input.",
       "decorators": [],
       "internal": false,
@@ -102,24 +125,15 @@
       ],
       "calledBy": [
         "plume.column_transport.ColumnRun.__init__",
-        "plume.fr_forcing.fr1_mouth_layout",
-        "plume.froude.write_layer_froude_case"
+        "plume.fr_forcing.configured_mouth",
+        "plume.froude.write_layer_froude_case",
+        "plume.transient_case._transient_case"
       ],
       "notebooks": [
         {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
         }
       ],
       "notes": {
@@ -131,18 +145,18 @@
         "translation": "河口を横切る断面の連続した水路を、南側境界のトレーサー入力と照合します。",
         "sections": [
           [
-            23,
-            28,
+            27,
+            32,
             "wet を真偽値にそろえ、(nz, ny, nx) の TOPOMASK と (nz, nx) の S_SOUTH を想定した形を確認します。mouth_y は0より大きく ny 未満の整数が必要です。"
           ],
           [
-            29,
-            32,
+            33,
+            36,
             "面番号が20ならすぐ南側のセル列 wet[:, 19, :] を取ります。表層の x の水路が空でなく、途中に陸地を挟まず一続きであることを確かめます。"
           ],
           [
-            33,
-            38,
+            37,
+            42,
             "有限な S_SOUTH から、river_salinity に絶対誤差 atol 以内で一致する場所を選びます。南側の水路と一致し、面の北側も海水なら、河口面の番号・右端を含む x のスライス・水路のマスクを Mouth に入れて返します。"
           ]
         ]
@@ -151,10 +165,10 @@
     "plume.column_transport.face_mask": {
       "name": "plume.column_transport.face_mask",
       "kind": "function",
-      "start": 41,
-      "end": 48,
+      "start": 45,
+      "end": 52,
       "code": "def face_mask(wet, axis, *, open_lower=False, open_upper=False):\n    \"\"\"Wet flow connections, including configured open exterior faces.\"\"\"\n    a = np.moveaxis(np.asarray(wet, dtype=bool), axis, -1)\n    faces = np.zeros((*a.shape[:-1], a.shape[-1] + 1), dtype=bool)\n    faces[..., 1:-1] = a[..., :-1] & a[..., 1:]\n    faces[..., 0] = a[..., 0] if open_lower else False\n    faces[..., -1] = a[..., -1] if open_upper else False\n    return np.moveaxis(faces, -1, axis)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L41-L48",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L45-L52",
       "docstring": "Wet flow connections, including configured open exterior faces.",
       "decorators": [],
       "internal": false,
@@ -165,6 +179,8 @@
         "plume.column_transport.diagnose_compact_side",
         "plume.column_transport.face_transport",
         "plume.column_transport.ColumnRun.layer_transport",
+        "plume.column_transport.ColumnRun.history",
+        "plume.freshwater_aux.FreshwaterAux.__init__",
         "plume.froude.centered_velocity",
         "plume.salinity_budget_io.FixedReferenceCase.read_field"
       ],
@@ -177,8 +193,8 @@
         "translation": "流れが通れる水中の面を示します。設定で開いている外側の面も含みます。",
         "sections": [
           [
-            43,
-            48,
+            47,
+            52,
             "対象の軸を一番後ろに移し、その軸のセル数に1を足した形を用意します。内側の各面には隣り合う水のセル2つの AND を入れ、外側は設定を見てから軸を元に戻します。"
           ]
         ]
@@ -187,10 +203,10 @@
     "plume.column_transport.expand_compact": {
       "name": "plume.column_transport.expand_compact",
       "kind": "function",
-      "start": 51,
-      "end": 67,
+      "start": 55,
+      "end": 71,
       "code": "def expand_compact(values, axis, side, *, omitted=None):\n    \"\"\"Insert the missing exterior face from a verified array, or mark it missing.\"\"\"\n    a = np.moveaxis(np.asarray(values, dtype=float), axis, -1)\n    face = np.full((*a.shape[:-1], a.shape[-1] + 1), np.nan)\n    if omitted is not None and np.shape(omitted) != a.shape[:-1]:\n        raise ValueError(\"Omitted face must match the exterior section shape\")\n    if side == \"lower\":\n        face[..., :-1] = a\n        if omitted is not None:\n            face[..., -1] = omitted\n    elif side == \"upper\":\n        face[..., 1:] = a\n        if omitted is not None:\n            face[..., 0] = omitted\n    else:\n        raise ValueError(\"Choose 'lower' or 'upper' for the stored compact face\")\n    return np.moveaxis(face, -1, axis)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L51-L67",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L55-L71",
       "docstring": "Insert the missing exterior face from a verified array, or mark it missing.",
       "decorators": [],
       "internal": false,
@@ -199,7 +215,7 @@
       "hash": "3f69c3b7335ec44ca417b9fa318e06dc465c3face3df213c34a95333a21170a6",
       "calledBy": [
         "plume.column_transport.face_transport",
-        "plume.column_transport.ColumnRun._mean_flux",
+        "plume.column_transport.ColumnRun._mean_faces",
         "plume.column_transport.ColumnRun.layer_transport",
         "plume.froude.centered_velocity"
       ],
@@ -212,13 +228,13 @@
         "translation": "検証済みの配列から、省略されていた外側の面を補います。補う値がなければ欠測とします。",
         "sections": [
           [
-            53,
-            60,
+            57,
+            64,
             "axis を最後に移して各値を浮動小数点に変え、1マス多い配列を NaN で初期化します。例えば lower の [2, 3] は、外側の値を渡さなければ [2, 3, NaN] になります。"
           ],
           [
-            61,
-            67,
+            65,
+            71,
             "upper の [2, 3] は、外側の値を渡さなければ [NaN, 2, 3] になります。省略面を指定した場合は該当する端に入れ、元の軸順に戻します。"
           ]
         ]
@@ -227,10 +243,10 @@
     "plume.column_transport.diagnose_compact_side": {
       "name": "plume.column_transport.diagnose_compact_side",
       "kind": "function",
-      "start": 70,
-      "end": 81,
+      "start": 74,
+      "end": 85,
       "code": "def diagnose_compact_side(values, wet, axis, *, open_lower=False, open_upper=False, atol=1e-8):\n    \"\"\"Count finite nonzero velocities on prescribed impermeable faces.\"\"\"\n    faces = np.moveaxis(face_mask(wet, axis, open_lower=open_lower, open_upper=open_upper), axis, -1)\n    values = np.moveaxis(np.asarray(values), axis, -1)\n    result = {}\n    for side, candidate in ((\"lower\", faces[..., :-1]), (\"upper\", faces[..., 1:])):\n        valid = ~candidate & np.isfinite(values)\n        result[side] = {\n            \"finite_closed_faces\": int(valid.sum()),\n            \"nonzero_closed_faces\": int(np.count_nonzero(valid & (np.abs(values) > atol))),\n        }\n    return result",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L70-L81",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L74-L85",
       "docstring": "Count finite nonzero velocities on prescribed impermeable faces.",
       "decorators": [],
       "internal": false,
@@ -251,8 +267,8 @@
         "translation": "流れを通さないと定めた面にある、有限かつゼロとみなせない流速を数えます。",
         "sections": [
           [
-            72,
-            80,
+            76,
+            84,
             "lower では末尾を除いた面、upper では先頭を除いた面を流速と対応させます。閉じた面にある有限な流速を数え、そのうち絶対値が atol より大きいものも数えます。"
           ]
         ]
@@ -261,10 +277,10 @@
     "plume.column_transport.face_transport": {
       "name": "plume.column_transport.face_transport",
       "kind": "function",
-      "start": 84,
-      "end": 110,
+      "start": 88,
+      "end": 114,
       "code": "def face_transport(salt, wet, velocity, area, axis, side, *,\n                   method=\"centered\", boundaries=(False, False), outside=(None, None),\n                   omitted=None, model_salt=None):\n    \"\"\"Return positive-axis water [m³/s] and salt [psu m³/s] on all faces.\"\"\"\n    if method not in {\"centered\", \"upwind\"}:\n        raise ValueError(\"method must be 'centered' or 'upwind'\")\n    valid = face_mask(wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n    speed = expand_compact(velocity, axis, side, omitted=omitted)\n    if speed.shape != valid.shape or np.shape(salt) != np.shape(wet):\n        raise ValueError(\"Velocity, salinity and TOPOMASK must describe the same compact grid\")\n    water = np.where(valid, speed * area, 0.0)\n    if model_salt is not None:\n        model_salt = np.asarray(model_salt, dtype=float)\n        if model_salt.shape != valid.shape:\n            raise ValueError(\"Model transport must have verified complete face shape\")\n        return water, np.where(valid, model_salt, 0.0)\n\n    s = np.moveaxis(np.asarray(salt, dtype=float), axis, -1)\n    lower = s[..., :1] if outside[0] is None else np.broadcast_to(outside[0], s.shape[:-1])[..., None]\n    upper = s[..., -1:] if outside[1] is None else np.broadcast_to(outside[1], s.shape[:-1])[..., None]\n    left = np.concatenate((lower, s), axis=-1)\n    right = np.concatenate((s, upper), axis=-1)\n    if method == \"centered\":\n        donor = (left + right) * .5\n    else:\n        donor = np.where(np.moveaxis(water, axis, -1) >= 0, left, right)\n    return water, np.where(water == 0, 0.0, water * np.moveaxis(donor, -1, axis))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L84-L110",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L88-L114",
       "docstring": "Return positive-axis water [m³/s] and salt [psu m³/s] on all faces.",
       "decorators": [],
       "internal": false,
@@ -277,7 +293,8 @@
       ],
       "calledBy": [
         "plume.column_transport.ColumnRun.layer_transport",
-        "plume.column_transport.ColumnRun.history"
+        "plume.column_transport.ColumnRun.history",
+        "plume.freshwater_aux.FreshwaterAux.snapshot"
       ],
       "notes": {
         "summary": [
@@ -289,13 +306,13 @@
         "translation": "全ての面について、座標軸の正方向を正として水輸送率 [m³/s] と塩分輸送率 [psu m³/s] を返します。",
         "sections": [
           [
-            88,
-            99,
+            92,
+            103,
             "流れる面だけで流速×面積を計算し、閉じた面の水輸送率を0にします。全ての面が揃った model_salt を渡した場合は、その配列の閉じた面を0にして、水輸送率と一緒に返します。"
           ],
           [
-            101,
-            110,
+            105,
+            114,
             "各面をはさむ2つの塩分を用意し、境界の外側には outside の値か端のセルの塩分を置きます。centered なら2つの平均、upwind なら水輸送率が正の面で座標が小さい側、負の面で大きい側の塩分を選び、水輸送率を掛けます。"
           ]
         ]
@@ -304,16 +321,16 @@
     "plume.column_transport.column_snapshot": {
       "name": "plume.column_transport.column_snapshot",
       "kind": "function",
-      "start": 113,
-      "end": 150,
-      "code": "def column_snapshot(salt, wet, ssh, z_edges, dx, dy, region: Region, mouth: Mouth,\n                    water_x, water_y, salt_x, salt_y, *, s_ref=35.0):\n    \"\"\"Integrate tracer inventories and each outward face on the same domain.\"\"\"\n    _, ny, nx = wet.shape\n    region.with_halo(ny, nx)  # validate bounds\n    if region.y0 != mouth.y or not region.x0 <= mouth.x.start < mouth.x.stop <= region.x1:\n        raise ValueError(\"Control volume must contain the mouth along its southern face\")\n    if not np.isfinite(s_ref) or s_ref <= 0:\n        raise ValueError(\"s_ref must be positive and finite\")\n    x = slice(region.x0, region.x1)\n    y = slice(region.y0, region.y1)\n    core = np.s_[:, y, x]\n    volume = np.diff(z_edges)[:, None, None] * dx * dy\n    fixed_volume = np.sum(np.where(wet[core], volume, 0.0))\n    inventory = np.sum(np.where(wet[core], salt[core] * volume, 0.0))\n    sea = np.asarray(ssh)\n    if sea.shape != (ny, nx):\n        raise ValueError(\"SSH must have shape (ny,nx)\")\n    surface_volume = np.sum(np.where(wet[-1, y, x], sea[y, x] * dx * dy, 0.0))\n    row = dict(reference_volume=float(fixed_volume), water_volume=float(fixed_volume + surface_volume),\n               salt_inventory=float(inventory), freshwater_inventory=float(fixed_volume - inventory/s_ref))\n    for name, fx, fy in ((\"water\", water_x, water_y), (\"salt\", salt_x, salt_y)):\n        south = -fy[:, region.y0, x]\n        river = fy[:, region.y0, :]\n        # Sum the complement directly so a bad river point does not contaminate\n        # the separate south-outside-mouth flux.\n        complement = south[~mouth.wet_zx[:, x]]\n        for key, value in {\n            \"west_out\": -fx[:, y, region.x0],\n            \"east_out\": fx[:, y, region.x1],\n            \"south_out\": complement,\n            \"north_out\": fy[:, region.y1, x],\n            \"river_in\": river[mouth.wet_zx],\n        }.items():\n            row[f\"{name}_{key}\"] = float(np.sum(value, dtype=np.float64))\n    for key in SIDE_TERMS:\n        row[f\"freshwater_{key}\"] = row[f\"water_{key}\"] - row[f\"salt_{key}\"]/s_ref\n    return row",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L113-L150",
+      "start": 117,
+      "end": 159,
+      "code": "def column_snapshot(salt, wet, ssh, z_edges, dx, dy, region: Region, mouth: Mouth,\n                    water_x, water_y, salt_x, salt_y, *, s_ref=35.0):\n    \"\"\"Integrate tracer inventories and each outward face on the same domain.\"\"\"\n    _, ny, nx = wet.shape\n    region.with_halo(ny, nx)  # validate bounds\n    if region.y0 != mouth.y or not region.x0 <= mouth.x.start < mouth.x.stop <= region.x1:\n        raise ValueError(\"Control volume must contain the mouth along its southern face\")\n    if not np.isfinite(s_ref) or s_ref <= 0:\n        raise ValueError(\"s_ref must be positive and finite\")\n    x = slice(region.x0, region.x1)\n    y = slice(region.y0, region.y1)\n    core = np.s_[:, y, x]\n    volume = np.diff(z_edges)[:, None, None] * dx * dy\n    fixed_volume = np.sum(np.where(wet[core], volume, 0.0))\n    inventory = np.sum(np.where(wet[core], salt[core] * volume, 0.0))\n    sea = np.asarray(ssh)\n    if sea.shape != (ny, nx):\n        raise ValueError(\"SSH must have shape (ny,nx)\")\n    surface_wet = wet[-1, y, x]\n    surface_volume = np.sum(np.where(surface_wet, sea[y, x] * dx * dy, 0.0))\n    surface_salt_storage = np.sum(\n        sea[y, x][surface_wet] * salt[-1, y, x][surface_wet], dtype=np.float64,\n    ) * dx * dy\n    row = dict(reference_volume=float(fixed_volume), water_volume=float(fixed_volume + surface_volume),\n               salt_inventory=float(inventory), freshwater_inventory=float(fixed_volume - inventory/s_ref),\n               ssh_salt_storage_m3psu=float(surface_salt_storage))\n    for name, fx, fy in ((\"water\", water_x, water_y), (\"salt\", salt_x, salt_y)):\n        south = -fy[:, region.y0, x]\n        river = fy[:, region.y0, :]\n        # Sum the complement directly so a bad river point does not contaminate\n        # the separate south-outside-mouth flux.\n        complement = south[~mouth.wet_zx[:, x]]\n        for key, value in {\n            \"west_out\": -fx[:, y, region.x0],\n            \"east_out\": fx[:, y, region.x1],\n            \"south_out\": complement,\n            \"north_out\": fy[:, region.y1, x],\n            \"river_in\": river[mouth.wet_zx],\n        }.items():\n            row[f\"{name}_{key}\"] = float(np.sum(value, dtype=np.float64))\n    for key in SIDE_TERMS:\n        row[f\"freshwater_{key}\"] = row[f\"water_{key}\"] - row[f\"salt_{key}\"]/s_ref\n    return row",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L117-L159",
       "docstring": "Integrate tracer inventories and each outward face on the same domain.",
       "decorators": [],
       "internal": false,
       "signature": "(salt, wet, ssh, z_edges, dx, dy, region: Region, mouth: Mouth, water_x, water_y, salt_x, salt_y, *, s_ref=35.0)",
       "returns": null,
-      "hash": "2f509e7bc6c2a6bd3cb1a998ec56db6e5bf48822d3f7d3310c7f5a41eccb8554",
+      "hash": "146688d425521355fda0a84fdf1fd71fa8a9206a43e3a6f8ff31f6d178444c48",
       "calls": [
         "plume.salinity_budget.Region.with_halo"
       ],
@@ -322,39 +339,26 @@
       ],
       "notes": {
         "summary": [
-          "塩分・海水セルの位置・海面高度 SSH・格子寸法と、x・y の面ごとの輸送率を使い、1時刻の収支に必要な量を辞書で返します。",
-          "固定格子の体積と塩分量から淡水量を求め、水の体積には SSH による増減も加えます。",
-          "西・東・南・北の境界では外向きを正とし、河口では流入を正として個別に集計します。",
-          "領域の南端に河口が収まらない場合、基準塩分が有限な正の値でない場合、SSH の形が違う場合は ValueError です。"
+          "塩分、湿潤マスク、SSH、格子距離、領域、河口、面輸送量を受け取ります。",
+          "湿潤セルの貯留量と四方への流出・河口流入を集計し、淡水量は水量から塩量を基準塩分で割った値を引いて求めます。",
+          "河口が領域南面に収まらない場合、SSH の形状が不正な場合、または基準塩分が正の有限値でない場合は ValueError を送出します。"
         ],
-        "translation": "同じ領域で、トレーサーの蓄積量と各境界面で外向きに通る量を積分します。",
-        "sections": [
-          [
-            116,
-            133,
-            "河口と領域の位置、基準塩分、SSH の形を確認します。濡れたセルの厚さ×面積を足して固定体積を出し、表層の SSH×面積を足すと水体積、固定体積から塩分量÷基準塩分を引くと淡水量になります。"
-          ],
-          [
-            134,
-            150,
-            "西と南の面では符号を反転して外向きを正にします。南面から河口のセルを外して south_out を直接足し、河口は北向きが正の river_in として足します。淡水輸送率は各境界の水輸送率から塩分輸送率÷s_ref を引いた値です。"
-          ]
-        ]
+        "translation": "同じ領域について、トレーサー貯留量と各外向きの面輸送を積分します。"
       }
     },
     "plume.column_transport.column_event": {
       "name": "plume.column_transport.column_event",
       "kind": "function",
-      "start": 156,
-      "end": 212,
-      "code": "def column_event(rows, start, end, max_gap_seconds, *, s_ref=35.0, mean_salt=False):\n    \"\"\"Mean salt rates are end-stamped interval means; water is instantaneous.\"\"\"\n    selected = [row for row in rows if start <= row[\"seconds\"] <= end]\n    if len(selected) < 2 or selected[0][\"seconds\"] != start or selected[-1][\"seconds\"] != end:\n        raise ValueError(\"The event needs exact endpoints and at least two times\")\n    seconds = np.asarray([row[\"seconds\"] for row in selected])\n    dt = np.diff(seconds)\n    if np.any(dt <= 0):\n        raise ValueError(\"Times must increase strictly\")\n    result = {}\n    for name, key in ((\"water\", \"water_volume\"), (\"salt\", \"salt_inventory\"),\n                      (\"freshwater\", \"freshwater_inventory\")):\n        result[f\"{name}_storage_change\"] = selected[-1][key] - selected[0][key]\n    result[\"ssh_storage_change_m3\"] = (\n        result[\"water_storage_change\"] -\n        (selected[-1][\"reference_volume\"] - selected[0][\"reference_volume\"])\n    )\n    for key in SIDE_TERMS:\n        for tracer in (\"water\", \"salt\"):\n            field = f\"{tracer}_{key}\"\n            rates = [row[field] for row in selected]\n            if tracer == \"salt\" and mean_salt:\n                complete = np.array_equal(dt, [row[\"mean_interval_seconds\"] for row in selected[1:]])\n                ok = complete and np.all(dt <= max_gap_seconds) and np.isfinite(rates[1:]).all()\n                value = float(np.dot(dt, rates[1:])) if ok else np.nan\n            else:\n                value, _ = time_integral(seconds, rates, max_gap_seconds)\n            result[field] = value\n        result[f\"freshwater_{key}\"] = result[f\"water_{key}\"] - result[f\"salt_{key}\"]/s_ref\n    for tracer in (\"water\", \"salt\", \"freshwater\"):\n        residual = (result[f\"{tracer}_storage_change\"]\n                    + sum(result[f\"{tracer}_{side}\"] for side in SIDE_TERMS[:-1])\n                    - result[f\"{tracer}_river_in\"])\n        result[f\"{tracer}_residual\"] = residual\n        river_rates = [abs(row[f\"{tracer}_river_in\"]) for row in selected]\n        if mean_salt and tracer in {\"salt\", \"freshwater\"}:\n            if tracer == \"freshwater\":\n                river_rates = [\n                    abs((a[\"water_river_in\"] + b[\"water_river_in\"])*.5 - b[\"salt_river_in\"]/s_ref)\n                    for a, b in zip(selected, selected[1:])\n                ]\n            else:\n                river_rates = river_rates[1:]\n            denom = float(np.dot(dt, river_rates)) if complete and np.all(dt <= max_gap_seconds) else np.nan\n            if tracer == \"freshwater\" and not np.isfinite(result[\"water_river_in\"]):\n                denom = np.nan\n        else:\n            denom, _ = time_integral(seconds, river_rates, max_gap_seconds)\n        result[f\"{tracer}_absolute_river_integral\"] = denom\n        result[f\"{tracer}_relative_residual\"] = abs(residual)/denom if denom > 0 else np.nan\n    # Only the independent water budget includes SSH, so remove it before\n    # applying the freshwater identity to the fixed-grid tracer budgets.\n    result[\"identity_error_m3\"] = (\n        result[\"freshwater_residual\"] - result[\"water_residual\"]\n        + result[\"ssh_storage_change_m3\"] + result[\"salt_residual\"]/s_ref\n    )\n    return result",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L156-L212",
-      "docstring": "Mean salt rates are end-stamped interval means; water is instantaneous.",
+      "start": 165,
+      "end": 233,
+      "code": "def column_event(rows, start, end, max_gap_seconds, *, s_ref=35.0, mean_salt=False):\n    \"\"\"Integrate endpoint-stamped means when available, otherwise use instantaneous rates.\"\"\"\n    selected = [row for row in rows if start <= row[\"seconds\"] <= end]\n    if len(selected) < 2 or selected[0][\"seconds\"] != start or selected[-1][\"seconds\"] != end:\n        raise ValueError(\"The event needs exact endpoints and at least two times\")\n    seconds = np.asarray([row[\"seconds\"] for row in selected])\n    dt = np.diff(seconds)\n    if np.any(dt <= 0):\n        raise ValueError(\"Times must increase strictly\")\n    result = {}\n    for name, key in ((\"water\", \"water_volume\"), (\"salt\", \"salt_inventory\"),\n                      (\"freshwater\", \"freshwater_inventory\")):\n        result[f\"{name}_storage_change\"] = selected[-1][key] - selected[0][key]\n    result[\"ssh_storage_change_m3\"] = (\n        result[\"water_storage_change\"] -\n        (selected[-1][\"reference_volume\"] - selected[0][\"reference_volume\"])\n    )\n    result[\"ssh_salt_storage_m3psu\"] = (\n        selected[-1].get(\"ssh_salt_storage_m3psu\", np.nan)\n        - selected[0].get(\"ssh_salt_storage_m3psu\", np.nan)\n    )\n    mean_water = mean_salt and all(row.get(\"water_rate_source\") == \"interval_mean\" for row in selected[1:])\n    complete_mean_window = mean_salt and np.all(dt <= max_gap_seconds) and np.array_equal(\n        dt, [row[\"mean_interval_seconds\"] for row in selected[1:]],\n    )\n    result[\"water_rate_source\"] = \"interval_mean\" if mean_water else \"instantaneous\"\n    for key in SIDE_TERMS:\n        for tracer, use_mean in ((\"water\", mean_water), (\"salt\", mean_salt)):\n            field = f\"{tracer}_{key}\"\n            rates = [row[field] for row in selected]\n            if use_mean:\n                ok = complete_mean_window and np.isfinite(rates[1:]).all()\n                value = float(np.dot(dt, rates[1:])) if ok else np.nan\n            else:\n                value, _ = time_integral(seconds, rates, max_gap_seconds)\n            result[field] = value\n        result[f\"freshwater_{key}\"] = result[f\"water_{key}\"] - result[f\"salt_{key}\"]/s_ref\n    for tracer in (\"water\", \"salt\", \"freshwater\"):\n        residual = (result[f\"{tracer}_storage_change\"]\n                    + sum(result[f\"{tracer}_{side}\"] for side in SIDE_TERMS[:-1])\n                    - result[f\"{tracer}_river_in\"])\n        result[f\"{tracer}_residual\"] = residual\n        river_rates = [abs(row[f\"{tracer}_river_in\"]) for row in selected]\n        if mean_salt and (tracer != \"water\" or mean_water):\n            if tracer == \"freshwater\" and not mean_water:\n                river_rates = [\n                    abs((a[\"water_river_in\"] + b[\"water_river_in\"])*.5 - b[\"salt_river_in\"]/s_ref)\n                    for a, b in zip(selected, selected[1:])\n                ]\n            else:\n                river_rates = river_rates[1:]\n            denom = float(np.dot(dt, river_rates)) if complete_mean_window else np.nan\n            if tracer == \"freshwater\" and not np.isfinite(result[\"water_river_in\"]):\n                denom = np.nan\n        else:\n            denom, _ = time_integral(seconds, river_rates, max_gap_seconds)\n        result[f\"{tracer}_absolute_river_integral\"] = denom\n        result[f\"{tracer}_relative_residual\"] = abs(residual)/denom if denom > 0 else np.nan\n    river_volume = result[\"water_absolute_river_integral\"]\n    result[\"ssh_storage_relative\"] = (\n        abs(result[\"ssh_storage_change_m3\"])/river_volume if river_volume > 0 else np.nan\n    )\n    # Only the independent water budget includes SSH, so remove it before\n    # applying the freshwater identity to the fixed-grid tracer budgets.\n    result[\"identity_error_m3\"] = (\n        result[\"freshwater_residual\"] - result[\"water_residual\"]\n        + result[\"ssh_storage_change_m3\"] + result[\"salt_residual\"]/s_ref\n    )\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L165-L233",
+      "docstring": "Integrate endpoint-stamped means when available, otherwise use instantaneous rates.",
       "decorators": [],
       "internal": false,
       "signature": "(rows, start, end, max_gap_seconds, *, s_ref=35.0, mean_salt=False)",
       "returns": null,
-      "hash": "53a3b79665d694daa57a9b226e6b426f086415c851bac0726df4bc380824d35e",
+      "hash": "4207216be4423f1f3190a3bb66fe5d09754acf3c5ccaeaa5aa3b5f9f28c8683e",
       "calls": [
         "plume.salinity_budget.time_integral"
       ],
@@ -363,43 +367,20 @@
       ],
       "notes": {
         "summary": [
-          "1時刻ごとの収支の行と、期間の開始・終了秒、許容できる最大時刻間隔を受け取り、水・塩分・淡水の蓄積量の変化、各境界の積算輸送量、収支の残差などを辞書で返します。",
-          "瞬間値は台形則で積分し、mean_salt=True の塩分輸送率は各区間の終了時刻に記録された平均値を使います。",
-          "期間の両端と一致する行が揃わない場合、行が2件未満の場合、時刻が昇順でない場合は ValueError です。",
-          "積分に欠測や長すぎる間隔があれば該当する積算値は NaN になります。"
+          "時系列行、厳密に一致するイベントの始終端、許容出力間隔、基準塩分、平均輸送の設定を受け取ります。",
+          "水・塩・淡水について期末と期首の貯留差、輸送積分、残差、絶対河川流入に対する相対残差を返します。",
+          "水量に加わる SSH を補正した収支恒等式の誤差も記録し、端点が欠ける場合や時刻が昇順でない場合は ValueError を送出します。"
         ],
-        "translation": "塩分輸送率の平均値は各区間の終了時刻に記録されています。水輸送率は瞬間値です。",
-        "sections": [
-          [
-            158,
-            172,
-            "開始秒と終了秒の両方の行をそろえ、時刻が順に増えていることを確かめます。終了時の貯蔵量から開始時の量を引き、水体積の変化と固定体積の変化の差も SSH の変化分として残します。"
-          ],
-          [
-            173,
-            184,
-            "水と瞬間値の塩分は台形則で積分します。例えば30秒離れた点の輸送率が2と4なら、その区間の積算量は30×(2+4)/2です。平均値の塩分は30秒の区間なら終点の平均値に30を掛け、設定間隔が実際の間隔に合わない場合などは NaN とします。"
-          ],
-          [
-            185,
-            205,
-            "残差は蓄積量の変化に四方の外向き輸送量を足し、河口流入量を引いたものです。河口輸送率の絶対値を積分し、その積算量が正のときに限って、残差の絶対値を割って相対残差を出します。"
-          ],
-          [
-            206,
-            212,
-            "水の収支から SSH による蓄積変化を除いた式を使って、水・塩分・淡水の残差が整合するかを identity_error_m3 に記録します。"
-          ]
-        ]
+        "translation": "区間の終端時刻で記録された平均値があればそれを積分し、それ以外の場合は瞬時の率を利用します。"
       }
     },
     "plume.column_transport.configured_boundary_salinity": {
       "name": "plume.column_transport.configured_boundary_salinity",
       "kind": "function",
-      "start": 215,
-      "end": 230,
+      "start": 236,
+      "end": 251,
       "code": "def configured_boundary_salinity(config, namelist, side, shape):\n    \"\"\"Read a configured constant exterior salinity, or None for zero-gradient.\"\"\"\n    from .salinity_budget_io import _map_field\n\n    variable = f\"S_{side}\"\n    groups = namelist.get(\"input\", [])\n    for group in groups if isinstance(groups, list) else [groups]:\n        if group.get(\"varname\", \"\").upper() != variable:\n            continue\n        filename = group.get(\"filename\")\n        if group.get(\"mode\", \"CONSTANT\").upper() != \"CONSTANT\" or not isinstance(filename, str):\n            raise ValueError(f\"{variable}: verify a time-dependent or indexed boundary input before use\")\n        if filename.startswith(\"$\"):\n            return np.full(shape, float(filename[1:]))\n        return _map_field(config.input_dir / filename, shape, (\">f4\", \">f8\"))\n    return None",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L215-L230",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L236-L251",
       "docstring": "Read a configured constant exterior salinity, or None for zero-gradient.",
       "decorators": [],
       "internal": false,
@@ -412,24 +393,15 @@
       "calledBy": [
         "plume.column_transport.ColumnRun.__init__",
         "plume.fr_forcing.compare_control_forcing",
-        "plume.fr_forcing.fr1_mouth_layout",
-        "plume.froude.write_layer_froude_case"
+        "plume.fr_forcing.configured_mouth",
+        "plume.froude.write_layer_froude_case",
+        "plume.transient_case._transient_case"
       ],
       "notebooks": [
         {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
         }
       ],
       "notes": {
@@ -441,13 +413,13 @@
         "translation": "設定にある時間一定の境界外側の塩分を読みます。塩分の勾配をゼロとする場合は None を返します。",
         "sections": [
           [
-            219,
-            226,
+            240,
+            247,
             "side='SOUTH' なら S_SOUTH を組み立てて RUNINFO の input 欄から探します。mode は省略時に CONSTANT と扱い、時間変化の指定や文字列以外の filename は ValueError にします。"
           ],
           [
-            227,
-            230,
+            248,
+            251,
             "filename が $20 なら $ を外して20に変換し、shape 全体に入れます。ファイル名なら指定された形のビッグエンディアンの32ビットまたは64ビットの浮動小数点として読み、設定項目自体がなければ None になります。"
           ]
         ]
@@ -456,10 +428,10 @@
     "plume.column_transport.ColumnRun": {
       "name": "plume.column_transport.ColumnRun",
       "kind": "class",
-      "start": 233,
-      "end": 404,
-      "code": "class ColumnRun:\n    \"\"\"Read one Fr snapshot at a time and reuse the same control-volume geometry.\"\"\"\n\n    def __init__(self, dataset, face_sides, *, mouth_y=20, river_salinity=20.0,\n                 s_ref=35.0, region=None, boundary_velocity_dir=None, mean_sides=None):\n        import f90nml\n\n        self.dataset = dataset\n        self.config = cfg = dataset.config\n        self.wet = dataset.read_wet_mask()\n        _, ny, nx = cfg.shape_zyx\n        self.face_sides = dict(face_sides)\n        if not {\"U\", \"V\"} <= self.face_sides.keys() or any(\n            side not in {\"lower\", \"upper\"} for side in self.face_sides.values()\n        ):\n            raise ValueError(\"Set 'lower' or 'upper' for U and V after diagnosing the face orientation\")\n        self.namelist = f90nml.read(cfg.runinfo_path)\n        if cfg.cycle_x or cfg.cycle_y or cfg.horizontal_diffusivity != 0:\n            raise ValueError(\"This diagnostic requires a nonperiodic case and DIFF_H=0\")\n        if self.namelist.get(\"parameters\", {}).get(\"radi_tracers\") is not False:\n            raise ValueError(\"This boundary reconstruction requires explicit RADI_TRACERS=F\")\n        self.boundary_velocity_dir = boundary_velocity_dir\n        self.mean_sides = dict(mean_sides or {})\n        self.boundaries = ((bool(cfg.open_w), bool(cfg.open_e)), (bool(cfg.open_s), bool(cfg.open_n)))\n        self.outside = (\n            (configured_boundary_salinity(cfg, self.namelist, \"WEST\", (cfg.shape_zyx[0], ny)),\n             configured_boundary_salinity(cfg, self.namelist, \"EAST\", (cfg.shape_zyx[0], ny))),\n            (configured_boundary_salinity(cfg, self.namelist, \"SOUTH\", (cfg.shape_zyx[0], nx)),\n             configured_boundary_salinity(cfg, self.namelist, \"NORTH\", (cfg.shape_zyx[0], nx))),\n        )\n        if self.outside[1][0] is None:\n            raise ValueError(\"S_SOUTH is required to check the mouth\")\n        self.mouth = detect_mouth(self.wet, self.outside[1][0], mouth_y=mouth_y,\n                                  river_salinity=river_salinity)\n        self.region = Region(0, nx, mouth_y, ny) if region is None else region\n        self.s_ref = s_ref\n\n    def _omitted_velocity(self, variable, stamp):\n        from pathlib import Path\n\n        if self.boundary_velocity_dir is None:\n            return None\n        path = Path(self.boundary_velocity_dir) / f\"velocity.{stamp}.npz\"\n        if not path.is_file():\n            return None\n        with np.load(path, allow_pickle=False) as data:\n            return data[variable] if variable in data else None\n\n    def _mean_flux(self, variable, stamp, axis):\n        from .salinity_budget_io import _map_field\n\n        nz, ny, nx = self.config.shape_zyx\n        compact = (nz, ny, nx)\n        complete = list(compact)\n        complete[axis] += 1\n        path = self.dataset.field_path(variable, stamp, mean=True)\n        # Layout is declared, not inferred from file size (f4/f8 byte counts\n        # can collide on small synthetic grids).\n        shape = complete if self.mean_sides[variable] == \"complete\" else compact\n        values = _map_field(path, tuple(shape), (\">f4\", \">f8\"))\n        if self.mean_sides[variable] == \"complete\":\n            return values\n        return expand_compact(values, axis, self.mean_sides[variable])\n\n    def layer_transport(self, stamp, region, *, method=\"centered\"):\n        \"\"\"Build instantaneous layer inputs on an interior region plus one-cell halo.\n\n        DIFFT is interpreted on tracer centers here only when enabled in the\n        notebook after the model's DIFFT output placement has been confirmed.\n        \"\"\"\n        if \"W\" not in self.face_sides:\n            raise ValueError(\"Set FACE_SIDES['W'] after diagnosing the compact W output\")\n        cfg = self.config\n        y, x, _ = region.with_halo(*cfg.shape_zyx[1:])\n        if region.x0 == 0 or region.y0 == 0 or region.x1 == cfg.shape_zyx[2] or region.y1 == cfg.shape_zyx[1]:\n            raise ValueError(\"Layer reconstruction requires a halo past each region boundary\")\n        local = np.s_[:, y, x]\n        salt, _ = self.dataset.read_salinity(stamp)\n        thickness = np.diff(self.dataset.z_interfaces)[:, None, None]\n        result = {}\n        for var, axis, area, boundaries, outside, sides in (\n            (\"U\", 2, thickness*cfg.delta_y, self.boundaries[0], self.outside[0],\n             {\"west\": np.s_[:, region.y0:region.y1, region.x0],\n              \"east\": np.s_[:, region.y0:region.y1, region.x1]}),\n            (\"V\", 1, thickness*cfg.delta_x, self.boundaries[1], self.outside[1],\n             {\"south\": np.s_[:, region.y0, region.x0:region.x1],\n              \"north\": np.s_[:, region.y1, region.x0:region.x1]}),\n            (\"W\", 0, 1.0, (False, not cfg.rigid_lid), (None, None), {}),\n        ):\n            velocity = self.dataset.read_field(var, stamp)\n            face_wet = face_mask(self.wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n            velocity_faces = np.where(face_wet, expand_compact(\n                velocity, axis, self.face_sides[var], omitted=self._omitted_velocity(var, stamp),\n            ), 0.0)\n            along_axis = np.moveaxis(velocity_faces, axis, -1)\n            centered = np.moveaxis(.5*(along_axis[..., :-1] + along_axis[..., 1:]), -1, axis)\n            result[var.lower()] = np.where(self.wet[local], centered[local], np.nan)\n            if sides:\n                _, flux = face_transport(salt, self.wet, velocity, area, axis, self.face_sides[var],\n                                         method=method, boundaries=boundaries, outside=outside)\n                density = flux / area\n                for key, position in sides.items():\n                    result[f\"salt_flux_{key}\"] = density[position]\n                    result[f\"wet_{key}\"] = face_wet[position]\n                    result[f\"velocity_{key}\"] = velocity_faces[position]\n        diffusivity = self.dataset.read_field(\"DIFFT\", stamp)[local]\n        result[\"kz\"] = 0.5*(diffusivity[:-1] + diffusivity[1:])\n        return result\n\n    def history(self, stamps):\n        \"\"\"Return centered/upwind histories and the selected transport provenance.\"\"\"\n        from .salinity_budget_io import _interval_seconds\n\n        if not stamps:\n            raise ValueError(\"Select at least one output time\")\n        averaged = (\"TX_S\", \"TY_S\")\n        available = [\n            (var, stamp) for var in averaged for stamp in stamps[1:]\n            if self.dataset.field_path(var, stamp, mean=True).is_file()\n        ]\n        use_mean = bool(available)\n        intervals = set()\n        if use_mean:\n            if len(available) != len(averaged) * (len(stamps) - 1):\n                raise ValueError(\"TX_S and TY_S means must cover every selected interval endpoint\")\n            if any(self.mean_sides.get(var) not in {\"lower\", \"upper\", \"complete\"} for var in averaged):\n                raise ValueError(\"Verify the face layout of TX_S and TY_S, then set MEAN_FACE_SIDES\")\n            defaults = self.namelist.get(\"output_default\", {})\n            groups = self.namelist.get(\"output\", [])\n            for group in groups if isinstance(groups, list) else [groups]:\n                if group.get(\"varname\", \"\").upper() in averaged:\n                    interval = group.get(\"interval\", defaults.get(\"interval\"))\n                    if group.get(\"mean\", defaults.get(\"mean\")) and interval:\n                        intervals.add(_interval_seconds(interval))\n            if len(intervals) != 1:\n                raise ValueError(\"Confirm identical MEAN=T output intervals for TX_S and TY_S in RUNINFO\")\n\n        results = {\"model_mean\": []} if use_mean else {\"centered\": [], \"upwind\": []}\n        cfg = self.config\n        dz = np.diff(self.dataset.z_interfaces)[:, None, None]\n        for i, stamp in enumerate(stamps):\n            salt, _ = self.dataset.read_salinity(stamp)\n            velocities = [self.dataset.read_field(var, stamp) for var in (\"U\", \"V\")]\n            ssh = self.dataset.read_field(\"SSH\", stamp)\n            for method, rows in results.items():\n                fluxes = []\n                for var, mean_var, velocity, axis, area, boundaries, outside in zip(\n                    (\"U\", \"V\"), averaged, velocities, (2, 1), (dz*cfg.delta_y, dz*cfg.delta_x),\n                    self.boundaries, self.outside,\n                ):\n                    mean = None\n                    if use_mean:\n                        if i:\n                            mean = self._mean_flux(mean_var, stamp, axis)\n                        else:\n                            shape = list(self.wet.shape)\n                            shape[axis] += 1\n                            mean = np.full(shape, np.nan)\n                    fluxes.append(face_transport(\n                        salt, self.wet, velocity, area, axis, self.face_sides[var],\n                        method=\"centered\" if use_mean else method, boundaries=boundaries,\n                        outside=outside, omitted=self._omitted_velocity(var, stamp), model_salt=mean,\n                    ))\n                (wx, sx), (wy, sy) = fluxes\n                row = column_snapshot(salt, self.wet, ssh, self.dataset.z_interfaces,\n                                      cfg.delta_x, cfg.delta_y, self.region, self.mouth,\n                                      wx, wy, sx, sy, s_ref=self.s_ref)\n                row.update(stamp=stamp, seconds=self.dataset._elapsed_seconds(stamp), source=method)\n                if use_mean:\n                    row[\"mean_interval_seconds\"] = next(iter(intervals))\n                rows.append(row)\n        return results",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L233-L404",
+      "start": 254,
+      "end": 466,
+      "code": "class ColumnRun:\n    \"\"\"Read one Fr snapshot at a time and reuse the same control-volume geometry.\"\"\"\n\n    def __init__(self, dataset, face_sides, *, mouth_y=20, river_salinity=20.0,\n                 s_ref=35.0, region=None, boundary_velocity_dir=None, mean_sides=None):\n        import f90nml\n\n        self.dataset = dataset\n        self.config = cfg = dataset.config\n        self.wet = dataset.read_wet_mask()\n        _, ny, nx = cfg.shape_zyx\n        self.face_sides = dict(face_sides)\n        if not {\"U\", \"V\"} <= self.face_sides.keys() or any(\n            side not in {\"lower\", \"upper\"} for side in self.face_sides.values()\n        ):\n            raise ValueError(\"Set 'lower' or 'upper' for U and V after diagnosing the face orientation\")\n        self.namelist = f90nml.read(cfg.runinfo_path)\n        if cfg.cycle_x or cfg.cycle_y or cfg.horizontal_diffusivity != 0:\n            raise ValueError(\"This diagnostic requires a nonperiodic case and DIFF_H=0\")\n        if self.namelist.get(\"parameters\", {}).get(\"radi_tracers\") is not False:\n            raise ValueError(\"This boundary reconstruction requires explicit RADI_TRACERS=F\")\n        self.boundary_velocity_dir = boundary_velocity_dir\n        self.mean_sides = dict(mean_sides or {})\n        self.boundaries = ((bool(cfg.open_w), bool(cfg.open_e)), (bool(cfg.open_s), bool(cfg.open_n)))\n        self.outside = (\n            (configured_boundary_salinity(cfg, self.namelist, \"WEST\", (cfg.shape_zyx[0], ny)),\n             configured_boundary_salinity(cfg, self.namelist, \"EAST\", (cfg.shape_zyx[0], ny))),\n            (configured_boundary_salinity(cfg, self.namelist, \"SOUTH\", (cfg.shape_zyx[0], nx)),\n             configured_boundary_salinity(cfg, self.namelist, \"NORTH\", (cfg.shape_zyx[0], nx))),\n        )\n        if self.outside[1][0] is None:\n            raise ValueError(\"S_SOUTH is required to check the mouth\")\n        self.mouth = detect_mouth(self.wet, self.outside[1][0], mouth_y=mouth_y,\n                                  river_salinity=river_salinity)\n        self.region = Region(0, nx, mouth_y, ny) if region is None else region\n        self.s_ref = s_ref\n\n    def omitted_velocity(self, variable, stamp):\n        from pathlib import Path\n\n        if self.boundary_velocity_dir is None:\n            return None\n        path = Path(self.boundary_velocity_dir) / f\"velocity.{stamp}.npz\"\n        if not path.is_file():\n            return None\n        with np.load(path, allow_pickle=False) as data:\n            return data[variable] if variable in data else None\n\n    def _mean_faces(self, variable, stamp, axis):\n        from .salinity_budget_io import _map_field\n\n        nz, ny, nx = self.config.shape_zyx\n        compact = (nz, ny, nx)\n        complete = list(compact)\n        complete[axis] += 1\n        path = self.dataset.field_path(variable, stamp, mean=True)\n        # Layout is declared, not inferred from file size (f4/f8 byte counts\n        # can collide on small synthetic grids).\n        shape = complete if self.mean_sides[variable] == \"complete\" else compact\n        values = _map_field(path, tuple(shape), (\">f4\", \">f8\"))\n        if self.mean_sides[variable] == \"complete\":\n            return values\n        return expand_compact(values, axis, self.mean_sides[variable])\n\n    def _mean_interval(self, variables):\n        from .salinity_budget_io import _interval_seconds\n\n        defaults = self.namelist.get(\"output_default\", {})\n        groups = self.namelist.get(\"output\", [])\n        if not isinstance(groups, list):\n            groups = [groups]\n        intervals = {}\n        for group in groups:\n            variable = group.get(\"varname\", \"\").upper()\n            interval = group.get(\"interval\", defaults.get(\"interval\"))\n            if variable not in variables or not group.get(\"mean\", defaults.get(\"mean\")) or not interval:\n                continue\n            seconds = _interval_seconds(interval)\n            if variable in intervals and intervals[variable] != seconds:\n                raise ValueError(f\"Conflicting MEAN=T output intervals for {variable} in RUNINFO\")\n            intervals[variable] = seconds\n        if intervals.keys() != set(variables) or len(set(intervals.values())) != 1:\n            raise ValueError(f\"Confirm identical MEAN=T output intervals for {', '.join(variables)} in RUNINFO\")\n        return next(iter(intervals.values()))\n\n    def layer_transport(self, stamp, region, *, method=\"centered\", diffusivity_position=\"center\",\n                        allow_exterior=False, salinity=None):\n        \"\"\"Build instantaneous layer inputs on an interior region plus one-cell halo.\n\n        The DIFFT placement is supplied by the caller after verifying the model output.\n        salinity may supply the already-read tracer array for stamp, in (z, y, x) order.\n        \"\"\"\n        if \"W\" not in self.face_sides:\n            raise ValueError(\"Set FACE_SIDES['W'] after diagnosing the compact W output\")\n        cfg = self.config\n        from .vertical_mixing import diffusivity_on_spans, require_zero_background_diffusion\n\n        require_zero_background_diffusion(cfg.vertical_diffusivity)\n        y, x, _ = region.with_halo(*cfg.shape_zyx[1:])\n        if not allow_exterior and (region.x0 == 0 or region.y0 == 0\n                                   or region.x1 == cfg.shape_zyx[2] or region.y1 == cfg.shape_zyx[1]):\n            raise ValueError(\"Layer reconstruction requires a halo past each region boundary\")\n        local = np.s_[:, y, x]\n        if salinity is None:\n            salinity, _ = self.dataset.read_salinity(stamp)\n        elif np.shape(salinity) != cfg.shape_zyx:\n            raise ValueError(\"salinity must have the full grid shape (z, y, x)\")\n        thickness = np.diff(self.dataset.z_interfaces)[:, None, None]\n        result = {}\n        for var, axis, area, boundaries, outside, sides in (\n            (\"U\", 2, thickness*cfg.delta_y, self.boundaries[0], self.outside[0],\n             {\"west\": np.s_[:, region.y0:region.y1, region.x0],\n              \"east\": np.s_[:, region.y0:region.y1, region.x1]}),\n            (\"V\", 1, thickness*cfg.delta_x, self.boundaries[1], self.outside[1],\n             {\"south\": np.s_[:, region.y0, region.x0:region.x1],\n              \"north\": np.s_[:, region.y1, region.x0:region.x1]}),\n            (\"W\", 0, 1.0, (False, not cfg.rigid_lid), (None, None), {}),\n        ):\n            velocity = self.dataset.read_field(var, stamp)\n            face_wet = face_mask(self.wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n            velocity_faces = np.where(face_wet, expand_compact(\n                velocity, axis, self.face_sides[var], omitted=self.omitted_velocity(var, stamp),\n            ), 0.0)\n            along_axis = np.moveaxis(velocity_faces, axis, -1)\n            centered = np.moveaxis(.5*(along_axis[..., :-1] + along_axis[..., 1:]), -1, axis)\n            result[var.lower()] = np.where(self.wet[local], centered[local], np.nan)\n            if sides:\n                _, flux = face_transport(salinity, self.wet, velocity, area, axis, self.face_sides[var],\n                                         method=method, boundaries=boundaries, outside=outside)\n                density = flux / area\n                for key, position in sides.items():\n                    result[f\"salt_flux_{key}\"] = density[position]\n                    result[f\"wet_{key}\"] = face_wet[position]\n                    result[f\"velocity_{key}\"] = velocity_faces[position]\n        diffusivity = self.dataset.read_field(\"DIFFT\", stamp)[local]\n        result[\"kz\"] = diffusivity_on_spans(diffusivity, position=diffusivity_position)\n        if diffusivity_position == \"w_upper\":\n            result[\"z_flux\"] = self.dataset.z_interfaces[1:-1]\n        return result\n\n    def history(self, stamps):\n        \"\"\"Return centered/upwind histories and the selected transport provenance.\"\"\"\n        if not stamps:\n            raise ValueError(\"Select at least one output time\")\n        water_variables = (\"U\", \"V\")\n        averaged = (\"TX_S\", \"TY_S\")\n        available = [\n            (var, stamp) for var in averaged for stamp in stamps[1:]\n            if self.dataset.field_path(var, stamp, mean=True).is_file()\n        ]\n        use_mean = bool(available)\n        mean_water = False\n        if use_mean:\n            if len(available) != len(averaged) * (len(stamps) - 1):\n                raise ValueError(\"TX_S and TY_S means must cover every selected interval endpoint\")\n            water_mean_count = sum(self.dataset.field_path(var, stamp, mean=True).is_file()\n                                   for var in water_variables for stamp in stamps[1:])\n            mean_water = bool(water_mean_count)\n            if mean_water and water_mean_count != len(water_variables) * (len(stamps) - 1):\n                raise ValueError(\"U and V means must cover every selected interval endpoint\")\n            required = (*averaged, *water_variables) if mean_water else averaged\n            if any(self.mean_sides.get(var) not in {\"lower\", \"upper\", \"complete\"} for var in required):\n                raise ValueError(f\"Verify the face layout of {', '.join(required)}, then set MEAN_FACE_SIDES\")\n            mean_interval = self._mean_interval(required)\n\n        results = {\"model_mean\": []} if use_mean else {\"centered\": [], \"upwind\": []}\n        cfg = self.config\n        dz = np.diff(self.dataset.z_interfaces)[:, None, None]\n        areas = (dz*cfg.delta_y, dz*cfg.delta_x)\n        axes = (2, 1)\n        if mean_water:\n            mean_masks = tuple(face_mask(self.wet, axis, open_lower=bounds[0], open_upper=bounds[1])\n                               for axis, bounds in zip(axes, self.boundaries))\n        for i, stamp in enumerate(stamps):\n            salt, _ = self.dataset.read_salinity(stamp)\n            ssh = self.dataset.read_field(\"SSH\", stamp)\n            if mean_water:\n                # A missing outlying mean face cannot be supplied by an\n                # instantaneous boundary velocity.\n                fluxes = [\n                    (np.where(mask, self._mean_faces(var, stamp, axis)*area if i else np.nan, 0.),\n                     np.where(mask, self._mean_faces(salt_var, stamp, axis) if i else np.nan, 0.))\n                    for var, salt_var, axis, area, mask in zip(water_variables, averaged, axes, areas, mean_masks)\n                ]\n            else:\n                velocities = [self.dataset.read_field(var, stamp) for var in water_variables]\n                means = [None, None]\n                if use_mean:\n                    means = [self._mean_faces(var, stamp, axis) if i\n                             else np.full(face_mask(self.wet, axis).shape, np.nan)\n                             for var, axis in zip(averaged, axes)]\n            for method, rows in results.items():\n                if not mean_water:\n                    fluxes = [\n                        face_transport(\n                            salt, self.wet, velocity, area, axis, self.face_sides[var],\n                            method=\"centered\" if use_mean else method, boundaries=boundaries,\n                            outside=outside, omitted=self.omitted_velocity(var, stamp), model_salt=mean,\n                        )\n                        for var, velocity, axis, area, boundaries, outside, mean in zip(\n                            water_variables, velocities, axes, areas, self.boundaries, self.outside, means,\n                        )\n                    ]\n                (wx, sx), (wy, sy) = fluxes\n                row = column_snapshot(salt, self.wet, ssh, self.dataset.z_interfaces,\n                                      cfg.delta_x, cfg.delta_y, self.region, self.mouth,\n                                      wx, wy, sx, sy, s_ref=self.s_ref)\n                row.update(stamp=stamp, seconds=self.dataset._elapsed_seconds(stamp), source=method)\n                if use_mean:\n                    row[\"mean_interval_seconds\"] = mean_interval\n                row[\"water_rate_source\"] = \"interval_mean\" if mean_water else \"instantaneous\"\n                rows.append(row)\n        return results",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L254-L466",
       "docstring": "Read one Fr snapshot at a time and reuse the same control-volume geometry.",
       "decorators": [],
       "internal": false,
@@ -467,70 +439,40 @@
       "fields": [],
       "members": [
         "plume.column_transport.ColumnRun.__init__",
-        "plume.column_transport.ColumnRun._omitted_velocity",
-        "plume.column_transport.ColumnRun._mean_flux",
+        "plume.column_transport.ColumnRun.omitted_velocity",
+        "plume.column_transport.ColumnRun._mean_faces",
+        "plume.column_transport.ColumnRun._mean_interval",
         "plume.column_transport.ColumnRun.layer_transport",
         "plume.column_transport.ColumnRun.history"
       ],
+      "calledBy": [
+        "plume.column_saved.calculate_column",
+        "plume.freshwater_aux.export_cases",
+        "plume.transient_case._transient_case"
+      ],
       "notebooks": [
         {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 19,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
-          "cell": 18,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
         }
       ],
       "notes": {
         "summary": [
-          "Frのデータセットを受け取り、流速の保存位置、開放境界、河口、収支を取る領域を保持します。",
-          "同じ格子と領域を使い、history で各時刻の水・塩分・淡水の収支を、layer_transport で指定時刻の層の流速・拡散・側面の塩分輸送情報を組み立てます。"
+          "データセット、コンパクト速度の格納面、河口設定、任意の領域と平均面設定を受け取ります。",
+          "湿潤マスク・境界塩分・河口の位置を検査して保持し、各時刻の全水柱収支や層輸送の再構成で再利用します。",
+          "非周期、DIFF_H=0、RADI_TRACERS=F を必要とし、U・V の面配置や南境界の塩分入力が足りないと ValueError を送出します。"
         ],
-        "translation": "Frの出力を1時刻ずつ読み、同じ収支領域の格子形状を再利用します。",
-        "sections": [
-          [
-            236,
-            268,
-            "初期化時に流速の格納面と RUNINFO の条件を確認し、開放面の設定と境界塩分を読みます。S_SOUTH を TOPOMASK と照合し、河口と集計領域を決めます。"
-          ],
-          [
-            270,
-            295,
-            "省略された外側の流速面や、モデルが直接出力した区間平均の塩分輸送率を読み込む処理です。平均ファイルは mean_sides の指定に従って全ての面が揃う形にします。"
-          ],
-          [
-            297,
-            340,
-            "指定時刻の U・V・W を各セルの中心に移し、層の計算に使う領域の側面で塩分フラックスと流速を取ります。隣接する層の DIFFT を平均した kz も返します。"
-          ],
-          [
-            342,
-            404,
-            "指定された時刻を順に読み、水・塩分・淡水の蓄積量と境界輸送率を辞書に積み上げます。塩分輸送率は使える出力に応じて、モデルの区間平均か中心法と風上法で求めます。"
-          ]
-        ]
+        "translation": "Fr のスナップショットを1時刻ずつ読み、同じ検査体積の幾何形状を再利用します。"
       }
     },
     "plume.column_transport.ColumnRun.__init__": {
       "name": "plume.column_transport.ColumnRun.__init__",
       "kind": "method",
-      "start": 236,
-      "end": 268,
+      "start": 257,
+      "end": 289,
       "code": "    def __init__(self, dataset, face_sides, *, mouth_y=20, river_salinity=20.0,\n                 s_ref=35.0, region=None, boundary_velocity_dir=None, mean_sides=None):\n        import f90nml\n\n        self.dataset = dataset\n        self.config = cfg = dataset.config\n        self.wet = dataset.read_wet_mask()\n        _, ny, nx = cfg.shape_zyx\n        self.face_sides = dict(face_sides)\n        if not {\"U\", \"V\"} <= self.face_sides.keys() or any(\n            side not in {\"lower\", \"upper\"} for side in self.face_sides.values()\n        ):\n            raise ValueError(\"Set 'lower' or 'upper' for U and V after diagnosing the face orientation\")\n        self.namelist = f90nml.read(cfg.runinfo_path)\n        if cfg.cycle_x or cfg.cycle_y or cfg.horizontal_diffusivity != 0:\n            raise ValueError(\"This diagnostic requires a nonperiodic case and DIFF_H=0\")\n        if self.namelist.get(\"parameters\", {}).get(\"radi_tracers\") is not False:\n            raise ValueError(\"This boundary reconstruction requires explicit RADI_TRACERS=F\")\n        self.boundary_velocity_dir = boundary_velocity_dir\n        self.mean_sides = dict(mean_sides or {})\n        self.boundaries = ((bool(cfg.open_w), bool(cfg.open_e)), (bool(cfg.open_s), bool(cfg.open_n)))\n        self.outside = (\n            (configured_boundary_salinity(cfg, self.namelist, \"WEST\", (cfg.shape_zyx[0], ny)),\n             configured_boundary_salinity(cfg, self.namelist, \"EAST\", (cfg.shape_zyx[0], ny))),\n            (configured_boundary_salinity(cfg, self.namelist, \"SOUTH\", (cfg.shape_zyx[0], nx)),\n             configured_boundary_salinity(cfg, self.namelist, \"NORTH\", (cfg.shape_zyx[0], nx))),\n        )\n        if self.outside[1][0] is None:\n            raise ValueError(\"S_SOUTH is required to check the mouth\")\n        self.mouth = detect_mouth(self.wet, self.outside[1][0], mouth_y=mouth_y,\n                                  river_salinity=river_salinity)\n        self.region = Region(0, nx, mouth_y, ny) if region is None else region\n        self.s_ref = s_ref",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L236-L268",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L257-L289",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -550,55 +492,55 @@
         ],
         "sections": [
           [
-            240,
-            253,
+            261,
+            274,
             "海水マスクと格子を読み、U と V の格納面が lower または upper であることを確認します。RUNINFO に周期境界や水平拡散が設定されている場合や、RADI_TRACERS=F が明記されていない場合は止めます。"
           ],
           [
-            254,
-            268,
+            275,
+            289,
             "W/E と S/N の開放フラグを軸ごとに保管し、四方の境界塩分を読みます。南の境界塩分から河口を照合し、region がなければ面番号 mouth_y から北端までを全幅で使います。"
           ]
         ]
       }
     },
-    "plume.column_transport.ColumnRun._omitted_velocity": {
-      "name": "plume.column_transport.ColumnRun._omitted_velocity",
+    "plume.column_transport.ColumnRun.omitted_velocity": {
+      "name": "plume.column_transport.ColumnRun.omitted_velocity",
       "kind": "method",
-      "start": 270,
-      "end": 279,
-      "code": "    def _omitted_velocity(self, variable, stamp):\n        from pathlib import Path\n\n        if self.boundary_velocity_dir is None:\n            return None\n        path = Path(self.boundary_velocity_dir) / f\"velocity.{stamp}.npz\"\n        if not path.is_file():\n            return None\n        with np.load(path, allow_pickle=False) as data:\n            return data[variable] if variable in data else None",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L270-L279",
+      "start": 291,
+      "end": 300,
+      "code": "    def omitted_velocity(self, variable, stamp):\n        from pathlib import Path\n\n        if self.boundary_velocity_dir is None:\n            return None\n        path = Path(self.boundary_velocity_dir) / f\"velocity.{stamp}.npz\"\n        if not path.is_file():\n            return None\n        with np.load(path, allow_pickle=False) as data:\n            return data[variable] if variable in data else None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L291-L300",
       "docstring": null,
       "decorators": [],
-      "internal": true,
+      "internal": false,
       "signature": "(self, variable, stamp)",
       "returns": null,
-      "hash": "8739a5b0994b881d11a158a56f1aca953ef9101c54602d6c5f54c07130f137f7",
+      "hash": "c92aa9d104f069954047a82142be722d95eef91febd0e8522cfc21015c975bde",
       "calledBy": [
         "plume.column_transport.ColumnRun.layer_transport",
         "plume.column_transport.ColumnRun.history"
       ],
       "notes": {
         "summary": [
-          "変数名と時刻識別子 stamp を受け取り、boundary_velocity_dir の velocity.<stamp>.npz からその変数の外側の面の値を返します。",
-          "補助ファイルのフォルダー、ファイル、変数のいずれかが見つからなければ None です。"
+          "変数名と時刻から、圧縮面出力で省かれた境界速度を収める velocity.{stamp}.npz を探します。",
+          "補助ディレクトリ、ファイル、指定変数のいずれかがなければ None を返します。"
         ]
       }
     },
-    "plume.column_transport.ColumnRun._mean_flux": {
-      "name": "plume.column_transport.ColumnRun._mean_flux",
+    "plume.column_transport.ColumnRun._mean_faces": {
+      "name": "plume.column_transport.ColumnRun._mean_faces",
       "kind": "method",
-      "start": 281,
-      "end": 295,
-      "code": "    def _mean_flux(self, variable, stamp, axis):\n        from .salinity_budget_io import _map_field\n\n        nz, ny, nx = self.config.shape_zyx\n        compact = (nz, ny, nx)\n        complete = list(compact)\n        complete[axis] += 1\n        path = self.dataset.field_path(variable, stamp, mean=True)\n        # Layout is declared, not inferred from file size (f4/f8 byte counts\n        # can collide on small synthetic grids).\n        shape = complete if self.mean_sides[variable] == \"complete\" else compact\n        values = _map_field(path, tuple(shape), (\">f4\", \">f8\"))\n        if self.mean_sides[variable] == \"complete\":\n            return values\n        return expand_compact(values, axis, self.mean_sides[variable])",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L281-L295",
+      "start": 302,
+      "end": 316,
+      "code": "    def _mean_faces(self, variable, stamp, axis):\n        from .salinity_budget_io import _map_field\n\n        nz, ny, nx = self.config.shape_zyx\n        compact = (nz, ny, nx)\n        complete = list(compact)\n        complete[axis] += 1\n        path = self.dataset.field_path(variable, stamp, mean=True)\n        # Layout is declared, not inferred from file size (f4/f8 byte counts\n        # can collide on small synthetic grids).\n        shape = complete if self.mean_sides[variable] == \"complete\" else compact\n        values = _map_field(path, tuple(shape), (\">f4\", \">f8\"))\n        if self.mean_sides[variable] == \"complete\":\n            return values\n        return expand_compact(values, axis, self.mean_sides[variable])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L302-L316",
       "docstring": null,
       "decorators": [],
       "internal": true,
       "signature": "(self, variable, stamp, axis)",
       "returns": null,
-      "hash": "082bc2d3e56be3389a58f8bb173d5d0c0128cacea34454ce1a75d761532bdf23",
+      "hash": "3266b948aefb3eb121ac0353f7bbabedb35df4496b36370b48e3dd4ba9ae73df",
       "calls": [
         "plume.column_transport.expand_compact",
         "plume.salinity_budget_io._map_field"
@@ -608,64 +550,90 @@
       ],
       "notes": {
         "summary": [
-          "塩分輸送率の変数名・時刻・軸を受け取り、区間平均ファイルから全ての面を並べた配列を返します。",
-          "mean_sides が complete なら指定軸に面が1つ多い形で読み、lower や upper ならセルと同じ形で読んで、省略面を NaN で補います。"
+          "平均変数名、時刻、面の軸を受け取り、設定された格納形式に対応する形状でビッグエンディアンの配列を読み取ります。",
+          "完全配列はそのまま返し、コンパクト配列は指定された面側に合わせて展開します。"
+        ]
+      }
+    },
+    "plume.column_transport.ColumnRun._mean_interval": {
+      "name": "plume.column_transport.ColumnRun._mean_interval",
+      "kind": "method",
+      "start": 318,
+      "end": 337,
+      "code": "    def _mean_interval(self, variables):\n        from .salinity_budget_io import _interval_seconds\n\n        defaults = self.namelist.get(\"output_default\", {})\n        groups = self.namelist.get(\"output\", [])\n        if not isinstance(groups, list):\n            groups = [groups]\n        intervals = {}\n        for group in groups:\n            variable = group.get(\"varname\", \"\").upper()\n            interval = group.get(\"interval\", defaults.get(\"interval\"))\n            if variable not in variables or not group.get(\"mean\", defaults.get(\"mean\")) or not interval:\n                continue\n            seconds = _interval_seconds(interval)\n            if variable in intervals and intervals[variable] != seconds:\n                raise ValueError(f\"Conflicting MEAN=T output intervals for {variable} in RUNINFO\")\n            intervals[variable] = seconds\n        if intervals.keys() != set(variables) or len(set(intervals.values())) != 1:\n            raise ValueError(f\"Confirm identical MEAN=T output intervals for {', '.join(variables)} in RUNINFO\")\n        return next(iter(intervals.values()))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L318-L337",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, variables)",
+      "returns": null,
+      "hash": "6276aeb7e6b28d13db75018b499e141a15bbaf6c2c2eca6e14e2393fa18dfafc",
+      "calls": [
+        "plume.salinity_budget_io._interval_seconds"
+      ],
+      "calledBy": [
+        "plume.column_transport.ColumnRun.history"
+      ],
+      "notes": {
+        "summary": [
+          "平均出力を使う変数群を受け取り、RUNINFOの出力設定と既定値から各変数の MEAN=T の間隔を秒へ換算します。",
+          "すべての変数で一致する間隔を返し、同じ変数の宣言が矛盾するか共通の間隔が確認できない場合は ValueError を送出します。"
         ]
       }
     },
     "plume.column_transport.ColumnRun.layer_transport": {
       "name": "plume.column_transport.ColumnRun.layer_transport",
       "kind": "method",
-      "start": 297,
-      "end": 340,
-      "code": "    def layer_transport(self, stamp, region, *, method=\"centered\"):\n        \"\"\"Build instantaneous layer inputs on an interior region plus one-cell halo.\n\n        DIFFT is interpreted on tracer centers here only when enabled in the\n        notebook after the model's DIFFT output placement has been confirmed.\n        \"\"\"\n        if \"W\" not in self.face_sides:\n            raise ValueError(\"Set FACE_SIDES['W'] after diagnosing the compact W output\")\n        cfg = self.config\n        y, x, _ = region.with_halo(*cfg.shape_zyx[1:])\n        if region.x0 == 0 or region.y0 == 0 or region.x1 == cfg.shape_zyx[2] or region.y1 == cfg.shape_zyx[1]:\n            raise ValueError(\"Layer reconstruction requires a halo past each region boundary\")\n        local = np.s_[:, y, x]\n        salt, _ = self.dataset.read_salinity(stamp)\n        thickness = np.diff(self.dataset.z_interfaces)[:, None, None]\n        result = {}\n        for var, axis, area, boundaries, outside, sides in (\n            (\"U\", 2, thickness*cfg.delta_y, self.boundaries[0], self.outside[0],\n             {\"west\": np.s_[:, region.y0:region.y1, region.x0],\n              \"east\": np.s_[:, region.y0:region.y1, region.x1]}),\n            (\"V\", 1, thickness*cfg.delta_x, self.boundaries[1], self.outside[1],\n             {\"south\": np.s_[:, region.y0, region.x0:region.x1],\n              \"north\": np.s_[:, region.y1, region.x0:region.x1]}),\n            (\"W\", 0, 1.0, (False, not cfg.rigid_lid), (None, None), {}),\n        ):\n            velocity = self.dataset.read_field(var, stamp)\n            face_wet = face_mask(self.wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n            velocity_faces = np.where(face_wet, expand_compact(\n                velocity, axis, self.face_sides[var], omitted=self._omitted_velocity(var, stamp),\n            ), 0.0)\n            along_axis = np.moveaxis(velocity_faces, axis, -1)\n            centered = np.moveaxis(.5*(along_axis[..., :-1] + along_axis[..., 1:]), -1, axis)\n            result[var.lower()] = np.where(self.wet[local], centered[local], np.nan)\n            if sides:\n                _, flux = face_transport(salt, self.wet, velocity, area, axis, self.face_sides[var],\n                                         method=method, boundaries=boundaries, outside=outside)\n                density = flux / area\n                for key, position in sides.items():\n                    result[f\"salt_flux_{key}\"] = density[position]\n                    result[f\"wet_{key}\"] = face_wet[position]\n                    result[f\"velocity_{key}\"] = velocity_faces[position]\n        diffusivity = self.dataset.read_field(\"DIFFT\", stamp)[local]\n        result[\"kz\"] = 0.5*(diffusivity[:-1] + diffusivity[1:])\n        return result",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L297-L340",
-      "docstring": "Build instantaneous layer inputs on an interior region plus one-cell halo.\n\nDIFFT is interpreted on tracer centers here only when enabled in the\nnotebook after the model's DIFFT output placement has been confirmed.",
+      "start": 339,
+      "end": 392,
+      "code": "    def layer_transport(self, stamp, region, *, method=\"centered\", diffusivity_position=\"center\",\n                        allow_exterior=False, salinity=None):\n        \"\"\"Build instantaneous layer inputs on an interior region plus one-cell halo.\n\n        The DIFFT placement is supplied by the caller after verifying the model output.\n        salinity may supply the already-read tracer array for stamp, in (z, y, x) order.\n        \"\"\"\n        if \"W\" not in self.face_sides:\n            raise ValueError(\"Set FACE_SIDES['W'] after diagnosing the compact W output\")\n        cfg = self.config\n        from .vertical_mixing import diffusivity_on_spans, require_zero_background_diffusion\n\n        require_zero_background_diffusion(cfg.vertical_diffusivity)\n        y, x, _ = region.with_halo(*cfg.shape_zyx[1:])\n        if not allow_exterior and (region.x0 == 0 or region.y0 == 0\n                                   or region.x1 == cfg.shape_zyx[2] or region.y1 == cfg.shape_zyx[1]):\n            raise ValueError(\"Layer reconstruction requires a halo past each region boundary\")\n        local = np.s_[:, y, x]\n        if salinity is None:\n            salinity, _ = self.dataset.read_salinity(stamp)\n        elif np.shape(salinity) != cfg.shape_zyx:\n            raise ValueError(\"salinity must have the full grid shape (z, y, x)\")\n        thickness = np.diff(self.dataset.z_interfaces)[:, None, None]\n        result = {}\n        for var, axis, area, boundaries, outside, sides in (\n            (\"U\", 2, thickness*cfg.delta_y, self.boundaries[0], self.outside[0],\n             {\"west\": np.s_[:, region.y0:region.y1, region.x0],\n              \"east\": np.s_[:, region.y0:region.y1, region.x1]}),\n            (\"V\", 1, thickness*cfg.delta_x, self.boundaries[1], self.outside[1],\n             {\"south\": np.s_[:, region.y0, region.x0:region.x1],\n              \"north\": np.s_[:, region.y1, region.x0:region.x1]}),\n            (\"W\", 0, 1.0, (False, not cfg.rigid_lid), (None, None), {}),\n        ):\n            velocity = self.dataset.read_field(var, stamp)\n            face_wet = face_mask(self.wet, axis, open_lower=boundaries[0], open_upper=boundaries[1])\n            velocity_faces = np.where(face_wet, expand_compact(\n                velocity, axis, self.face_sides[var], omitted=self.omitted_velocity(var, stamp),\n            ), 0.0)\n            along_axis = np.moveaxis(velocity_faces, axis, -1)\n            centered = np.moveaxis(.5*(along_axis[..., :-1] + along_axis[..., 1:]), -1, axis)\n            result[var.lower()] = np.where(self.wet[local], centered[local], np.nan)\n            if sides:\n                _, flux = face_transport(salinity, self.wet, velocity, area, axis, self.face_sides[var],\n                                         method=method, boundaries=boundaries, outside=outside)\n                density = flux / area\n                for key, position in sides.items():\n                    result[f\"salt_flux_{key}\"] = density[position]\n                    result[f\"wet_{key}\"] = face_wet[position]\n                    result[f\"velocity_{key}\"] = velocity_faces[position]\n        diffusivity = self.dataset.read_field(\"DIFFT\", stamp)[local]\n        result[\"kz\"] = diffusivity_on_spans(diffusivity, position=diffusivity_position)\n        if diffusivity_position == \"w_upper\":\n            result[\"z_flux\"] = self.dataset.z_interfaces[1:-1]\n        return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L339-L392",
+      "docstring": "Build instantaneous layer inputs on an interior region plus one-cell halo.\n\nThe DIFFT placement is supplied by the caller after verifying the model output.\nsalinity may supply the already-read tracer array for stamp, in (z, y, x) order.",
       "decorators": [],
       "internal": false,
-      "signature": "(self, stamp, region, *, method='centered')",
+      "signature": "(self, stamp, region, *, method='centered', diffusivity_position='center', allow_exterior=False, salinity=None)",
       "returns": null,
-      "hash": "c8a3bb2535973b635251d52c0ec4d36adf9c9ddfe036193869813cf202eddb06",
+      "hash": "7ad182c97e6f9899631beafd8212b4e9d78599cdbeed58a7983057c9ad1b5a4e",
       "calls": [
-        "plume.column_transport.ColumnRun._omitted_velocity",
+        "plume.column_transport.ColumnRun.omitted_velocity",
         "plume.column_transport.expand_compact",
         "plume.column_transport.face_mask",
-        "plume.column_transport.face_transport"
+        "plume.column_transport.face_transport",
+        "plume.vertical_mixing.diffusivity_on_spans",
+        "plume.vertical_mixing.require_zero_background_diffusion"
+      ],
+      "calledBy": [
+        "plume.transient_case._transient_case"
       ],
       "notebooks": [
         {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
+          "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
         }
       ],
       "notes": {
         "summary": [
-          "時刻識別子 stamp、領域 region、塩分輸送率を求める方法 method を受け取り、指定領域と周囲1セルの流速 u・v・w、隣接する中心間の拡散係数 kz、指定領域の各側面の塩分フラックス・水の有無・流速を辞書で返します。",
-          "セル中心の流速は両面の平均で、陸地には NaN が入ります。",
-          "W の格納面を未指定の場合や、領域が格子の水平外縁に接して周囲1セルを取れない場合は ValueError です。"
+          "時刻と領域を受け取り、周囲1セルを含む領域の中心速度、東西南北面の塩フラックス密度・湿潤マスク・面速度、内部勾配点の Kz を返します。",
+          "指定済みの W の面配置と背景鉛直拡散ゼロを必要とし、通常は領域の全辺に外側1セルが必要です。",
+          "既読塩分を渡す場合は全格子 (z, y, x) の形状が求められます。"
         ],
-        "translation": "格子の内側の領域と、その周囲1セル分について、層の計算に使う瞬間値を組み立てます。\n\nDIFFT のモデル出力がどこに配置されるかを確認し、Notebook でこの処理を有効にした場合に限り、ここでは DIFFT がトレーサーのセル中心にあるものとして扱います。",
+        "translation": "内部領域とその周囲1セルを含む範囲で、瞬時の層診断の入力を組み立てます。\n\nDIFFT の配置は、呼び出し側がモデル出力を確認したうえで指定します。salinity には指定時刻に読み込み済みの (z, y, x) 順のトレーサー配列を渡せます。",
         "sections": [
           [
-            303,
-            311,
-            "W の格納面を確認し、四方に1セルずつ加えた範囲を選びます。指定時刻の塩分と、z の境界から計算した層厚を用意します。"
+            339,
+            361,
+            "W の格納面、背景拡散、領域の周囲セル、任意の既読塩分の形状を検証します。"
           ],
           [
-            312,
-            329,
-            "U・V・W ごとに閉じた面の流速を0にし、セルを挟む2つの面を平均して中心の流速に変換します。返す範囲の陸地には NaN を入れます。"
+            362,
+            387,
+            "U・V・W を完全な面配列に展開して中心速度を求め、水平境界の塩フラックス密度と速度・湿潤マスクを切り出します。"
           ],
           [
-            330,
-            340,
-            "U と V の塩分輸送率を面積で割り、西・東・南・北で塩分フラックス、水の有無、面の流速を取ります。隣接する鉛直層の DIFFT を平均した値を kz に入れます。"
+            388,
+            392,
+            "DIFFT を内部勾配点に合わせ、上側 W 面に格納された場合は内部面の鉛直座標を加えます。"
           ]
         ]
       }
@@ -673,88 +641,54 @@
     "plume.column_transport.ColumnRun.history": {
       "name": "plume.column_transport.ColumnRun.history",
       "kind": "method",
-      "start": 342,
-      "end": 404,
-      "code": "    def history(self, stamps):\n        \"\"\"Return centered/upwind histories and the selected transport provenance.\"\"\"\n        from .salinity_budget_io import _interval_seconds\n\n        if not stamps:\n            raise ValueError(\"Select at least one output time\")\n        averaged = (\"TX_S\", \"TY_S\")\n        available = [\n            (var, stamp) for var in averaged for stamp in stamps[1:]\n            if self.dataset.field_path(var, stamp, mean=True).is_file()\n        ]\n        use_mean = bool(available)\n        intervals = set()\n        if use_mean:\n            if len(available) != len(averaged) * (len(stamps) - 1):\n                raise ValueError(\"TX_S and TY_S means must cover every selected interval endpoint\")\n            if any(self.mean_sides.get(var) not in {\"lower\", \"upper\", \"complete\"} for var in averaged):\n                raise ValueError(\"Verify the face layout of TX_S and TY_S, then set MEAN_FACE_SIDES\")\n            defaults = self.namelist.get(\"output_default\", {})\n            groups = self.namelist.get(\"output\", [])\n            for group in groups if isinstance(groups, list) else [groups]:\n                if group.get(\"varname\", \"\").upper() in averaged:\n                    interval = group.get(\"interval\", defaults.get(\"interval\"))\n                    if group.get(\"mean\", defaults.get(\"mean\")) and interval:\n                        intervals.add(_interval_seconds(interval))\n            if len(intervals) != 1:\n                raise ValueError(\"Confirm identical MEAN=T output intervals for TX_S and TY_S in RUNINFO\")\n\n        results = {\"model_mean\": []} if use_mean else {\"centered\": [], \"upwind\": []}\n        cfg = self.config\n        dz = np.diff(self.dataset.z_interfaces)[:, None, None]\n        for i, stamp in enumerate(stamps):\n            salt, _ = self.dataset.read_salinity(stamp)\n            velocities = [self.dataset.read_field(var, stamp) for var in (\"U\", \"V\")]\n            ssh = self.dataset.read_field(\"SSH\", stamp)\n            for method, rows in results.items():\n                fluxes = []\n                for var, mean_var, velocity, axis, area, boundaries, outside in zip(\n                    (\"U\", \"V\"), averaged, velocities, (2, 1), (dz*cfg.delta_y, dz*cfg.delta_x),\n                    self.boundaries, self.outside,\n                ):\n                    mean = None\n                    if use_mean:\n                        if i:\n                            mean = self._mean_flux(mean_var, stamp, axis)\n                        else:\n                            shape = list(self.wet.shape)\n                            shape[axis] += 1\n                            mean = np.full(shape, np.nan)\n                    fluxes.append(face_transport(\n                        salt, self.wet, velocity, area, axis, self.face_sides[var],\n                        method=\"centered\" if use_mean else method, boundaries=boundaries,\n                        outside=outside, omitted=self._omitted_velocity(var, stamp), model_salt=mean,\n                    ))\n                (wx, sx), (wy, sy) = fluxes\n                row = column_snapshot(salt, self.wet, ssh, self.dataset.z_interfaces,\n                                      cfg.delta_x, cfg.delta_y, self.region, self.mouth,\n                                      wx, wy, sx, sy, s_ref=self.s_ref)\n                row.update(stamp=stamp, seconds=self.dataset._elapsed_seconds(stamp), source=method)\n                if use_mean:\n                    row[\"mean_interval_seconds\"] = next(iter(intervals))\n                rows.append(row)\n        return results",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L342-L404",
+      "start": 394,
+      "end": 466,
+      "code": "    def history(self, stamps):\n        \"\"\"Return centered/upwind histories and the selected transport provenance.\"\"\"\n        if not stamps:\n            raise ValueError(\"Select at least one output time\")\n        water_variables = (\"U\", \"V\")\n        averaged = (\"TX_S\", \"TY_S\")\n        available = [\n            (var, stamp) for var in averaged for stamp in stamps[1:]\n            if self.dataset.field_path(var, stamp, mean=True).is_file()\n        ]\n        use_mean = bool(available)\n        mean_water = False\n        if use_mean:\n            if len(available) != len(averaged) * (len(stamps) - 1):\n                raise ValueError(\"TX_S and TY_S means must cover every selected interval endpoint\")\n            water_mean_count = sum(self.dataset.field_path(var, stamp, mean=True).is_file()\n                                   for var in water_variables for stamp in stamps[1:])\n            mean_water = bool(water_mean_count)\n            if mean_water and water_mean_count != len(water_variables) * (len(stamps) - 1):\n                raise ValueError(\"U and V means must cover every selected interval endpoint\")\n            required = (*averaged, *water_variables) if mean_water else averaged\n            if any(self.mean_sides.get(var) not in {\"lower\", \"upper\", \"complete\"} for var in required):\n                raise ValueError(f\"Verify the face layout of {', '.join(required)}, then set MEAN_FACE_SIDES\")\n            mean_interval = self._mean_interval(required)\n\n        results = {\"model_mean\": []} if use_mean else {\"centered\": [], \"upwind\": []}\n        cfg = self.config\n        dz = np.diff(self.dataset.z_interfaces)[:, None, None]\n        areas = (dz*cfg.delta_y, dz*cfg.delta_x)\n        axes = (2, 1)\n        if mean_water:\n            mean_masks = tuple(face_mask(self.wet, axis, open_lower=bounds[0], open_upper=bounds[1])\n                               for axis, bounds in zip(axes, self.boundaries))\n        for i, stamp in enumerate(stamps):\n            salt, _ = self.dataset.read_salinity(stamp)\n            ssh = self.dataset.read_field(\"SSH\", stamp)\n            if mean_water:\n                # A missing outlying mean face cannot be supplied by an\n                # instantaneous boundary velocity.\n                fluxes = [\n                    (np.where(mask, self._mean_faces(var, stamp, axis)*area if i else np.nan, 0.),\n                     np.where(mask, self._mean_faces(salt_var, stamp, axis) if i else np.nan, 0.))\n                    for var, salt_var, axis, area, mask in zip(water_variables, averaged, axes, areas, mean_masks)\n                ]\n            else:\n                velocities = [self.dataset.read_field(var, stamp) for var in water_variables]\n                means = [None, None]\n                if use_mean:\n                    means = [self._mean_faces(var, stamp, axis) if i\n                             else np.full(face_mask(self.wet, axis).shape, np.nan)\n                             for var, axis in zip(averaged, axes)]\n            for method, rows in results.items():\n                if not mean_water:\n                    fluxes = [\n                        face_transport(\n                            salt, self.wet, velocity, area, axis, self.face_sides[var],\n                            method=\"centered\" if use_mean else method, boundaries=boundaries,\n                            outside=outside, omitted=self.omitted_velocity(var, stamp), model_salt=mean,\n                        )\n                        for var, velocity, axis, area, boundaries, outside, mean in zip(\n                            water_variables, velocities, axes, areas, self.boundaries, self.outside, means,\n                        )\n                    ]\n                (wx, sx), (wy, sy) = fluxes\n                row = column_snapshot(salt, self.wet, ssh, self.dataset.z_interfaces,\n                                      cfg.delta_x, cfg.delta_y, self.region, self.mouth,\n                                      wx, wy, sx, sy, s_ref=self.s_ref)\n                row.update(stamp=stamp, seconds=self.dataset._elapsed_seconds(stamp), source=method)\n                if use_mean:\n                    row[\"mean_interval_seconds\"] = mean_interval\n                row[\"water_rate_source\"] = \"interval_mean\" if mean_water else \"instantaneous\"\n                rows.append(row)\n        return results",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L394-L466",
       "docstring": "Return centered/upwind histories and the selected transport provenance.",
       "decorators": [],
       "internal": false,
       "signature": "(self, stamps)",
       "returns": null,
-      "hash": "588c8148389d2808127da1b61dc60ea6cad43e379ee7cd7318ff8c0c2a685e71",
-      "calls": [
-        "plume.column_transport.ColumnRun._mean_flux",
-        "plume.column_transport.ColumnRun._omitted_velocity",
-        "plume.column_transport.column_snapshot",
-        "plume.column_transport.face_transport",
-        "plume.salinity_budget_io._interval_seconds"
+      "hash": "d3ff6d6ddd610bc4a6120765e2d436fe3391762a232349d6b994e5d4b9355b71",
+      "calledBy": [
+        "plume.column_saved.calculate_column"
       ],
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 19,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
-          "cell": 18,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        }
+      "calls": [
+        "plume.column_transport.ColumnRun._mean_faces",
+        "plume.column_transport.ColumnRun._mean_interval",
+        "plume.column_transport.ColumnRun.omitted_velocity",
+        "plume.column_transport.column_snapshot",
+        "plume.column_transport.face_mask",
+        "plume.column_transport.face_transport"
       ],
       "notes": {
         "summary": [
-          "時刻識別子のリスト stamps を受け取り、方法名をキー、時刻別の収支の行を値にした辞書を返します。",
-          "TX_S と TY_S の区間平均出力があれば model_mean を使い、両方ともなければ centered と upwind で瞬間の塩分輸送率を再計算します。",
-          "時刻リストが空、平均出力が片方または一部の時刻にしかない、両変数の面の配置や平均間隔を確認できない場合は ValueError です。"
+          "選択したスナップショットの時刻列を受け取り、水・塩・淡水の全水柱診断を手法別の時系列として返します。",
+          "期間平均の TX_S と TY_S があればモデル平均を使い、平均 U・V がそろえば水輸送にも使います。",
+          "平均塩輸送がない場合は中心・上流法で瞬時輸送を再構成し、時刻や平均面の指定が不足する場合は ValueError を送出します。"
         ],
-        "translation": "中心法と風上法の時系列、および採用した輸送率の出どころを返します。",
-        "sections": [
-          [
-            346,
-            368,
-            "最初の時刻を除く全ての時刻で TX_S と TY_S を探します。どれかがあれば、両方の全時刻分、mean_sides の面配置、RUNINFO に記録した共通の平均間隔が揃うことを確認します。"
-          ],
-          [
-            370,
-            395,
-            "1時刻ずつ S・U・V・SSH を読み、面積を掛けて水輸送率を求めます。区間平均方式では TX_S と TY_S を読み、対応する区間がない先頭時刻の塩分輸送率には NaN の面配列を渡します。"
-          ],
-          [
-            396,
-            404,
-            "column_snapshot で x と y 方向の輸送率と領域内の量を1行にまとめます。時刻識別子・経過秒・方法名を足し、モデル平均を使った場合は区間秒数も記録して返します。"
-          ]
-        ]
+        "translation": "中心法・上流法の履歴と、採用した輸送データの由来を返します。"
       }
     },
     "plume.column_transport.diagnose_case_faces": {
       "name": "plume.column_transport.diagnose_case_faces",
       "kind": "function",
-      "start": 407,
-      "end": 427,
+      "start": 469,
+      "end": 489,
       "code": "def diagnose_case_faces(dataset, stamps, *, atol=1e-8):\n    \"\"\"Aggregate closed-face violations for U, V and W over selected snapshots.\"\"\"\n    cfg = dataset.config\n    wet = dataset.read_wet_mask()\n    results = []\n    for variable, axis, boundaries in (\n        (\"U\", 2, (cfg.open_w, cfg.open_e)), (\"V\", 1, (cfg.open_s, cfg.open_n)),\n        (\"W\", 0, (False, False)),\n    ):\n        by_side = {\"lower\": [0, 0], \"upper\": [0, 0]}\n        for stamp in stamps:\n            field = dataset.read_field(variable, stamp)\n            for side, counts in diagnose_compact_side(\n                field, wet, axis, open_lower=boundaries[0], open_upper=boundaries[1], atol=atol\n            ).items():\n                by_side[side][0] += counts[\"finite_closed_faces\"]\n                by_side[side][1] += counts[\"nonzero_closed_faces\"]\n        for side, (total, nonzero) in by_side.items():\n            results.append(dict(variable=variable, stored_side=side,\n                                finite_closed_faces=total, nonzero_closed_faces=nonzero))\n    return results",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L407-L427",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L469-L489",
       "docstring": "Aggregate closed-face violations for U, V and W over selected snapshots.",
       "decorators": [],
       "internal": false,
       "signature": "(dataset, stamps, *, atol=1e-08)",
       "returns": null,
       "hash": "e713c4a6c781263c541bfb4dda135aec8b18c85027b3d8522f72847c5b25c597",
+      "calledBy": [
+        "plume.column_saved.calculate_column"
+      ],
       "calls": [
         "plume.column_transport.diagnose_compact_side"
-      ],
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 19,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
-          "cell": 18,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        }
       ],
       "notes": {
         "summary": [
@@ -764,13 +698,13 @@
         "translation": "指定した時刻について、U・V・W の流れを通さない面にある流速を集計します。",
         "sections": [
           [
-            409,
-            416,
+            471,
+            478,
             "流速の成分ごとに軸番号と外側の開放条件を選びます。U は x、V は y、W は z 方向で、この診断では W の上下端を閉じた扱いにします。"
           ],
           [
-            417,
-            427,
+            479,
+            489,
             "時刻ごとに lower と upper のそれぞれで、閉じた面にある有限値とそのうち絶対値が atol を超えた値を数えます。成分と格納面の候補を添え、全時刻分の合計を返します。"
           ]
         ]
@@ -779,30 +713,21 @@
     "plume.column_transport.column_events": {
       "name": "plume.column_transport.column_events",
       "kind": "function",
-      "start": 430,
-      "end": 438,
+      "start": 492,
+      "end": 500,
       "code": "def column_events(histories, events, max_gap_seconds, s_ref):\n    \"\"\"Evaluate all transport methods with one event definition.\"\"\"\n    records = []\n    for method, rows in histories.items():\n        for label, (start, end) in events.items():\n            record = column_event(rows, start, end, max_gap_seconds, s_ref=s_ref,\n                                  mean_salt=method == \"model_mean\")\n            records.append(dict(event=label, source=method, **record))\n    return records",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L430-L438",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L492-L500",
       "docstring": "Evaluate all transport methods with one event definition.",
       "decorators": [],
       "internal": false,
       "signature": "(histories, events, max_gap_seconds, s_ref)",
       "returns": null,
       "hash": "6104c6868d4791ceaeb4e99b8931967c734526636c5a588e43cb560dacbca6d4",
+      "calledBy": [
+        "plume.column_saved.calculate_column"
+      ],
       "calls": [
         "plume.column_transport.column_event"
-      ],
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 19,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
-          "cell": 18,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        }
       ],
       "notes": {
         "summary": [
@@ -813,8 +738,8 @@
         "translation": "同じイベントの定義を使って、全ての輸送率の求め方を評価します。",
         "sections": [
           [
-            432,
-            438,
+            494,
+            500,
             "例えば centered と upwind の2方法で2イベントを指定すると4行を作ります。方法が model_mean の場合だけ mean_salt=True を渡し、結果に event と source を付けます。"
           ]
         ]
@@ -823,97 +748,53 @@
     "plume.column_transport.display_column_events": {
       "name": "plume.column_transport.display_column_events",
       "kind": "function",
-      "start": 441,
-      "end": 465,
-      "code": "def display_column_events(records, threshold):\n    \"\"\"Show one compact row per quantity, method and event.\"\"\"\n    import warnings\n\n    from IPython.display import Markdown, display\n\n    header = \"| Event / method | Quantity | Δ inventory | W out | E out | S out | N out | River in | Residual | Relative | Identity [m³] |\"\n    separator = \"|---|---|\" + \"---:|\" * 9\n    lines = [header, separator]\n    for record in records:\n        for name in (\"water\", \"salt\", \"freshwater\"):\n            fields = [record[f\"{name}_{term}\"] for term in (\"storage_change\", *SIDE_TERMS,\n                                                           \"residual\", \"relative_residual\")]\n            cells = [f\"{val:.5g}\" for val in (*fields, record[\"identity_error_m3\"])]\n            lines.append(f\"| {record['event']} / {record['source']} | {name} | \" + \" | \".join(cells) + \" |\")\n            relative = fields[-1]\n            if not np.isfinite(fields[-2]):\n                warnings.warn(f\"{record['event']} {record['source']} {name}: incomplete storage or \"\n                              \"face coverage; check the selected open boundaries and output intervals\",\n                              stacklevel=2)\n            elif np.isfinite(relative) and relative > threshold:\n                warnings.warn(f\"{record['event']} {record['source']} {name}: relative residual \"\n                              f\"{relative:.3g} exceeds {threshold:g}\", stacklevel=2)\n    if records:\n        display(Markdown(\"\\n\".join(lines)))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L441-L465",
+      "start": 503,
+      "end": 534,
+      "code": "def display_column_events(records, threshold):\n    \"\"\"Show one compact row per quantity, method and event.\"\"\"\n    import warnings\n\n    from IPython.display import Markdown, display\n\n    header = \"| Event / method | Quantity | Δ inventory | W out | E out | S out | N out | River in | Residual | Relative | Identity [m³] |\"\n    separator = \"|---|---|\" + \"---:|\" * 9\n    lines = [header, separator]\n    for record in records:\n        for name in (\"water\", \"salt\", \"freshwater\"):\n            fields = [record[f\"{name}_{term}\"] for term in (\"storage_change\", *SIDE_TERMS,\n                                                           \"residual\", \"relative_residual\")]\n            cells = [f\"{val:.5g}\" for val in (*fields, record[\"identity_error_m3\"])]\n            lines.append(f\"| {record['event']} / {record['source']} | {name} | \" + \" | \".join(cells) + \" |\")\n            relative = fields[-1]\n            if not np.isfinite(fields[-2]):\n                warnings.warn(f\"{record['event']} {record['source']} {name}: incomplete storage or \"\n                              \"face coverage; check the selected open boundaries and output intervals\",\n                              stacklevel=2)\n            elif np.isfinite(relative) and relative > threshold:\n                warnings.warn(f\"{record['event']} {record['source']} {name}: relative residual \"\n                              f\"{relative:.3g} exceeds {threshold:g}\", stacklevel=2)\n    if records:\n        display(Markdown(\"\\n\".join(lines)))\n        ssh_lines = [\n            \"| Event / method | Water rates | Δ SSH salt storage [psu m³] | Relative SSH volume |\",\n            \"|---|---|---:|---:|\",\n            *(f\"| {r['event']} / {r['source']} | {r['water_rate_source']} | \"\n              f\"{r['ssh_salt_storage_m3psu']:.5g} | {r['ssh_storage_relative']:.5g} |\" for r in records),\n        ]\n        display(Markdown(\"\\n\".join(ssh_lines)))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L503-L534",
       "docstring": "Show one compact row per quantity, method and event.",
       "decorators": [],
       "internal": false,
       "signature": "(records, threshold)",
       "returns": null,
-      "hash": "07970806d23de4415326582db5360fb71e0e278dee4b63a8095c12fe0be81a8c",
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 19,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
-          "cell": 18,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        }
+      "hash": "2db17d8036c6f89468a40ee8536ff30422b647217be016fc26ee95ec5ae833f1",
+      "calledBy": [
+        "plume.column_saved.show_column"
       ],
       "notes": {
         "summary": [
-          "期間別の収支のリスト records と警告のしきい値 threshold を受け取り、水・塩分・淡水ごとに蓄積量の変化・各境界の輸送量・収支の残差などを Notebook の Markdown 表に表示します。",
-          "残差が非有限か、有限な相対残差がしきい値を超えると警告を出します。",
-          "空のリストなら表の表示を省き、戻り値は None です。"
+          "イベント集計と相対残差のしきい値を受け取り、手法ごとに水・塩・淡水の貯留差、境界輸送、残差を Markdown 表で表示します。",
+          "残差を求められない場合や相対残差が設定値を上回る場合は警告し、SSH 貯留変化と水輸送データの由来も別表に表示します。"
         ],
-        "translation": "量・方法・イベントの組み合わせごとに、1行にまとめて表示します。",
-        "sections": [
-          [
-            445,
-            455,
-            "イベント名と方法名に続けて、水・塩分・淡水それぞれの蓄積量の変化、5つの境界項、残差、相対残差、恒等式の誤差を1行に並べます。値はおおむね有効数字5桁で表示します。"
-          ],
-          [
-            456,
-            465,
-            "残差が非有限なら期間や開放面の欠測を、相対残差が有限かつ threshold を超えれば超過を警告します。records に行があれば Markdown 表を表示します。"
-          ]
-        ]
+        "translation": "数量・手法・イベントの組み合わせごとに、簡潔な1行を表示します。"
       }
     },
     "plume.column_transport.save_column_diagnostics": {
       "name": "plume.column_transport.save_column_diagnostics",
       "kind": "function",
-      "start": 468,
-      "end": 480,
-      "code": "def save_column_diagnostics(output, case_number, histories, records, metadata):\n    \"\"\"Write case-numbered diagnostics alongside the calling notebook's outputs.\"\"\"\n    import json\n\n    from .fr_paths import analysis_result_path\n    from .salinity_budget import write_rows\n\n    for source, rows in histories.items():\n        write_rows(analysis_result_path(output, f\"column_{source}_history.csv\", case_number), rows)\n    write_rows(analysis_result_path(output, \"column_events.csv\", case_number), records)\n    analysis_result_path(output, \"column_settings.json\", case_number).write_text(\n        json.dumps(metadata, indent=2, ensure_ascii=False), encoding=\"utf-8\"\n    )",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/column_transport.py#L468-L480",
+      "start": 537,
+      "end": 553,
+      "code": "def save_column_diagnostics(output, case_number, histories, records, metadata):\n    \"\"\"Write case-numbered diagnostics alongside the calling notebook's outputs.\"\"\"\n    import json\n\n    from .fr_paths import analysis_result_path\n    from .salinity_budget import write_rows\n\n    for source, rows in histories.items():\n        write_rows(analysis_result_path(output, f\"column_{source}_history.csv\", case_number), rows)\n    write_rows(analysis_result_path(output, \"column_events.csv\", case_number), records)\n    metadata = {**metadata, \"water_rate_source\": {\n        source: rows[0].get(\"water_rate_source\", \"instantaneous\")\n        for source, rows in histories.items() if rows\n    }}\n    analysis_result_path(output, \"column_settings.json\", case_number).write_text(\n        json.dumps(metadata, indent=2, ensure_ascii=False), encoding=\"utf-8\"\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L537-L553",
       "docstring": "Write case-numbered diagnostics alongside the calling notebook's outputs.",
       "decorators": [],
       "internal": false,
       "signature": "(output, case_number, histories, records, metadata)",
       "returns": null,
-      "hash": "595a9cad38fde89edb7c08b2e3c729ab69a61037775a9bd78395da0151ebffa4",
+      "hash": "64dda775e91e745a068e912e1ff11ce204f83fcae3f6a160191538bb7e7f42ee",
+      "calledBy": [
+        "plume.column_saved.calculate_column"
+      ],
       "calls": [
         "plume.fr_paths.analysis_result_path",
         "plume.salinity_budget.write_rows"
       ],
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 19,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "experiments/Fr/analysis/salinity_budget_analysis.ipynb",
-          "cell": 18,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/salinity_budget_analysis.ipynb"
-        }
-      ],
       "notes": {
         "summary": [
-          "出力フォルダーとケース番号、方法別の時系列 histories、イベントの結果 records、設定 metadata を受け取ります。",
-          "時系列とイベントの結果を CSV、設定を UTF-8 の JSON に保存し、戻り値は None です。",
-          "結果名にはケース番号が付き、CSV に渡す結果が空の場合は、見出しを作る先頭の行を読めず IndexError になります。"
+          "出力ディレクトリ、ケース番号、履歴、イベント集計、設定メタデータを受け取ります。",
+          "手法別の履歴とイベント表をケース番号付き CSV に書き込み、水輸送の由来を補った設定を UTF-8 の JSON に保存します。"
         ],
-        "translation": "呼び出し元の Notebook の出力先に、ケース番号付きの診断結果を書き出します。",
-        "sections": [
-          [
-            472,
-            477,
-            "方法名を入れた column_<方法>_history.csv を方法ごとに書き、イベント別の結果は column_events.csv を元にした名前で書きます。例えばケース3なら csv/column_events_3.csv になります。"
-          ],
-          [
-            478,
-            480,
-            "metadata を2スペースで字下げした JSON にし、日本語をそのまま読める UTF-8 で保存します。ケース3の例では json/column_settings_3.json です。"
-          ]
-        ]
+        "translation": "呼び出し元のノートブックの出力先に、ケース番号付きの診断結果を書き込みます。"
       }
     }
   }

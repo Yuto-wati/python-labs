@@ -1,0 +1,257 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.freshwater_plots": {
+      "name": "plume.freshwater_plots",
+      "kind": "module",
+      "start": 1,
+      "end": 132,
+      "file": "analysis/src/plume/freshwater_plots.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L1-L132",
+      "code": "\"\"\"Draw freshwater case figures from their typed tables and saved layout.\"\"\"\n\nimport matplotlib.pyplot as plt\nimport numpy as np\n\nfrom .freshwater_thickness import map_figsize, map_plot\nfrom .plot_colors import DEFAULT_FRESHWATER_LINTHRESH, signed_colorbar_ticks\nfrom .plot_labels import axis_label, elapsed_label, legend_label, salinity_band_label, symbol\n\n\ndef values(rows, key):\n    return np.asarray([row.get(key, np.nan) for row in rows], dtype=float)\n\n\n\ndef style_time(axes):\n    for axis in axes:\n        axis.grid(alpha=.22)\n        axis.axhline(0, color=\".6\", linewidth=.7)\n    axes[-1].set_xlabel(axis_label(\"time\"))\n\n\ndef plot_case(layout, history, accum, thickness, representative, limit, *, depth, linthresh=DEFAULT_FRESHWATER_LINTHRESH):\n    figures = {}\n    hours = values(history, \"seconds\") / 3600\n\n    fig, axis = plt.subplots(figsize=(9, 4), layout=\"constrained\")\n    for key in (\"river_in_m3\", \"storage_change_m3\", \"west_out_m3\", \"east_out_m3\",\n                \"south_rest_out_m3\", \"north_out_m3\", \"surface_in_m3\", \"residual_m3\"):\n        data = values(accum, key)\n        if key in (\"storage_change_m3\", \"residual_m3\") or np.isfinite(data[1:]).any():\n            axis.plot(hours, data, label=legend_label(key), linewidth=2 if \"residual\" in key else 1.4,\n                      linestyle=\":\" if \"residual\" in key else \"-\")\n    axis.set(ylabel=axis_label(\"freshwater_cumulative\"), title=f\"Freshwater budget · {symbol('freshwater_definition')} · {representative}\")\n    axis.legend(ncol=3, fontsize=8)\n    style_time([axis])\n    figures[\"01_cumulative_budget\"] = fig\n\n    fig, axes = plt.subplots(2, 2, figsize=(11, 7), sharex=True, layout=\"constrained\")\n    for index, (axis_name, cuts, edges, heading) in enumerate((\n        (\"y\", layout.y_cuts, layout.y_edges_m, \"Offshore\"),\n        (\"x\", layout.x_cuts, layout.x_edges_m, \"Alongshore\"),\n    )):\n        a, b = axes[:, index]\n        for k, (start, stop) in enumerate(zip(cuts[:-1], cuts[1:]), start=1):\n            a.plot(hours, values(history, f\"{axis_name}_zone_{k}_fw_m3\"),\n                   label=f\"{edges[start]:g}–{edges[stop]:g} m\")\n        for k, face in enumerate(cuts[1:-1], start=1):\n            b.plot(hours, values(history, f\"cross_{axis_name}_{k}\"),\n                   label=f\"{axis_name} = {edges[face]:g} m\")\n        a.set(title=f\"{heading} zones\", ylabel=axis_label(\"freshwater_volume\"))\n        a.legend(fontsize=8)\n        if b.lines:\n            b.set(ylabel=axis_label(\"section_flux\"))\n            b.legend(fontsize=8)\n            style_time([a, b])\n        else:\n            fig.delaxes(b)\n            a.tick_params(labelbottom=True)\n            style_time([a])\n    figures[\"02_zone_routes\"] = fig\n\n    fig, axis = plt.subplots(figsize=map_figsize(layout), layout=\"constrained\")\n    image = map_plot(axis, layout, thickness,\n                     f\"{representative} · {elapsed_label(hours[-1])}\", limit=limit, linthresh=linthresh)\n    fig.colorbar(image, ax=axis, label=axis_label(\"freshwater_thickness\"), **signed_colorbar_ticks(image.norm))\n    figures[\"03_freshwater_thickness\"] = fig\n\n    if depth is not None:\n        fig, axes = plt.subplots(3, 1, figsize=(9, 7), sharex=True, layout=\"constrained\")\n        axes[0].plot(hours, values(history, \"upper_fw_m3\"), label=legend_label(\"upper_fw_m3\"))\n        axes[0].plot(hours, values(history, \"lower_fw_m3\"), label=legend_label(\"lower_fw_m3\"))\n        for key in (\"vertical_adv_up\", \"vertical_diff_up\"):\n            axes[1].plot(hours, values(history, key), label=legend_label(key))\n            axes[2].plot(hours, values(accum, f\"{key}_m3\"), label=legend_label(key))\n        axes[0].set(ylabel=axis_label(\"freshwater_volume\"), title=f\"Fixed depth · z = {-depth:g} m\")\n        axes[1].set_ylabel(axis_label(\"upward_flux\"))\n        axes[2].set_ylabel(axis_label(\"cumulative_upward\"))\n        for axis in axes:\n            axis.legend()\n        style_time(axes)\n        figures[\"04_fixed_depth\"] = fig\n\n    return figures\n\n\ndef plot_classes(history, representative, differences, *, salinity_edges):\n    hours = values(history, \"seconds\") / 3600\n    # 対照との差は期間ごとに1段にし、横軸はケースだけにする（ケース×期間を1本の軸に並べると読めない）。\n    event_names = list(dict.fromkeys(row[\"event\"] for row in differences)) if differences else []\n    fig, axs = plt.subplots(1 + len(event_names), 1, figsize=(10, 3.6 + 2.6*len(event_names)),\n                            squeeze=False, layout=\"constrained\")\n    axes = axs[:, 0]\n    boundaries = [-np.inf, *salinity_edges, np.inf]\n    for index, (low, high) in enumerate(zip(boundaries[:-1], boundaries[1:]), start=1):\n        label = salinity_band_label(low, high)\n        axes[0].plot(hours, values(history, f\"band_{index}_fw_m3\"), label=label)\n    axes[0].set(title=f\"Salinity classes · {representative}\", ylabel=axis_label(\"freshwater_volume\"), xlabel=axis_label(\"time\"))\n    axes[0].legend()\n    terms = (\"river_in\", \"storage_change\", \"west_out\", \"east_out\", \"south_rest_out\", \"north_out\", \"residual\")\n    width = .8 / len(terms)\n    for axis, event in zip(axes[1:], event_names):\n        rows = [row for row in differences if row[\"event\"] == event]\n        x = np.arange(len(rows))\n        for index, term in enumerate(terms):\n            axis.bar(x + (index - (len(terms) - 1) / 2)*width, values(rows, f\"delta_{term}_m3\"),\n                     width, label=legend_label(f\"{term}_m3\"))\n        axis.set_xticks(x, [str(row[\"case\"]) for row in rows])\n        axis.set(title=f\"Pulse minus steady inflow control · {event}\", ylabel=axis_label(\"pulse_control_difference\"))\n        axis.axhline(0, color=\".6\", linewidth=.7)\n        axis.grid(axis=\"y\", alpha=.22)\n    if event_names:\n        axes[1].legend(ncol=4, fontsize=8)\n    return fig\n\n\n\ndef plot_band_mixing(history, label, *, salinity_edges):\n    hours = values(history, \"seconds\")/3600.\n    bounds = [-np.inf, *salinity_edges, np.inf]\n    names = [salinity_band_label(low, high) for low, high in zip(bounds, bounds[1:])]\n    fig, axes = plt.subplots(2, 1, figsize=(9, 6), layout=\"constrained\", sharex=True)\n    for axis, key, unit, first_band in ((axes[0], \"band_{}_fw_m3\", axis_label(\"freshwater_volume\"), 1),\n                                        (axes[1], \"mixing_band_{}\", axis_label(\"mixing_band\"), 0)):\n        matrix = np.array([values(history, key.format(i)) for i in range(first_band, first_band + len(names))])\n        mesh = axis.pcolormesh(hours, np.arange(len(names)), matrix, shading=\"nearest\")\n        axis.set_yticks(np.arange(len(names)), names)\n        axis.set_ylabel(axis_label(\"salinity_band\"))\n        fig.colorbar(mesh, ax=axis, label=unit)\n    axes[-1].set_xlabel(axis_label(\"time\"))\n    fig.suptitle(label)\n    return fig\n",
+      "docstring": "Draw freshwater case figures from their typed tables and saved layout.",
+      "imports": [
+        [
+          3,
+          "import matplotlib.pyplot as plt"
+        ],
+        [
+          4,
+          "import numpy as np"
+        ],
+        [
+          6,
+          "from .freshwater_thickness import map_figsize, map_plot"
+        ],
+        [
+          7,
+          "from .plot_colors import DEFAULT_FRESHWATER_LINTHRESH, signed_colorbar_ticks"
+        ],
+        [
+          8,
+          "from .plot_labels import axis_label, elapsed_label, legend_label, salinity_band_label, symbol"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.freshwater_plots.values",
+        "plume.freshwater_plots.style_time",
+        "plume.freshwater_plots.plot_case",
+        "plume.freshwater_plots.plot_classes",
+        "plume.freshwater_plots.plot_band_mixing"
+      ],
+      "notes": {
+        "summary": [
+          "型付きの淡水診断表、領域配置、淡水厚を読み込んだ結果から、ケースの収支と輸送経路を描きます。",
+          "塩分帯別の淡水量や混合、定常流入対照との差、および固定深度診断を Matplotlib の図として作成します。"
+        ],
+        "translation": "型付きの表と保存済みの領域配置から、淡水ケースの図を描きます。"
+      }
+    },
+    "plume.freshwater_plots.values": {
+      "name": "plume.freshwater_plots.values",
+      "kind": "function",
+      "start": 11,
+      "end": 12,
+      "code": "def values(rows, key):\n    return np.asarray([row.get(key, np.nan) for row in rows], dtype=float)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L11-L12",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, key)",
+      "returns": null,
+      "hash": "06fb20ace9ea14f72cc67f4903fc5350e05471364c5344e814e2392ec343be16",
+      "calledBy": [
+        "plume.freshwater_plots.plot_case",
+        "plume.freshwater_plots.plot_classes",
+        "plume.freshwater_plots.plot_band_mixing"
+      ],
+      "notes": {
+        "summary": [
+          "行辞書の列名を受け取り、その列の値を浮動小数点の NumPy 配列として返します。",
+          "行に列がない場合は NaN を入れます。"
+        ]
+      }
+    },
+    "plume.freshwater_plots.style_time": {
+      "name": "plume.freshwater_plots.style_time",
+      "kind": "function",
+      "start": 16,
+      "end": 20,
+      "code": "def style_time(axes):\n    for axis in axes:\n        axis.grid(alpha=.22)\n        axis.axhline(0, color=\".6\", linewidth=.7)\n    axes[-1].set_xlabel(axis_label(\"time\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L16-L20",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(axes)",
+      "returns": null,
+      "hash": "c92ac0c59460079a1fb7691006e4e2b684f3c4017bd4dfa883963cd3850763ac",
+      "calls": [
+        "plume.plot_labels.axis_label"
+      ],
+      "calledBy": [
+        "plume.freshwater_plots.plot_case"
+      ],
+      "notes": {
+        "summary": [
+          "時系列図の軸を受け取り、それぞれに格子とゼロの水平線を加えます。",
+          "最後の軸に時間のラベルを設定します。"
+        ]
+      }
+    },
+    "plume.freshwater_plots.plot_case": {
+      "name": "plume.freshwater_plots.plot_case",
+      "kind": "function",
+      "start": 23,
+      "end": 84,
+      "code": "def plot_case(layout, history, accum, thickness, representative, limit, *, depth, linthresh=DEFAULT_FRESHWATER_LINTHRESH):\n    figures = {}\n    hours = values(history, \"seconds\") / 3600\n\n    fig, axis = plt.subplots(figsize=(9, 4), layout=\"constrained\")\n    for key in (\"river_in_m3\", \"storage_change_m3\", \"west_out_m3\", \"east_out_m3\",\n                \"south_rest_out_m3\", \"north_out_m3\", \"surface_in_m3\", \"residual_m3\"):\n        data = values(accum, key)\n        if key in (\"storage_change_m3\", \"residual_m3\") or np.isfinite(data[1:]).any():\n            axis.plot(hours, data, label=legend_label(key), linewidth=2 if \"residual\" in key else 1.4,\n                      linestyle=\":\" if \"residual\" in key else \"-\")\n    axis.set(ylabel=axis_label(\"freshwater_cumulative\"), title=f\"Freshwater budget · {symbol('freshwater_definition')} · {representative}\")\n    axis.legend(ncol=3, fontsize=8)\n    style_time([axis])\n    figures[\"01_cumulative_budget\"] = fig\n\n    fig, axes = plt.subplots(2, 2, figsize=(11, 7), sharex=True, layout=\"constrained\")\n    for index, (axis_name, cuts, edges, heading) in enumerate((\n        (\"y\", layout.y_cuts, layout.y_edges_m, \"Offshore\"),\n        (\"x\", layout.x_cuts, layout.x_edges_m, \"Alongshore\"),\n    )):\n        a, b = axes[:, index]\n        for k, (start, stop) in enumerate(zip(cuts[:-1], cuts[1:]), start=1):\n            a.plot(hours, values(history, f\"{axis_name}_zone_{k}_fw_m3\"),\n                   label=f\"{edges[start]:g}–{edges[stop]:g} m\")\n        for k, face in enumerate(cuts[1:-1], start=1):\n            b.plot(hours, values(history, f\"cross_{axis_name}_{k}\"),\n                   label=f\"{axis_name} = {edges[face]:g} m\")\n        a.set(title=f\"{heading} zones\", ylabel=axis_label(\"freshwater_volume\"))\n        a.legend(fontsize=8)\n        if b.lines:\n            b.set(ylabel=axis_label(\"section_flux\"))\n            b.legend(fontsize=8)\n            style_time([a, b])\n        else:\n            fig.delaxes(b)\n            a.tick_params(labelbottom=True)\n            style_time([a])\n    figures[\"02_zone_routes\"] = fig\n\n    fig, axis = plt.subplots(figsize=map_figsize(layout), layout=\"constrained\")\n    image = map_plot(axis, layout, thickness,\n                     f\"{representative} · {elapsed_label(hours[-1])}\", limit=limit, linthresh=linthresh)\n    fig.colorbar(image, ax=axis, label=axis_label(\"freshwater_thickness\"), **signed_colorbar_ticks(image.norm))\n    figures[\"03_freshwater_thickness\"] = fig\n\n    if depth is not None:\n        fig, axes = plt.subplots(3, 1, figsize=(9, 7), sharex=True, layout=\"constrained\")\n        axes[0].plot(hours, values(history, \"upper_fw_m3\"), label=legend_label(\"upper_fw_m3\"))\n        axes[0].plot(hours, values(history, \"lower_fw_m3\"), label=legend_label(\"lower_fw_m3\"))\n        for key in (\"vertical_adv_up\", \"vertical_diff_up\"):\n            axes[1].plot(hours, values(history, key), label=legend_label(key))\n            axes[2].plot(hours, values(accum, f\"{key}_m3\"), label=legend_label(key))\n        axes[0].set(ylabel=axis_label(\"freshwater_volume\"), title=f\"Fixed depth · z = {-depth:g} m\")\n        axes[1].set_ylabel(axis_label(\"upward_flux\"))\n        axes[2].set_ylabel(axis_label(\"cumulative_upward\"))\n        for axis in axes:\n            axis.legend()\n        style_time(axes)\n        figures[\"04_fixed_depth\"] = fig\n\n    return figures",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L23-L84",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(layout, history, accum, thickness, representative, limit, *, depth, linthresh=DEFAULT_FRESHWATER_LINTHRESH)",
+      "returns": null,
+      "hash": "058f782de7838a006d86c48d2cd829542dea3689c06293e073ae14b7149470ad",
+      "calls": [
+        "plume.freshwater_plots.style_time",
+        "plume.freshwater_plots.values",
+        "plume.freshwater_thickness.map_figsize",
+        "plume.freshwater_thickness.map_plot",
+        "plume.plot_colors.signed_colorbar_ticks",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.elapsed_label",
+        "plume.plot_labels.legend_label",
+        "plume.plot_labels.symbol"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "領域配置、瞬時・累積の淡水診断、最終時刻の淡水厚、色範囲を受け取ります。",
+          "累積収支、岸沖・沿岸方向の輸送、淡水厚地図、および深度指定時の上下層と鉛直輸送を作図し、図名をキーにした辞書で返します。"
+        ],
+        "sections": [
+          [
+            23,
+            37,
+            "累積の河川流入・貯留変化・各境界の輸送・残差を時系列で表示します。"
+          ],
+          [
+            39,
+            61,
+            "岸沖・沿岸方向に分けて区画ごとの淡水量と仕切り面の輸送量を表示します。"
+          ],
+          [
+            63,
+            67,
+            "最後の時刻の淡水厚を、符号を保つカラースケールで地図に表示します。"
+          ],
+          [
+            69,
+            84,
+            "深度が指定されていれば上下層の淡水量と瞬時・累積鉛直フラックスの図を追加し、図の辞書を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_plots.plot_classes": {
+      "name": "plume.freshwater_plots.plot_classes",
+      "kind": "function",
+      "start": 87,
+      "end": 114,
+      "code": "def plot_classes(history, representative, differences, *, salinity_edges):\n    hours = values(history, \"seconds\") / 3600\n    # 対照との差は期間ごとに1段にし、横軸はケースだけにする（ケース×期間を1本の軸に並べると読めない）。\n    event_names = list(dict.fromkeys(row[\"event\"] for row in differences)) if differences else []\n    fig, axs = plt.subplots(1 + len(event_names), 1, figsize=(10, 3.6 + 2.6*len(event_names)),\n                            squeeze=False, layout=\"constrained\")\n    axes = axs[:, 0]\n    boundaries = [-np.inf, *salinity_edges, np.inf]\n    for index, (low, high) in enumerate(zip(boundaries[:-1], boundaries[1:]), start=1):\n        label = salinity_band_label(low, high)\n        axes[0].plot(hours, values(history, f\"band_{index}_fw_m3\"), label=label)\n    axes[0].set(title=f\"Salinity classes · {representative}\", ylabel=axis_label(\"freshwater_volume\"), xlabel=axis_label(\"time\"))\n    axes[0].legend()\n    terms = (\"river_in\", \"storage_change\", \"west_out\", \"east_out\", \"south_rest_out\", \"north_out\", \"residual\")\n    width = .8 / len(terms)\n    for axis, event in zip(axes[1:], event_names):\n        rows = [row for row in differences if row[\"event\"] == event]\n        x = np.arange(len(rows))\n        for index, term in enumerate(terms):\n            axis.bar(x + (index - (len(terms) - 1) / 2)*width, values(rows, f\"delta_{term}_m3\"),\n                     width, label=legend_label(f\"{term}_m3\"))\n        axis.set_xticks(x, [str(row[\"case\"]) for row in rows])\n        axis.set(title=f\"Pulse minus steady inflow control · {event}\", ylabel=axis_label(\"pulse_control_difference\"))\n        axis.axhline(0, color=\".6\", linewidth=.7)\n        axis.grid(axis=\"y\", alpha=.22)\n    if event_names:\n        axes[1].legend(ncol=4, fontsize=8)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L87-L114",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(history, representative, differences, *, salinity_edges)",
+      "returns": null,
+      "hash": "78c578b92c12a1988e029cfa2e47a1f531b5d48c61e5e1d57a9de19dcecfe028",
+      "calls": [
+        "plume.freshwater_plots.values",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.legend_label",
+        "plume.plot_labels.salinity_band_label"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 15,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "代表ケースの履歴、対照との差の表、塩分帯の境界を受け取ります。",
+          "塩分帯ごとの淡水量の時系列と、イベント別にパルス流入から定常流入対照を引いた収支項の棒グラフを一つの図にまとめます。"
+        ],
+        "sections": [
+          [
+            87,
+            99,
+            "塩分帯の上下限を作り、代表ケースの帯別淡水量を時系列で描きます。"
+          ],
+          [
+            100,
+            114,
+            "イベントごとに各ケースを並べ、河川流入・貯留変化・境界流出・残差の対照差を表示します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_plots.plot_band_mixing": {
+      "name": "plume.freshwater_plots.plot_band_mixing",
+      "kind": "function",
+      "start": 118,
+      "end": 132,
+      "code": "def plot_band_mixing(history, label, *, salinity_edges):\n    hours = values(history, \"seconds\")/3600.\n    bounds = [-np.inf, *salinity_edges, np.inf]\n    names = [salinity_band_label(low, high) for low, high in zip(bounds, bounds[1:])]\n    fig, axes = plt.subplots(2, 1, figsize=(9, 6), layout=\"constrained\", sharex=True)\n    for axis, key, unit, first_band in ((axes[0], \"band_{}_fw_m3\", axis_label(\"freshwater_volume\"), 1),\n                                        (axes[1], \"mixing_band_{}\", axis_label(\"mixing_band\"), 0)):\n        matrix = np.array([values(history, key.format(i)) for i in range(first_band, first_band + len(names))])\n        mesh = axis.pcolormesh(hours, np.arange(len(names)), matrix, shading=\"nearest\")\n        axis.set_yticks(np.arange(len(names)), names)\n        axis.set_ylabel(axis_label(\"salinity_band\"))\n        fig.colorbar(mesh, ax=axis, label=unit)\n    axes[-1].set_xlabel(axis_label(\"time\"))\n    fig.suptitle(label)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L118-L132",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(history, label, *, salinity_edges)",
+      "returns": null,
+      "hash": "884ddc7033db12e23b9e41368aac8c2e9341e196022d9a0f19902a593239c05e",
+      "calls": [
+        "plume.freshwater_plots.values",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.salinity_band_label"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "履歴、ケースラベル、塩分帯の境界を受け取ります。",
+          "時間を横軸、塩分帯を縦軸に取り、淡水量と混合のヒートマップを上下に並べた図を返します。"
+        ],
+        "sections": [
+          [
+            118,
+            122,
+            "経過秒を時間に変換し、塩分区分のラベルと共有時間軸を用意します。"
+          ],
+          [
+            123,
+            132,
+            "1始まりの淡水量と0始まりの混合率の列を各塩分帯に割り当て、各図に単位付きの色凡例を付けます。"
+          ]
+        ]
+      }
+    }
+  }
+}

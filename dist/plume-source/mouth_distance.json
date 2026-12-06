@@ -1,0 +1,90 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.mouth_distance": {
+      "name": "plume.mouth_distance",
+      "kind": "module",
+      "start": 1,
+      "end": 34,
+      "file": "analysis/src/plume/mouth_distance.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_distance.py#L1-L34",
+      "code": "\"\"\"Shared horizontal distance partitions on tracer cell centers.\"\"\"\n\nimport numpy as np\n\nDEFAULT_DISTANCE_CUTS_M = (1000.0, 3000.0)\nDEFAULT_DISTANCE_ZONE_KINDS = (\"offshore\", \"radial\")\n\n\ndef distance_masks(shape, dx, dy, mouth, cuts, kinds):\n    \"\"\"Return (y,x) masks keyed by definition and zero-based zone index.\n\n    mouth is (x,y) in meters from the southwest face of the selected region.\n    Offshore distance is signed y; negative values belong to the first band.\n    Both definitions assign points exactly at a cut to the next band.\n    \"\"\"\n    cuts = np.asarray(cuts, dtype=float)\n    kinds = tuple(kinds)\n    if cuts.ndim != 1 or not np.isfinite(cuts).all() or np.any(cuts <= 0) or np.any(np.diff(cuts) <= 0):\n        raise ValueError(\"Distance cuts must be positive, finite and strictly increasing\")\n    if len(set(kinds)) != len(kinds) or any(kind not in DEFAULT_DISTANCE_ZONE_KINDS for kind in kinds):\n        raise ValueError(\"Choose distinct distance zone kinds from 'offshore' and 'radial'\")\n    if not kinds or not len(cuts):\n        return {}\n    if mouth is None or not np.isfinite(mouth).all():\n        raise ValueError(\"Supply finite mouth coordinates to calculate distance zones\")\n    x = (np.arange(shape[1]) + .5) * dx - mouth[0]\n    y = (np.arange(shape[0]) + .5) * dy - mouth[1]\n    masks = {}\n    for kind in kinds:\n        distance = np.broadcast_to(y[:, None], shape) if kind == \"offshore\" else np.hypot(x[None, :], y[:, None])\n        zones = np.searchsorted(cuts, distance, side=\"right\")\n        for index in range(len(cuts) + 1):\n            masks[f\"{kind}_{index}\"] = zones == index\n    return masks\n",
+      "docstring": "Shared horizontal distance partitions on tracer cell centers.",
+      "imports": [
+        [
+          3,
+          "import numpy as np"
+        ]
+      ],
+      "constants": [
+        [
+          5,
+          "DEFAULT_DISTANCE_CUTS_M = (1000.0, 3000.0)"
+        ],
+        [
+          6,
+          "DEFAULT_DISTANCE_ZONE_KINDS = (\"offshore\", \"radial\")"
+        ]
+      ],
+      "members": [
+        "plume.mouth_distance.distance_masks"
+      ],
+      "notes": {
+        "summary": [
+          "選択領域のトレーサーセル中心を河口からの符号付き沖向き距離または平面上の直線距離で区分します。",
+          "既定の区分境界は1000 mと3000 mで、区分ごとの二次元ブールマスクを作成します。"
+        ],
+        "translation": "トレーサーセル中心に適用する共通の水平距離区分です。"
+      }
+    },
+    "plume.mouth_distance.distance_masks": {
+      "name": "plume.mouth_distance.distance_masks",
+      "kind": "function",
+      "start": 9,
+      "end": 34,
+      "code": "def distance_masks(shape, dx, dy, mouth, cuts, kinds):\n    \"\"\"Return (y,x) masks keyed by definition and zero-based zone index.\n\n    mouth is (x,y) in meters from the southwest face of the selected region.\n    Offshore distance is signed y; negative values belong to the first band.\n    Both definitions assign points exactly at a cut to the next band.\n    \"\"\"\n    cuts = np.asarray(cuts, dtype=float)\n    kinds = tuple(kinds)\n    if cuts.ndim != 1 or not np.isfinite(cuts).all() or np.any(cuts <= 0) or np.any(np.diff(cuts) <= 0):\n        raise ValueError(\"Distance cuts must be positive, finite and strictly increasing\")\n    if len(set(kinds)) != len(kinds) or any(kind not in DEFAULT_DISTANCE_ZONE_KINDS for kind in kinds):\n        raise ValueError(\"Choose distinct distance zone kinds from 'offshore' and 'radial'\")\n    if not kinds or not len(cuts):\n        return {}\n    if mouth is None or not np.isfinite(mouth).all():\n        raise ValueError(\"Supply finite mouth coordinates to calculate distance zones\")\n    x = (np.arange(shape[1]) + .5) * dx - mouth[0]\n    y = (np.arange(shape[0]) + .5) * dy - mouth[1]\n    masks = {}\n    for kind in kinds:\n        distance = np.broadcast_to(y[:, None], shape) if kind == \"offshore\" else np.hypot(x[None, :], y[:, None])\n        zones = np.searchsorted(cuts, distance, side=\"right\")\n        for index in range(len(cuts) + 1):\n            masks[f\"{kind}_{index}\"] = zones == index\n    return masks",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_distance.py#L9-L34",
+      "docstring": "Return (y,x) masks keyed by definition and zero-based zone index.\n\nmouth is (x,y) in meters from the southwest face of the selected region.\nOffshore distance is signed y; negative values belong to the first band.\nBoth definitions assign points exactly at a cut to the next band.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(shape, dx, dy, mouth, cuts, kinds)",
+      "returns": null,
+      "hash": "99641ae04385ec6136bf2a67b0b067f78031aa6952fa13644fa75fa0b328d7b9",
+      "calledBy": [
+        "plume.analysis_plan.case_layout"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "水平格子形状、間隔、河口座標、区分境界、距離の種類を受け取ります。",
+          "沖向き距離は河口を原点とする符号付き y、放射距離は河口からの直線距離とし、境界に一致するセルは次の区分に入れます。",
+          "不正な境界、重複した距離の種類、必要な河口座標の欠損は ValueError になります。"
+        ],
+        "translation": "(y, x) のマスクを、距離の定義と0始まりの区分番号をキーとして返します。\n\nmouth は選択領域の南西端を原点とするメートル単位の (x, y) 座標です。沖向き距離は符号付き y で、負の値は最初の帯に入ります。両方の定義で、区分境界にちょうど一致する点は次の帯に入ります。",
+        "sections": [
+          [
+            9,
+            25,
+            "境界値と距離の種類を検証し、条件がそろっているときだけ河口座標の検証に進みます。"
+          ],
+          [
+            26,
+            34,
+            "セル中心から河口までの距離を求め、右側挿入による区分番号を種類別・区分別のブールマスクに変換します。"
+          ]
+        ]
+      }
+    }
+  }
+}

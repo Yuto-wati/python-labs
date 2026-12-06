@@ -1,0 +1,351 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.plot_labels": {
+      "name": "plume.plot_labels",
+      "kind": "module",
+      "start": 1,
+      "end": 178,
+      "file": "analysis/src/plume/plot_labels.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L1-L178",
+      "code": "\"\"\"Shared mathtext labels for plotted quantities.\"\"\"\n\nLABELS = {\n    \"time\": (\"t\", \"Elapsed time\", \"h\"),\n    \"full_salt_change\": (\"M(t)-M(t_0)\", \"Salt storage change\", \"psu m³\"),\n    \"plume_mean_salinity\": (r\"\\bar S_p\", \"Upper-layer mean salinity\", \"psu\"),\n    \"plume_mean_base_m\": (r\"\\langle b\\rangle\", \"Mean base height\", \"m\"),\n    \"plume_base_coverage\": (\"b\", \"Wet fraction with finite\", \"\"),\n    \"full_storage_change\": (r\"\\Delta M\", \"Storage change\", \"psu m³\"),\n    \"plume_storage_change\": (r\"\\Delta M_p\", \"Upper-layer storage change\", \"psu m³\"),\n    \"full_x_out\": (r\"\\int Q_{x,\\mathrm{out}}\\,dt\", \"East minus west\", \"psu m³\"),\n    \"full_y_out\": (r\"\\int Q_{y,\\mathrm{out}}\\,dt\", \"North minus south\", \"psu m³\"),\n    \"plume_x_out\": (r\"\\int Q_{px,\\mathrm{out}}\\,dt\", \"Upper-layer east minus west\", \"psu m³\"),\n    \"plume_y_out\": (r\"\\int Q_{py,\\mathrm{out}}\\,dt\", \"Upper-layer north minus south\", \"psu m³\"),\n    \"negative_plume_base_advection_in\": (r\"-\\int S_b E_{\\mathrm{tot}}\\,dt\", \"Base advection, reversed\", \"psu m³\"),\n    \"negative_plume_base_diffusion_in\": (r\"-\\int D\\,dt\", \"Base diffusion, reversed\", \"psu m³\"),\n    \"full_residual\": (\"R_S\", \"Salt residual\", \"psu m³\"),\n    \"plume_residual\": (\"R_{S,p}\", \"Upper-layer salt residual\", \"psu m³\"),\n    \"full_budget\": (r\"\\Delta M,\\ \\int Q\\,dt,\\ R_S\", \"Budget\", \"psu m³\"),\n    \"plume_budget\": (r\"\\Delta M_p,\\ \\int Q\\,dt,\\ R_{S,p}\", \"Budget\", \"psu m³\"),\n    \"vertical_velocity\": (r\"\\int w_b\\,dA\", \"Vertical velocity\", \"m³/s\"),\n    \"base_motion\": (r\"-\\int \\partial b/\\partial t\\,dA\", \"Base motion\", \"m³/s\"),\n    \"x_slope_advection\": (r\"-\\int u_b\\,\\partial b/\\partial x\\,dA\", \"Alongshore slope\", \"m³/s\"),\n    \"y_slope_advection\": (r\"-\\int v_b\\,\\partial b/\\partial y\\,dA\", \"Offshore slope\", \"m³/s\"),\n    \"exchange_terms\": (r\"E_{\\mathrm{tot}}\", \"Base exchange components\", \"m³/s\"),\n    \"observed\": (r\"d\\bar S_p/dt\", \"observed\", \"psu/h\"),\n    \"entrainment\": (r\"(S_b-\\bar S_p)E_{\\mathrm{tot}}/V_p\", \"Entrainment\", \"psu/h\"),\n    \"diffusion\": (\"D/V_p\", \"Diffusion\", \"psu/h\"),\n    \"horizontal\": (r\"-(Q_{pS}-\\bar S_p Q_{pV})/V_p\", \"Horizontal transport\", \"psu/h\"),\n    \"total\": (r\"\\sum\\mathrm{terms}\", \"Sum of the three terms\", \"psu/h\"),\n    \"tendency\": (r\"d\\bar S_p/dt\", \"Mean salinity tendency\", \"psu/h\"),\n    \"river_in_m3\": (r\"\\int Q_{\\mathrm{fw,river}}\\,dt\", \"mouth, in\", \"m³\"),\n    \"storage_change_m3\": (r\"\\Delta V_{\\mathrm{fw}}\", \"Storage change\", \"m³\"),\n    \"west_out_m3\": (r\"\\int Q_{\\mathrm{fw,W}}\\,dt\", \"West, out\", \"m³\"),\n    \"east_out_m3\": (r\"\\int Q_{\\mathrm{fw,E}}\\,dt\", \"East, out\", \"m³\"),\n    \"south_rest_out_m3\": (r\"\\int Q_{\\mathrm{fw,S'}}\\,dt\", \"South other, out\", \"m³\"),\n    \"north_out_m3\": (r\"\\int Q_{\\mathrm{fw,N}}\\,dt\", \"North, out\", \"m³\"),\n    \"surface_in_m3\": (r\"\\int Q_{\\mathrm{fw,sfc}}\\,dt\", \"Surface supply, in\", \"m³\"),\n    \"residual_m3\": (r\"R_{\\mathrm{fw}}\", \"Freshwater residual\", \"m³\"),\n    \"freshwater_cumulative\": (r\"\\Delta V_{\\mathrm{fw}},\\ \\int Q_{\\mathrm{fw}}\\,dt,\\ R_{\\mathrm{fw}}\", \"Cumulative freshwater\", \"m³\"),\n    \"freshwater_definition\": (r\"V_{\\mathrm{fw}}=\\sum(1-S/S_{\\mathrm{ref}})\\Delta V\", \"Freshwater inventory\", \"m³\"),\n    \"freshwater_volume\": (r\"V_{\\mathrm{fw}}\", \"Freshwater volume\", \"m³\"),\n    \"section_flux\": (r\"Q_{\\mathrm{fw}}=Q-Q_S/S_{\\mathrm{ref}}\", \"Axis-positive section flux\", \"m³/s\"),\n    \"freshwater_thickness\": (r\"H_{\\mathrm{fw}}=V_{\\mathrm{fw}}/(\\Delta x\\Delta y)\", \"Freshwater thickness\", \"m\"),\n    \"upper_fw_m3\": (r\"V_{\\mathrm{fw}}(z>-d)\", \"Above\", \"m³\"),\n    \"lower_fw_m3\": (r\"V_{\\mathrm{fw}}(z<-d)\", \"Below\", \"m³\"),\n    \"vertical_adv_up\": (r\"\\int w\\,c_{\\mathrm{fw}}\\,dA\", \"Advection\", \"m³/s\"),\n    \"vertical_diff_up\": (r\"-\\int F_z/S_{\\mathrm{ref}}\\,dA\", \"Diffusion\", \"m³/s\"),\n    \"upward_flux\": (r\"Q_{\\mathrm{fw},z}\", \"Upward flux\", \"m³/s\"),\n    \"cumulative_upward\": (r\"\\int Q_{\\mathrm{fw},z}\\,dt\", \"Cumulative upward\", \"m³\"),\n    \"pulse_control_difference\": (r\"(\\cdot)_{\\mathrm{pulse}}-(\\cdot)_{\\mathrm{control}}\", \"Event difference\", \"m³\"),\n    \"mixing_band\": (r\"\\sum\\chi\\,\\Delta V\", \"Dissipation\", \"psu² m³/s\"),\n    \"salinity_band\": (\"S\", \"Salinity band\", \"psu\"),\n    \"x_km\": (\"x\", \"Alongshore\", \"km\"),\n    \"y_km\": (\"y\", \"Offshore\", \"km\"),\n    \"x\": (\"x\", \"Alongshore\", \"m\"),\n    \"y\": (\"y\", \"Offshore\", \"m\"),\n    \"z\": (\"z\", \"Vertical coordinate\", \"m\"),\n    \"reference_z\": (\"z\", \"Reference height\", \"m\"),\n    \"S\": (\"S\", \"Salinity\", \"psu\"),\n    \"dS_dz\": (r\"\\partial S/\\partial z\", \"Vertical salinity gradient\", \"psu/m\"),\n    \"SSH\": (r\"\\eta\", \"Sea-surface height\", \"m\"),\n    \"U\": (\"u\", \"Alongshore velocity\", \"m/s\"),\n    \"V\": (\"v\", \"Offshore velocity\", \"m/s\"),\n    \"W\": (\"w\", \"Vertical velocity\", \"m/s\"),\n    \"TKE\": (\"k\", \"Turbulent kinetic energy\", \"m²/s²\"),\n    \"GLS\": (r\"\\psi\", \"Generic length-scale variable\", \"scheme-dependent\"),\n    \"VISCT\": (r\"\\nu_t\", \"Eddy viscosity\", \"m²/s\"),\n    \"DIFFT\": (\"K_z\", \"Eddy diffusivity\", \"m²/s\"),\n    \"BFREQ2\": (\"N^2\", \"Buoyancy frequency squared\", \"s⁻²\"),\n    \"SFREQ2\": (\"M^2\", \"Shear frequency squared\", \"s⁻²\"),\n    \"Ri\": (\"Ri=N^2/M^2\", \"Richardson number\", \"\"),\n\n    \"pre_pulse_end\": (r\"t_{\\mathrm{pre}}\", \"Pre-pulse end\", \"s\"),\n    \"reference_salinity\": (r\"S_{\\mathrm{ref}}\", \"Reference salinity\", \"psu\"),\n    \"base_salinity\": (\"S_b\", \"Base salinity\", \"psu\"),\n    \"base_depth\": (\"d\", \"Fixed depth\", \"m\"),\n    \"base\": (\"b\", \"Base height\", \"m\"),\n    \"layer_h\": (\"h=-b\", \"Layer thickness\", \"m\"),\n    \"layer_mean_h\": (r\"\\langle h\\rangle\", \"Mean thickness\", \"m\"),\n    \"column_chi\": (r\"\\int_b^0\\chi\\,dz\", \"Column dissipation\", \"psu² m/s\"),\n    \"exchange\": (\"E\", \"Entrainment velocity\", \"m/s\"),\n    \"layer_fr\": (r\"Fr=|\\bar{\\mathbf{u}}_h|/\\sqrt{g'h}\", \"Layer Froude number\", \"\"),\n    \"layer_area\": (\"A_p\", \"Layer area\", \"m²\"),\n    \"front\": (\"y_f\", \"Offshore reach\", \"m\"),\n    \"supercritical\": (\"Fr>1\", \"Area with\", \"m²\"),\n    \"mixing\": (r\"\\int\\chi\\,dV\", \"Integrated dissipation\", \"psu² m³/s\"),\n    \"exchange_integral\": (r\"\\int E\\,dA\", \"Net exchange\", \"m³/s\"),\n    \"phase\": (r\"(t-t_{\\mathrm{peak}})/\\tau\", \"Pulse phase\", \"\"),\n    \"peak_mouth_fr\": (r\"Fr_{m,\\max}\", \"Peak mouth Froude number\", \"\"),\n    \"integral_area\": (r\"\\int A_p\\,dt\", \"Time integral\", \"m²·s\"),\n    \"integral_front\": (r\"\\int y_f\\,dt\", \"Time integral\", \"m·s\"),\n    \"integral_thickness\": (r\"\\int \\langle h\\rangle\\,dt\", \"Time integral\", \"m·s\"),\n    \"integral_supercritical\": (r\"\\int A_{Fr>1}\\,dt\", \"Time integral\", \"m²·s\"),\n    \"integral_mixing\": (r\"\\int\\!\\int\\chi\\,dV\\,dt\", \"Time integral\", \"psu² m³\"),\n    \"integral_exchange\": (r\"\\int\\!\\int E\\,dA\\,dt\", \"Time integral\", \"m³\"),\n    \"lag\": (r\"t_{\\max}-t_{\\mathrm{peak}}\", \"Lag\", \"h\"),\n    \"front_distance\": (\"d_f\", \"Signed distance from front\", \"m\"),\n    \"mouth_distance\": (\"r_m\", \"Horizontal distance from mouth\", \"m\"),\n    \"event_exchange_m3\": (r\"\\int\\!\\int E\\,dA\\,dt\", \"Event exchange\", \"m³\"),\n    \"event_mixing_psu2_m3\": (r\"\\int\\!\\int \\chi\\,dV\\,dt\", \"Event mixing\", \"psu² m³\"),\n    \"layer_freshwater_change_m3\": (r\"\\Delta V_{\\mathrm{fw},p}\", \"Layer freshwater change\", \"m³\"),\n    \"mouth_inflow\": (r\"\\bar v_{\\mathrm{in}}\", \"Mean V_SOUTH over the river opening\", \"m/s\"),\n    \"mouth_velocity\": (r\"\\bar V_m\", \"Mouth mean velocity\", \"m/s\"),\n    \"mouth_discharge\": (r\"Q_{\\mathrm{ref}}\", \"Reference discharge\", \"m³/s\"),\n    \"mouth_fr\": (r\"Fr_m=|\\bar V_m|/\\sqrt{g'h}\", \"Mouth Froude number\", \"\"),\n    \"release_age\": (r\"t-t_{\\mathrm{release}}\", \"Time since release\", \"h\"),\n    \"mouth_age\": (r\"t-t_{\\mathrm{mouth}}\", \"Time since first mouth crossing\", \"h\"),\n    \"river_fraction\": (r\"C_r=(S_o-S)/(S_o-S_r)\", \"River-water fraction\", \"\"),\n    \"tau50\": (r\"\\tau_{50}:\\ \\mathrm{median}(C_r)\\leq 0.5\", \"First age\", \"h\"),\n    \"open_exit_fraction\": (r\"N_{\\mathrm{exit}}/N_0\", \"Boundary exits\", \"\"),\n    \"offshore_observed_fraction\": (r\"N_{\\mathrm{offshore}}/N_0\", \"Observed offshore\", \"\"),\n    \"offshore_or_exit_fraction\": (r\"N_{\\mathrm{offshore\\ or\\ exit}}/N_0\", \"Offshore or exited\", \"\"),\n    \"fresh_released_fraction\": (r\"N_{S<S_b}/N_0\", \"Freshwater-region particles\", \"\"),\n    \"north_exit\": (r\"N_{\\mathrm{north}}/N_0\", \"North exits\", \"\"),\n    \"east_exit\": (r\"N_{\\mathrm{east}}/N_0\", \"East exits\", \"\"),\n    \"south_exit\": (r\"N_{\\mathrm{south}}/N_0\", \"South exits\", \"\"),\n    \"west_exit\": (r\"N_{\\mathrm{west}}/N_0\", \"West exits\", \"\"),\n    \"peak_input_velocity\": (r\"U_{\\mathrm{in,max}}\", \"Peak input speed\", \"m/s\"),\n    \"sum_F_z\": (r\"\\sum F_z\", \"Band sum\", \"psu m/s\"),\n    \"sum_TKE\": (r\"\\sum k\", \"Band sum\", \"m²/s²\"),\n    \"sum_GLS\": (r\"\\sum\\psi\", \"Band sum\", \"scheme-dependent\"),\n    \"F_z\": (r\"F_z=-K_z\\,\\partial S/\\partial z\", \"Vertical salt flux\", \"psu m/s\"),\n}\n\n\ndef symbol(key):\n    return \"$\" + LABELS[key][0] + \"$\"\n\n\ndef axis_label(key, *, compact=False):\n    _, name, unit = LABELS[key]\n    prefix = \"\" if compact else f\"{name} \"\n    return prefix + symbol(key) + (f\" [{unit}]\" if unit else \"\")\n\n\ndef legend_label(key, *, explain=False):\n    return f\"{symbol(key)} ({LABELS[key][1]})\" if explain else symbol(key)\n\n\ndef salinity_band_label(low, high):\n    \"\"\"Display half-open salinity bounds.\"\"\"\n    if low == float(\"-inf\"):\n        return \"Finite $S$\" if high == float(\"inf\") else f\"$S<{high:g}$\"\n    if high == float(\"inf\"):\n        return rf\"$S\\geq {low:g}$\"\n    return \"$\" + rf\"{low:g}\\leq S<{high:g}$\"\n\n\ndef configured_label(variable, settings):\n    \"\"\"Respect explicit plot settings and report invalid mathtext at preparation.\"\"\"\n    import re\n\n    from matplotlib.mathtext import MathTextParser\n\n    if \"label\" not in settings:\n        return axis_label(variable)\n    custom = settings[\"label\"]\n    if not isinstance(custom, str) or len(re.findall(r\"(?<!\\\\)\\$\", custom)) % 2:\n        raise ValueError(f\"PLOT_SETTINGS[{variable!r}]['label'] の文字列と $ の組を確認してください。\")\n    try:\n        MathTextParser(\"path\").parse(custom)\n    except ValueError as error:\n        raise ValueError(f\"PLOT_SETTINGS[{variable!r}]['label'] の数式を確認してください。{error}\") from error\n    return custom\n\n\ndef domain_label(x_edges_m, y_edges_m, *, run_label=None, full_domain=False):\n    \"\"\"Caption showing actual effective cell-edge bounds in kilometres.\"\"\"\n    x0, x1 = x_edges_m[0] / 1000, x_edges_m[-1] / 1000\n    y0, y1 = y_edges_m[0] / 1000, y_edges_m[-1] / 1000\n    bounds = f\"{symbol('x')} {x0:g}–{x1:g} km, {symbol('y')} {y0:g}–{y1:g} km\"\n    scope = f\"Full domain · {bounds}\" if full_domain else bounds\n    return f\"{scope} · RUN_LABEL={run_label if run_label is not None else 'None'}\"\n\n\ndef elapsed_label(hours):\n    return f\"{symbol('time')} = {hours:.3f} h\"\n",
+      "docstring": "Shared mathtext labels for plotted quantities.",
+      "imports": [],
+      "constants": [
+        [
+          3,
+          "LABELS = {\n    \"time\": (\"t\", \"Elapsed time\", \"h\"),\n    \"full_salt_change\": (\"M(t)-M(t_0)\", \"Salt storage change\", \"psu m³\"),\n    \"plume_mean_salinity\": (r\"\\bar S_p\", \"Upper-layer mean salinity\", \"psu\"),\n    \"plume_mean_base_m\": (r\"\\langle b\\rangle\", \"Mean base height\", \"m\"),\n    \"plume_base_coverage\": (\"b\", \"Wet fraction with finite\", \"\"),\n    \"full_storage_change\": (r\"\\Delta M\", \"Storage change\", \"psu m³\"),\n    \"plume_storage_change\": (r\"\\Delta M_p\", \"Upper-layer storage change\", \"psu m³\"),\n    \"full_x_out\": (r\"\\int Q_{x,\\mathrm{out}}\\,dt\", \"East minus west\", \"psu m³\"),\n    \"full_y_out\": (r\"\\int Q_{y,\\mathrm{out}}\\,dt\", \"North minus south\", \"psu m³\"),\n    \"plume_x_out\": (r\"\\int Q_{px,\\mathrm{out}}\\,dt\", \"Upper-layer east minus west\", \"psu m³\"),\n    \"plume_y_out\": (r\"\\int Q_{py,\\mathrm{out}}\\,dt\", \"Upper-layer north minus south\", \"psu m³\"),\n    \"negative_plume_base_advection_in\": (r\"-\\int S_b E_{\\mathrm{tot}}\\,dt\", \"Base advection, reversed\", \"psu m³\"),\n    \"negative_plume_base_diffusion_in\": (r\"-\\int D\\,dt\", \"Base diffusion, reversed\", \"psu m³\"),\n    \"full_residual\": (\"R_S\", \"Salt residual\", \"psu m³\"),\n    \"plume_residual\": (\"R_{S,p}\", \"Upper-layer salt residual\", \"psu m³\"),\n    \"full_budget\": (r\"\\Delta M,\\ \\int Q\\,dt,\\ R_S\", \"Budget\", \"psu m³\"),\n    \"plume_budget\": (r\"\\Delta M_p,\\ \\int Q\\,dt,\\ R_{S,p}\", \"Budget\", \"psu m³\"),\n    \"vertical_velocity\": (r\"\\int w_b\\,dA\", \"Vertical velocity\", \"m³/s\"),\n    \"base_motion\": (r\"-\\int \\partial b/\\partial t\\,dA\", \"Base motion\", \"m³/s\"),\n    \"x_slope_advection\": (r\"-\\int u_b\\,\\partial b/\\partial x\\,dA\", \"Alongshore slope\", \"m³/s\"),\n    \"y_slope_advection\": (r\"-\\int v_b\\,\\partial b/\\partial y\\,dA\", \"Offshore slope\", \"m³/s\"),\n    \"exchange_terms\": (r\"E_{\\mathrm{tot}}\", \"Base exchange components\", \"m³/s\"),\n    \"observed\": (r\"d\\bar S_p/dt\", \"observed\", \"psu/h\"),\n    \"entrainment\": (r\"(S_b-\\bar S_p)E_{\\mathrm{tot}}/V_p\", \"Entrainment\", \"psu/h\"),\n    \"diffusion\": (\"D/V_p\", \"Diffusion\", \"psu/h\"),\n    \"horizontal\": (r\"-(Q_{pS}-\\bar S_p Q_{pV})/V_p\", \"Horizontal transport\", \"psu/h\"),\n    \"total\": (r\"\\sum\\mathrm{terms}\", \"Sum of the three terms\", \"psu/h\"),\n    \"tendency\": (r\"d\\bar S_p/dt\", \"Mean salinity tendency\", \"psu/h\"),\n    \"river_in_m3\": (r\"\\int Q_{\\mathrm{fw,river}}\\,dt\", \"mouth, in\", \"m³\"),\n    \"storage_change_m3\": (r\"\\Delta V_{\\mathrm{fw}}\", \"Storage change\", \"m³\"),\n    \"west_out_m3\": (r\"\\int Q_{\\mathrm{fw,W}}\\,dt\", \"West, out\", \"m³\"),\n    \"east_out_m3\": (r\"\\int Q_{\\mathrm{fw,E}}\\,dt\", \"East, out\", \"m³\"),\n    \"south_rest_out_m3\": (r\"\\int Q_{\\mathrm{fw,S'}}\\,dt\", \"South other, out\", \"m³\"),\n    \"north_out_m3\": (r\"\\int Q_{\\mathrm{fw,N}}\\,dt\", \"North, out\", \"m³\"),\n    \"surface_in_m3\": (r\"\\int Q_{\\mathrm{fw,sfc}}\\,dt\", \"Surface supply, in\", \"m³\"),\n    \"residual_m3\": (r\"R_{\\mathrm{fw}}\", \"Freshwater residual\", \"m³\"),\n    \"freshwater_cumulative\": (r\"\\Delta V_{\\mathrm{fw}},\\ \\int Q_{\\mathrm{fw}}\\,dt,\\ R_{\\mathrm{fw}}\", \"Cumulative freshwater\", \"m³\"),\n    \"freshwater_definition\": (r\"V_{\\mathrm{fw}}=\\sum(1-S/S_{\\mathrm{ref}})\\Delta V\", \"Freshwater inventory\", \"m³\"),\n    \"freshwater_volume\": (r\"V_{\\mathrm{fw}}\", \"Freshwater volume\", \"m³\"),\n    \"section_flux\": (r\"Q_{\\mathrm{fw}}=Q-Q_S/S_{\\mathrm{ref}}\", \"Axis-positive section flux\", \"m³/s\"),\n    \"freshwater_thickness\": (r\"H_{\\mathrm{fw}}=V_{\\mathrm{fw}}/(\\Delta x\\Delta y)\", \"Freshwater thickness\", \"m\"),\n    \"upper_fw_m3\": (r\"V_{\\mathrm{fw}}(z>-d)\", \"Above\", \"m³\"),\n    \"lower_fw_m3\": (r\"V_{\\mathrm{fw}}(z<-d)\", \"Below\", \"m³\"),\n    \"vertical_adv_up\": (r\"\\int w\\,c_{\\mathrm{fw}}\\,dA\", \"Advection\", \"m³/s\"),\n    \"vertical_diff_up\": (r\"-\\int F_z/S_{\\mathrm{ref}}\\,dA\", \"Diffusion\", \"m³/s\"),\n    \"upward_flux\": (r\"Q_{\\mathrm{fw},z}\", \"Upward flux\", \"m³/s\"),\n    \"cumulative_upward\": (r\"\\int Q_{\\mathrm{fw},z}\\,dt\", \"Cumulative upward\", \"m³\"),\n    \"pulse_control_difference\": (r\"(\\cdot)_{\\mathrm{pulse}}-(\\cdot)_{\\mathrm{control}}\", \"Event difference\", \"m³\"),\n    \"mixing_band\": (r\"\\sum\\chi\\,\\Delta V\", \"Dissipation\", \"psu² m³/s\"),\n    \"salinity_band\": (\"S\", \"Salinity band\", \"psu\"),\n    \"x_km\": (\"x\", \"Alongshore\", \"km\"),\n    \"y_km\": (\"y\", \"Offshore\", \"km\"),\n    \"x\": (\"x\", \"Alongshore\", \"m\"),\n    \"y\": (\"y\", \"Offshore\", \"m\"),\n    \"z\": (\"z\", \"Vertical coordinate\", \"m\"),\n    \"reference_z\": (\"z\", \"Reference height\", \"m\"),\n    \"S\": (\"S\", \"Salinity\", \"psu\"),\n    \"dS_dz\": (r\"\\partial S/\\partial z\", \"Vertical salinity gradient\", \"psu/m\"),\n    \"SSH\": (r\"\\eta\", \"Sea-surface height\", \"m\"),\n    \"U\": (\"u\", \"Alongshore velocity\", \"m/s\"),\n    \"V\": (\"v\", \"Offshore velocity\", \"m/s\"),\n    \"W\": (\"w\", \"Vertical velocity\", \"m/s\"),\n    \"TKE\": (\"k\", \"Turbulent kinetic energy\", \"m²/s²\"),\n    \"GLS\": (r\"\\psi\", \"Generic length-scale variable\", \"scheme-dependent\"),\n    \"VISCT\": (r\"\\nu_t\", \"Eddy viscosity\", \"m²/s\"),\n    \"DIFFT\": (\"K_z\", \"Eddy diffusivity\", \"m²/s\"),\n    \"BFREQ2\": (\"N^2\", \"Buoyancy frequency squared\", \"s⁻²\"),\n    \"SFREQ2\": (\"M^2\", \"Shear frequency squared\", \"s⁻²\"),\n    \"Ri\": (\"Ri=N^2/M^2\", \"Richardson number\", \"\"),\n\n    \"pre_pulse_end\": (r\"t_{\\mathrm{pre}}\", \"Pre-pulse end\", \"s\"),\n    \"reference_salinity\": (r\"S_{\\mathrm{ref}}\", \"Reference salinity\", \"psu\"),\n    \"base_salinity\": (\"S_b\", \"Base salinity\", \"psu\"),\n    \"base_depth\": (\"d\", \"Fixed depth\", \"m\"),\n    \"base\": (\"b\", \"Base height\", \"m\"),\n    \"layer_h\": (\"h=-b\", \"Layer thickness\", \"m\"),\n    \"layer_mean_h\": (r\"\\langle h\\rangle\", \"Mean thickness\", \"m\"),\n    \"column_chi\": (r\"\\int_b^0\\chi\\,dz\", \"Column dissipation\", \"psu² m/s\"),\n    \"exchange\": (\"E\", \"Entrainment velocity\", \"m/s\"),\n    \"layer_fr\": (r\"Fr=|\\bar{\\mathbf{u}}_h|/\\sqrt{g'h}\", \"Layer Froude number\", \"\"),\n    \"layer_area\": (\"A_p\", \"Layer area\", \"m²\"),\n    \"front\": (\"y_f\", \"Offshore reach\", \"m\"),\n    \"supercritical\": (\"Fr>1\", \"Area with\", \"m²\"),\n    \"mixing\": (r\"\\int\\chi\\,dV\", \"Integrated dissipation\", \"psu² m³/s\"),\n    \"exchange_integral\": (r\"\\int E\\,dA\", \"Net exchange\", \"m³/s\"),\n    \"phase\": (r\"(t-t_{\\mathrm{peak}})/\\tau\", \"Pulse phase\", \"\"),\n    \"peak_mouth_fr\": (r\"Fr_{m,\\max}\", \"Peak mouth Froude number\", \"\"),\n    \"integral_area\": (r\"\\int A_p\\,dt\", \"Time integral\", \"m²·s\"),\n    \"integral_front\": (r\"\\int y_f\\,dt\", \"Time integral\", \"m·s\"),\n    \"integral_thickness\": (r\"\\int \\langle h\\rangle\\,dt\", \"Time integral\", \"m·s\"),\n    \"integral_supercritical\": (r\"\\int A_{Fr>1}\\,dt\", \"Time integral\", \"m²·s\"),\n    \"integral_mixing\": (r\"\\int\\!\\int\\chi\\,dV\\,dt\", \"Time integral\", \"psu² m³\"),\n    \"integral_exchange\": (r\"\\int\\!\\int E\\,dA\\,dt\", \"Time integral\", \"m³\"),\n    \"lag\": (r\"t_{\\max}-t_{\\mathrm{peak}}\", \"Lag\", \"h\"),\n    \"front_distance\": (\"d_f\", \"Signed distance from front\", \"m\"),\n    \"mouth_distance\": (\"r_m\", \"Horizontal distance from mouth\", \"m\"),\n    \"event_exchange_m3\": (r\"\\int\\!\\int E\\,dA\\,dt\", \"Event exchange\", \"m³\"),\n    \"event_mixing_psu2_m3\": (r\"\\int\\!\\int \\chi\\,dV\\,dt\", \"Event mixing\", \"psu² m³\"),\n    \"layer_freshwater_change_m3\": (r\"\\Delta V_{\\mathrm{fw},p}\", \"Layer freshwater change\", \"m³\"),\n    \"mouth_inflow\": (r\"\\bar v_{\\mathrm{in}}\", \"Mean V_SOUTH over the river opening\", \"m/s\"),\n    \"mouth_velocity\": (r\"\\bar V_m\", \"Mouth mean velocity\", \"m/s\"),\n    \"mouth_discharge\": (r\"Q_{\\mathrm{ref}}\", \"Reference discharge\", \"m³/s\"),\n    \"mouth_fr\": (r\"Fr_m=|\\bar V_m|/\\sqrt{g'h}\", \"Mouth Froude number\", \"\"),\n    \"release_age\": (r\"t-t_{\\mathrm{release}}\", \"Time since release\", \"h\"),\n    \"mouth_age\": (r\"t-t_{\\mathrm{mouth}}\", \"Time since first mouth crossing\", \"h\"),\n    \"river_fraction\": (r\"C_r=(S_o-S)/(S_o-S_r)\", \"River-water fraction\", \"\"),\n    \"tau50\": (r\"\\tau_{50}:\\ \\mathrm{median}(C_r)\\leq 0.5\", \"First age\", \"h\"),\n    \"open_exit_fraction\": (r\"N_{\\mathrm{exit}}/N_0\", \"Boundary exits\", \"\"),\n    \"offshore_observed_fraction\": (r\"N_{\\mathrm{offshore}}/N_0\", \"Observed offshore\", \"\"),\n    \"offshore_or_exit_fraction\": (r\"N_{\\mathrm{offshore\\ or\\ exit}}/N_0\", \"Offshore or exited\", \"\"),\n    \"fresh_released_fraction\": (r\"N_{S<S_b}/N_0\", \"Freshwater-region particles\", \"\"),\n    \"north_exit\": (r\"N_{\\mathrm{north}}/N_0\", \"North exits\", \"\"),\n    \"east_exit\": (r\"N_{\\mathrm{east}}/N_0\", \"East exits\", \"\"),\n    \"south_exit\": (r\"N_{\\mathrm{south}}/N_0\", \"South exits\", \"\"),\n    \"west_exit\": (r\"N_{\\mathrm{west}}/N_0\", \"West exits\", \"\"),\n    \"peak_input_velocity\": (r\"U_{\\mathrm{in,max}}\", \"Peak input speed\", \"m/s\"),\n    \"sum_F_z\": (r\"\\sum F_z\", \"Band sum\", \"psu m/s\"),\n    \"sum_TKE\": (r\"\\sum k\", \"Band sum\", \"m²/s²\"),\n    \"sum_GLS\": (r\"\\sum\\psi\", \"Band sum\", \"scheme-dependent\"),\n    \"F_z\": (r\"F_z=-K_z\\,\\partial S/\\partial z\", \"Vertical salt flux\", \"psu m/s\"),\n}"
+        ]
+      ],
+      "members": [
+        "plume.plot_labels.symbol",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.legend_label",
+        "plume.plot_labels.salinity_band_label",
+        "plume.plot_labels.configured_label",
+        "plume.plot_labels.domain_label",
+        "plume.plot_labels.elapsed_label"
+      ],
+      "notes": {
+        "summary": [
+          "描画変数のキーごとに、数式記号・英語名・単位を LABELS に定義します。",
+          "図の軸、凡例、注記、塩分帯の境界、実際の描画領域を一貫した表記で組み立てます。"
+        ],
+        "translation": "描画する物理量で共通に使う MathText ラベル。"
+      }
+    },
+    "plume.plot_labels.symbol": {
+      "name": "plume.plot_labels.symbol",
+      "kind": "function",
+      "start": 127,
+      "end": 128,
+      "code": "def symbol(key):\n    return \"$\" + LABELS[key][0] + \"$\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L127-L128",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(key)",
+      "returns": null,
+      "hash": "9271e04cb31aaff30d3e988ec3bc186164572d4205c76b0b80cabeb8bb678532",
+      "calledBy": [
+        "plume.analysis_plan.plot_vertical",
+        "plume.analysis_plan.plot_timeline",
+        "plume.analysis_plan.plot_salinity_bands",
+        "plume.analysis_preview._freshwater",
+        "plume.flux_case._flux_frame",
+        "plume.fr_comparison.draw_mouth_result",
+        "plume.freshwater_plots.plot_case",
+        "plume.interface_band.plot_interface_profile",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.legend_label",
+        "plume.plot_labels.domain_label",
+        "plume.plot_labels.elapsed_label",
+        "plume.section_views.SectionViews.draw_frame",
+        "plume.section_views.SectionViews.draw_summary",
+        "plume.transient.summary_figures",
+        "plume.transient.comparison_figures"
+      ],
+      "notes": {
+        "summary": [
+          "変数キー key に対応する数式を LABELS から取り出します。",
+          "MathText の区切り文字 $ で囲んで返し、未登録のキーでは KeyError を出します。"
+        ]
+      }
+    },
+    "plume.plot_labels.axis_label": {
+      "name": "plume.plot_labels.axis_label",
+      "kind": "function",
+      "start": 131,
+      "end": 134,
+      "code": "def axis_label(key, *, compact=False):\n    _, name, unit = LABELS[key]\n    prefix = \"\" if compact else f\"{name} \"\n    return prefix + symbol(key) + (f\" [{unit}]\" if unit else \"\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L131-L134",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(key, *, compact=False)",
+      "returns": null,
+      "hash": "06bbb9d00aec087a2606043dad213b6b8755b887c8e53f5f89fb5f50500b8fcf",
+      "calledBy": [
+        "plume.analysis_plan.plot_plan_map",
+        "plume.analysis_plan.plot_vertical",
+        "plume.analysis_plan.plot_timeline",
+        "plume.analysis_plan.plot_salinity_bands",
+        "plume.analysis_preview.plot_preview_map",
+        "plume.analysis_preview.plot_preview_section",
+        "plume.analysis_preview.plot_preview_timeline",
+        "plume.flux_case._flux_frame",
+        "plume.fr2_panels._saved_field",
+        "plume.fr_comparison.draw_comparison",
+        "plume.fr_comparison.draw_mouth_result",
+        "plume.fr_comparison._salinity_frame",
+        "plume.fr_comparison.compare_layer_response",
+        "plume.freshwater_plots.style_time",
+        "plume.freshwater_plots.plot_case",
+        "plume.freshwater_plots.plot_classes",
+        "plume.freshwater_plots.plot_band_mixing",
+        "plume.freshwater_thickness.map_plot",
+        "plume.freshwater_thickness.save_map_gif",
+        "plume.inflow_preview.plot_inflow_all_cases",
+        "plume.interface_band.plot_interface_profile",
+        "plume.interface_band._profile_frame",
+        "plume.interface_band.plot_interface_check",
+        "plume.mouth_calibration.main",
+        "plume.particle_dilution.plot_dilution_curves",
+        "plume.particle_dilution.plot_dilution_comparison",
+        "plume.particles.plot_release_positions",
+        "plume.particles.plot_release_fractions",
+        "plume.particles.plot_boundary_exits",
+        "plume.plot_labels.configured_label",
+        "plume.section_views.SectionViews.draw_frame",
+        "plume.transient._heatmap",
+        "plume.transient.summary_figures",
+        "plume.transient.comparison_figures"
+      ],
+      "calls": [
+        "plume.plot_labels.symbol"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/velocity_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "変数キー key から、英語名、数式記号、単位を組み合わせた軸ラベルを返します。",
+          "compact=True では英語名を省略し、単位が空なら角括弧も付けません。"
+        ],
+        "sections": [
+          [
+            131,
+            134,
+            "LABELS から英語名と単位を読み、compact に応じた接頭辞を選んで、数式記号と単位を連結します。"
+          ]
+        ]
+      }
+    },
+    "plume.plot_labels.legend_label": {
+      "name": "plume.plot_labels.legend_label",
+      "kind": "function",
+      "start": 137,
+      "end": 138,
+      "code": "def legend_label(key, *, explain=False):\n    return f\"{symbol(key)} ({LABELS[key][1]})\" if explain else symbol(key)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L137-L138",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(key, *, explain=False)",
+      "returns": null,
+      "hash": "83a637d58b1aa728fe228115fcdc87bedbf82a4ba9c902d4a9a4675d83d4f991",
+      "calledBy": [
+        "plume.freshwater_plots.plot_case",
+        "plume.freshwater_plots.plot_classes"
+      ],
+      "calls": [
+        "plume.plot_labels.symbol"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "変数キー key に対応する数式記号を凡例用に返します。",
+          "explain=True なら英語の説明を丸括弧に入れて記号の後ろに付けます。"
+        ],
+        "sections": [
+          [
+            137,
+            138,
+            "常に MathText の記号を作り、explain が真の場合だけ登録済みの英語名を添えます。"
+          ]
+        ]
+      }
+    },
+    "plume.plot_labels.salinity_band_label": {
+      "name": "plume.plot_labels.salinity_band_label",
+      "kind": "function",
+      "start": 141,
+      "end": 147,
+      "code": "def salinity_band_label(low, high):\n    \"\"\"Display half-open salinity bounds.\"\"\"\n    if low == float(\"-inf\"):\n        return \"Finite $S$\" if high == float(\"inf\") else f\"$S<{high:g}$\"\n    if high == float(\"inf\"):\n        return rf\"$S\\geq {low:g}$\"\n    return \"$\" + rf\"{low:g}\\leq S<{high:g}$\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L141-L147",
+      "docstring": "Display half-open salinity bounds.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(low, high)",
+      "returns": null,
+      "hash": "b0e94e94b3b1edbd61424e864e11436a2ca94de83fbc6cb25242687a0f59bb8c",
+      "calledBy": [
+        "plume.freshwater_plots.plot_classes",
+        "plume.freshwater_plots.plot_band_mixing",
+        "plume.transient.summary_figures"
+      ],
+      "notes": {
+        "summary": [
+          "下限 low と上限 high から、低い側を含み高い側を含まない塩分帯を図に表示する文字列を返します。",
+          "負または正の無限大で区切らない側は省略し、両側とも無限なら有限な S と表示します。"
+        ],
+        "translation": "片側を含む塩分帯の境界を表示します。"
+      }
+    },
+    "plume.plot_labels.configured_label": {
+      "name": "plume.plot_labels.configured_label",
+      "kind": "function",
+      "start": 150,
+      "end": 165,
+      "code": "def configured_label(variable, settings):\n    \"\"\"Respect explicit plot settings and report invalid mathtext at preparation.\"\"\"\n    import re\n\n    from matplotlib.mathtext import MathTextParser\n\n    if \"label\" not in settings:\n        return axis_label(variable)\n    custom = settings[\"label\"]\n    if not isinstance(custom, str) or len(re.findall(r\"(?<!\\\\)\\$\", custom)) % 2:\n        raise ValueError(f\"PLOT_SETTINGS[{variable!r}]['label'] の文字列と $ の組を確認してください。\")\n    try:\n        MathTextParser(\"path\").parse(custom)\n    except ValueError as error:\n        raise ValueError(f\"PLOT_SETTINGS[{variable!r}]['label'] の数式を確認してください。{error}\") from error\n    return custom",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L150-L165",
+      "docstring": "Respect explicit plot settings and report invalid mathtext at preparation.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(variable, settings)",
+      "returns": null,
+      "hash": "cfa597e72584bcae722a8fb218ec7b8aa1a584d547e86d79dca33c14a03a0c67",
+      "calledBy": [
+        "plume.analysis_preview._scale_problem",
+        "plume.analysis_preview._section_views",
+        "plume.fr2_panels.draw_panels",
+        "plume.section_views.SectionViews.__post_init__",
+        "plume.section_views.SectionViews.draw_frame",
+        "plume.section_views.SectionViews.draw_summary"
+      ],
+      "calls": [
+        "plume.plot_labels.axis_label"
+      ],
+      "notes": {
+        "summary": [
+          "変数キー variable と描画設定 settings を受け取り、label の指定がない場合は共通の軸ラベルを返します。",
+          "指定がある場合は文字列と $ の対応を検査し、Matplotlib で数式を構文解析してからそのまま返します。不正な指定は準備の段階で ValueError になります。"
+        ],
+        "translation": "描画設定に明示されたラベルを使用し、準備段階で不正な MathText を報告します。"
+      }
+    },
+    "plume.plot_labels.domain_label": {
+      "name": "plume.plot_labels.domain_label",
+      "kind": "function",
+      "start": 168,
+      "end": 174,
+      "code": "def domain_label(x_edges_m, y_edges_m, *, run_label=None, full_domain=False):\n    \"\"\"Caption showing actual effective cell-edge bounds in kilometres.\"\"\"\n    x0, x1 = x_edges_m[0] / 1000, x_edges_m[-1] / 1000\n    y0, y1 = y_edges_m[0] / 1000, y_edges_m[-1] / 1000\n    bounds = f\"{symbol('x')} {x0:g}–{x1:g} km, {symbol('y')} {y0:g}–{y1:g} km\"\n    scope = f\"Full domain · {bounds}\" if full_domain else bounds\n    return f\"{scope} · RUN_LABEL={run_label if run_label is not None else 'None'}\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L168-L174",
+      "docstring": "Caption showing actual effective cell-edge bounds in kilometres.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(x_edges_m, y_edges_m, *, run_label=None, full_domain=False)",
+      "returns": null,
+      "hash": "2c84b9c1b35d69d673129822efdd9c2c6816860562ddb3e62c497d21539482da",
+      "calledBy": [
+        "plume.freshwater_thickness.save_map_gif"
+      ],
+      "calls": [
+        "plume.plot_labels.symbol"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "x と y のセル端座標を m 単位で受け取り、両端を km に換算した図注を返します。",
+          "full_domain が真なら全領域の表示を加え、RUN_LABEL には指定値か None を記します。"
+        ],
+        "translation": "実際に使用するセル端の範囲をキロメートルで示す図注。",
+        "sections": [
+          [
+            168,
+            171,
+            "両軸の座標配列の先頭と末尾を 1,000 で割って km に直します。"
+          ],
+          [
+            172,
+            174,
+            "MathText の軸記号付きで範囲を書き、全領域の表示と RUN_LABEL を設定に応じて組み立てます。"
+          ]
+        ]
+      }
+    },
+    "plume.plot_labels.elapsed_label": {
+      "name": "plume.plot_labels.elapsed_label",
+      "kind": "function",
+      "start": 177,
+      "end": 178,
+      "code": "def elapsed_label(hours):\n    return f\"{symbol('time')} = {hours:.3f} h\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L177-L178",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(hours)",
+      "returns": null,
+      "hash": "2e85c60b2680b8f4f972eb61fd9f144ccabecc96d131d2d78380d3be4e5ed219",
+      "calledBy": [
+        "plume.freshwater_plots.plot_case",
+        "plume.freshwater_thickness.save_map_gif"
+      ],
+      "calls": [
+        "plume.plot_labels.symbol"
+      ],
+      "notes": {
+        "summary": [
+          "経過時間 hours を時間単位で受け取ります。",
+          "時刻の数式記号 t に続けて小数点以下 3 桁と単位 h を記した文字列を返します。"
+        ]
+      }
+    }
+  }
+}

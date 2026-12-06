@@ -1,0 +1,356 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.budget_runs": {
+      "name": "plume.budget_runs",
+      "kind": "module",
+      "start": 1,
+      "end": 207,
+      "file": "analysis/src/plume/budget_runs.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L1-L207",
+      "code": "\"\"\"Find and validate matching saved budget runs for the layer response.\"\"\"\n\nimport json\nfrom pathlib import Path\nimport re\n\n\ndef validate_run_label(label, *, setting=\"RUN_LABEL\"):\n    \"\"\"Allow a meaningful ASCII filename component or None.\"\"\"\n    if label is not None and (not isinstance(label, str) or re.fullmatch(r\"[A-Za-z0-9][A-Za-z0-9_-]*\", label) is None):\n        raise ValueError(f\"{setting} は None または英数字で始まる文字列にし、英数字・_・- だけを使ってください。\")\n    return label\n\n\nOLD_RESULTS = \"_old\"\n\n\ndef retire_label_results(root, analysis, label, *, keep=None):\n    \"\"\"Move earlier results saved under the same RUN_LABEL into ``_old``.\n\n    Every condition folder whose ``settings_*.json`` records ``run_label=label``\n    is moved, for all extensions, from ``analysis_results/<ext>/<analysis>/<condition>``\n    to ``analysis_results/<ext>/<analysis>/_old/<condition>``. The condition name\n    already carries the run time, so nothing is overwritten. Readers that look one\n    level below ``<analysis>`` (``_budget_result``) never see ``_old``. Returns the\n    moved condition names. A label of None moves nothing.\n    \"\"\"\n    if label is None:\n        return []\n    validate_run_label(label)\n    results = Path(root) / \"analysis_results\"\n    json_root = results / \"json\" / analysis\n    conditions = []\n    for path in sorted(json_root.glob(\"*/settings*.json\")):\n        if path.parent.name in (OLD_RESULTS, keep) or path.parent.name in conditions:\n            continue\n        try:\n            record = json.loads(path.read_text(encoding=\"utf-8\"))\n        except (OSError, ValueError):\n            continue\n        if record.get(\"run_label\") == label:\n            conditions.append(path.parent.name)\n    for condition in conditions:\n        for kind in sorted(p for p in results.iterdir() if p.is_dir()):\n            source = kind / analysis / condition\n            if not source.is_dir():\n                continue\n            target = kind / analysis / OLD_RESULTS / condition\n            suffix = 1\n            while target.exists():\n                suffix += 1\n                target = kind / analysis / OLD_RESULTS / f\"{condition}-{suffix}\"\n            target.parent.mkdir(parents=True, exist_ok=True)\n            source.rename(target)\n    return conditions\n\n\ndef _budget_result(root, analysis, number, selector, event):\n    root = Path(root) / \"analysis_results\"\n    json_root = root / \"json\" / analysis\n    metadata_name = f\"settings_{number}.json\"\n    exact = json_root / selector / metadata_name\n    if exact.is_file():\n        matches = [(exact, json.loads(exact.read_text(encoding=\"utf-8\")))]\n    else:\n        matches = []\n        for path in sorted(json_root.glob(f\"*/{metadata_name}\")):\n            record = json.loads(path.read_text(encoding=\"utf-8\"))\n            if record.get(\"run_label\") == selector:\n                matches.append((path, record))\n    if len(matches) != 1:\n        conditions = \", \".join(path.parent.name for path, _ in matches)\n        detail = f\"候補: {conditions}。RESPONSE_CONDITIONS に条件フォルダ名を指定してください。\" if matches else (\n            \"対象範囲の解析を実行し、ラベルまたは条件フォルダ名を確認してください。\"\n        )\n        raise ValueError(f\"ケース {number} の {analysis} に結果 {selector!r} が {len(matches)} 件あります。{detail}\")\n\n    path, settings = matches[0]\n    records = [(label, case) for label, case in settings.get(\"cases\", {}).items()\n               if case.get(\"case_number\") == number]\n    if len(records) != 1:\n        raise ValueError(f\"ケース {number} の記録が一つに決まりません: {path}\")\n    label, case = records[0]\n    if Path(label).name != label or label in (\"\", \".\", \"..\"):\n        raise ValueError(f\"ケース名が不正です: {path}\")\n    bounds = case.get(\"bounds\")\n    if isinstance(bounds, dict):\n        bounds = tuple(bounds.get(key) for key in (\"x0\", \"x1\", \"y0\", \"y1\"))\n    if not (isinstance(bounds, (list, tuple)) and len(bounds) == 4 and all(type(x) is int for x in bounds)):\n        raise ValueError(f\"格子範囲の記録がありません: {path}\")\n    period = settings.get(\"events_seconds_from_run_start\", {}).get(event)\n    if not isinstance(period, list) or len(period) != 2:\n        raise ValueError(f\"イベント {event!r} の開始・終了時刻が記録されていません: {path}\")\n    csv_dir = root / \"csv\" / analysis / path.parent.name\n    history = csv_dir / f\"{label}_history_{number}.csv\"\n    events = csv_dir / f\"events_{number}.csv\"\n    if not history.is_file() or not events.is_file():\n        raise FileNotFoundError(f\"履歴・イベント CSV を確認してください: {csv_dir}\")\n    return history, events, tuple(bounds), tuple(period)\n\n\ndef response_tables_for_label(case_dirs, label, event, *, conditions=None):\n    \"\"\"Return RESPONSE_TABLES from a common run label or two exact condition names.\"\"\"\n    validate_run_label(label, setting=\"RESPONSE_LABEL\")\n    if not isinstance(event, str) or not event.strip():\n        raise ValueError(\"RESPONSE_EVENT は空でないイベント名を指定してください。\")\n    if conditions is None:\n        if label is None:\n            raise ValueError(\"RESPONSE_LABEL または RESPONSE_CONDITIONS を指定してください。\")\n        conditions = (label, label)\n    if not (isinstance(conditions, tuple) and len(conditions) == 2\n            and all(isinstance(name, str) and re.fullmatch(r\"[A-Za-z0-9][A-Za-z0-9_-]*\", name) for name in conditions)):\n        raise ValueError(\"RESPONSE_CONDITIONS は（塩分収支、淡水輸送）の条件フォルダ名をタプルで指定してください。\")\n\n    tables = {}\n    reference = None\n    for number, root in case_dirs.items():\n        if number == 0:\n            continue  # Keep the pulse-response comparison's numbered-case convention.\n        salt_history, salt_events, salt_bounds, salt_times = _budget_result(\n            root, \"salinity_budget\", number, conditions[0], event,\n        )\n        fresh_history, _, fresh_bounds, fresh_times = _budget_result(\n            root, \"freshwater_transport\", number, conditions[1], event,\n        )\n        if salt_bounds != fresh_bounds:\n            raise ValueError(f\"ケース {number} の解析範囲が異なります（塩分収支 {salt_bounds}、淡水輸送 {fresh_bounds}）。REGION と DOMAIN_M をそろえてください。\")\n        if salt_times != fresh_times:\n            raise ValueError(f\"ケース {number} のイベント {event!r} の時刻が異なります（塩分収支 {salt_times}、淡水輸送 {fresh_times}）。EVENTS をそろえてください。\")\n        reference = (salt_bounds, salt_times) if reference is None else reference\n        if (salt_bounds, salt_times) != reference:\n            raise ValueError(f\"ケース {number} の解析範囲またはイベント時刻が先のケースと異なります。\")\n        tables[number] = (salt_history, salt_events, fresh_history, event)\n    return tables\n\n\ndef configured_response_tables(case_dirs, tables, label, event, conditions):\n    \"\"\"Share automatic and manual table selection between the notebook and preview.\"\"\"\n    validate_run_label(label, setting=\"RESPONSE_LABEL\")\n    if tables:\n        if conditions is not None:\n            raise ValueError(\"手動の RESPONSE_TABLES と自動選択の RESPONSE_CONDITIONS は同時に指定できません。\")\n        return tables\n    if label is None and conditions is None:\n        return {}\n    return response_tables_for_label(case_dirs, label, event, conditions=conditions)\n\n\ndef find_budget_bundle(root, analysis, tag, settings, *, required=True, descriptor=None, manifest_name=\"manifest\"):\n    \"\"\"Locate and verify the newest manifest for a case or series budget.\"\"\"\n    from .fr_paths import analysis_result_dir\n    from .intermediate import CALC_VERSION, calculation_settings, differences, reuse_intermediate\n\n    name = analysis.removesuffix(\"_analysis\")\n    expected = descriptor or {\n        \"analysis\": analysis, \"calc_version\": CALC_VERSION[analysis],\n        \"settings\": calculation_settings(analysis, settings),\n    }\n    candidates = []\n    base = Path(root) / \"analysis_results\" / \"json\" / name\n    for marker in base.glob(f\"*/{manifest_name}_{tag}.json\"):\n        if marker.parent.name == OLD_RESULTS:\n            continue\n        try:\n            created = json.loads(marker.read_text(encoding=\"utf-8\"))[\"created_utc\"]\n            if isinstance(created, str):\n                candidates.append((created, marker.parent.name))\n        except (OSError, ValueError, KeyError, TypeError):\n            continue\n    latest_problems = []\n    for _, condition in sorted(candidates, reverse=True):\n        folder = analysis_result_dir(root, name, condition)\n        problems = differences(folder, expected, tag=tag, offline=descriptor is None, verify=False,\n                               filename=f\"{manifest_name}.json\")\n        if not problems:\n            if reuse_intermediate(folder, expected, \"auto\", tag=tag, offline=descriptor is None,\n                                  filename=f\"{manifest_name}.json\"):\n                return folder\n            problems = [f\"保存ファイルの検査が失敗しました: {folder}\"]\n        if not latest_problems:\n            latest_problems = problems\n    if required:\n        detail = \"\\n\".join(latest_problems)\n        raise ValueError(f\"{analysis} のケース {tag} に設定と一致する保存結果がありません。\"\n                         f\"RUN_LABEL・範囲・時刻を確認し、計算セルを実行してください。\\n{detail}\")\n    return None\n\n\ndef budget_explicit_cases(root, analysis, settings, *, manifest_name=\"manifest\"):\n    \"\"\"Use manifests to locate the cases in a dedicated SAVE_DIR.\"\"\"\n    from .intermediate import calculation_settings\n\n    base = Path(root) / \"analysis_results\" / \"json\" / analysis.removesuffix(\"_analysis\")\n    expected = calculation_settings(analysis, settings)\n    roots = {}\n    for marker in base.glob(f\"*/{manifest_name}_*.json\"):\n        tag = marker.stem.removeprefix(f\"{manifest_name}_\")\n        if marker.parent.name == OLD_RESULTS or len(tag) != 1 or tag not in \"012345678\":\n            continue\n        try:\n            if json.loads(marker.read_text(encoding=\"utf-8\")).get(\"settings\") == expected:\n                roots[int(tag)] = root\n        except (OSError, ValueError, AttributeError):\n            continue\n    if not roots:\n        raise ValueError(f\"保存先 {root} に一致する収支がありません。RUN_LABEL・範囲・時刻を確認してください。\")\n    return dict(sorted(roots.items()))\n",
+      "docstring": "Find and validate matching saved budget runs for the layer response.",
+      "imports": [
+        [
+          3,
+          "import json"
+        ],
+        [
+          4,
+          "from pathlib import Path"
+        ],
+        [
+          5,
+          "import re"
+        ]
+      ],
+      "constants": [
+        [
+          15,
+          "OLD_RESULTS = \"_old\""
+        ]
+      ],
+      "members": [
+        "plume.budget_runs.validate_run_label",
+        "plume.budget_runs.retire_label_results",
+        "plume.budget_runs._budget_result",
+        "plume.budget_runs.response_tables_for_label",
+        "plume.budget_runs.configured_response_tables",
+        "plume.budget_runs.find_budget_bundle",
+        "plume.budget_runs.budget_explicit_cases"
+      ],
+      "notes": {
+        "summary": [
+          "層の応答解析に使う保存済み収支を検索し、ケース間の格子範囲とイベント時刻を照合します。",
+          "条件フォルダー単位で旧結果を退避し、manifest 付きの収支出力も検索します。"
+        ],
+        "translation": "層の応答解析に対応する保存済み収支の実行結果を検索し、検証します。"
+      }
+    },
+    "plume.budget_runs.validate_run_label": {
+      "name": "plume.budget_runs.validate_run_label",
+      "kind": "function",
+      "start": 8,
+      "end": 12,
+      "code": "def validate_run_label(label, *, setting=\"RUN_LABEL\"):\n    \"\"\"Allow a meaningful ASCII filename component or None.\"\"\"\n    if label is not None and (not isinstance(label, str) or re.fullmatch(r\"[A-Za-z0-9][A-Za-z0-9_-]*\", label) is None):\n        raise ValueError(f\"{setting} は None または英数字で始まる文字列にし、英数字・_・- だけを使ってください。\")\n    return label",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L8-L12",
+      "docstring": "Allow a meaningful ASCII filename component or None.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(label, *, setting='RUN_LABEL')",
+      "returns": null,
+      "hash": "6c92f0fed2042cda58be17b85c497889f79cb79138c1c64716573aee386ca429",
+      "calledBy": [
+        "plume.analysis_preview._layer_froude",
+        "plume.analysis_preview._budget_label_suffix",
+        "plume.budget_runs.retire_label_results",
+        "plume.budget_runs.response_tables_for_label",
+        "plume.budget_runs.configured_response_tables",
+        "plume.fr_comparison.compare_layer_response"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/layer_froude_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/layer_froude_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ファイル名の一部に使うラベルと、その設定名を受け取ります。",
+          "None または ASCII の英数字で始まり、英数字・アンダースコア・ハイフンだけを含む文字列を返し、それ以外は ValueError を送出します。"
+        ],
+        "translation": "ファイル名の構成要素として使える ASCII 文字列または None を許可します。",
+        "sections": [
+          [
+            8,
+            12,
+            "None はそのまま返し、それ以外の値は文字列の型と使用可能な文字を確かめます。"
+          ]
+        ]
+      }
+    },
+    "plume.budget_runs.retire_label_results": {
+      "name": "plume.budget_runs.retire_label_results",
+      "kind": "function",
+      "start": 18,
+      "end": 55,
+      "code": "def retire_label_results(root, analysis, label, *, keep=None):\n    \"\"\"Move earlier results saved under the same RUN_LABEL into ``_old``.\n\n    Every condition folder whose ``settings_*.json`` records ``run_label=label``\n    is moved, for all extensions, from ``analysis_results/<ext>/<analysis>/<condition>``\n    to ``analysis_results/<ext>/<analysis>/_old/<condition>``. The condition name\n    already carries the run time, so nothing is overwritten. Readers that look one\n    level below ``<analysis>`` (``_budget_result``) never see ``_old``. Returns the\n    moved condition names. A label of None moves nothing.\n    \"\"\"\n    if label is None:\n        return []\n    validate_run_label(label)\n    results = Path(root) / \"analysis_results\"\n    json_root = results / \"json\" / analysis\n    conditions = []\n    for path in sorted(json_root.glob(\"*/settings*.json\")):\n        if path.parent.name in (OLD_RESULTS, keep) or path.parent.name in conditions:\n            continue\n        try:\n            record = json.loads(path.read_text(encoding=\"utf-8\"))\n        except (OSError, ValueError):\n            continue\n        if record.get(\"run_label\") == label:\n            conditions.append(path.parent.name)\n    for condition in conditions:\n        for kind in sorted(p for p in results.iterdir() if p.is_dir()):\n            source = kind / analysis / condition\n            if not source.is_dir():\n                continue\n            target = kind / analysis / OLD_RESULTS / condition\n            suffix = 1\n            while target.exists():\n                suffix += 1\n                target = kind / analysis / OLD_RESULTS / f\"{condition}-{suffix}\"\n            target.parent.mkdir(parents=True, exist_ok=True)\n            source.rename(target)\n    return conditions",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L18-L55",
+      "docstring": "Move earlier results saved under the same RUN_LABEL into ``_old``.\n\nEvery condition folder whose ``settings_*.json`` records ``run_label=label``\nis moved, for all extensions, from ``analysis_results/<ext>/<analysis>/<condition>``\nto ``analysis_results/<ext>/<analysis>/_old/<condition>``. The condition name\nalready carries the run time, so nothing is overwritten. Readers that look one\nlevel below ``<analysis>`` (``_budget_result``) never see ``_old``. Returns the\nmoved condition names. A label of None moves nothing.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, analysis, label, *, keep=None)",
+      "returns": null,
+      "hash": "1c4856f7c2d300b330808c8660bfc36f2d0d9f2b3959f9d2f5cd8068960283a9",
+      "calls": [
+        "plume.budget_runs.validate_run_label"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "結果のルート、解析名、実行ラベルと任意の除外条件 keep を受け取ります。",
+          "同じラベルを記録した条件を設定 JSON から探して、各拡張子側にある該当フォルダーを _old 以下に移し、元の条件名のリストを返します。",
+          "移動先が既にあれば連番を付け、ラベルが None の場合は空リストを返します。"
+        ],
+        "translation": "同じ RUN_LABEL で保存した以前の結果を _old に移します。\n\nsettings_*.json に run_label=label が記録されている条件フォルダーを、全拡張子について analysis_results/<ext>/<analysis>/<condition> から analysis_results/<ext>/<analysis>/_old/<condition> に移します。条件名には実行時刻が入っているため、上書きは発生しません。<analysis> の1階層下を探す読み取り処理（_budget_result）は _old 内の結果を拾いません。移動した条件名を返します。ラベルが None の場合、移動は行いません。",
+        "sections": [
+          [
+            18,
+            32,
+            "ラベルを確認して、条件を探すための JSON 出力フォルダーを組み立てます。"
+          ],
+          [
+            33,
+            42,
+            "退避済みと keep の条件を除き、読める設定 JSON から同じ実行ラベルを記録した条件を集めます。"
+          ],
+          [
+            43,
+            55,
+            "対応する各拡張子の結果を、同名の移動先があれば連番を付けて _old に移し、条件名を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.budget_runs._budget_result": {
+      "name": "plume.budget_runs._budget_result",
+      "kind": "function",
+      "start": 58,
+      "end": 99,
+      "code": "def _budget_result(root, analysis, number, selector, event):\n    root = Path(root) / \"analysis_results\"\n    json_root = root / \"json\" / analysis\n    metadata_name = f\"settings_{number}.json\"\n    exact = json_root / selector / metadata_name\n    if exact.is_file():\n        matches = [(exact, json.loads(exact.read_text(encoding=\"utf-8\")))]\n    else:\n        matches = []\n        for path in sorted(json_root.glob(f\"*/{metadata_name}\")):\n            record = json.loads(path.read_text(encoding=\"utf-8\"))\n            if record.get(\"run_label\") == selector:\n                matches.append((path, record))\n    if len(matches) != 1:\n        conditions = \", \".join(path.parent.name for path, _ in matches)\n        detail = f\"候補: {conditions}。RESPONSE_CONDITIONS に条件フォルダ名を指定してください。\" if matches else (\n            \"対象範囲の解析を実行し、ラベルまたは条件フォルダ名を確認してください。\"\n        )\n        raise ValueError(f\"ケース {number} の {analysis} に結果 {selector!r} が {len(matches)} 件あります。{detail}\")\n\n    path, settings = matches[0]\n    records = [(label, case) for label, case in settings.get(\"cases\", {}).items()\n               if case.get(\"case_number\") == number]\n    if len(records) != 1:\n        raise ValueError(f\"ケース {number} の記録が一つに決まりません: {path}\")\n    label, case = records[0]\n    if Path(label).name != label or label in (\"\", \".\", \"..\"):\n        raise ValueError(f\"ケース名が不正です: {path}\")\n    bounds = case.get(\"bounds\")\n    if isinstance(bounds, dict):\n        bounds = tuple(bounds.get(key) for key in (\"x0\", \"x1\", \"y0\", \"y1\"))\n    if not (isinstance(bounds, (list, tuple)) and len(bounds) == 4 and all(type(x) is int for x in bounds)):\n        raise ValueError(f\"格子範囲の記録がありません: {path}\")\n    period = settings.get(\"events_seconds_from_run_start\", {}).get(event)\n    if not isinstance(period, list) or len(period) != 2:\n        raise ValueError(f\"イベント {event!r} の開始・終了時刻が記録されていません: {path}\")\n    csv_dir = root / \"csv\" / analysis / path.parent.name\n    history = csv_dir / f\"{label}_history_{number}.csv\"\n    events = csv_dir / f\"events_{number}.csv\"\n    if not history.is_file() or not events.is_file():\n        raise FileNotFoundError(f\"履歴・イベント CSV を確認してください: {csv_dir}\")\n    return history, events, tuple(bounds), tuple(period)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L58-L99",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(root, analysis, number, selector, event)",
+      "returns": null,
+      "hash": "3d511f840b3201b0c8f26bcc5eec3ea687e1d62e275bb3cef327b0f366c45eb2",
+      "calledBy": [
+        "plume.budget_runs.response_tables_for_label"
+      ],
+      "notes": {
+        "summary": [
+          "ルート、解析名、ケース番号、ラベルまたは条件名、イベント名を受け取ります。",
+          "条件名との直接一致を優先し、なければラベルを照合して、履歴 CSV、イベント CSV、格子範囲、イベントの開始・終了時刻を返します。",
+          "結果やケース記録を一意に絞れない場合、格子範囲やイベント時刻が不正な場合は ValueError、CSV がない場合は FileNotFoundError を送出します。"
+        ]
+      }
+    },
+    "plume.budget_runs.response_tables_for_label": {
+      "name": "plume.budget_runs.response_tables_for_label",
+      "kind": "function",
+      "start": 102,
+      "end": 134,
+      "code": "def response_tables_for_label(case_dirs, label, event, *, conditions=None):\n    \"\"\"Return RESPONSE_TABLES from a common run label or two exact condition names.\"\"\"\n    validate_run_label(label, setting=\"RESPONSE_LABEL\")\n    if not isinstance(event, str) or not event.strip():\n        raise ValueError(\"RESPONSE_EVENT は空でないイベント名を指定してください。\")\n    if conditions is None:\n        if label is None:\n            raise ValueError(\"RESPONSE_LABEL または RESPONSE_CONDITIONS を指定してください。\")\n        conditions = (label, label)\n    if not (isinstance(conditions, tuple) and len(conditions) == 2\n            and all(isinstance(name, str) and re.fullmatch(r\"[A-Za-z0-9][A-Za-z0-9_-]*\", name) for name in conditions)):\n        raise ValueError(\"RESPONSE_CONDITIONS は（塩分収支、淡水輸送）の条件フォルダ名をタプルで指定してください。\")\n\n    tables = {}\n    reference = None\n    for number, root in case_dirs.items():\n        if number == 0:\n            continue  # Keep the pulse-response comparison's numbered-case convention.\n        salt_history, salt_events, salt_bounds, salt_times = _budget_result(\n            root, \"salinity_budget\", number, conditions[0], event,\n        )\n        fresh_history, _, fresh_bounds, fresh_times = _budget_result(\n            root, \"freshwater_transport\", number, conditions[1], event,\n        )\n        if salt_bounds != fresh_bounds:\n            raise ValueError(f\"ケース {number} の解析範囲が異なります（塩分収支 {salt_bounds}、淡水輸送 {fresh_bounds}）。REGION と DOMAIN_M をそろえてください。\")\n        if salt_times != fresh_times:\n            raise ValueError(f\"ケース {number} のイベント {event!r} の時刻が異なります（塩分収支 {salt_times}、淡水輸送 {fresh_times}）。EVENTS をそろえてください。\")\n        reference = (salt_bounds, salt_times) if reference is None else reference\n        if (salt_bounds, salt_times) != reference:\n            raise ValueError(f\"ケース {number} の解析範囲またはイベント時刻が先のケースと異なります。\")\n        tables[number] = (salt_history, salt_events, fresh_history, event)\n    return tables",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L102-L134",
+      "docstring": "Return RESPONSE_TABLES from a common run label or two exact condition names.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dirs, label, event, *, conditions=None)",
+      "returns": null,
+      "hash": "cc82c70daa58ed7bc18bc33d7bd5d6cee75f40d7f7e9ef16cec507a90265868a",
+      "calls": [
+        "plume.budget_runs._budget_result",
+        "plume.budget_runs.validate_run_label"
+      ],
+      "calledBy": [
+        "plume.budget_runs.configured_response_tables"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号ごとのルートと、共通ラベルまたは塩分収支・淡水輸送の条件名の組、イベント名を受け取ります。",
+          "ケース0を除き、塩分と淡水の格子範囲・イベント時刻が同じで、ケース間でも一致することを確認します。",
+          "ケース番号ごとに塩分履歴・塩分イベント・淡水履歴の CSV パスとイベント名を返し、設定や記録が一致しなければ ValueError を送出します。"
+        ],
+        "translation": "共通の実行ラベルまたは2つの正確な条件名から RESPONSE_TABLES を返します。"
+      }
+    },
+    "plume.budget_runs.configured_response_tables": {
+      "name": "plume.budget_runs.configured_response_tables",
+      "kind": "function",
+      "start": 137,
+      "end": 146,
+      "code": "def configured_response_tables(case_dirs, tables, label, event, conditions):\n    \"\"\"Share automatic and manual table selection between the notebook and preview.\"\"\"\n    validate_run_label(label, setting=\"RESPONSE_LABEL\")\n    if tables:\n        if conditions is not None:\n            raise ValueError(\"手動の RESPONSE_TABLES と自動選択の RESPONSE_CONDITIONS は同時に指定できません。\")\n        return tables\n    if label is None and conditions is None:\n        return {}\n    return response_tables_for_label(case_dirs, label, event, conditions=conditions)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L137-L146",
+      "docstring": "Share automatic and manual table selection between the notebook and preview.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dirs, tables, label, event, conditions)",
+      "returns": null,
+      "hash": "c76c512ad98ce3176fc6f5bd0716ccb71e6ce5795d7469581cb977891c9c2d4a",
+      "calledBy": [
+        "plume.analysis_preview._layer_froude"
+      ],
+      "calls": [
+        "plume.budget_runs.response_tables_for_label",
+        "plume.budget_runs.validate_run_label"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/layer_froude_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/layer_froude_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケースのルート、手動の表設定、自動検索用のラベル、イベント、条件名を受け取ります。",
+          "手動指定があればその設定を返し、自動指定だけがあれば保存された収支表を探し、どちらもなければ空の辞書を返します。",
+          "非空の手動設定と条件名を同時に渡すと ValueError を送出します。"
+        ],
+        "translation": "Notebook とプレビューで、自動および手動の表の選択処理を共用します。",
+        "sections": [
+          [
+            137,
+            143,
+            "ラベルを検証し、手動指定がある場合は条件名との同時指定を拒否して手動の表設定を返します。"
+          ],
+          [
+            144,
+            146,
+            "自動検索条件がなければ空の辞書を返し、条件があれば保存結果の検索に渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.budget_runs.find_budget_bundle": {
+      "name": "plume.budget_runs.find_budget_bundle",
+      "kind": "function",
+      "start": 149,
+      "end": 186,
+      "code": "def find_budget_bundle(root, analysis, tag, settings, *, required=True, descriptor=None, manifest_name=\"manifest\"):\n    \"\"\"Locate and verify the newest manifest for a case or series budget.\"\"\"\n    from .fr_paths import analysis_result_dir\n    from .intermediate import CALC_VERSION, calculation_settings, differences, reuse_intermediate\n\n    name = analysis.removesuffix(\"_analysis\")\n    expected = descriptor or {\n        \"analysis\": analysis, \"calc_version\": CALC_VERSION[analysis],\n        \"settings\": calculation_settings(analysis, settings),\n    }\n    candidates = []\n    base = Path(root) / \"analysis_results\" / \"json\" / name\n    for marker in base.glob(f\"*/{manifest_name}_{tag}.json\"):\n        if marker.parent.name == OLD_RESULTS:\n            continue\n        try:\n            created = json.loads(marker.read_text(encoding=\"utf-8\"))[\"created_utc\"]\n            if isinstance(created, str):\n                candidates.append((created, marker.parent.name))\n        except (OSError, ValueError, KeyError, TypeError):\n            continue\n    latest_problems = []\n    for _, condition in sorted(candidates, reverse=True):\n        folder = analysis_result_dir(root, name, condition)\n        problems = differences(folder, expected, tag=tag, offline=descriptor is None, verify=False,\n                               filename=f\"{manifest_name}.json\")\n        if not problems:\n            if reuse_intermediate(folder, expected, \"auto\", tag=tag, offline=descriptor is None,\n                                  filename=f\"{manifest_name}.json\"):\n                return folder\n            problems = [f\"保存ファイルの検査が失敗しました: {folder}\"]\n        if not latest_problems:\n            latest_problems = problems\n    if required:\n        detail = \"\\n\".join(latest_problems)\n        raise ValueError(f\"{analysis} のケース {tag} に設定と一致する保存結果がありません。\"\n                         f\"RUN_LABEL・範囲・時刻を確認し、計算セルを実行してください。\\n{detail}\")\n    return None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L149-L186",
+      "docstring": "Locate and verify the newest manifest for a case or series budget.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, analysis, tag, settings, *, required=True, descriptor=None, manifest_name='manifest')",
+      "returns": null,
+      "hash": "d327ac13f2b0869a2c51588855923f27dca3b3813f330f99b2ed7d3d07c19564",
+      "calls": [
+        "plume.fr_paths.analysis_result_dir",
+        "plume.intermediate.calculation_settings",
+        "plume.intermediate.differences",
+        "plume.intermediate.reuse_intermediate"
+      ],
+      "calledBy": [
+        "plume.column_saved.show_saved_columns",
+        "plume.freshwater_thickness.find_thickness",
+        "plume.freshwater_thickness.load_freshwater_comparison",
+        "plume.salinity_saved.load_salt_plots"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ルート、解析名、ケースまたは系列のタグ、設定と任意の実行記録を受け取ります。",
+          "退避済みの結果を除き、manifest を記録日時の降順に調べて、実行条件と保存ファイルの両方が検証できた出力フォルダーを返します。",
+          "一致する成果物がなければ、required=True で差分を添えた ValueError、False で None を返します。"
+        ],
+        "translation": "ケースまたは系列の収支について、最も新しい manifest を探して検証します。",
+        "sections": [
+          [
+            149,
+            158,
+            "実行記録から、または現在の解析バージョンと計算設定から照合条件を作ります。"
+          ],
+          [
+            159,
+            169,
+            "対象タグの manifest のうち、退避済みを除き、作成時刻を読み取れる候補を集めます。"
+          ],
+          [
+            170,
+            181,
+            "作成時刻の新しい順に、条件の差と保存済みファイルを確認し、最初に検証を通った出力先を返します。"
+          ],
+          [
+            182,
+            186,
+            "候補が一致しなければ、required に応じて検索失敗を報告するか None を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.budget_runs.budget_explicit_cases": {
+      "name": "plume.budget_runs.budget_explicit_cases",
+      "kind": "function",
+      "start": 189,
+      "end": 207,
+      "code": "def budget_explicit_cases(root, analysis, settings, *, manifest_name=\"manifest\"):\n    \"\"\"Use manifests to locate the cases in a dedicated SAVE_DIR.\"\"\"\n    from .intermediate import calculation_settings\n\n    base = Path(root) / \"analysis_results\" / \"json\" / analysis.removesuffix(\"_analysis\")\n    expected = calculation_settings(analysis, settings)\n    roots = {}\n    for marker in base.glob(f\"*/{manifest_name}_*.json\"):\n        tag = marker.stem.removeprefix(f\"{manifest_name}_\")\n        if marker.parent.name == OLD_RESULTS or len(tag) != 1 or tag not in \"012345678\":\n            continue\n        try:\n            if json.loads(marker.read_text(encoding=\"utf-8\")).get(\"settings\") == expected:\n                roots[int(tag)] = root\n        except (OSError, ValueError, AttributeError):\n            continue\n    if not roots:\n        raise ValueError(f\"保存先 {root} に一致する収支がありません。RUN_LABEL・範囲・時刻を確認してください。\")\n    return dict(sorted(roots.items()))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L189-L207",
+      "docstring": "Use manifests to locate the cases in a dedicated SAVE_DIR.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, analysis, settings, *, manifest_name='manifest')",
+      "returns": null,
+      "hash": "c4a9ceea1eff5c952ac27a6978c40ab95e8d8ba863e3fe0f268a71dd607448fd",
+      "calls": [
+        "plume.intermediate.calculation_settings"
+      ],
+      "calledBy": [
+        "plume.freshwater_thickness.saved_cases",
+        "plume.salinity_saved.saved_salt_cases"
+      ],
+      "notes": {
+        "summary": [
+          "専用の保存ルート、解析名、設定、任意の manifest 名を受け取ります。",
+          "タグが0〜8の manifest を調べ、計算設定が一致するケース番号とルートの辞書を番号順で返します。",
+          "該当ケースがない場合は ValueError を送出します。"
+        ],
+        "translation": "manifest を使って、専用の SAVE_DIR にあるケースを探します。"
+      }
+    }
+  }
+}

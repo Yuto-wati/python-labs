@@ -1,0 +1,191 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.particle_tracks": {
+      "name": "plume.particle_tracks",
+      "kind": "module",
+      "start": 1,
+      "end": 122,
+      "file": "analysis/src/plume/particle_tracks.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L1-L122",
+      "code": "\"\"\"Particle ID tracks and mouth-aligned salinity samples for Fr_2.\"\"\"\n\nfrom dataclasses import dataclass\n\nimport numpy as np\n\nfrom .particles import assign_release\n\n\n@dataclass(frozen=True)\nclass ParticleTracks:\n    \"\"\"Rows are sorted particle IDs. Columns are selected snapshot times.\"\"\"\n\n    seconds: np.ndarray\n    ids: np.ndarray\n    category: np.ndarray\n    release: np.ndarray  # one-based indices of RUNINFO releases\n    positions: np.ndarray  # (particle, time, x/y/z), KINACO grid units\n    salinity: np.ndarray   # (particle, time), PROBE_S [psu]\n    age: np.ndarray\n\n\ndef build_tracks(seconds, read, release_seconds, release_counts, *, model_step_seconds):\n    \"\"\"Read one snapshot at a time, validating IDs, AGE and release populations.\n\n    `read(second)` may return None for a wholly missing snapshot. A particle\n    that vanishes from an available snapshot may not reappear later.\n    \"\"\"\n    times = np.asarray(seconds, dtype=float)\n    if times.ndim != 1 or times.size < 2 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):\n        raise ValueError(\"粒子追跡には異なる出力時刻を昇順で2つ以上指定してください。\")\n    if not np.isfinite(model_step_seconds) or model_step_seconds <= 0:\n        raise ValueError(\"RUNINFO の DTIME は正の秒数を指定してください。\")\n    if len(release_seconds) != len(release_counts) or not release_counts:\n        raise ValueError(\"RUNINFO の投入時刻と投入粒子数を確認してください。\")\n    expected = {(release, cat): count for release, counts in enumerate(release_counts, 1)\n                for cat, count in counts.items() if count > 0}\n    capacity = sum(expected.values())\n    values = np.full((capacity, times.size, 5), np.nan, dtype=np.float32)\n    ids = np.empty(capacity, dtype=np.int64)\n    groups = np.empty((capacity, 2), dtype=np.int32)\n    first_birth = np.empty(capacity)\n    last_seen = np.empty(capacity, dtype=np.int32)\n    observed = dict.fromkeys(expected, 0)\n    by_id = {}\n    available_index = 0\n    for index, time in enumerate(times):\n        snapshot = read(time)\n        if snapshot is None:\n            continue\n        available_index += 1\n        membership = assign_release(time, snapshot.age_s, release_seconds, model_step_seconds)\n        if np.any(membership == 0):\n            raise ValueError(f\"{time:g} 秒の AGE から投入回を決められません。使用した RUNINFO と出力を確認してください。\")\n        if np.unique(snapshot.ids).size != len(snapshot.ids):\n            raise ValueError(f\"{time:g} 秒に粒子IDの重複があります。\")\n        rows = np.empty(len(snapshot.ids), dtype=np.intp)\n        births = time - snapshot.age_s\n        for i, particle_id in enumerate(snapshot.ids):\n            category = int(snapshot.category[i])\n            group = (int(membership[i]), category)\n            row = by_id.get(particle_id)\n            if row is None:\n                if group not in observed or observed[group] >= expected[group]:\n                    raise ValueError(f\"{time:g} 秒の粒子ID {particle_id}: 同じ投入回・種類のID数が投入数を超えます。\")\n                row = by_id[particle_id] = len(by_id)\n                observed[group] += 1\n                ids[row], groups[row], first_birth[row] = particle_id, group, births[i]\n            elif (tuple(groups[row]) != group or abs(first_birth[row] - births[i]) > 0.05\n                  or last_seen[row] != available_index - 1):\n                raise ValueError(f\"{time:g} 秒の粒子ID {particle_id}: 種類・AGE・連続性が変わりました。スナップショット間のIDを確認してください。\")\n            last_seen[row] = available_index\n            rows[i] = row\n        values[rows, index, :3] = snapshot.coordinates_grid\n        values[rows, index, 3] = snapshot.probe_s\n        values[rows, index, 4] = snapshot.age_s\n\n    order = np.argsort(ids[:len(by_id)])\n    if not np.array_equal(order, np.arange(len(order))):\n        # Sort the occupied rows only. The run-sized buffer is freed after return.\n        values = values[order]\n    else:\n        values = values[:len(by_id)]\n    return ParticleTracks(times, ids[order], groups[order, 1], groups[order, 0],\n                          values[..., :3], values[..., 3], values[..., 4])\n\n\n@dataclass(frozen=True)\nclass MouthPassages:\n    seconds: np.ndarray\n    returned: np.ndarray\n    first_seen_offshore: np.ndarray\n\n\ndef mouth_passages(tracks, mouth_y):\n    \"\"\"First northward crossing with a sampled bracket, interpolated in time.\"\"\"\n    if not np.isfinite(mouth_y):\n        raise ValueError(\"MOUTH_Y は河口面の有限な格子座標を指定してください。\")\n    y = tracks.positions[..., 1]\n    have_position = np.isfinite(y)\n    seen = have_position.any(axis=1)\n    first = np.argmax(have_position, axis=1)\n    rows = np.arange(y.shape[0])\n    offshore = seen & (y[rows, first] >= mouth_y)\n    # A pair separated by an absent snapshot is not a crossing bracket.\n    going_out = (y[:, :-1] < mouth_y) & (y[:, 1:] >= mouth_y)\n    known = ~offshore & going_out.any(axis=1)\n    left = np.argmax(going_out[known], axis=1)\n    lower = y[rows[known], left]\n    upper = y[rows[known], left + 1]\n    passage = np.full(y.shape[0], np.nan)\n    passage[known] = tracks.seconds[left] + (mouth_y - lower)/(upper - lower)*np.diff(tracks.seconds)[left]\n    returned = np.any((tracks.seconds > passage[:, None]) & (y < mouth_y), axis=1)\n    return MouthPassages(passage, returned, offshore)\n\n\ndef river_fraction(salinity, *, ocean, river):\n    \"\"\"Convert PROBE_S [psu] to a dimensionless water fraction without clipping.\"\"\"\n    if (not all(isinstance(value, (int, float)) for value in (ocean, river))\n            or not np.isfinite([ocean, river]).all() or ocean <= river):\n        raise ValueError(\"S_OCEAN と S_RIVER は有限で、S_OCEAN > S_RIVER にしてください。\")\n    return (ocean - np.asarray(salinity)) / (ocean - river)\n",
+      "docstring": "Particle ID tracks and mouth-aligned salinity samples for Fr_2.",
+      "imports": [
+        [
+          3,
+          "from dataclasses import dataclass"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ],
+        [
+          7,
+          "from .particles import assign_release"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.particle_tracks.ParticleTracks",
+        "plume.particle_tracks.build_tracks",
+        "plume.particle_tracks.MouthPassages",
+        "plume.particle_tracks.mouth_passages",
+        "plume.particle_tracks.river_fraction"
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 のスナップショットから粒子 ID ごとの時系列を作り、河口通過時刻を基準とする塩分解析に使います。",
+          "投入スケジュールとの整合性を点検し、河口通過の補間と、塩分から河川水割合への換算を行う関数を提供します。"
+        ],
+        "translation": "Fr_2 の粒子 ID ごとの軌跡と、河口通過時刻を基準とする塩分の観測値を扱います。"
+      }
+    },
+    "plume.particle_tracks.ParticleTracks": {
+      "name": "plume.particle_tracks.ParticleTracks",
+      "kind": "class",
+      "start": 10,
+      "end": 20,
+      "code": "@dataclass(frozen=True)\nclass ParticleTracks:\n    \"\"\"Rows are sorted particle IDs. Columns are selected snapshot times.\"\"\"\n\n    seconds: np.ndarray\n    ids: np.ndarray\n    category: np.ndarray\n    release: np.ndarray  # one-based indices of RUNINFO releases\n    positions: np.ndarray  # (particle, time, x/y/z), KINACO grid units\n    salinity: np.ndarray   # (particle, time), PROBE_S [psu]\n    age: np.ndarray",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L10-L20",
+      "docstring": "Rows are sorted particle IDs. Columns are selected snapshot times.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "seconds: np.ndarray",
+        "ids: np.ndarray",
+        "category: np.ndarray",
+        "release: np.ndarray",
+        "positions: np.ndarray",
+        "salinity: np.ndarray",
+        "age: np.ndarray"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.particle_saved.read_tracks",
+        "plume.particle_tracks.build_tracks"
+      ],
+      "notes": {
+        "summary": [
+          "スナップショット時刻、ID、カテゴリー、1 始まりの投入回、格子座標、塩分 PROBE_S、粒子齢 AGE を保持する凍結データクラスです。",
+          "時系列配列の行は ID の昇順、列は選択した出力時刻に対応し、座標配列には x・y・z の軸が加わります。"
+        ],
+        "translation": "行には粒子 ID を昇順で並べます。列は選択したスナップショットの時刻に対応します。"
+      }
+    },
+    "plume.particle_tracks.build_tracks": {
+      "name": "plume.particle_tracks.build_tracks",
+      "kind": "function",
+      "start": 23,
+      "end": 85,
+      "code": "def build_tracks(seconds, read, release_seconds, release_counts, *, model_step_seconds):\n    \"\"\"Read one snapshot at a time, validating IDs, AGE and release populations.\n\n    `read(second)` may return None for a wholly missing snapshot. A particle\n    that vanishes from an available snapshot may not reappear later.\n    \"\"\"\n    times = np.asarray(seconds, dtype=float)\n    if times.ndim != 1 or times.size < 2 or not np.isfinite(times).all() or np.any(np.diff(times) <= 0):\n        raise ValueError(\"粒子追跡には異なる出力時刻を昇順で2つ以上指定してください。\")\n    if not np.isfinite(model_step_seconds) or model_step_seconds <= 0:\n        raise ValueError(\"RUNINFO の DTIME は正の秒数を指定してください。\")\n    if len(release_seconds) != len(release_counts) or not release_counts:\n        raise ValueError(\"RUNINFO の投入時刻と投入粒子数を確認してください。\")\n    expected = {(release, cat): count for release, counts in enumerate(release_counts, 1)\n                for cat, count in counts.items() if count > 0}\n    capacity = sum(expected.values())\n    values = np.full((capacity, times.size, 5), np.nan, dtype=np.float32)\n    ids = np.empty(capacity, dtype=np.int64)\n    groups = np.empty((capacity, 2), dtype=np.int32)\n    first_birth = np.empty(capacity)\n    last_seen = np.empty(capacity, dtype=np.int32)\n    observed = dict.fromkeys(expected, 0)\n    by_id = {}\n    available_index = 0\n    for index, time in enumerate(times):\n        snapshot = read(time)\n        if snapshot is None:\n            continue\n        available_index += 1\n        membership = assign_release(time, snapshot.age_s, release_seconds, model_step_seconds)\n        if np.any(membership == 0):\n            raise ValueError(f\"{time:g} 秒の AGE から投入回を決められません。使用した RUNINFO と出力を確認してください。\")\n        if np.unique(snapshot.ids).size != len(snapshot.ids):\n            raise ValueError(f\"{time:g} 秒に粒子IDの重複があります。\")\n        rows = np.empty(len(snapshot.ids), dtype=np.intp)\n        births = time - snapshot.age_s\n        for i, particle_id in enumerate(snapshot.ids):\n            category = int(snapshot.category[i])\n            group = (int(membership[i]), category)\n            row = by_id.get(particle_id)\n            if row is None:\n                if group not in observed or observed[group] >= expected[group]:\n                    raise ValueError(f\"{time:g} 秒の粒子ID {particle_id}: 同じ投入回・種類のID数が投入数を超えます。\")\n                row = by_id[particle_id] = len(by_id)\n                observed[group] += 1\n                ids[row], groups[row], first_birth[row] = particle_id, group, births[i]\n            elif (tuple(groups[row]) != group or abs(first_birth[row] - births[i]) > 0.05\n                  or last_seen[row] != available_index - 1):\n                raise ValueError(f\"{time:g} 秒の粒子ID {particle_id}: 種類・AGE・連続性が変わりました。スナップショット間のIDを確認してください。\")\n            last_seen[row] = available_index\n            rows[i] = row\n        values[rows, index, :3] = snapshot.coordinates_grid\n        values[rows, index, 3] = snapshot.probe_s\n        values[rows, index, 4] = snapshot.age_s\n\n    order = np.argsort(ids[:len(by_id)])\n    if not np.array_equal(order, np.arange(len(order))):\n        # Sort the occupied rows only. The run-sized buffer is freed after return.\n        values = values[order]\n    else:\n        values = values[:len(by_id)]\n    return ParticleTracks(times, ids[order], groups[order, 1], groups[order, 0],\n                          values[..., :3], values[..., 3], values[..., 4])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L23-L85",
+      "docstring": "Read one snapshot at a time, validating IDs, AGE and release populations.\n\n`read(second)` may return None for a wholly missing snapshot. A particle\nthat vanishes from an available snapshot may not reappear later.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(seconds, read, release_seconds, release_counts, *, model_step_seconds)",
+      "returns": null,
+      "hash": "f08f7253f6429ed9934243dbb0e36dacbc6e6012e0932ed0a25025ca091cfb3b",
+      "calledBy": [
+        "plume.particle_dilution.run_case_tracks",
+        "plume.particle_dilution.demo_dilution_case"
+      ],
+      "calls": [
+        "plume.particle_tracks.ParticleTracks",
+        "plume.particles.assign_release"
+      ],
+      "notes": {
+        "summary": [
+          "昇順の時刻列、読み込み関数、投入時刻とカテゴリーごとの投入数、モデル刻みを受け取ります。",
+          "各時刻の座標・塩分・AGE を ID ごとに記録し、観測のない値を NaN のまま残して ID の昇順で ParticleTracks を返します。",
+          "投入割り当て、ID の重複や再出現、AGE の整合性、投入数の上限などに違反すると ValueError を送出します。"
+        ],
+        "translation": "スナップショットを一つずつ読み込み、ID、AGE、投入回ごとの粒子数を検証します。\n\nread(second) はスナップショット全体が欠けていれば None を返せます。読み込めたスナップショットから一度消えた粒子が、後のスナップショットに再出現することは許されません。"
+      }
+    },
+    "plume.particle_tracks.MouthPassages": {
+      "name": "plume.particle_tracks.MouthPassages",
+      "kind": "class",
+      "start": 88,
+      "end": 92,
+      "code": "@dataclass(frozen=True)\nclass MouthPassages:\n    seconds: np.ndarray\n    returned: np.ndarray\n    first_seen_offshore: np.ndarray",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L88-L92",
+      "docstring": null,
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "seconds: np.ndarray",
+        "returned: np.ndarray",
+        "first_seen_offshore: np.ndarray"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.particle_tracks.mouth_passages"
+      ],
+      "notes": {
+        "summary": [
+          "粒子ごとの河口通過秒数、通過後に川側へ戻ったか、最初の観測で既に海側にいたかを保持する凍結データクラスです。",
+          "各配列の行は元の軌跡の粒子 ID に対応し、確定できない通過時刻は NaN で表されます。"
+        ]
+      }
+    },
+    "plume.particle_tracks.mouth_passages": {
+      "name": "plume.particle_tracks.mouth_passages",
+      "kind": "function",
+      "start": 95,
+      "end": 114,
+      "code": "def mouth_passages(tracks, mouth_y):\n    \"\"\"First northward crossing with a sampled bracket, interpolated in time.\"\"\"\n    if not np.isfinite(mouth_y):\n        raise ValueError(\"MOUTH_Y は河口面の有限な格子座標を指定してください。\")\n    y = tracks.positions[..., 1]\n    have_position = np.isfinite(y)\n    seen = have_position.any(axis=1)\n    first = np.argmax(have_position, axis=1)\n    rows = np.arange(y.shape[0])\n    offshore = seen & (y[rows, first] >= mouth_y)\n    # A pair separated by an absent snapshot is not a crossing bracket.\n    going_out = (y[:, :-1] < mouth_y) & (y[:, 1:] >= mouth_y)\n    known = ~offshore & going_out.any(axis=1)\n    left = np.argmax(going_out[known], axis=1)\n    lower = y[rows[known], left]\n    upper = y[rows[known], left + 1]\n    passage = np.full(y.shape[0], np.nan)\n    passage[known] = tracks.seconds[left] + (mouth_y - lower)/(upper - lower)*np.diff(tracks.seconds)[left]\n    returned = np.any((tracks.seconds > passage[:, None]) & (y < mouth_y), axis=1)\n    return MouthPassages(passage, returned, offshore)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L95-L114",
+      "docstring": "First northward crossing with a sampled bracket, interpolated in time.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(tracks, mouth_y)",
+      "returns": null,
+      "hash": "228405087de4e819a55b751b79c487a5f49b47e967e6f512e140c63927a7c6cb",
+      "calledBy": [
+        "plume.particle_dilution.dilution_tables"
+      ],
+      "calls": [
+        "plume.particle_tracks.MouthPassages"
+      ],
+      "notes": {
+        "summary": [
+          "粒子軌跡と河口の y 格子座標を受け取り、川側から海側へ移る最初の連続観測間で時刻を線形補間します。",
+          "通過が確定しない粒子の時刻は NaN とし、川側への回帰と初回から海側にいた粒子のフラグも MouthPassages にまとめます。",
+          "河口座標が有限でなければ ValueError を送出します。"
+        ],
+        "translation": "観測点が両側にある最初の北向き通過を特定し、時刻を補間します。"
+      }
+    },
+    "plume.particle_tracks.river_fraction": {
+      "name": "plume.particle_tracks.river_fraction",
+      "kind": "function",
+      "start": 117,
+      "end": 122,
+      "code": "def river_fraction(salinity, *, ocean, river):\n    \"\"\"Convert PROBE_S [psu] to a dimensionless water fraction without clipping.\"\"\"\n    if (not all(isinstance(value, (int, float)) for value in (ocean, river))\n            or not np.isfinite([ocean, river]).all() or ocean <= river):\n        raise ValueError(\"S_OCEAN と S_RIVER は有限で、S_OCEAN > S_RIVER にしてください。\")\n    return (ocean - np.asarray(salinity)) / (ocean - river)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L117-L122",
+      "docstring": "Convert PROBE_S [psu] to a dimensionless water fraction without clipping.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salinity, *, ocean, river)",
+      "returns": null,
+      "hash": "467a529d1fecb2fc6c369d2fa26ecf3d1b4ab1d86cb5607ef85618b4c50e3ef5",
+      "calledBy": [
+        "plume.particle_dilution.validate_dilution_settings",
+        "plume.particle_dilution.dilution_tables"
+      ],
+      "notes": {
+        "summary": [
+          "粒子塩分と海水・河川水の参照塩分を受け取り、海水塩分との差を参照値の差で割って河川水の割合を返します。",
+          "計算値はクリップしません。参照値が有限の数値でない場合や海水塩分が河川水塩分以下の場合は ValueError を送出します。"
+        ],
+        "translation": "PROBE_S [psu] を、値の切り詰めを行わず無次元の水の割合に換算します。"
+      }
+    }
+  }
+}

@@ -1,0 +1,706 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.freshwater_thickness": {
+      "name": "plume.freshwater_thickness",
+      "kind": "module",
+      "start": 1,
+      "end": 249,
+      "file": "analysis/src/plume/freshwater_thickness.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L1-L249",
+      "code": "\"\"\"Write the freshwater thickness time series and redraw its GIF from saved values.\"\"\"\n\nfrom contextlib import contextmanager\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\nimport json\nimport shutil\nfrom zipfile import ZipFile\n\nimport numpy as np\n\nfrom .freshwater_transport import Layout\nfrom .budget_runs import budget_explicit_cases, find_budget_bundle\nfrom .fr_paths import typed_result_path\nfrom .plot_colors import DEFAULT_FRESHWATER_LINTHRESH, SIGNED_CMAP, automatic_linthresh, checked_cmap, signed_colorbar_ticks\nfrom .plot_labels import axis_label, domain_label, elapsed_label\n\n\nANALYSIS = \"freshwater_transport_analysis\"\nARCHIVE = \"freshwater_thickness.npz\"\n\n\nclass ThicknessWriter:\n    \"\"\"Write one float32 (y, x) frame at a time to a disk-backed array.\"\"\"\n\n    def __init__(self, workspace, layout, count):\n        self.layout = layout\n        self.frames = np.lib.format.open_memmap(\n            Path(workspace) / \"h_fw_m.npy\", mode=\"w+\", dtype=np.float32,\n            shape=(count, len(layout.y_edges_m) - 1, len(layout.x_edges_m) - 1),\n        )\n        self.stamps = []\n        self.seconds = []\n        self.limit = 1e-12\n\n    def append(self, stamp, seconds, thickness):\n        index = len(self.stamps)\n        self.frames[index] = thickness\n        frame = self.frames[index]\n        self.limit = max(self.limit, float(np.max(np.abs(frame), where=np.isfinite(frame), initial=0.)))\n        self.stamps.append(stamp)\n        self.seconds.append(seconds)\n\n    def save(self, path, label):\n        if len(self.stamps) != len(self.frames):\n            raise ValueError(\"淡水厚さを予定した全時刻分保存できませんでした。\")\n        layout = self.layout\n        river = () if layout.river is None else (layout.river.start, layout.river.stop)\n        self.frames.flush()\n        np.savez_compressed(\n            path, h_fw_m=self.frames, seconds=self.seconds, stamps=self.stamps,\n            x_edges_m=layout.x_edges_m, y_edges_m=layout.y_edges_m, bounds=layout.bounds,\n            x_cuts=layout.x_cuts, y_cuts=layout.y_cuts, river=np.asarray(river, dtype=int),\n            limit=self.limit, label=label,\n        )\n\n    def close(self):\n        self.frames = None\n\n\ndef thickness_metadata(path):\n    \"\"\"Read only the layout, timestamp and color metadata in the NPZ.\"\"\"\n    with np.load(path, allow_pickle=False) as values:\n        river = values[\"river\"]\n        layout = Layout(tuple(values[\"bounds\"]), values[\"x_edges_m\"], values[\"y_edges_m\"],\n                        tuple(values[\"x_cuts\"]), tuple(values[\"y_cuts\"]),\n                        slice(*river) if len(river) else None)\n        return values[\"label\"].item(), layout, values[\"limit\"].item(), values[\"seconds\"], values[\"stamps\"]\n\n\n@contextmanager\ndef read_thickness(path):\n    \"\"\"Open layout and time metadata and stream frames without loading the full cube.\"\"\"\n    label, layout, limit, seconds, stamps = thickness_metadata(path)\n    with TemporaryDirectory(prefix=\"freshwater-gif-\") as directory, ZipFile(path) as archive:\n        uncompressed = Path(directory) / \"h_fw_m.npy\"\n        with archive.open(\"h_fw_m.npy\") as source, uncompressed.open(\"wb\") as target:\n            shutil.copyfileobj(source, target, length=1024**2)\n        thickness = np.load(uncompressed, mmap_mode=\"r\", allow_pickle=False)\n        if (thickness.dtype != np.float32\n                or thickness.shape != (len(seconds), len(layout.y_edges_m) - 1, len(layout.x_edges_m) - 1)\n                or len(stamps) != len(seconds) or not np.isfinite(limit) or limit <= 0\n                or not len(seconds) or not np.isfinite(seconds).all() or np.any(np.diff(seconds) <= 0)):\n            raise ValueError(f\"淡水厚さの配列・時刻・色範囲が不正です: {path}\")\n        yield label, layout, limit, ((t / 3600, h) for t, h in zip(seconds, thickness))\n\n\ndef find_thickness(root, case_number, settings, *, required=True, descriptor=None):\n    \"\"\"Choose the newest compatible condition in the case results, ignoring archived versions.\"\"\"\n    folder = find_budget_bundle(root, ANALYSIS, case_number, settings, required=required, descriptor=descriptor)\n    if folder is not None:\n        path = typed_result_path(folder / ARCHIVE, case_number)\n        if not path.is_file():\n            raise ValueError(f\"淡水厚さ NPZ がありません: {path}\")\n        return folder, path\n    return None\n\n\ndef map_figsize(layout):\n    width = layout.x_edges_m[-1] - layout.x_edges_m[0]\n    height = layout.y_edges_m[-1] - layout.y_edges_m[0]\n    ratio = width / height\n    return 2.5 + 4.5 * min(ratio, 2.), 1.2 + 4.5 * min(1., 2. / ratio)\n\n\ndef map_plot(axis, layout, h, title, limit=None, *, linthresh=DEFAULT_FRESHWATER_LINTHRESH):\n    from matplotlib.colors import SymLogNorm\n\n    if limit is None:\n        finite = np.abs(h[np.isfinite(h)])\n        limit = max(float(finite.max()), 1e-12) if finite.size else 1.\n    threshold = automatic_linthresh(linthresh, limit, name=\"FRESHWATER_LINTHRESH\")\n    norm = SymLogNorm(threshold, vmin=-limit, vmax=limit, base=10)\n    image = axis.pcolormesh(layout.x_edges_m / 1000, layout.y_edges_m / 1000, h,\n                            cmap=checked_cmap(SIGNED_CMAP), norm=norm, shading=\"flat\")\n    for cut in layout.x_cuts[1:-1]:\n        axis.axvline(layout.x_edges_m[cut] / 1000, color=\"#393939\", linewidth=.8, linestyle=\"--\")\n    for cut in layout.y_cuts[1:-1]:\n        axis.axhline(layout.y_edges_m[cut] / 1000, color=\"#393939\", linewidth=.8, linestyle=\"--\")\n    if layout.river is not None:\n        left, right = layout.river.start, layout.river.stop\n        axis.hlines(layout.y_edges_m[0] / 1000, layout.x_edges_m[left] / 1000,\n                    layout.x_edges_m[right] / 1000, color=\"#fd9f25\", linewidth=4, clip_on=False)\n    axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"), title=title, aspect=\"equal\",\n             xlim=layout.x_edges_m[[0, -1]] / 1000, ylim=layout.y_edges_m[[0, -1]] / 1000)\n    return image\n\n\ndef save_map_gif(output, region, representative, number, map_frames, limit, *, run_label, full_domain, linthresh=DEFAULT_FRESHWATER_LINTHRESH):\n    from io import BytesIO\n    import matplotlib.pyplot as plt\n    from .fr_paths import analysis_result_path\n    from PIL import Image\n\n    def rendered_frames():\n        for hours, h in map_frames:\n            fig, axis = plt.subplots(figsize=map_figsize(region), layout=\"constrained\")\n            try:\n                image = map_plot(axis, region, h, f\"{representative} · {elapsed_label(hours)}\", limit=limit, linthresh=linthresh)\n                fig.suptitle(domain_label(region.x_edges_m, region.y_edges_m, run_label=run_label,\n                                          full_domain=full_domain), fontsize=10)\n                fig.colorbar(image, ax=axis, label=axis_label(\"freshwater_thickness\"), **signed_colorbar_ticks(image.norm))\n                with BytesIO() as buffer:\n                    fig.savefig(buffer, format=\"png\", dpi=90)\n                    buffer.seek(0)\n                    with Image.open(buffer) as frame:\n                        indexed = frame.convert(\"P\", palette=Image.Palette.ADAPTIVE)\n            finally:\n                plt.close(fig)\n            yield indexed\n\n    gif_path = analysis_result_path(output, \"freshwater_thickness.gif\", number)\n    frames = rendered_frames()\n    with next(frames) as first:\n        first.save(gif_path, save_all=True, append_images=frames, duration=200, loop=0)\n\n\ndef thickness_descriptor(settings, dataset, stamps, auxiliary_path):\n    \"\"\"Record the raw and companion files from which the selected case maps are made.\"\"\"\n    from .intermediate import describe_run\n\n    stamps = tuple(stamps)\n    inputs = []\n    if dataset is not None:\n        import f90nml\n\n        cfg = dataset.config\n        inputs.extend((cfg.runinfo_path, cfg.topomask_path, cfg.metric_z_path))\n        groups = f90nml.read(cfg.runinfo_path).get(\"input\", [])\n        for group in groups if isinstance(groups, list) else [groups]:\n            filename = group.get(\"filename\")\n            if (group.get(\"varname\", \"\").upper() == \"S_SOUTH\"\n                    and isinstance(filename, str) and not filename.startswith(\"$\")):\n                inputs.append(cfg.input_dir / filename)\n        variables = [\"S\"]\n        if settings[\"DO_VERTICAL_MIXING\"]:\n            variables.append(\"DIFFT\")\n            if settings[\"FZ_S_DIFF_FACE_SIDE\"] is not None:\n                variables.append(\"FZ_S_DIFF\")\n        for stamp in stamps:\n            inputs.extend(dataset.field_path(variable, stamp) for variable in variables)\n            if auxiliary_path is not None:\n                path = Path(auxiliary_path) / f\"freshwater.{stamp}.npz\"\n                if path.is_file():\n                    inputs.append(path)\n    return describe_run(ANALYSIS, settings, inputs=inputs, stamps=stamps)\n\n\ndef load_case_tables(folder, number, label):\n    \"\"\"Return the typed case history, cumulative and event tables, and last thickness.\"\"\"\n    from .budget_csv import read_budget_rows\n\n    def result(name):\n        return typed_result_path(folder / name, number)\n\n    with np.load(result(f\"{label}_last_map.npz\"), allow_pickle=False) as field:\n        thickness = field[\"h_fw_m\"]\n    return (read_budget_rows(result(f\"{label}_history.csv\")),\n            read_budget_rows(result(f\"{label}_cumulative.csv\")),\n            read_budget_rows(result(\"events.csv\")), thickness)\n\n\ndef saved_cases(settings, *, all_cases=False, manifest_name=\"manifest\"):\n    \"\"\"Resolve candidate paths for fresh-process rendering without opening model output.\"\"\"\n    from .analysis_plan import select_series_cases\n    from .fr_paths import select_figure_cases\n\n    explicit = settings[\"SAVE_DIR\"]\n    if settings[\"DEMO\"]:\n        roots = dict.fromkeys((1, 8, 0))\n    elif explicit is not None:\n        root = Path(explicit).expanduser().resolve()\n        roots = budget_explicit_cases(root, ANALYSIS, settings, manifest_name=manifest_name)\n    else:\n        _, _, roots = select_series_cases(\n            settings[\"FR_DIR\"], settings[\"SERIES\"], settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"],\n            auto_control=settings[\"AUTO_CONTROL\"], control_dir=settings[\"CONTROL_DIR\"], saved=True,\n        )\n    representative = next((n for n in roots if n), next(iter(roots), None))\n    selected = roots if all_cases else select_figure_cases(\n        {n: n for n in roots}, settings[\"FIGURE_CASES\"], representative=representative,\n    )\n    return {n: (Path(explicit).expanduser().resolve() if explicit is not None else roots[n])\n            for n in selected if explicit is not None or roots[n] is not None}\n\n\ndef load_case_record(folder, number):\n    path = typed_result_path(folder / \"settings.json\", number)\n    return json.loads(path.read_text(encoding=\"utf-8\"))\n\n\ndef load_freshwater_comparison(settings):\n    \"\"\"Read the representative history and the series' saved control differences.\"\"\"\n    from .budget_csv import read_budget_rows\n    from .fr_paths import comparison_case_tag, resolve_fr_dir\n\n    roots = saved_cases(settings, all_cases=True)\n    if 0 not in roots or len(roots) < 2:\n        return None\n    root = (Path(settings[\"SAVE_DIR\"]).expanduser().resolve() if settings[\"SAVE_DIR\"] is not None else\n            resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"], saved=True))\n    tag = comparison_case_tag(tuple(roots))\n    output = find_budget_bundle(root, ANALYSIS, tag, settings)\n    differences = read_budget_rows(typed_result_path(output / \"control_difference.csv\", tag))\n    number = next(n for n in roots if n)\n    case_output, archive = find_thickness(roots[number], number, settings)\n    label, layout, _, _, _ = thickness_metadata(archive)\n    history = read_budget_rows(typed_result_path(case_output / f\"{label}_history.csv\", number))\n    return output, tag, label, layout, history, differences\n",
+      "docstring": "Write the freshwater thickness time series and redraw its GIF from saved values.",
+      "imports": [
+        [
+          3,
+          "from contextlib import contextmanager"
+        ],
+        [
+          4,
+          "from pathlib import Path"
+        ],
+        [
+          5,
+          "from tempfile import TemporaryDirectory"
+        ],
+        [
+          6,
+          "import json"
+        ],
+        [
+          7,
+          "import shutil"
+        ],
+        [
+          8,
+          "from zipfile import ZipFile"
+        ],
+        [
+          10,
+          "import numpy as np"
+        ],
+        [
+          12,
+          "from .freshwater_transport import Layout"
+        ],
+        [
+          13,
+          "from .budget_runs import budget_explicit_cases, find_budget_bundle"
+        ],
+        [
+          14,
+          "from .fr_paths import typed_result_path"
+        ],
+        [
+          15,
+          "from .plot_colors import DEFAULT_FRESHWATER_LINTHRESH, SIGNED_CMAP, automatic_linthresh, checked_cmap, signed_colorbar_ticks"
+        ],
+        [
+          16,
+          "from .plot_labels import axis_label, domain_label, elapsed_label"
+        ]
+      ],
+      "constants": [
+        [
+          19,
+          "ANALYSIS = \"freshwater_transport_analysis\""
+        ],
+        [
+          20,
+          "ARCHIVE = \"freshwater_thickness.npz\""
+        ]
+      ],
+      "members": [
+        "plume.freshwater_thickness.ThicknessWriter",
+        "plume.freshwater_thickness.thickness_metadata",
+        "plume.freshwater_thickness.read_thickness",
+        "plume.freshwater_thickness.find_thickness",
+        "plume.freshwater_thickness.map_figsize",
+        "plume.freshwater_thickness.map_plot",
+        "plume.freshwater_thickness.save_map_gif",
+        "plume.freshwater_thickness.thickness_descriptor",
+        "plume.freshwater_thickness.load_case_tables",
+        "plume.freshwater_thickness.saved_cases",
+        "plume.freshwater_thickness.load_case_record",
+        "plume.freshwater_thickness.load_freshwater_comparison"
+      ],
+      "notes": {
+        "summary": [
+          "淡水厚の時系列と描画用の領域・時刻・色範囲を圧縮NPZに保存します。",
+          "保存結果からフレームを順次読み出してGIFを再作成し、診断表や対照との差の表も読み込めます。"
+        ],
+        "translation": "淡水厚の時系列を書き込み、保存した値からGIFを描き直します。"
+      }
+    },
+    "plume.freshwater_thickness.ThicknessWriter": {
+      "name": "plume.freshwater_thickness.ThicknessWriter",
+      "kind": "class",
+      "start": 23,
+      "end": 58,
+      "code": "class ThicknessWriter:\n    \"\"\"Write one float32 (y, x) frame at a time to a disk-backed array.\"\"\"\n\n    def __init__(self, workspace, layout, count):\n        self.layout = layout\n        self.frames = np.lib.format.open_memmap(\n            Path(workspace) / \"h_fw_m.npy\", mode=\"w+\", dtype=np.float32,\n            shape=(count, len(layout.y_edges_m) - 1, len(layout.x_edges_m) - 1),\n        )\n        self.stamps = []\n        self.seconds = []\n        self.limit = 1e-12\n\n    def append(self, stamp, seconds, thickness):\n        index = len(self.stamps)\n        self.frames[index] = thickness\n        frame = self.frames[index]\n        self.limit = max(self.limit, float(np.max(np.abs(frame), where=np.isfinite(frame), initial=0.)))\n        self.stamps.append(stamp)\n        self.seconds.append(seconds)\n\n    def save(self, path, label):\n        if len(self.stamps) != len(self.frames):\n            raise ValueError(\"淡水厚さを予定した全時刻分保存できませんでした。\")\n        layout = self.layout\n        river = () if layout.river is None else (layout.river.start, layout.river.stop)\n        self.frames.flush()\n        np.savez_compressed(\n            path, h_fw_m=self.frames, seconds=self.seconds, stamps=self.stamps,\n            x_edges_m=layout.x_edges_m, y_edges_m=layout.y_edges_m, bounds=layout.bounds,\n            x_cuts=layout.x_cuts, y_cuts=layout.y_cuts, river=np.asarray(river, dtype=int),\n            limit=self.limit, label=label,\n        )\n\n    def close(self):\n        self.frames = None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L23-L58",
+      "docstring": "Write one float32 (y, x) frame at a time to a disk-backed array.",
+      "decorators": [],
+      "internal": false,
+      "bases": [],
+      "fields": [],
+      "members": [
+        "plume.freshwater_thickness.ThicknessWriter.__init__",
+        "plume.freshwater_thickness.ThicknessWriter.append",
+        "plume.freshwater_thickness.ThicknessWriter.save",
+        "plume.freshwater_thickness.ThicknessWriter.close"
+      ],
+      "calledBy": [
+        "plume.freshwater_case.thickness_writer"
+      ],
+      "notes": {
+        "summary": [
+          "領域とフレーム数で大きさが決まるディスク上の float32 配列を作り、淡水厚を1時刻ずつ記録します。",
+          "全時刻を書き込んだ後、最大絶対値と領域配置を添えて圧縮NPZへ保存します。"
+        ],
+        "translation": "ディスクに裏打ちされた配列へ、float32 の (y, x) フレームを1枚ずつ書き込みます。"
+      }
+    },
+    "plume.freshwater_thickness.ThicknessWriter.__init__": {
+      "name": "plume.freshwater_thickness.ThicknessWriter.__init__",
+      "kind": "method",
+      "start": 26,
+      "end": 34,
+      "code": "    def __init__(self, workspace, layout, count):\n        self.layout = layout\n        self.frames = np.lib.format.open_memmap(\n            Path(workspace) / \"h_fw_m.npy\", mode=\"w+\", dtype=np.float32,\n            shape=(count, len(layout.y_edges_m) - 1, len(layout.x_edges_m) - 1),\n        )\n        self.stamps = []\n        self.seconds = []\n        self.limit = 1e-12",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L26-L34",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, workspace, layout, count)",
+      "returns": null,
+      "hash": "907d4fd15af1e350c9aac0636f347e2283963c0539e7b923fca3864727c27838",
+      "notes": {
+        "summary": [
+          "作業ディレクトリ、領域配置、予定時刻数を受け取り、h_fw_m.npy を float32 のメモリマップとして作成します。",
+          "時刻ラベルと経過秒のリストを初期化し、色範囲の上限を 10⁻¹² に設定します。"
+        ]
+      }
+    },
+    "plume.freshwater_thickness.ThicknessWriter.append": {
+      "name": "plume.freshwater_thickness.ThicknessWriter.append",
+      "kind": "method",
+      "start": 36,
+      "end": 42,
+      "code": "    def append(self, stamp, seconds, thickness):\n        index = len(self.stamps)\n        self.frames[index] = thickness\n        frame = self.frames[index]\n        self.limit = max(self.limit, float(np.max(np.abs(frame), where=np.isfinite(frame), initial=0.)))\n        self.stamps.append(stamp)\n        self.seconds.append(seconds)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L36-L42",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, stamp, seconds, thickness)",
+      "returns": null,
+      "hash": "43faa62aaa0944ef3c1a0ce3bbf82920058f672c72fb6ca00056ec0c79349bae",
+      "notes": {
+        "summary": [
+          "時刻ラベル、経過秒、淡水厚を受け取り、次の位置に二次元フレームを書き込みます。",
+          "有限な淡水厚の絶対値の最大で上限を更新し、2種類の時刻情報を記録します。"
+        ]
+      }
+    },
+    "plume.freshwater_thickness.ThicknessWriter.save": {
+      "name": "plume.freshwater_thickness.ThicknessWriter.save",
+      "kind": "method",
+      "start": 44,
+      "end": 55,
+      "code": "    def save(self, path, label):\n        if len(self.stamps) != len(self.frames):\n            raise ValueError(\"淡水厚さを予定した全時刻分保存できませんでした。\")\n        layout = self.layout\n        river = () if layout.river is None else (layout.river.start, layout.river.stop)\n        self.frames.flush()\n        np.savez_compressed(\n            path, h_fw_m=self.frames, seconds=self.seconds, stamps=self.stamps,\n            x_edges_m=layout.x_edges_m, y_edges_m=layout.y_edges_m, bounds=layout.bounds,\n            x_cuts=layout.x_cuts, y_cuts=layout.y_cuts, river=np.asarray(river, dtype=int),\n            limit=self.limit, label=label,\n        )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L44-L55",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, path, label)",
+      "returns": null,
+      "hash": "8c12be230ac8134f12163e4d6c2471de230928d642d40da0b702ee658b08b531",
+      "notes": {
+        "summary": [
+          "保存先とケースラベルを受け取ります。",
+          "フレーム数が予定と一致する場合は配列をフラッシュし、領域・時刻・河口範囲・色範囲とともに圧縮NPZへ保存します。",
+          "予定時刻分のデータがそろわなければ ValueError を送出します。"
+        ]
+      }
+    },
+    "plume.freshwater_thickness.ThicknessWriter.close": {
+      "name": "plume.freshwater_thickness.ThicknessWriter.close",
+      "kind": "method",
+      "start": 57,
+      "end": 58,
+      "code": "    def close(self):\n        self.frames = None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L57-L58",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "0c5b1b9ded6f800c6f4c4a09d02c0d36cd12fff3da16e674799bb2e1be576af0",
+      "calledBy": [
+        "plume.freshwater_case.thickness_writer"
+      ],
+      "notes": {
+        "summary": [
+          "ディスク上のフレームを参照するメモリマップの属性を None に設定します。",
+          "呼び出し元が管理する一時ディレクトリはコンテキスト終了時に削除されます。"
+        ]
+      }
+    },
+    "plume.freshwater_thickness.thickness_metadata": {
+      "name": "plume.freshwater_thickness.thickness_metadata",
+      "kind": "function",
+      "start": 61,
+      "end": 68,
+      "code": "def thickness_metadata(path):\n    \"\"\"Read only the layout, timestamp and color metadata in the NPZ.\"\"\"\n    with np.load(path, allow_pickle=False) as values:\n        river = values[\"river\"]\n        layout = Layout(tuple(values[\"bounds\"]), values[\"x_edges_m\"], values[\"y_edges_m\"],\n                        tuple(values[\"x_cuts\"]), tuple(values[\"y_cuts\"]),\n                        slice(*river) if len(river) else None)\n        return values[\"label\"].item(), layout, values[\"limit\"].item(), values[\"seconds\"], values[\"stamps\"]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L61-L68",
+      "docstring": "Read only the layout, timestamp and color metadata in the NPZ.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "c735f32f7baf413ba75d110b14180f867f39c0aa1ca7aaebe513fe5347ee2adf",
+      "calls": [
+        "plume.freshwater_transport.Layout"
+      ],
+      "calledBy": [
+        "plume.freshwater_thickness.read_thickness",
+        "plume.freshwater_thickness.load_freshwater_comparison"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "淡水厚NPZのパスを受け取り、ケース名、領域配置、色範囲の上限、経過秒、時刻ラベルを返します。",
+          "河口範囲は保存された始端と終端からスライスとして復元します。"
+        ],
+        "translation": "NPZ内の領域配置、タイムスタンプ、色に関するメタデータのみを読み込みます。",
+        "sections": [
+          [
+            61,
+            68,
+            "NPZのメタデータから Layout を組み立て、ラベル、色範囲上限、経過秒、時刻ラベルと一緒に返します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_thickness.read_thickness": {
+      "name": "plume.freshwater_thickness.read_thickness",
+      "kind": "function",
+      "start": 71,
+      "end": 85,
+      "code": "@contextmanager\ndef read_thickness(path):\n    \"\"\"Open layout and time metadata and stream frames without loading the full cube.\"\"\"\n    label, layout, limit, seconds, stamps = thickness_metadata(path)\n    with TemporaryDirectory(prefix=\"freshwater-gif-\") as directory, ZipFile(path) as archive:\n        uncompressed = Path(directory) / \"h_fw_m.npy\"\n        with archive.open(\"h_fw_m.npy\") as source, uncompressed.open(\"wb\") as target:\n            shutil.copyfileobj(source, target, length=1024**2)\n        thickness = np.load(uncompressed, mmap_mode=\"r\", allow_pickle=False)\n        if (thickness.dtype != np.float32\n                or thickness.shape != (len(seconds), len(layout.y_edges_m) - 1, len(layout.x_edges_m) - 1)\n                or len(stamps) != len(seconds) or not np.isfinite(limit) or limit <= 0\n                or not len(seconds) or not np.isfinite(seconds).all() or np.any(np.diff(seconds) <= 0)):\n            raise ValueError(f\"淡水厚さの配列・時刻・色範囲が不正です: {path}\")\n        yield label, layout, limit, ((t / 3600, h) for t, h in zip(seconds, thickness))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L71-L85",
+      "docstring": "Open layout and time metadata and stream frames without loading the full cube.",
+      "decorators": [
+        "contextmanager"
+      ],
+      "internal": false,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "8efb8e8e3e2c74d14d551b15280882ef4f3cb0651961ad956b8526c6b94bdd3a",
+      "calls": [
+        "plume.freshwater_thickness.thickness_metadata"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "淡水厚NPZを開き、一時ファイルに展開した淡水厚を読み取り専用のメモリマップで利用します。",
+          "ケース名、領域、色範囲、経過時間（時）とフレームを順に返す反復子を渡します。",
+          "型、形状、時刻順、色範囲が不正なら ValueError を送出します。"
+        ],
+        "translation": "領域配置と時刻のメタデータを読み開き、配列全体をメモリに載せずフレームを順に渡します。",
+        "sections": [
+          [
+            71,
+            79,
+            "メタデータを読み、ZIP内の配列を1 MiBずつ一時ファイルに展開してメモリマップで開きます。"
+          ],
+          [
+            80,
+            85,
+            "型、領域サイズ、フレーム数、時刻、色範囲を検証して、時刻を時間単位に換算した反復子を渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_thickness.find_thickness": {
+      "name": "plume.freshwater_thickness.find_thickness",
+      "kind": "function",
+      "start": 88,
+      "end": 96,
+      "code": "def find_thickness(root, case_number, settings, *, required=True, descriptor=None):\n    \"\"\"Choose the newest compatible condition in the case results, ignoring archived versions.\"\"\"\n    folder = find_budget_bundle(root, ANALYSIS, case_number, settings, required=required, descriptor=descriptor)\n    if folder is not None:\n        path = typed_result_path(folder / ARCHIVE, case_number)\n        if not path.is_file():\n            raise ValueError(f\"淡水厚さ NPZ がありません: {path}\")\n        return folder, path\n    return None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L88-L96",
+      "docstring": "Choose the newest compatible condition in the case results, ignoring archived versions.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, case_number, settings, *, required=True, descriptor=None)",
+      "returns": null,
+      "hash": "3cb57ea32b622cc11e37962bd57ea09b7e2769eac180f63007adef870479518d",
+      "calls": [
+        "plume.budget_runs.find_budget_bundle",
+        "plume.fr_paths.typed_result_path"
+      ],
+      "calledBy": [
+        "plume.freshwater_thickness.load_freshwater_comparison"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存ルート、ケース番号、設定、必要に応じて実行記録を受け取ります。",
+          "互換な保存先があればフォルダーと淡水厚NPZのパスを返し、検索が任意で保存先が見つからなければ None を返します。",
+          "保存先に必要なNPZがなければ ValueError を送出します。"
+        ],
+        "translation": "アーカイブされた版を除外し、ケース結果から互換性のある最新の計算条件を選びます。",
+        "sections": [
+          [
+            88,
+            96,
+            "設定に対応する成果物のフォルダーを探し、ケース番号付きNPZの存在を確認してパスを返します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_thickness.map_figsize": {
+      "name": "plume.freshwater_thickness.map_figsize",
+      "kind": "function",
+      "start": 99,
+      "end": 103,
+      "code": "def map_figsize(layout):\n    width = layout.x_edges_m[-1] - layout.x_edges_m[0]\n    height = layout.y_edges_m[-1] - layout.y_edges_m[0]\n    ratio = width / height\n    return 2.5 + 4.5 * min(ratio, 2.), 1.2 + 4.5 * min(1., 2. / ratio)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L99-L103",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(layout)",
+      "returns": null,
+      "hash": "e918e85de8cf21297397664b2b6d6900ecc755680483cf3a871dfe2d6a27c109",
+      "calledBy": [
+        "plume.freshwater_plots.plot_case",
+        "plume.freshwater_thickness.save_map_gif"
+      ],
+      "notes": {
+        "summary": [
+          "領域の東西・南北方向の幅からアスペクト比を求めます。",
+          "幅方向と高さ方向の拡大率に上限を設け、Matplotlib の図サイズを返します。"
+        ]
+      }
+    },
+    "plume.freshwater_thickness.map_plot": {
+      "name": "plume.freshwater_thickness.map_plot",
+      "kind": "function",
+      "start": 106,
+      "end": 126,
+      "code": "def map_plot(axis, layout, h, title, limit=None, *, linthresh=DEFAULT_FRESHWATER_LINTHRESH):\n    from matplotlib.colors import SymLogNorm\n\n    if limit is None:\n        finite = np.abs(h[np.isfinite(h)])\n        limit = max(float(finite.max()), 1e-12) if finite.size else 1.\n    threshold = automatic_linthresh(linthresh, limit, name=\"FRESHWATER_LINTHRESH\")\n    norm = SymLogNorm(threshold, vmin=-limit, vmax=limit, base=10)\n    image = axis.pcolormesh(layout.x_edges_m / 1000, layout.y_edges_m / 1000, h,\n                            cmap=checked_cmap(SIGNED_CMAP), norm=norm, shading=\"flat\")\n    for cut in layout.x_cuts[1:-1]:\n        axis.axvline(layout.x_edges_m[cut] / 1000, color=\"#393939\", linewidth=.8, linestyle=\"--\")\n    for cut in layout.y_cuts[1:-1]:\n        axis.axhline(layout.y_edges_m[cut] / 1000, color=\"#393939\", linewidth=.8, linestyle=\"--\")\n    if layout.river is not None:\n        left, right = layout.river.start, layout.river.stop\n        axis.hlines(layout.y_edges_m[0] / 1000, layout.x_edges_m[left] / 1000,\n                    layout.x_edges_m[right] / 1000, color=\"#fd9f25\", linewidth=4, clip_on=False)\n    axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"), title=title, aspect=\"equal\",\n             xlim=layout.x_edges_m[[0, -1]] / 1000, ylim=layout.y_edges_m[[0, -1]] / 1000)\n    return image",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L106-L126",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(axis, layout, h, title, limit=None, *, linthresh=DEFAULT_FRESHWATER_LINTHRESH)",
+      "returns": null,
+      "hash": "1595e533abd8e2534ebc4c2426fd6d8c87dd41b3bafc8700157d183ddecb27e1",
+      "calledBy": [
+        "plume.freshwater_plots.plot_case",
+        "plume.freshwater_thickness.save_map_gif"
+      ],
+      "calls": [
+        "plume.plot_colors.automatic_linthresh",
+        "plume.plot_colors.checked_cmap",
+        "plume.plot_labels.axis_label"
+      ],
+      "notes": {
+        "summary": [
+          "描画軸、領域、淡水厚、タイトルと任意の色範囲を受け取ります。",
+          "キロメートル表示の平面地図に区画境界と河口を重ね、対称対数スケールの画像を返します。",
+          "色範囲を省略すると有限な淡水厚の最大絶対値で調整します。"
+        ]
+      }
+    },
+    "plume.freshwater_thickness.save_map_gif": {
+      "name": "plume.freshwater_thickness.save_map_gif",
+      "kind": "function",
+      "start": 129,
+      "end": 155,
+      "code": "def save_map_gif(output, region, representative, number, map_frames, limit, *, run_label, full_domain, linthresh=DEFAULT_FRESHWATER_LINTHRESH):\n    from io import BytesIO\n    import matplotlib.pyplot as plt\n    from .fr_paths import analysis_result_path\n    from PIL import Image\n\n    def rendered_frames():\n        for hours, h in map_frames:\n            fig, axis = plt.subplots(figsize=map_figsize(region), layout=\"constrained\")\n            try:\n                image = map_plot(axis, region, h, f\"{representative} · {elapsed_label(hours)}\", limit=limit, linthresh=linthresh)\n                fig.suptitle(domain_label(region.x_edges_m, region.y_edges_m, run_label=run_label,\n                                          full_domain=full_domain), fontsize=10)\n                fig.colorbar(image, ax=axis, label=axis_label(\"freshwater_thickness\"), **signed_colorbar_ticks(image.norm))\n                with BytesIO() as buffer:\n                    fig.savefig(buffer, format=\"png\", dpi=90)\n                    buffer.seek(0)\n                    with Image.open(buffer) as frame:\n                        indexed = frame.convert(\"P\", palette=Image.Palette.ADAPTIVE)\n            finally:\n                plt.close(fig)\n            yield indexed\n\n    gif_path = analysis_result_path(output, \"freshwater_thickness.gif\", number)\n    frames = rendered_frames()\n    with next(frames) as first:\n        first.save(gif_path, save_all=True, append_images=frames, duration=200, loop=0)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L129-L155",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(output, region, representative, number, map_frames, limit, *, run_label, full_domain, linthresh=DEFAULT_FRESHWATER_LINTHRESH)",
+      "returns": null,
+      "hash": "646552741e421829f37ac8a0f33f508b9ec0e7effdd1b1526f82b2043fcae06c",
+      "calls": [
+        "plume.fr_paths.analysis_result_path",
+        "plume.freshwater_thickness.map_figsize",
+        "plume.freshwater_thickness.map_plot",
+        "plume.plot_colors.signed_colorbar_ticks",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.domain_label",
+        "plume.plot_labels.elapsed_label"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力先、領域、ケース名・番号、時刻付きの淡水厚フレーム、色範囲を受け取ります。",
+          "軸と色範囲をそろえてフレームを描画し、1枚200ミリ秒で繰り返すGIFをケース番号付きパスに保存します。"
+        ],
+        "sections": [
+          [
+            129,
+            142,
+            "各時刻の淡水厚地図を作り、領域条件と単位付きの色凡例を加えます。"
+          ],
+          [
+            143,
+            150,
+            "図をメモリ上のPNGに描画し、GIF用の適応パレット画像へ変換して元の図を閉じます。"
+          ],
+          [
+            152,
+            155,
+            "先頭フレームから残りを連結し、200ミリ秒間隔のループGIFを保存します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_thickness.thickness_descriptor": {
+      "name": "plume.freshwater_thickness.thickness_descriptor",
+      "kind": "function",
+      "start": 158,
+      "end": 186,
+      "code": "def thickness_descriptor(settings, dataset, stamps, auxiliary_path):\n    \"\"\"Record the raw and companion files from which the selected case maps are made.\"\"\"\n    from .intermediate import describe_run\n\n    stamps = tuple(stamps)\n    inputs = []\n    if dataset is not None:\n        import f90nml\n\n        cfg = dataset.config\n        inputs.extend((cfg.runinfo_path, cfg.topomask_path, cfg.metric_z_path))\n        groups = f90nml.read(cfg.runinfo_path).get(\"input\", [])\n        for group in groups if isinstance(groups, list) else [groups]:\n            filename = group.get(\"filename\")\n            if (group.get(\"varname\", \"\").upper() == \"S_SOUTH\"\n                    and isinstance(filename, str) and not filename.startswith(\"$\")):\n                inputs.append(cfg.input_dir / filename)\n        variables = [\"S\"]\n        if settings[\"DO_VERTICAL_MIXING\"]:\n            variables.append(\"DIFFT\")\n            if settings[\"FZ_S_DIFF_FACE_SIDE\"] is not None:\n                variables.append(\"FZ_S_DIFF\")\n        for stamp in stamps:\n            inputs.extend(dataset.field_path(variable, stamp) for variable in variables)\n            if auxiliary_path is not None:\n                path = Path(auxiliary_path) / f\"freshwater.{stamp}.npz\"\n                if path.is_file():\n                    inputs.append(path)\n    return describe_run(ANALYSIS, settings, inputs=inputs, stamps=stamps)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L158-L186",
+      "docstring": "Record the raw and companion files from which the selected case maps are made.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, dataset, stamps, auxiliary_path)",
+      "returns": null,
+      "hash": "17ff35e360339941110f864013e749cbc508be68f972d70816c3d836527e7603",
+      "calls": [
+        "plume.intermediate.describe_run"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "設定、データセット、時刻、補助入力ディレクトリを受け取ります。",
+          "RUNINFO・地形・鉛直座標・南境界塩分と各時刻の S を記録し、必要に応じて DIFFT、FZ_S_DIFF、存在する補助NPZも入力に加えます。",
+          "条件と入力をまとめた実行記録を返します。"
+        ],
+        "translation": "選択したケースの地図の作成に使う、生データファイルと付随するファイルを記録します。",
+        "sections": [
+          [
+            158,
+            174,
+            "タイムスタンプを確定し、モデル設定・地形・鉛直座標と、外部ファイルを使う南境界塩分を登録します。"
+          ],
+          [
+            175,
+            186,
+            "実行設定に応じて必要な場を選び、時刻ごとのモデル出力と補助NPZを実行記録にまとめます。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_thickness.load_case_tables": {
+      "name": "plume.freshwater_thickness.load_case_tables",
+      "kind": "function",
+      "start": 189,
+      "end": 200,
+      "code": "def load_case_tables(folder, number, label):\n    \"\"\"Return the typed case history, cumulative and event tables, and last thickness.\"\"\"\n    from .budget_csv import read_budget_rows\n\n    def result(name):\n        return typed_result_path(folder / name, number)\n\n    with np.load(result(f\"{label}_last_map.npz\"), allow_pickle=False) as field:\n        thickness = field[\"h_fw_m\"]\n    return (read_budget_rows(result(f\"{label}_history.csv\")),\n            read_budget_rows(result(f\"{label}_cumulative.csv\")),\n            read_budget_rows(result(\"events.csv\")), thickness)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L189-L200",
+      "docstring": "Return the typed case history, cumulative and event tables, and last thickness.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(folder, number, label)",
+      "returns": null,
+      "hash": "7a3808309aca1d02443f7d604a42ad8705cf0a977334f8f0a77c25c600aaa41d",
+      "calls": [
+        "plume.budget_csv.read_budget_rows",
+        "plume.fr_paths.typed_result_path"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存フォルダー、ケース番号、ケースラベルを受け取ります。",
+          "型付きの履歴表、累積表、イベント表、および最終時刻の淡水厚をタプルで返します。"
+        ],
+        "translation": "型を復元したケースの履歴表、累積表、イベント表、および最終時刻の淡水厚を返します。",
+        "sections": [
+          [
+            189,
+            197,
+            "ケース番号付きの保存パスを組み立て、最終時刻のNPZから h_fw_m を読み込みます。"
+          ],
+          [
+            198,
+            200,
+            "3種類の診断CSVを型付きの行として読み込み、最終淡水厚を添えて返します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_thickness.saved_cases": {
+      "name": "plume.freshwater_thickness.saved_cases",
+      "kind": "function",
+      "start": 203,
+      "end": 224,
+      "code": "def saved_cases(settings, *, all_cases=False, manifest_name=\"manifest\"):\n    \"\"\"Resolve candidate paths for fresh-process rendering without opening model output.\"\"\"\n    from .analysis_plan import select_series_cases\n    from .fr_paths import select_figure_cases\n\n    explicit = settings[\"SAVE_DIR\"]\n    if settings[\"DEMO\"]:\n        roots = dict.fromkeys((1, 8, 0))\n    elif explicit is not None:\n        root = Path(explicit).expanduser().resolve()\n        roots = budget_explicit_cases(root, ANALYSIS, settings, manifest_name=manifest_name)\n    else:\n        _, _, roots = select_series_cases(\n            settings[\"FR_DIR\"], settings[\"SERIES\"], settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"],\n            auto_control=settings[\"AUTO_CONTROL\"], control_dir=settings[\"CONTROL_DIR\"], saved=True,\n        )\n    representative = next((n for n in roots if n), next(iter(roots), None))\n    selected = roots if all_cases else select_figure_cases(\n        {n: n for n in roots}, settings[\"FIGURE_CASES\"], representative=representative,\n    )\n    return {n: (Path(explicit).expanduser().resolve() if explicit is not None else roots[n])\n            for n in selected if explicit is not None or roots[n] is not None}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L203-L224",
+      "docstring": "Resolve candidate paths for fresh-process rendering without opening model output.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, *, all_cases=False, manifest_name='manifest')",
+      "returns": null,
+      "hash": "b824a39c41d91af980b1f3711fb0ff72b3efd2d847485b46ab7719e6e1681db9",
+      "calls": [
+        "plume.analysis_plan.select_series_cases",
+        "plume.budget_runs.budget_explicit_cases",
+        "plume.fr_paths.select_figure_cases"
+      ],
+      "calledBy": [
+        "plume.freshwater_thickness.load_freshwater_comparison"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 20,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "設定から保存済み結果の検索ルートをケース番号ごとに求めます。",
+          "明示された保存先、シリーズの保存先、またはデモのケース番号を使い、通常は FIGURE_CASES で作図対象を絞ります。"
+        ],
+        "translation": "モデル出力を開かず、新たなプロセスで描画するための保存先候補を解決します。",
+        "sections": [
+          [
+            203,
+            218,
+            "デモ・明示的な保存先・シリーズ指定のいずれかに従って候補ケースとルートを集めます。"
+          ],
+          [
+            219,
+            224,
+            "代表ケースを基準に作図対象を選び、利用可能なケースと保存先の対応を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_thickness.load_case_record": {
+      "name": "plume.freshwater_thickness.load_case_record",
+      "kind": "function",
+      "start": 227,
+      "end": 229,
+      "code": "def load_case_record(folder, number):\n    path = typed_result_path(folder / \"settings.json\", number)\n    return json.loads(path.read_text(encoding=\"utf-8\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L227-L229",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(folder, number)",
+      "returns": null,
+      "hash": "dcb023df71e1410e520c28f27d06ad94c6f41d669e01086f160df36b14dd0687",
+      "calls": [
+        "plume.fr_paths.typed_result_path"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存フォルダーとケース番号を受け取ります。",
+          "対応する settings.json を UTF-8 で読み、JSONの値を返します。"
+        ],
+        "sections": [
+          [
+            227,
+            229,
+            "ケース番号付きの設定パスを解決して、JSONを読み取ります。"
+          ]
+        ]
+      }
+    },
+    "plume.freshwater_thickness.load_freshwater_comparison": {
+      "name": "plume.freshwater_thickness.load_freshwater_comparison",
+      "kind": "function",
+      "start": 232,
+      "end": 249,
+      "code": "def load_freshwater_comparison(settings):\n    \"\"\"Read the representative history and the series' saved control differences.\"\"\"\n    from .budget_csv import read_budget_rows\n    from .fr_paths import comparison_case_tag, resolve_fr_dir\n\n    roots = saved_cases(settings, all_cases=True)\n    if 0 not in roots or len(roots) < 2:\n        return None\n    root = (Path(settings[\"SAVE_DIR\"]).expanduser().resolve() if settings[\"SAVE_DIR\"] is not None else\n            resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"], saved=True))\n    tag = comparison_case_tag(tuple(roots))\n    output = find_budget_bundle(root, ANALYSIS, tag, settings)\n    differences = read_budget_rows(typed_result_path(output / \"control_difference.csv\", tag))\n    number = next(n for n in roots if n)\n    case_output, archive = find_thickness(roots[number], number, settings)\n    label, layout, _, _, _ = thickness_metadata(archive)\n    history = read_budget_rows(typed_result_path(case_output / f\"{label}_history.csv\", number))\n    return output, tag, label, layout, history, differences",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L232-L249",
+      "docstring": "Read the representative history and the series' saved control differences.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings)",
+      "returns": null,
+      "hash": "cc2aa51acca9967ef1a98c76d08619841022cd105448d0b55ef908aa9b288a11",
+      "calls": [
+        "plume.budget_csv.read_budget_rows",
+        "plume.budget_runs.find_budget_bundle",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.resolve_fr_dir",
+        "plume.fr_paths.typed_result_path",
+        "plume.freshwater_thickness.find_thickness",
+        "plume.freshwater_thickness.saved_cases",
+        "plume.freshwater_thickness.thickness_metadata"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 15,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "設定を受け取り、対照ケース0と非対照ケースを含む比較結果を探します。",
+          "保存先、比較タグ、代表ケースのラベル・領域・時系列、および対照との差の表を返します。",
+          "対照がないかケースが2つ未満なら None を返します。"
+        ],
+        "translation": "代表ケースの履歴と、シリーズで保存済みの対照との差を読み込みます。",
+        "sections": [
+          [
+            232,
+            243,
+            "比較対象がそろっていることを確認し、シリーズまたは明示保存先から比較成果物を探します。"
+          ],
+          [
+            244,
+            249,
+            "対照との差の表と代表ケースの領域・履歴を読み込み、描画に必要な情報をまとめて返します。"
+          ]
+        ]
+      }
+    }
+  }
+}

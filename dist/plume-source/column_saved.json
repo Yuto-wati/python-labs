@@ -1,0 +1,221 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.column_saved": {
+      "name": "plume.column_saved",
+      "kind": "module",
+      "start": 1,
+      "end": 94,
+      "file": "analysis/src/plume/column_saved.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L1-L94",
+      "code": "\"\"\"Persist and display the full-column diagnostic independently of plotting.\"\"\"\n\nfrom pathlib import Path\n\nfrom .budget_csv import read_budget_rows\nfrom .budget_runs import find_budget_bundle\nfrom .column_transport import ColumnRun, column_events, diagnose_case_faces, display_column_events, save_column_diagnostics\nfrom .fr_paths import analysis_result_dir, analysis_result_path, typed_result_path\nfrom .intermediate import describe_run, publish_intermediate, reuse_intermediate\nfrom .salinity_budget import write_rows\n\n\ndef _column_descriptor(analysis, settings, dataset, stamps, boundary_dir, events):\n    import f90nml\n\n    config = dataset.config\n    inputs = [config.runinfo_path, config.topomask_path, config.metric_z_path]\n    if settings[\"COLUMN_MODE\"] == \"diagnose\":\n        inputs.extend(dataset.field_path(var, stamp) for stamp in stamps for var in (\"U\", \"V\", \"W\"))\n    else:\n        groups = f90nml.read(config.runinfo_path).get(\"input\", [])\n        for group in groups if isinstance(groups, list) else [groups]:\n            filename = group.get(\"filename\")\n            if (group.get(\"varname\", \"\").upper() in (\"S_SOUTH\", \"S_NORTH\", \"S_WEST\", \"S_EAST\")\n                    and isinstance(filename, str) and not filename.startswith(\"$\")):\n                inputs.append(config.input_dir / filename)\n        for stamp in stamps:\n            for var in (\"S\", \"U\", \"V\", \"SSH\"):\n                path = dataset.field_path(var, stamp)\n                if path.is_file():\n                    inputs.append(path)\n            for var in (\"U\", \"V\", \"TX_S\", \"TY_S\"):\n                path = dataset.field_path(var, stamp, mean=True)\n                if path.is_file():\n                    inputs.append(path)\n        if boundary_dir is not None:\n            inputs.extend(path for stamp in stamps if (path := boundary_dir / f\"velocity.{stamp}.npz\").is_file())\n    descriptor = describe_run(analysis, settings, inputs=inputs, stamps=stamps)\n    descriptor[\"column_events\"] = {key: list(bounds) for key, bounds in events.items()}\n    return descriptor\n\n\ndef calculate_column(analysis, settings, dataset, number, stamps, events, *, output=None, s_ref):\n    \"\"\"Save the face test or three budgets and display their saved values.\"\"\"\n    mode = settings[\"COLUMN_MODE\"]\n    base = settings[\"BOUNDARY_VELOCITY_ROOT\"]\n    boundary_dir = None if base is None else Path(base) / (\"const\" if number == 0 else str(number))\n    descriptor = _column_descriptor(analysis, settings, dataset, stamps, boundary_dir, events)\n    if output is None:\n        root = Path(settings[\"SAVE_DIR\"]).expanduser().resolve() if settings[\"SAVE_DIR\"] is not None else dataset.config.case_dir\n        label = settings.get(\"RUN_LABEL\") or \"default\"\n        output = analysis_result_dir(root, analysis.removesuffix(\"_analysis\"), f\"column_{mode}_{label}\")\n    if not reuse_intermediate(output, descriptor, settings[\"INTERMEDIATE_REUSE\"], tag=number, filename=\"column_manifest.json\"):\n        with publish_intermediate(output, descriptor, tag=number, archive_case_files=False,\n                                  filename=\"column_manifest.json\") as stage:\n            if mode == \"diagnose\":\n                rows = list(diagnose_case_faces(dataset, stamps))\n                write_rows(analysis_result_path(stage, \"column_faces.csv\", number), rows)\n            else:\n                run = ColumnRun(dataset, settings[\"FACE_SIDES\"], mouth_y=settings[\"MOUTH_Y\"],\n                                river_salinity=settings[\"RIVER_SALINITY\"], s_ref=s_ref,\n                                region=settings[\"COLUMN_REGION\"], boundary_velocity_dir=boundary_dir,\n                                mean_sides=settings[\"MEAN_FACE_SIDES\"])\n                histories = run.history(stamps)\n                gap = settings[\"MAX_GAP_SECONDS\"] or dataset.config.output_interval_seconds\n                records = column_events(histories, events, gap, run.s_ref)\n                save_column_diagnostics(stage, number, histories, records, {\n                    \"source\": list(histories), \"region\": vars(run.region), \"mouth_y\": run.mouth.y,\n                    \"mouth_x\": [run.mouth.x.start, run.mouth.x.stop],\n                    \"boundary_velocity_dir\": str(boundary_dir) if boundary_dir is not None else None,\n                    \"face_sides\": settings[\"FACE_SIDES\"], \"mean_face_sides\": settings[\"MEAN_FACE_SIDES\"],\n                    \"s_ref\": run.s_ref, \"river_salinity\": settings[\"RIVER_SALINITY\"],\n                    \"relative_residual_limit\": settings[\"RELATIVE_RESIDUAL_LIMIT\"],\n                    \"water_volume_uses_ssh\": True, \"tracer_inventory_uses_ssh\": False,\n                    \"horizontal_diffusion\": 0, \"top_bottom_tracer_flux\": 0,\n                })\n    show_column(output, settings, number)\n\n\ndef show_column(output, settings, number):\n    mode = settings[\"COLUMN_MODE\"]\n    print(f\"全水柱収支・面配置の確認 {number}\")\n    if mode == \"diagnose\":\n        for row in read_budget_rows(typed_result_path(output / \"column_faces.csv\", number)):\n            print(row)\n    else:\n        rows = read_budget_rows(typed_result_path(output / \"column_events.csv\", number))\n        display_column_events(rows, settings[\"RELATIVE_RESIDUAL_LIMIT\"])\n\n\ndef show_saved_columns(analysis, settings, roots):\n    for number, root in roots.items():\n        output = find_budget_bundle(root, analysis, number, settings, manifest_name=\"column_manifest\")\n        show_column(output, settings, number)\n",
+      "docstring": "Persist and display the full-column diagnostic independently of plotting.",
+      "imports": [
+        [
+          3,
+          "from pathlib import Path"
+        ],
+        [
+          5,
+          "from .budget_csv import read_budget_rows"
+        ],
+        [
+          6,
+          "from .budget_runs import find_budget_bundle"
+        ],
+        [
+          7,
+          "from .column_transport import ColumnRun, column_events, diagnose_case_faces, display_column_events, save_column_diagnostics"
+        ],
+        [
+          8,
+          "from .fr_paths import analysis_result_dir, analysis_result_path, typed_result_path"
+        ],
+        [
+          9,
+          "from .intermediate import describe_run, publish_intermediate, reuse_intermediate"
+        ],
+        [
+          10,
+          "from .salinity_budget import write_rows"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.column_saved._column_descriptor",
+        "plume.column_saved.calculate_column",
+        "plume.column_saved.show_column",
+        "plume.column_saved.show_saved_columns"
+      ],
+      "notes": {
+        "summary": [
+          "KINACOの全水柱に対して、ケースごとの面配置検査または水・塩・淡水の収支計算を実行します。",
+          "入力ファイル、タイムスタンプ、イベント条件を記録して保存結果を再利用できるようにし、CSVを読み込んで表示します。"
+        ],
+        "translation": "全水柱の診断結果を、作図と独立して保存・表示します。"
+      }
+    },
+    "plume.column_saved._column_descriptor": {
+      "name": "plume.column_saved._column_descriptor",
+      "kind": "function",
+      "start": 13,
+      "end": 40,
+      "code": "def _column_descriptor(analysis, settings, dataset, stamps, boundary_dir, events):\n    import f90nml\n\n    config = dataset.config\n    inputs = [config.runinfo_path, config.topomask_path, config.metric_z_path]\n    if settings[\"COLUMN_MODE\"] == \"diagnose\":\n        inputs.extend(dataset.field_path(var, stamp) for stamp in stamps for var in (\"U\", \"V\", \"W\"))\n    else:\n        groups = f90nml.read(config.runinfo_path).get(\"input\", [])\n        for group in groups if isinstance(groups, list) else [groups]:\n            filename = group.get(\"filename\")\n            if (group.get(\"varname\", \"\").upper() in (\"S_SOUTH\", \"S_NORTH\", \"S_WEST\", \"S_EAST\")\n                    and isinstance(filename, str) and not filename.startswith(\"$\")):\n                inputs.append(config.input_dir / filename)\n        for stamp in stamps:\n            for var in (\"S\", \"U\", \"V\", \"SSH\"):\n                path = dataset.field_path(var, stamp)\n                if path.is_file():\n                    inputs.append(path)\n            for var in (\"U\", \"V\", \"TX_S\", \"TY_S\"):\n                path = dataset.field_path(var, stamp, mean=True)\n                if path.is_file():\n                    inputs.append(path)\n        if boundary_dir is not None:\n            inputs.extend(path for stamp in stamps if (path := boundary_dir / f\"velocity.{stamp}.npz\").is_file())\n    descriptor = describe_run(analysis, settings, inputs=inputs, stamps=stamps)\n    descriptor[\"column_events\"] = {key: list(bounds) for key, bounds in events.items()}\n    return descriptor",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L13-L40",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(analysis, settings, dataset, stamps, boundary_dir, events)",
+      "returns": null,
+      "hash": "b7fd345da593e938c7eff4172b3412b5faa97535459ded0cf4b850680ffd95a5",
+      "calls": [
+        "plume.intermediate.describe_run"
+      ],
+      "calledBy": [
+        "plume.column_saved.calculate_column"
+      ],
+      "notes": {
+        "summary": [
+          "解析名、設定、データセット、時刻、境界速度ディレクトリ、イベント定義を受け取ります。",
+          "面配置検査では各時刻の U・V・W、収支では存在する瞬時・平均出力と境界塩分・速度ファイルを抽出し、イベント区間を加えた実行記録を返します。"
+        ]
+      }
+    },
+    "plume.column_saved.calculate_column": {
+      "name": "plume.column_saved.calculate_column",
+      "kind": "function",
+      "start": 43,
+      "end": 77,
+      "code": "def calculate_column(analysis, settings, dataset, number, stamps, events, *, output=None, s_ref):\n    \"\"\"Save the face test or three budgets and display their saved values.\"\"\"\n    mode = settings[\"COLUMN_MODE\"]\n    base = settings[\"BOUNDARY_VELOCITY_ROOT\"]\n    boundary_dir = None if base is None else Path(base) / (\"const\" if number == 0 else str(number))\n    descriptor = _column_descriptor(analysis, settings, dataset, stamps, boundary_dir, events)\n    if output is None:\n        root = Path(settings[\"SAVE_DIR\"]).expanduser().resolve() if settings[\"SAVE_DIR\"] is not None else dataset.config.case_dir\n        label = settings.get(\"RUN_LABEL\") or \"default\"\n        output = analysis_result_dir(root, analysis.removesuffix(\"_analysis\"), f\"column_{mode}_{label}\")\n    if not reuse_intermediate(output, descriptor, settings[\"INTERMEDIATE_REUSE\"], tag=number, filename=\"column_manifest.json\"):\n        with publish_intermediate(output, descriptor, tag=number, archive_case_files=False,\n                                  filename=\"column_manifest.json\") as stage:\n            if mode == \"diagnose\":\n                rows = list(diagnose_case_faces(dataset, stamps))\n                write_rows(analysis_result_path(stage, \"column_faces.csv\", number), rows)\n            else:\n                run = ColumnRun(dataset, settings[\"FACE_SIDES\"], mouth_y=settings[\"MOUTH_Y\"],\n                                river_salinity=settings[\"RIVER_SALINITY\"], s_ref=s_ref,\n                                region=settings[\"COLUMN_REGION\"], boundary_velocity_dir=boundary_dir,\n                                mean_sides=settings[\"MEAN_FACE_SIDES\"])\n                histories = run.history(stamps)\n                gap = settings[\"MAX_GAP_SECONDS\"] or dataset.config.output_interval_seconds\n                records = column_events(histories, events, gap, run.s_ref)\n                save_column_diagnostics(stage, number, histories, records, {\n                    \"source\": list(histories), \"region\": vars(run.region), \"mouth_y\": run.mouth.y,\n                    \"mouth_x\": [run.mouth.x.start, run.mouth.x.stop],\n                    \"boundary_velocity_dir\": str(boundary_dir) if boundary_dir is not None else None,\n                    \"face_sides\": settings[\"FACE_SIDES\"], \"mean_face_sides\": settings[\"MEAN_FACE_SIDES\"],\n                    \"s_ref\": run.s_ref, \"river_salinity\": settings[\"RIVER_SALINITY\"],\n                    \"relative_residual_limit\": settings[\"RELATIVE_RESIDUAL_LIMIT\"],\n                    \"water_volume_uses_ssh\": True, \"tracer_inventory_uses_ssh\": False,\n                    \"horizontal_diffusion\": 0, \"top_bottom_tracer_flux\": 0,\n                })\n    show_column(output, settings, number)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L43-L77",
+      "docstring": "Save the face test or three budgets and display their saved values.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(analysis, settings, dataset, number, stamps, events, *, output=None, s_ref)",
+      "returns": null,
+      "hash": "311ce7812a162a5db5b3aedac3d0ecaf5818cecc941902e08006a9007cc389d7",
+      "calls": [
+        "plume.column_saved._column_descriptor",
+        "plume.column_saved.show_column",
+        "plume.column_transport.ColumnRun",
+        "plume.column_transport.ColumnRun.history",
+        "plume.column_transport.column_events",
+        "plume.column_transport.diagnose_case_faces",
+        "plume.column_transport.save_column_diagnostics",
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path",
+        "plume.intermediate.publish_intermediate",
+        "plume.intermediate.reuse_intermediate",
+        "plume.salinity_budget.write_rows"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 19,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 18,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、出力時刻、イベントなどを受け取り、互換なマニフェストがあれば診断結果を再利用します。",
+          "診断モードでは閉じた面の速度検査を保存し、収支モードでは水・塩・淡水の履歴とイベント集計を保存したうえで表示します。"
+        ],
+        "translation": "面配置検査または3種類の収支を保存し、保存された値を表示します。",
+        "sections": [
+          [
+            43,
+            52,
+            "設定から診断モードと補助速度データの場所を決め、実行記録と出力フォルダーを組み立てます。"
+          ],
+          [
+            53,
+            59,
+            "既存のマニフェストを確認し、再計算が必要な診断モードでは面配置検査のCSVを一時領域に書きます。"
+          ],
+          [
+            60,
+            77,
+            "収支モードでは指定された面配置で履歴を作り、イベントを積分して結果と設定を保存した後、保存値を表示します。"
+          ]
+        ]
+      }
+    },
+    "plume.column_saved.show_column": {
+      "name": "plume.column_saved.show_column",
+      "kind": "function",
+      "start": 80,
+      "end": 88,
+      "code": "def show_column(output, settings, number):\n    mode = settings[\"COLUMN_MODE\"]\n    print(f\"全水柱収支・面配置の確認 {number}\")\n    if mode == \"diagnose\":\n        for row in read_budget_rows(typed_result_path(output / \"column_faces.csv\", number)):\n            print(row)\n    else:\n        rows = read_budget_rows(typed_result_path(output / \"column_events.csv\", number))\n        display_column_events(rows, settings[\"RELATIVE_RESIDUAL_LIMIT\"])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L80-L88",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(output, settings, number)",
+      "returns": null,
+      "hash": "11de883db9698143dc1605682e3b4bff3d64870e24d5119d2dd864f03fb6fd5a",
+      "calledBy": [
+        "plume.column_saved.calculate_column",
+        "plume.column_saved.show_saved_columns"
+      ],
+      "calls": [
+        "plume.budget_csv.read_budget_rows",
+        "plume.column_transport.display_column_events",
+        "plume.fr_paths.typed_result_path"
+      ],
+      "notes": {
+        "summary": [
+          "出力ディレクトリ、設定、ケース番号を受け取り、全水柱診断の見出しを表示します。",
+          "診断モードなら面ごとの検査行を出力し、収支モードならイベント表を表示関数に渡します。"
+        ]
+      }
+    },
+    "plume.column_saved.show_saved_columns": {
+      "name": "plume.column_saved.show_saved_columns",
+      "kind": "function",
+      "start": 91,
+      "end": 94,
+      "code": "def show_saved_columns(analysis, settings, roots):\n    for number, root in roots.items():\n        output = find_budget_bundle(root, analysis, number, settings, manifest_name=\"column_manifest\")\n        show_column(output, settings, number)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L91-L94",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(analysis, settings, roots)",
+      "returns": null,
+      "hash": "87702ebf8c8dfcba52d15dc1c11b1a40ac063ae248408a6e9017c71e9761cd5e",
+      "calls": [
+        "plume.budget_runs.find_budget_bundle",
+        "plume.column_saved.show_column"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 20,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 19,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号を保存先に対応させた辞書を受け取ります。",
+          "各ケースについて設定に対応する全水柱診断のマニフェストを探し、保存済みの面検査または収支表を表示します。"
+        ],
+        "sections": [
+          [
+            91,
+            94,
+            "ケース別の保存先を走査し、対応する成果物を検索して既存の表示関数に渡します。"
+          ]
+        ]
+      }
+    }
+  }
+}

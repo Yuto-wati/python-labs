@@ -1,0 +1,517 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.particle_dilution": {
+      "name": "plume.particle_dilution",
+      "kind": "module",
+      "start": 1,
+      "end": 265,
+      "file": "analysis/src/plume/particle_dilution.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L1-L265",
+      "code": "\"\"\"Summarize mouth-aligned particle salinity by release and category.\"\"\"\n\nimport csv\nfrom pathlib import Path\n\nimport numpy as np\n\nfrom .plot_labels import axis_label\n\nfrom .particle_tracks import build_tracks, mouth_passages, river_fraction\nfrom .particles import CATEGORY_CODES, NoParticleSnapshots, _snapshots, read_snapshot, release_schedule\nfrom .salinity_budget_io import FixedReferenceCase, _interval_seconds, stamp_to_seconds\n\n\ndef read_case_tracks(case_dir, *, time_selection, model_version, mouth_y):\n    \"\"\"Use the Fr_2 RUNINFO release schedule and selected native snapshots.\"\"\"\n    dataset, paths, selected, releases, counts, _ = prepare_case_tracks(\n        case_dir, time_selection=time_selection, model_version=model_version, mouth_y=mouth_y,\n    )\n    return run_case_tracks(dataset, paths, selected, releases, counts), releases, counts\n\n\ndef prepare_case_tracks(case_dir, *, time_selection, model_version, mouth_y):\n    \"\"\"Validate the native schedule and fingerprint only selected snapshots.\"\"\"\n    import f90nml\n\n    if not isinstance(time_selection, slice) or (time_selection.step is not None and time_selection.step <= 0):\n        raise ValueError(\"TIME_SELECTION は時刻を昇順に選ぶ slice を指定してください。\")\n    ds = FixedReferenceCase.open(case_dir, model_version=model_version, acknowledge_ssh_omission=True)\n    cfg = ds.config\n    if not np.isfinite(mouth_y) or not 0 < mouth_y < cfg.shape_zyx[1]:\n        raise ValueError(\"MOUTH_Y はモデル内の河口面の格子座標を指定してください。\")\n    paths = _snapshots(cfg)\n    nml = f90nml.read(cfg.runinfo_path)\n    output = nml.get(\"particles\", {})\n    if not output.get(\"use_particles\") or output.get(\"initialfile\", \"$NONE\") != \"$NONE\":\n        raise ValueError(f\"{case_dir}: 粒子追跡を有効にし、INITIALFILE は $NONE としてください。\")\n    declarations = nml.get(\"particle_category\", [])\n    if not isinstance(declarations, list):\n        declarations = [declarations]\n    declared = {g[\"category_code\"]: g for g in declarations}\n    for name, code in CATEGORY_CODES.items():\n        category = declared.get(code)\n        if (category is None or category.get(\"category_name\") != name\n                or category.start_index.get(\"property_name\") != [1]\n                or category.get(\"property_name\", [])[:3] != [\"AGE\", None, \"PROBE_S\"]):\n            raise ValueError(f\"{case_dir}: {name} の CATEGORY_CODE・AGE・PROBE_S を RUNINFO で確認してください。\")\n    releases, counts = release_schedule(nml, cfg)\n    times = particle_time_axis(cfg, paths, releases, output)\n    selected = times[time_selection]\n    if sum(time in paths for time in selected) < 2:\n        raise ValueError(f\"{case_dir}: TIME_SELECTION に少なくとも2つの存在する粒子出力時刻を含めてください。\")\n\n    from .particle_saved import release_inputs\n\n    inputs = release_inputs(cfg, nml)\n    inputs.extend(paths[time] for time in selected if time in paths)\n    return ds, paths, selected, releases, counts, inputs\n\n\ndef run_case_tracks(dataset, paths, selected, releases, counts):\n    cfg = dataset.config\n\n    def read(time):\n        if time not in paths:\n            return None\n        try:\n            return read_snapshot(paths[time], shape_zyx=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y,\n                                 z_interfaces=dataset.z_interfaces)\n        except (OSError, ValueError) as error:\n            raise ValueError(f\"粒子出力 {paths[time]} の形式・粒子IDを確認してください。{error}\") from error\n\n    return build_tracks(selected, read, releases, counts, model_step_seconds=cfg.model_step_seconds)\n\n\ndef particle_time_axis(cfg, paths, releases, output):\n    \"\"\"List real times and include known missing scheduled frames when applicable.\"\"\"\n    times = sorted(t for t in paths if t >= releases[0])\n    if len(times) < 2:\n        raise NoParticleSnapshots(f\"{cfg.case_dir}: 投入後に必要な粒子出力が2時刻未満です。\")\n    interval = _interval_seconds(output[\"output_interval\"])\n    origin = stamp_to_seconds(output[\"output_start\"], start_stamp=cfg.start_stamp)\n    if interval <= 0:\n        raise ValueError(f\"{cfg.case_dir}: 粒子の OUTPUT_INTERVAL を正にしてください。\")\n    if all((t - origin) % interval == 0 for t in times):\n        # Include missing files on the declared grid as NaN. Actual off-grid\n        # (irregular) timestamps otherwise determine the time axis directly.\n        times = list(range(times[0], times[-1] + 1, interval))\n    return times\n\n\ndef validate_dilution_settings(bin_minutes, max_hours, summary_hours, min_particles, ocean, river):\n    \"\"\"Check plot/bin settings before reading any data and return edges in seconds.\"\"\"\n    river_fraction([], ocean=ocean, river=river)\n    if (type(bin_minutes) not in (int, float) or not np.isfinite(bin_minutes) or bin_minutes <= 0\n            or type(max_hours) not in (int, float) or not np.isfinite(max_hours) or max_hours <= 0):\n        raise ValueError(\"TAU_BIN_MINUTES・TAU_MAX_HOURS は正の有限値を指定してください。\")\n    if type(min_particles) is not int or min_particles < 1:\n        raise ValueError(\"MIN_PARTICLES は1以上の整数を指定してください。\")\n    if (not isinstance(summary_hours, tuple)\n            or any(type(h) not in (int, float) or not np.isfinite(h) or not 0 <= h <= max_hours for h in summary_hours)\n            or len(set(summary_hours)) != len(summary_hours)):\n        raise ValueError(\"SUMMARY_HOURS は0からTAU_MAX_HOURSまでの重ならない時刻のタプルを指定してください。\")\n    step = bin_minutes * 60.\n    final = max_hours * 3600.\n    return np.r_[np.arange(0., final, step), final]\n\n\ndef _particle_bin_values(tau, fractions, edges):\n    \"\"\"Use one median per particle per bin so repeated observations carry no extra weight.\"\"\"\n    particle, step = np.nonzero(np.isfinite(fractions) & (tau >= 0) & (tau <= edges[-1]))\n    bins = np.minimum(np.searchsorted(edges, tau[particle, step], side=\"right\") - 1, len(edges) - 2)\n    values = fractions[particle, step]\n    if not values.size:\n        return bins, values\n    sort = np.lexsort((values, particle, bins))\n    p, b, v = particle[sort], bins[sort], values[sort]\n    groups = np.r_[0, np.flatnonzero((p[1:] != p[:-1]) | (b[1:] != b[:-1])) + 1, len(b)]\n    start, stop = groups[:-1], groups[1:]\n    return b[start], (v[(start + stop - 1)//2] + v[(start + stop)//2]) * .5\n\n\ndef dilution_tables(tracks, releases, counts, edges, *, case, mouth_y, ocean, river,\n                    min_particles, summary_hours, peak_hour, width_hour):\n    \"\"\"Return particle-count-weighted bin rows and metrics per cohort and category.\"\"\"\n    passages = mouth_passages(tracks, mouth_y)\n    known = np.isfinite(passages.seconds)\n    rows, metrics = [], []\n    centers = (edges[:-1] + edges[1:]) * .5\n    for index, release in enumerate(releases, 1):\n        for name, code in CATEGORY_CODES.items():\n            cohort = (tracks.release == index) & (tracks.category == code)\n            chosen = cohort & known\n            tau = tracks.seconds - passages.seconds[chosen, None]\n            fractions = river_fraction(tracks.salinity[chosen], ocean=ocean, river=river)\n            bins, particle_values = _particle_bin_values(tau, fractions, edges)\n            median = np.full(len(centers), np.nan)\n            info = dict(case=case, release=index, release_seconds=release, category=name)\n            for b, (lower, upper, center) in enumerate(zip(edges, edges[1:], centers)):\n                values = particle_values[bins == b]\n                p25 = p75 = np.nan\n                if len(values) >= min_particles:\n                    p25, median[b], p75 = np.quantile(values, [.25, .5, .75])\n                rows.append(dict(**info, tau_lo_s=lower, tau_hi_s=upper, tau_mid_s=center,\n                                 c_median=median[b], c_p25=p25, c_p75=p75, n_particles=len(values)))\n            reached = np.flatnonzero(median <= .5)\n            n_crossed = int(chosen.sum())\n            released = counts[index-1].get(code, 0)\n            observed = int(cohort.sum())\n            rec = dict(\n                **info, n_released=released, n_observed=observed, n_crossed=n_crossed,\n                n_first_seen_offshore=int(np.count_nonzero(cohort & passages.first_seen_offshore)),\n                n_returned=int(np.count_nonzero(chosen & passages.returned)),\n                crossing_fraction=n_crossed/released if released else np.nan,\n                median_travel_s=float(np.median(passages.seconds[chosen] - release)) if n_crossed else np.nan,\n                return_fraction=int(np.count_nonzero(chosen & passages.returned))/n_crossed if n_crossed else np.nan,\n                tau50_s=centers[reached[0]] if reached.size else np.nan,\n                tau50_reason=(\"到達\" if reached.size else \"河口通過を観測できた粒子なし\" if not n_crossed\n                              else \"必要な粒子数を満たすビンなし\" if not np.isfinite(median).any()\n                              else \"中央値が0.5以下に達しない\"),\n                pulse_phase=(release/3600 - peak_hour)/width_hour if case and width_hour is not None else np.nan,\n                pulse_width_h=width_hour if case and width_hour is not None else np.nan,\n                pulse_peak_h=peak_hour if case else np.nan,\n                pulse_source=\"共通設定またはOVERRIDES\" if case and width_hour is not None else \"定常または幅未指定\",\n            )\n            for hours in summary_hours:\n                pos = min(np.searchsorted(edges, hours*3600, side=\"right\") - 1, len(centers) - 1)\n                rec[f\"c_median_{hours:g}h\"] = median[pos]\n            metrics.append(rec)\n    return rows, metrics\n\n\ndef read_dilution_csv(path):\n    with Path(path).open(encoding=\"utf-8\", newline=\"\") as stream:\n        return list(csv.DictReader(stream))\n\n\ndef plot_dilution_curves(rows, case_label):\n    \"\"\"Plot cohort C distributions in separate ADV and ADV_DIFF panels.\"\"\"\n    import matplotlib.pyplot as plt\n    from .particles import release_colors\n\n    fig, axes = plt.subplots(1, 2, sharex=True, sharey=True, figsize=(12, 5), layout=\"constrained\")\n    colors = release_colors(float(row[\"release_seconds\"]) for row in rows)\n    for name, ax in zip(CATEGORY_CODES, axes):\n        for release, color in colors.items():\n            current = [r for r in rows if r[\"category\"] == name and float(r[\"release_seconds\"]) == release]\n            time = np.asarray([float(r[\"tau_mid_s\"])/3600 for r in current])\n            median = [float(r[\"c_median\"]) for r in current]\n            ax.plot(time, median, color=color, label=f\"{release/3600:g} h\")\n            ax.fill_between(time, [float(r[\"c_p25\"]) for r in current],\n                            [float(r[\"c_p75\"]) for r in current], color=color, alpha=.12)\n        ax.set(title=name, xlabel=axis_label(\"mouth_age\"))\n    axes[0].set_ylabel(axis_label(\"river_fraction\"))\n    if colors:\n        axes[0].legend(title=\"Release\", ncols=2)\n    fig.suptitle(f\"{case_label} · particle-count distribution (median and 25–75%)\")\n    fig.supxlabel(\"PROBE_S samples the salinity field. Diffusion changes the particle paths.\", fontsize=9)\n    return fig\n\n\ndef dilution_fr_inputs(series_dir, case_numbers, estimates, *, mouth_csv=None):\n    \"\"\"Prefer an available measured peak from one run, then each case's estimate.\"\"\"\n    from .froude import load_mouth_fr_peaks\n\n    measured, source = {}, None\n    if series_dir is not None and case_numbers:\n        try:\n            measured, source = load_mouth_fr_peaks(series_dir, case_numbers, path=mouth_csv, allow_partial=True)\n        except (OSError, ValueError) as error:\n            print(f\"河口Frの実測ピークを読めません。見積もりがあるケースはその値を使います。詳細 {error}\")\n    peaks = {number: measured[number] if number in measured else estimates[number]\n             for number in case_numbers if number in measured or number in estimates}\n    sources = {number: str(source) if number in measured else \"estimate\" for number in peaks}\n    return peaks, sources\n\n\ndef plot_dilution_comparison(metrics, peaks, *, sources=None):\n    \"\"\"Plot the release-wise 50% time against the measured or estimated peak Fr.\"\"\"\n    import matplotlib.pyplot as plt\n    from .fr2_design import fr2_style, plot_peak_series\n\n    fig, axes = plt.subplots(1, 2, sharex=True, sharey=True, figsize=(12, 5), layout=\"constrained\")\n    for category, axis in zip(CATEGORY_CODES, axes):\n        per_case = {}\n        for row in metrics:\n            number = int(row[\"case\"])\n            if row[\"category\"] == category and number in peaks and np.isfinite(float(row[\"tau50_s\"])):\n                per_case.setdefault(number, []).append(float(row[\"tau50_s\"]) / 3600)\n        for number, values in per_case.items():\n            style = fr2_style(number)\n            axis.scatter([peaks[number]] * len(values), values, marker=style[\"marker\"],\n                         color=style[\"color\"], alpha=.35)\n        plot_peak_series(axis, [(number, peaks[number], np.median(values)) for number, values in per_case.items()])\n        axis.set(title=category, xlabel=axis_label(\"peak_mouth_fr\"))\n    axes[0].set_ylabel(axis_label(\"tau50\"))\n    sources = sources or {}\n    measured = sorted(number for number in peaks if sources.get(number, \"estimate\") != \"estimate\")\n    estimated = sorted(set(peaks) - set(measured))\n    labels = lambda cases: \", \".join(str(n) if n else \"const\" for n in cases) or \"—\"\n    fig.supxlabel(f\"Points: individual releases. Lines: case medians.\\n\"\n                  f\"Peak Fr — measured: {labels(measured)} | estimated: {labels(estimated)}\", fontsize=9)\n    return fig\n\n\ndef demo_dilution_case(number, mouth_y):\n    \"\"\"Two categories with known crossing and dilution in a small synthetic case.\"\"\"\n    from .particles import ParticleSnapshot\n\n    releases = (1200.,) if number == 0 else (0., 1200.)\n    counts = tuple({1: 24, 2: 24} for _ in releases)\n    times = np.arange(0., 8 * 3600 + 1, 600.)\n    starts = np.repeat(releases, 48)\n    ids = np.arange(len(starts))\n    categories = np.tile(np.repeat([1, 2], 24), len(releases))\n\n    def read(time):\n        active = starts <= time\n        ages = time - starts[active]\n        category = categories[active]\n        coords = np.column_stack((np.ones(len(ages)), mouth_y - .5 + ages/1200, np.ones(len(ages))))\n        s = 35. - 15.*np.exp(-np.maximum(0., ages-600.)/(11000 - 1500*category))\n        return ParticleSnapshot(ids[active], coords, coords, category, ages, s, coords)\n\n    return build_tracks(times, read, releases, counts, model_step_seconds=10.), releases, counts\n",
+      "docstring": "Summarize mouth-aligned particle salinity by release and category.",
+      "imports": [
+        [
+          3,
+          "import csv"
+        ],
+        [
+          4,
+          "from pathlib import Path"
+        ],
+        [
+          6,
+          "import numpy as np"
+        ],
+        [
+          8,
+          "from .plot_labels import axis_label"
+        ],
+        [
+          10,
+          "from .particle_tracks import build_tracks, mouth_passages, river_fraction"
+        ],
+        [
+          11,
+          "from .particles import CATEGORY_CODES, NoParticleSnapshots, _snapshots, read_snapshot, release_schedule"
+        ],
+        [
+          12,
+          "from .salinity_budget_io import FixedReferenceCase, _interval_seconds, stamp_to_seconds"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.particle_dilution.read_case_tracks",
+        "plume.particle_dilution.prepare_case_tracks",
+        "plume.particle_dilution.run_case_tracks",
+        "plume.particle_dilution.particle_time_axis",
+        "plume.particle_dilution.validate_dilution_settings",
+        "plume.particle_dilution._particle_bin_values",
+        "plume.particle_dilution.dilution_tables",
+        "plume.particle_dilution.read_dilution_csv",
+        "plume.particle_dilution.plot_dilution_curves",
+        "plume.particle_dilution.dilution_fr_inputs",
+        "plume.particle_dilution.plot_dilution_comparison",
+        "plume.particle_dilution.demo_dilution_case"
+      ],
+      "notes": {
+        "summary": [
+          "ケースの RUNINFO と粒子スナップショットから軌跡を作り、河口通過を基準に塩分を集計するモジュールです。",
+          "投入回とカテゴリー別に河川水割合の分布や半減到達時刻を求め、時系列またはピーク河口 Fr との比較図にします。"
+        ],
+        "translation": "粒子塩分を河口通過時刻でそろえ、投入回とカテゴリーごとに集計します。"
+      }
+    },
+    "plume.particle_dilution.read_case_tracks": {
+      "name": "plume.particle_dilution.read_case_tracks",
+      "kind": "function",
+      "start": 15,
+      "end": 20,
+      "code": "def read_case_tracks(case_dir, *, time_selection, model_version, mouth_y):\n    \"\"\"Use the Fr_2 RUNINFO release schedule and selected native snapshots.\"\"\"\n    dataset, paths, selected, releases, counts, _ = prepare_case_tracks(\n        case_dir, time_selection=time_selection, model_version=model_version, mouth_y=mouth_y,\n    )\n    return run_case_tracks(dataset, paths, selected, releases, counts), releases, counts",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L15-L20",
+      "docstring": "Use the Fr_2 RUNINFO release schedule and selected native snapshots.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, *, time_selection, model_version, mouth_y)",
+      "returns": null,
+      "hash": "6171239231e1a228b8e31a68d7bf232cd30b477c15a608d5adca73f3bccb726b",
+      "calls": [
+        "plume.particle_dilution.prepare_case_tracks",
+        "plume.particle_dilution.run_case_tracks"
+      ],
+      "notes": {
+        "summary": [
+          "ケース、時刻を選ぶスライス、モデルのバージョン、河口の y 格子座標を受け取ります。",
+          "Fr_2 の RUNINFO と該当する粒子出力を検証し、粒子軌跡、投入時刻、カテゴリー別投入数の組を返します。",
+          "不正な時刻選択や河口位置、RUNINFO の粒子設定は ValueError につながります。"
+        ],
+        "translation": "Fr_2 の RUNINFO にある投入スケジュールと、選択したネイティブのスナップショットを使います。"
+      }
+    },
+    "plume.particle_dilution.prepare_case_tracks": {
+      "name": "plume.particle_dilution.prepare_case_tracks",
+      "kind": "function",
+      "start": 23,
+      "end": 58,
+      "code": "def prepare_case_tracks(case_dir, *, time_selection, model_version, mouth_y):\n    \"\"\"Validate the native schedule and fingerprint only selected snapshots.\"\"\"\n    import f90nml\n\n    if not isinstance(time_selection, slice) or (time_selection.step is not None and time_selection.step <= 0):\n        raise ValueError(\"TIME_SELECTION は時刻を昇順に選ぶ slice を指定してください。\")\n    ds = FixedReferenceCase.open(case_dir, model_version=model_version, acknowledge_ssh_omission=True)\n    cfg = ds.config\n    if not np.isfinite(mouth_y) or not 0 < mouth_y < cfg.shape_zyx[1]:\n        raise ValueError(\"MOUTH_Y はモデル内の河口面の格子座標を指定してください。\")\n    paths = _snapshots(cfg)\n    nml = f90nml.read(cfg.runinfo_path)\n    output = nml.get(\"particles\", {})\n    if not output.get(\"use_particles\") or output.get(\"initialfile\", \"$NONE\") != \"$NONE\":\n        raise ValueError(f\"{case_dir}: 粒子追跡を有効にし、INITIALFILE は $NONE としてください。\")\n    declarations = nml.get(\"particle_category\", [])\n    if not isinstance(declarations, list):\n        declarations = [declarations]\n    declared = {g[\"category_code\"]: g for g in declarations}\n    for name, code in CATEGORY_CODES.items():\n        category = declared.get(code)\n        if (category is None or category.get(\"category_name\") != name\n                or category.start_index.get(\"property_name\") != [1]\n                or category.get(\"property_name\", [])[:3] != [\"AGE\", None, \"PROBE_S\"]):\n            raise ValueError(f\"{case_dir}: {name} の CATEGORY_CODE・AGE・PROBE_S を RUNINFO で確認してください。\")\n    releases, counts = release_schedule(nml, cfg)\n    times = particle_time_axis(cfg, paths, releases, output)\n    selected = times[time_selection]\n    if sum(time in paths for time in selected) < 2:\n        raise ValueError(f\"{case_dir}: TIME_SELECTION に少なくとも2つの存在する粒子出力時刻を含めてください。\")\n\n    from .particle_saved import release_inputs\n\n    inputs = release_inputs(cfg, nml)\n    inputs.extend(paths[time] for time in selected if time in paths)\n    return ds, paths, selected, releases, counts, inputs",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L23-L58",
+      "docstring": "Validate the native schedule and fingerprint only selected snapshots.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, *, time_selection, model_version, mouth_y)",
+      "returns": null,
+      "hash": "7db37dd8dc2de44bf67cc618870921a67f5b50fcab5f58e80916bbd20b468e3f",
+      "calledBy": [
+        "plume.particle_dilution.read_case_tracks",
+        "plume.particle_saved.tracks_for_case"
+      ],
+      "calls": [
+        "plume.particle_dilution.particle_time_axis",
+        "plume.particle_saved.release_inputs",
+        "plume.particles._snapshots",
+        "plume.particles.release_schedule",
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "notes": {
+        "summary": [
+          "ケース、モデルバージョン、時刻選択、河口位置からケース設定と粒子ファイルを開きます。",
+          "データセット、時刻別パス、選択時刻、投入時刻と投入数、および保存結果の指紋に使う入力ファイル一覧を返します。",
+          "不正なスライスや河口位置、必要な AGE・PROBE_S の宣言がない場合や実在する観測を二時刻以上選べない場合は ValueError を送出します。"
+        ],
+        "translation": "ネイティブの出力予定を検証し、選択したスナップショットだけを指紋の対象とします。"
+      }
+    },
+    "plume.particle_dilution.run_case_tracks": {
+      "name": "plume.particle_dilution.run_case_tracks",
+      "kind": "function",
+      "start": 61,
+      "end": 73,
+      "code": "def run_case_tracks(dataset, paths, selected, releases, counts):\n    cfg = dataset.config\n\n    def read(time):\n        if time not in paths:\n            return None\n        try:\n            return read_snapshot(paths[time], shape_zyx=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y,\n                                 z_interfaces=dataset.z_interfaces)\n        except (OSError, ValueError) as error:\n            raise ValueError(f\"粒子出力 {paths[time]} の形式・粒子IDを確認してください。{error}\") from error\n\n    return build_tracks(selected, read, releases, counts, model_step_seconds=cfg.model_step_seconds)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L61-L73",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(dataset, paths, selected, releases, counts)",
+      "returns": null,
+      "hash": "cd58ff167f5d5a81459d658fcdda11d89c7f5a01d19a993e338c47ff13445008",
+      "calledBy": [
+        "plume.particle_dilution.read_case_tracks",
+        "plume.particle_saved.tracks_for_case"
+      ],
+      "calls": [
+        "plume.particle_tracks.build_tracks",
+        "plume.particles.read_snapshot"
+      ],
+      "notes": {
+        "summary": [
+          "準備済みデータセット、時刻別粒子ファイル、選択時刻、投入時刻・粒子数から粒子 ID 別の ParticleTracks を返します。",
+          "欠落時刻の読み込みは None を返し、実在するファイルの読み込みや形式のエラーはパスを付加した ValueError に変換します。"
+        ]
+      }
+    },
+    "plume.particle_dilution.particle_time_axis": {
+      "name": "plume.particle_dilution.particle_time_axis",
+      "kind": "function",
+      "start": 76,
+      "end": 89,
+      "code": "def particle_time_axis(cfg, paths, releases, output):\n    \"\"\"List real times and include known missing scheduled frames when applicable.\"\"\"\n    times = sorted(t for t in paths if t >= releases[0])\n    if len(times) < 2:\n        raise NoParticleSnapshots(f\"{cfg.case_dir}: 投入後に必要な粒子出力が2時刻未満です。\")\n    interval = _interval_seconds(output[\"output_interval\"])\n    origin = stamp_to_seconds(output[\"output_start\"], start_stamp=cfg.start_stamp)\n    if interval <= 0:\n        raise ValueError(f\"{cfg.case_dir}: 粒子の OUTPUT_INTERVAL を正にしてください。\")\n    if all((t - origin) % interval == 0 for t in times):\n        # Include missing files on the declared grid as NaN. Actual off-grid\n        # (irregular) timestamps otherwise determine the time axis directly.\n        times = list(range(times[0], times[-1] + 1, interval))\n    return times",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L76-L89",
+      "docstring": "List real times and include known missing scheduled frames when applicable.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(cfg, paths, releases, output)",
+      "returns": null,
+      "hash": "6c12113e9705738939b51295b525919608bc96ec035f38fbfffbaa82b5c9c965",
+      "calledBy": [
+        "plume.analysis_preview._particle_dilution",
+        "plume.particle_dilution.prepare_case_tracks"
+      ],
+      "calls": [
+        "plume.particles.NoParticleSnapshots",
+        "plume.salinity_budget_io._interval_seconds",
+        "plume.salinity_budget_io.stamp_to_seconds"
+      ],
+      "notes": {
+        "summary": [
+          "設定、粒子ファイルの時刻別辞書、投入時刻、出力設定から最初の投入以降の観測時刻を昇順に並べます。",
+          "実在時刻が出力予定の等間隔格子上にあれば、最初と最後の観測時刻の間にある欠落時刻も含めます。",
+          "投入後の出力が二時刻未満なら NoParticleSnapshots、出力間隔が非正なら ValueError を送出します。"
+        ],
+        "translation": "実在する出力時刻を列挙し、当てはまる場合は出力予定が分かっている欠落フレームの時刻も含めます。"
+      }
+    },
+    "plume.particle_dilution.validate_dilution_settings": {
+      "name": "plume.particle_dilution.validate_dilution_settings",
+      "kind": "function",
+      "start": 92,
+      "end": 106,
+      "code": "def validate_dilution_settings(bin_minutes, max_hours, summary_hours, min_particles, ocean, river):\n    \"\"\"Check plot/bin settings before reading any data and return edges in seconds.\"\"\"\n    river_fraction([], ocean=ocean, river=river)\n    if (type(bin_minutes) not in (int, float) or not np.isfinite(bin_minutes) or bin_minutes <= 0\n            or type(max_hours) not in (int, float) or not np.isfinite(max_hours) or max_hours <= 0):\n        raise ValueError(\"TAU_BIN_MINUTES・TAU_MAX_HOURS は正の有限値を指定してください。\")\n    if type(min_particles) is not int or min_particles < 1:\n        raise ValueError(\"MIN_PARTICLES は1以上の整数を指定してください。\")\n    if (not isinstance(summary_hours, tuple)\n            or any(type(h) not in (int, float) or not np.isfinite(h) or not 0 <= h <= max_hours for h in summary_hours)\n            or len(set(summary_hours)) != len(summary_hours)):\n        raise ValueError(\"SUMMARY_HOURS は0からTAU_MAX_HOURSまでの重ならない時刻のタプルを指定してください。\")\n    step = bin_minutes * 60.\n    final = max_hours * 3600.\n    return np.r_[np.arange(0., final, step), final]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L92-L106",
+      "docstring": "Check plot/bin settings before reading any data and return edges in seconds.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(bin_minutes, max_hours, summary_hours, min_particles, ocean, river)",
+      "returns": null,
+      "hash": "1ed1c93528a3ab8d468b7ee787bf58fada25ee88dc78d5a17924a982b9c0d300",
+      "calledBy": [
+        "plume.analysis_preview._particle_dilution"
+      ],
+      "calls": [
+        "plume.particle_tracks.river_fraction"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_dilution_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ビン幅（分）、集計上限（時）、抜き出す時刻のタプル、最低粒子数、塩分参照値を点検します。",
+          "妥当ならゼロから集計上限までのビン境界を秒単位で返し、不正なら ValueError を送出します。"
+        ],
+        "translation": "データを読む前に描画とビンの設定を確認して、秒単位のビン境界を返します。",
+        "sections": [
+          [
+            92,
+            103,
+            "海水・河川水の塩分を検証し、ビン幅と上限は正の有限値、最低粒子数は 1 以上の整数、抜き出す時刻は範囲内で重複なしと確認します。"
+          ],
+          [
+            104,
+            106,
+            "ビン幅と上限を秒に直し、ゼロからの等間隔の境界列に上限そのものを末尾として加えます。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_dilution._particle_bin_values": {
+      "name": "plume.particle_dilution._particle_bin_values",
+      "kind": "function",
+      "start": 109,
+      "end": 120,
+      "code": "def _particle_bin_values(tau, fractions, edges):\n    \"\"\"Use one median per particle per bin so repeated observations carry no extra weight.\"\"\"\n    particle, step = np.nonzero(np.isfinite(fractions) & (tau >= 0) & (tau <= edges[-1]))\n    bins = np.minimum(np.searchsorted(edges, tau[particle, step], side=\"right\") - 1, len(edges) - 2)\n    values = fractions[particle, step]\n    if not values.size:\n        return bins, values\n    sort = np.lexsort((values, particle, bins))\n    p, b, v = particle[sort], bins[sort], values[sort]\n    groups = np.r_[0, np.flatnonzero((p[1:] != p[:-1]) | (b[1:] != b[:-1])) + 1, len(b)]\n    start, stop = groups[:-1], groups[1:]\n    return b[start], (v[(start + stop - 1)//2] + v[(start + stop)//2]) * .5",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L109-L120",
+      "docstring": "Use one median per particle per bin so repeated observations carry no extra weight.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(tau, fractions, edges)",
+      "returns": null,
+      "hash": "0fdb47b148814130544d978606a21d02020aeaf0cfefbd8017780f01ae0cc151",
+      "calledBy": [
+        "plume.particle_dilution.dilution_tables"
+      ],
+      "notes": {
+        "summary": [
+          "粒子ごとの通過後経過秒数、河川水割合、ビン境界を受け取ります。",
+          "期間内の有限な割合をビンと粒子でまとめ、各粒子が各ビンに一度だけ寄与する中央値と対応ビン番号を返します。"
+        ],
+        "translation": "同じ粒子を繰り返し観測しても重みが増えないように、粒子とビンの組ごとに中央値を一つ使います。"
+      }
+    },
+    "plume.particle_dilution.dilution_tables": {
+      "name": "plume.particle_dilution.dilution_tables",
+      "kind": "function",
+      "start": 123,
+      "end": 170,
+      "code": "def dilution_tables(tracks, releases, counts, edges, *, case, mouth_y, ocean, river,\n                    min_particles, summary_hours, peak_hour, width_hour):\n    \"\"\"Return particle-count-weighted bin rows and metrics per cohort and category.\"\"\"\n    passages = mouth_passages(tracks, mouth_y)\n    known = np.isfinite(passages.seconds)\n    rows, metrics = [], []\n    centers = (edges[:-1] + edges[1:]) * .5\n    for index, release in enumerate(releases, 1):\n        for name, code in CATEGORY_CODES.items():\n            cohort = (tracks.release == index) & (tracks.category == code)\n            chosen = cohort & known\n            tau = tracks.seconds - passages.seconds[chosen, None]\n            fractions = river_fraction(tracks.salinity[chosen], ocean=ocean, river=river)\n            bins, particle_values = _particle_bin_values(tau, fractions, edges)\n            median = np.full(len(centers), np.nan)\n            info = dict(case=case, release=index, release_seconds=release, category=name)\n            for b, (lower, upper, center) in enumerate(zip(edges, edges[1:], centers)):\n                values = particle_values[bins == b]\n                p25 = p75 = np.nan\n                if len(values) >= min_particles:\n                    p25, median[b], p75 = np.quantile(values, [.25, .5, .75])\n                rows.append(dict(**info, tau_lo_s=lower, tau_hi_s=upper, tau_mid_s=center,\n                                 c_median=median[b], c_p25=p25, c_p75=p75, n_particles=len(values)))\n            reached = np.flatnonzero(median <= .5)\n            n_crossed = int(chosen.sum())\n            released = counts[index-1].get(code, 0)\n            observed = int(cohort.sum())\n            rec = dict(\n                **info, n_released=released, n_observed=observed, n_crossed=n_crossed,\n                n_first_seen_offshore=int(np.count_nonzero(cohort & passages.first_seen_offshore)),\n                n_returned=int(np.count_nonzero(chosen & passages.returned)),\n                crossing_fraction=n_crossed/released if released else np.nan,\n                median_travel_s=float(np.median(passages.seconds[chosen] - release)) if n_crossed else np.nan,\n                return_fraction=int(np.count_nonzero(chosen & passages.returned))/n_crossed if n_crossed else np.nan,\n                tau50_s=centers[reached[0]] if reached.size else np.nan,\n                tau50_reason=(\"到達\" if reached.size else \"河口通過を観測できた粒子なし\" if not n_crossed\n                              else \"必要な粒子数を満たすビンなし\" if not np.isfinite(median).any()\n                              else \"中央値が0.5以下に達しない\"),\n                pulse_phase=(release/3600 - peak_hour)/width_hour if case and width_hour is not None else np.nan,\n                pulse_width_h=width_hour if case and width_hour is not None else np.nan,\n                pulse_peak_h=peak_hour if case else np.nan,\n                pulse_source=\"共通設定またはOVERRIDES\" if case and width_hour is not None else \"定常または幅未指定\",\n            )\n            for hours in summary_hours:\n                pos = min(np.searchsorted(edges, hours*3600, side=\"right\") - 1, len(centers) - 1)\n                rec[f\"c_median_{hours:g}h\"] = median[pos]\n            metrics.append(rec)\n    return rows, metrics",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L123-L170",
+      "docstring": "Return particle-count-weighted bin rows and metrics per cohort and category.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(tracks, releases, counts, edges, *, case, mouth_y, ocean, river, min_particles, summary_hours, peak_hour, width_hour)",
+      "returns": null,
+      "hash": "dfbf7c620019891ec04f8a4000615cf2b7dbb082023c0683731e3dfcb2c38582",
+      "calls": [
+        "plume.particle_dilution._particle_bin_values",
+        "plume.particle_tracks.mouth_passages",
+        "plume.particle_tracks.river_fraction"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_dilution_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "粒子軌跡、投入情報、ビン境界、ケース・河口・塩分・パルス設定から投入回とカテゴリー別の統計を計算します。",
+          "ビン別の河川水割合の中央値・四分位点・粒子数を並べた行と、通過率、回帰率、半減到達時刻や未到達理由などの指標行を返します。",
+          "必要粒子数を満たさないビンの分位点は NaN になります。"
+        ],
+        "translation": "投入回とカテゴリーごとに、粒子数で重み付けしたビンの行と指標を返します。",
+        "sections": [
+          [
+            123,
+            145,
+            "河口を通過した粒子を投入回とカテゴリーで絞り、通過後の時刻と河川水割合をビンに振り分けます。粒子ごとの代表値が最低数に達したビンだけ、中央値と四分位点を計算します。"
+          ],
+          [
+            146,
+            165,
+            "中央値が初めて 0.5 以下になるビンの中心、河口通過・回帰の粒子数と割合、投入時刻とパルスの関係を指標行にまとめます。"
+          ],
+          [
+            166,
+            170,
+            "指定した経過時刻を含むビンの中央値を指標行へ加え、ビン行と指標行を別々のリストで返します。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_dilution.read_dilution_csv": {
+      "name": "plume.particle_dilution.read_dilution_csv",
+      "kind": "function",
+      "start": 173,
+      "end": 175,
+      "code": "def read_dilution_csv(path):\n    with Path(path).open(encoding=\"utf-8\", newline=\"\") as stream:\n        return list(csv.DictReader(stream))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L173-L175",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "f1167ffd8b63337c397283bc0e204adddc1d4767a99a456fa9378d7e0ae3bb28",
+      "notebooks": [
+        {
+          "file": "analysis/particle_dilution_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存済みの希釈解析表へのパスを受け取り、UTF-8 の CSV を開きます。",
+          "ヘッダーを辞書キーとし、数値の型変換をせずに全行を返します。"
+        ],
+        "sections": [
+          [
+            173,
+            175,
+            "パスで指定した UTF-8 の CSV を開き、DictReader でヘッダーに対応する辞書のリストにします。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_dilution.plot_dilution_curves": {
+      "name": "plume.particle_dilution.plot_dilution_curves",
+      "kind": "function",
+      "start": 178,
+      "end": 199,
+      "code": "def plot_dilution_curves(rows, case_label):\n    \"\"\"Plot cohort C distributions in separate ADV and ADV_DIFF panels.\"\"\"\n    import matplotlib.pyplot as plt\n    from .particles import release_colors\n\n    fig, axes = plt.subplots(1, 2, sharex=True, sharey=True, figsize=(12, 5), layout=\"constrained\")\n    colors = release_colors(float(row[\"release_seconds\"]) for row in rows)\n    for name, ax in zip(CATEGORY_CODES, axes):\n        for release, color in colors.items():\n            current = [r for r in rows if r[\"category\"] == name and float(r[\"release_seconds\"]) == release]\n            time = np.asarray([float(r[\"tau_mid_s\"])/3600 for r in current])\n            median = [float(r[\"c_median\"]) for r in current]\n            ax.plot(time, median, color=color, label=f\"{release/3600:g} h\")\n            ax.fill_between(time, [float(r[\"c_p25\"]) for r in current],\n                            [float(r[\"c_p75\"]) for r in current], color=color, alpha=.12)\n        ax.set(title=name, xlabel=axis_label(\"mouth_age\"))\n    axes[0].set_ylabel(axis_label(\"river_fraction\"))\n    if colors:\n        axes[0].legend(title=\"Release\", ncols=2)\n    fig.suptitle(f\"{case_label} · particle-count distribution (median and 25–75%)\")\n    fig.supxlabel(\"PROBE_S samples the salinity field. Diffusion changes the particle paths.\", fontsize=9)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L178-L199",
+      "docstring": "Plot cohort C distributions in separate ADV and ADV_DIFF panels.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, case_label)",
+      "returns": null,
+      "hash": "ef4d492d9d2ea5aec4a306a448ac9c47b113b8fb5546db07715087bedcae8634",
+      "calls": [
+        "plume.particles.release_colors",
+        "plume.plot_labels.axis_label"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_dilution_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "集計したビン行とケースラベルを入力し、ADV と ADV_DIFF でパネルを分けます。",
+          "河口通過後の時刻を時間単位で表示し、各投入の中央値と 25～75 パーセンタイルの帯を描いて Figure を返します。"
+        ],
+        "translation": "投入回ごとの C の分布を ADV と ADV_DIFF の別々のパネルに描きます。",
+        "sections": [
+          [
+            178,
+            192,
+            "共有軸の二つのパネルを作り、投入時刻に割り当てた色で河川水割合の中央値と四分位範囲を描きます。"
+          ],
+          [
+            193,
+            199,
+            "軸ラベル、投入時刻の凡例、集計内容と PROBE_S の説明を付け、その Figure を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_dilution.dilution_fr_inputs": {
+      "name": "plume.particle_dilution.dilution_fr_inputs",
+      "kind": "function",
+      "start": 202,
+      "end": 215,
+      "code": "def dilution_fr_inputs(series_dir, case_numbers, estimates, *, mouth_csv=None):\n    \"\"\"Prefer an available measured peak from one run, then each case's estimate.\"\"\"\n    from .froude import load_mouth_fr_peaks\n\n    measured, source = {}, None\n    if series_dir is not None and case_numbers:\n        try:\n            measured, source = load_mouth_fr_peaks(series_dir, case_numbers, path=mouth_csv, allow_partial=True)\n        except (OSError, ValueError) as error:\n            print(f\"河口Frの実測ピークを読めません。見積もりがあるケースはその値を使います。詳細 {error}\")\n    peaks = {number: measured[number] if number in measured else estimates[number]\n             for number in case_numbers if number in measured or number in estimates}\n    sources = {number: str(source) if number in measured else \"estimate\" for number in peaks}\n    return peaks, sources",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L202-L215",
+      "docstring": "Prefer an available measured peak from one run, then each case's estimate.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(series_dir, case_numbers, estimates, *, mouth_csv=None)",
+      "returns": null,
+      "hash": "afbc382b7c2b8781ff2d7d51cbc3f112cd1f659d12ceed59c428d88e1302fab1",
+      "calls": [
+        "plume.froude.load_mouth_fr_peaks"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_dilution_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "シリーズディレクトリ、ケース番号、ケース別推定値と任意の CSV パスを受け取ります。",
+          "読み出せたピーク Fr の実測値を優先し、欠けているケースは推定値を使って、ケース別ピーク値と出典の辞書を返します。",
+          "CSV の読み込みで OSError または ValueError が発生した場合は理由を表示して推定値で処理を続けます。"
+        ],
+        "translation": "一つの実行から利用できる実測ピークを優先し、次にケースごとの推定値を使います。",
+        "sections": [
+          [
+            202,
+            211,
+            "シリーズディレクトリと対象ケースがあれば、部分的な実測値も許容してピーク表を読みます。読み込みエラー時は推定値を使うことを表示します。"
+          ],
+          [
+            212,
+            215,
+            "実測値か推定値のあるケースを値の辞書に加え、出典のパスまたは estimate を対応付けます。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_dilution.plot_dilution_comparison": {
+      "name": "plume.particle_dilution.plot_dilution_comparison",
+      "kind": "function",
+      "start": 218,
+      "end": 243,
+      "code": "def plot_dilution_comparison(metrics, peaks, *, sources=None):\n    \"\"\"Plot the release-wise 50% time against the measured or estimated peak Fr.\"\"\"\n    import matplotlib.pyplot as plt\n    from .fr2_design import fr2_style, plot_peak_series\n\n    fig, axes = plt.subplots(1, 2, sharex=True, sharey=True, figsize=(12, 5), layout=\"constrained\")\n    for category, axis in zip(CATEGORY_CODES, axes):\n        per_case = {}\n        for row in metrics:\n            number = int(row[\"case\"])\n            if row[\"category\"] == category and number in peaks and np.isfinite(float(row[\"tau50_s\"])):\n                per_case.setdefault(number, []).append(float(row[\"tau50_s\"]) / 3600)\n        for number, values in per_case.items():\n            style = fr2_style(number)\n            axis.scatter([peaks[number]] * len(values), values, marker=style[\"marker\"],\n                         color=style[\"color\"], alpha=.35)\n        plot_peak_series(axis, [(number, peaks[number], np.median(values)) for number, values in per_case.items()])\n        axis.set(title=category, xlabel=axis_label(\"peak_mouth_fr\"))\n    axes[0].set_ylabel(axis_label(\"tau50\"))\n    sources = sources or {}\n    measured = sorted(number for number in peaks if sources.get(number, \"estimate\") != \"estimate\")\n    estimated = sorted(set(peaks) - set(measured))\n    labels = lambda cases: \", \".join(str(n) if n else \"const\" for n in cases) or \"—\"\n    fig.supxlabel(f\"Points: individual releases. Lines: case medians.\\n\"\n                  f\"Peak Fr — measured: {labels(measured)} | estimated: {labels(estimated)}\", fontsize=9)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L218-L243",
+      "docstring": "Plot the release-wise 50% time against the measured or estimated peak Fr.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(metrics, peaks, *, sources=None)",
+      "returns": null,
+      "hash": "79946faf8aa76c08095b041af552b4d33f98c2c41bd8a900defef34402a6aab7",
+      "calls": [
+        "plume.fr2_design.fr2_style",
+        "plume.fr2_design.plot_peak_series",
+        "plume.plot_labels.axis_label"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_dilution_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "投入回別指標、ケース別のピーク河口 Fr、任意の出典を受け取ります。",
+          "カテゴリー別に各投入回の半減到達時間を散布点で、ケース中央値を線で示し、実測・推定を使ったケースを注記した Figure を返します。"
+        ],
+        "translation": "投入回ごとの 50% 到達時間を、実測または推定したピーク Fr に対して描きます。",
+        "sections": [
+          [
+            218,
+            235,
+            "有限な tau50_s とピーク Fr の両方がある指標をカテゴリーとケースでまとめ、個々の投入回とケースの中央値を描きます。"
+          ],
+          [
+            236,
+            243,
+            "時間軸のラベルを付け、実測値と推定値を使ったケース番号を図の下部に表示して返します。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_dilution.demo_dilution_case": {
+      "name": "plume.particle_dilution.demo_dilution_case",
+      "kind": "function",
+      "start": 246,
+      "end": 265,
+      "code": "def demo_dilution_case(number, mouth_y):\n    \"\"\"Two categories with known crossing and dilution in a small synthetic case.\"\"\"\n    from .particles import ParticleSnapshot\n\n    releases = (1200.,) if number == 0 else (0., 1200.)\n    counts = tuple({1: 24, 2: 24} for _ in releases)\n    times = np.arange(0., 8 * 3600 + 1, 600.)\n    starts = np.repeat(releases, 48)\n    ids = np.arange(len(starts))\n    categories = np.tile(np.repeat([1, 2], 24), len(releases))\n\n    def read(time):\n        active = starts <= time\n        ages = time - starts[active]\n        category = categories[active]\n        coords = np.column_stack((np.ones(len(ages)), mouth_y - .5 + ages/1200, np.ones(len(ages))))\n        s = 35. - 15.*np.exp(-np.maximum(0., ages-600.)/(11000 - 1500*category))\n        return ParticleSnapshot(ids[active], coords, coords, category, ages, s, coords)\n\n    return build_tracks(times, read, releases, counts, model_step_seconds=10.), releases, counts",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L246-L265",
+      "docstring": "Two categories with known crossing and dilution in a small synthetic case.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(number, mouth_y)",
+      "returns": null,
+      "hash": "afd8c9f3f22aa7cb1edaaca1f70d2a46909dad3264ba896d15a7504dab69f99d",
+      "calls": [
+        "plume.particle_tracks.build_tracks",
+        "plume.particles.ParticleSnapshot"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_dilution_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号と河口位置から、各投入に二つのカテゴリーを 24 粒子ずつ含む合成ケースを作ります。",
+          "河口を通過する既知の軌道とカテゴリー別の塩分変化で軌跡を作り、投入時刻および投入数とともに返します。"
+        ],
+        "translation": "河口通過と希釈が既知の、小規模な合成ケースに含まれる二つのカテゴリーです。",
+        "sections": [
+          [
+            246,
+            255,
+            "対照では投入を 1 回、その他では 2 回とし、二カテゴリーの ID と 8 時間分の 10 分間隔の時刻列を用意します。"
+          ],
+          [
+            257,
+            265,
+            "投入済み粒子の AGE から河口を横切る格子座標と増加する塩分を作り、読み込み関数を軌跡構築に渡します。"
+          ]
+        ]
+      }
+    }
+  }
+}

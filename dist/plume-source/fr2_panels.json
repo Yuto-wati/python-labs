@@ -1,0 +1,436 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.fr2_panels": {
+      "name": "plume.fr2_panels",
+      "kind": "module",
+      "start": 1,
+      "end": 230,
+      "file": "analysis/src/plume/fr2_panels.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L1-L230",
+      "code": "\"\"\"Render Fr_2 panels using only saved distributions and saved coordinates.\"\"\"\n\nfrom contextlib import nullcontext\nfrom dataclasses import dataclass\nfrom functools import partial\nfrom pathlib import Path\nfrom collections.abc import Callable\n\nimport imageio.v2 as imageio\nimport matplotlib.pyplot as plt\nfrom matplotlib.colors import LogNorm, Normalize, SymLogNorm\nimport numpy as np\n\nfrom .fr2_design import CASES, PEAK_HOUR, fr2_label\nfrom .fr_paths import analysis_result_dir, analysis_result_path, comparison_case_tag, typed_result_path\nfrom .intermediate import differences\nfrom .plot_colors import SIGNED_CMAP, automatic_linthresh, checked_cmap, signed_colorbar_ticks\nfrom .plot_labels import axis_label, configured_label\nfrom .salinity_budget_io import stamp_to_seconds\n\n\nDIFFERENCE_VARIABLES = frozenset({\"S\", \"SSH\", \"U\", \"V\"})\nRUN_HOURS = 42.\n\n\n@dataclass\nclass SavedField:\n    \"\"\"Time axis and coordinates for one case's saved arrays.\"\"\"\n    coords: tuple\n    labels: tuple\n    stamps: dict\n    read: Callable[[float], np.ndarray]\n\n    def match(self, target, *, nearest):\n        if not 0 <= target <= RUN_HOURS:\n            return None, \"Outside run\"\n        if not self.stamps:\n            return None, \"No output\"\n        selected = min(self.stamps, key=lambda hour: (abs(hour - target), hour)) if nearest else target\n        return (selected, \"\") if selected in self.stamps else (None, \"No output\")\n\n\ndef _saved_field(folder, tag, number, expected, *, variable, flux_x=None):\n    problems = differences(folder, expected, tag=tag, offline=True, verify=False)\n    if problems:\n        raise ValueError(\"；\".join(problems))\n\n    def path(name):\n        return typed_result_path(folder / name, number)\n\n    stamps = np.load(path(\"processed_times.npy\"), allow_pickle=False)\n    elapsed = {stamp_to_seconds(stamp, start_stamp=\"0000000_000000\") / 3600: str(stamp) for stamp in stamps}\n    with np.load(path(\"coordinates.npz\"), allow_pickle=False) as saved:\n        if flux_x is None:\n            coords = saved[\"horizontal\"], saved[\"vertical\"]\n            labels = str(saved[\"xlabel\"].item()), str(saved[\"ylabel\"].item())\n        else:\n            coords = saved[\"y_center\"], saved[\"z_grad\"]\n            labels = axis_label(\"y\"), axis_label(\"reference_z\")\n        wet = saved[\"wet\"] if \"wet\" in saved else None\n\n    def read(hour):\n        prefix = variable if flux_x is None else f\"F_z_x_{flux_x}\"\n        values = np.load(path(f\"{prefix}.{elapsed[hour]}.npy\"), allow_pickle=False)\n        return values if wet is None else np.where(wet, values, np.nan)\n\n    return SavedField(coords, labels, elapsed, read)\n\n\ndef _pick(field, target, nearest, control=None):\n    hour, reason = field.match(target, nearest=nearest)\n    if hour is None:\n        return hour, None, reason\n    if control is not None and hour not in control.stamps:\n        return hour, None, \"No const output at this time\"\n    try:\n        values = field.read(hour)\n        if control is not None:\n            if not all(np.array_equal(a, b) for a, b in zip(field.coords, control.coords)):\n                return hour, None, \"Grid differs from const\"\n            values = values - control.read(hour)\n    except (OSError, ValueError) as error:\n        print(f\"{hour:g} h: 保存した配列を読めません。計算セルを再実行してください。詳細 {error}\")\n        return hour, None, \"Saved array unavailable\"\n    return hour, values, \"\"\n\n\ndef _panels(fields, selected, criterion, *, phase, difference):\n    panels = {}\n    for number, design in CASES.items():\n        if number not in selected:\n            panels[number] = None, None, \"Not selected\"\n        elif number not in fields:\n            panels[number] = None, None, \"No saved result\"\n        else:\n            target = criterion\n            if phase:\n                target = PEAK_HOUR if number == 0 else PEAK_HOUR + criterion * design.width_hours\n            panels[number] = _pick(fields[number], target, number != 0 and phase,\n                                   fields[0] if difference else None)\n    return panels\n\n\ndef _scale(plot, panels, *, difference):\n    if not difference and plot.get(\"limits\") is not None:\n        low, high = plot[\"limits\"]\n    else:\n        largest = max((np.max(np.abs(values[np.isfinite(values)]), initial=0)\n                       for _, values, _ in panels if values is not None), default=0)\n        low, high = (-largest, largest) if largest else (-1., 1.)\n    if difference:\n        return Normalize(low, high), SIGNED_CMAP\n    if plot[\"scale\"] == \"log\":\n        return LogNorm(low, high), plot[\"cmap\"]\n    if plot[\"scale\"] == \"symlog\":\n        return SymLogNorm(automatic_linthresh(plot[\"linthresh\"], high), vmin=low, vmax=high), plot[\"cmap\"]\n    return Normalize(low, high), plot[\"cmap\"]\n\n\ndef _render_panels(fields, panels, variable, title, norm, cmap, *, difference):\n    fig, axes = plt.subplots(2, 5, figsize=(16, 7), layout=\"none\")\n    fig.subplots_adjust(left=.06, right=.91, top=.87, bottom=.10, wspace=.45, hspace=.48)\n    positions = {number: axes[(number - 1) % 2, (number - 1) // 2] for number in range(1, 9)}\n    positions[0] = axes[0, 4]\n    axes[1, 4].set_axis_off()\n    if difference:\n        axes[1, 4].text(.5, .5, \"Each case minus const\\nat the same output time\",\n                        ha=\"center\", va=\"center\", transform=axes[1, 4].transAxes)\n    for number, axis in positions.items():\n        hour, values, reason = panels[number]\n        label = fr2_label(number)\n        axis.set_title(label if hour is None else f\"{label} · {hour:g} h\", fontsize=10)\n        field = fields.get(number)\n        if field is not None:\n            horizontal, vertical = field.coords\n            axis.set(xlim=(horizontal.min(), horizontal.max()), ylim=(vertical.min(), vertical.max()),\n                     xlabel=field.labels[0], ylabel=field.labels[1])\n        if values is None:\n            axis.text(.5, .5, reason, ha=\"center\", va=\"center\", fontsize=9, transform=axis.transAxes)\n            if field is None:\n                axis.set_xticks([])\n                axis.set_yticks([])\n            continue\n        axis.set_facecolor(\"lightgray\")\n        axis.pcolormesh(*field.coords, np.ma.masked_invalid(values), norm=norm, cmap=cmap, shading=\"auto\")\n    color_axis = fig.add_axes((.92, .19, .011, .64))\n    ticks = signed_colorbar_ticks(norm) if isinstance(norm, SymLogNorm) else {}\n    fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=color_axis, **ticks)\n    fig.suptitle(title)\n    return fig\n\n\ndef draw_panels(root, case_dirs, variable, field_for_case, plot, *, clock_hours, phases,\n                make_png=True, make_gif=True, dpi=100, fps=4, condition=None):\n    \"\"\"Draw clock and phase comparisons, preserving one scale across GIF frames.\"\"\"\n    for name, values in ((\"FR2_CLOCK_HOURS\", clock_hours), (\"FR2_PHASES\", phases)):\n        if not isinstance(values, (tuple, list)) or any(\n            type(value) not in (int, float) or not np.isfinite(value) for value in values\n        ):\n            raise ValueError(f\"{name} は有限な数のタプルにしてください。描かない場合は () を指定してください。\")\n    if not (clock_hours or phases) or not (make_png or make_gif):\n        return\n    fields = {}\n    for number, case_dir in case_dirs.items():\n        try:\n            fields[number] = field_for_case(number, case_dir)\n        except (OSError, ValueError, KeyError) as error:\n            print(f\"ケース {number}: {variable} の保存結果がありません。先に計算セルを実行してください。詳細 {error}\")\n    if not fields:\n        return\n    deltas = variable in DIFFERENCE_VARIABLES and 0 in fields\n    if variable in DIFFERENCE_VARIABLES and not deltas:\n        print(\"const の保存結果が選択されていないため、差の並べ図を省きます。\")\n    checked_cmap(plot[\"cmap\"])\n    if deltas:\n        checked_cmap(SIGNED_CMAP)\n    folder = analysis_result_dir(root, \"fr2_panels\", condition or variable)\n    tag = comparison_case_tag(case_dirs)\n    render_dpi = min(dpi, 100)\n    for axis_name, values in ((\"clock\", clock_hours), (\"phase\", phases)):\n        if not values:\n            continue\n        for difference in (False, True) if deltas else (False,):\n            select = partial(_panels, fields, case_dirs, phase=axis_name == \"phase\", difference=difference)\n            scale = _scale(plot, (panel for value in values for panel in select(value).values()), difference=difference)\n            key = f\"{axis_name}_{'minus_const' if difference else 'value'}\"\n            writer = imageio.get_writer(analysis_result_path(folder, f\"{key}.gif\", tag), format=\"GIF-PIL\",\n                                        mode=\"I\", duration=1 / fps, loop=0) if make_gif else nullcontext(None)\n            with writer as movie:\n                for value in values:\n                    time = f\"Elapsed time {value:g} h\" if axis_name == \"clock\" else f\"Pulse phase {value:g}\"\n                    title = f\"{'Case − const' if difference else 'Fr_2'} | {configured_label(variable, plot)} | {time}\"\n                    fig = _render_panels(fields, select(value), variable, title, *scale, difference=difference)\n                    fig.set_dpi(render_dpi)\n                    try:\n                        if make_png:\n                            fig.savefig(analysis_result_path(folder, f\"{key}_{value:g}.png\", tag))\n                        if movie is not None:\n                            fig.canvas.draw()\n                            movie.append_data(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())\n                    finally:\n                        plt.close(fig)\n\n\ndef section_panels(root, sections, case_dirs, analysis, analysis_dir, views, **options):\n    for variable, view in views:\n        def field(number, case_dir):\n            folder = sections.output_folder(variable, view, sections.analysis_path(case_dir, analysis, analysis_dir))\n            return _saved_field(folder, sections._tag(number), number, sections._signature(variable, view),\n                                variable=variable)\n\n        index = sections.x_index if view == \"cross\" else sections.surface_index\n        draw_panels(root, case_dirs, variable, field, sections.plot_settings[variable],\n                    condition=f\"{variable}_{view}_{index}\", **options)\n\n\ndef flux_panels(root, cases, settings, **options):\n    from .flux_case import saved_flux_signature\n\n    x = settings[\"x_idx\"]\n    explicit = settings[\"OUT_DIR\"]\n\n    def field(number, case_dir):\n        folder = (case_dir if explicit is None else Path(explicit)) / \"analysis_results\" / \"FLUX\" / \"S_vertical_lazy\" / f\"x_{x}\"\n        return _saved_field(folder, None if explicit is None else number, number, saved_flux_signature(settings),\n                            variable=\"F_z\", flux_x=x)\n\n    limit = settings[\"FLUX_LIMIT\"]\n    plot = dict(scale=\"symlog\", cmap=SIGNED_CMAP, limits=(-limit, limit), linthresh=settings[\"LINEAR_THRESHOLD\"])\n    draw_panels(root, cases, \"F_z\", field, plot, condition=f\"F_z_cross_{x}\", **options)\n",
+      "docstring": "Render Fr_2 panels using only saved distributions and saved coordinates.",
+      "imports": [
+        [
+          3,
+          "from contextlib import nullcontext"
+        ],
+        [
+          4,
+          "from dataclasses import dataclass"
+        ],
+        [
+          5,
+          "from functools import partial"
+        ],
+        [
+          6,
+          "from pathlib import Path"
+        ],
+        [
+          7,
+          "from collections.abc import Callable"
+        ],
+        [
+          9,
+          "import imageio.v2 as imageio"
+        ],
+        [
+          10,
+          "import matplotlib.pyplot as plt"
+        ],
+        [
+          11,
+          "from matplotlib.colors import LogNorm, Normalize, SymLogNorm"
+        ],
+        [
+          12,
+          "import numpy as np"
+        ],
+        [
+          14,
+          "from .fr2_design import CASES, PEAK_HOUR, fr2_label"
+        ],
+        [
+          15,
+          "from .fr_paths import analysis_result_dir, analysis_result_path, comparison_case_tag, typed_result_path"
+        ],
+        [
+          16,
+          "from .intermediate import differences"
+        ],
+        [
+          17,
+          "from .plot_colors import SIGNED_CMAP, automatic_linthresh, checked_cmap, signed_colorbar_ticks"
+        ],
+        [
+          18,
+          "from .plot_labels import axis_label, configured_label"
+        ],
+        [
+          19,
+          "from .salinity_budget_io import stamp_to_seconds"
+        ]
+      ],
+      "constants": [
+        [
+          22,
+          "DIFFERENCE_VARIABLES = frozenset({\"S\", \"SSH\", \"U\", \"V\"})"
+        ],
+        [
+          23,
+          "RUN_HOURS = 42."
+        ]
+      ],
+      "members": [
+        "plume.fr2_panels.SavedField",
+        "plume.fr2_panels._saved_field",
+        "plume.fr2_panels._pick",
+        "plume.fr2_panels._panels",
+        "plume.fr2_panels._scale",
+        "plume.fr2_panels._render_panels",
+        "plume.fr2_panels.draw_panels",
+        "plume.fr2_panels.section_panels",
+        "plume.fr2_panels.flux_panels"
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 のケースごとに保存済みの時刻、座標、分布配列を読み込み、同じ経過時間や各ケースのパルス位相で並べて比較します。",
+          "指定変数の分布や一定条件ケースとの差を、共通の色尺度を使う PNG・GIF として保存します。"
+        ],
+        "translation": "保存済みの分布と座標だけを使って Fr_2 の並べ図を描きます。"
+      }
+    },
+    "plume.fr2_panels.SavedField": {
+      "name": "plume.fr2_panels.SavedField",
+      "kind": "class",
+      "start": 26,
+      "end": 40,
+      "code": "@dataclass\nclass SavedField:\n    \"\"\"Time axis and coordinates for one case's saved arrays.\"\"\"\n    coords: tuple\n    labels: tuple\n    stamps: dict\n    read: Callable[[float], np.ndarray]\n\n    def match(self, target, *, nearest):\n        if not 0 <= target <= RUN_HOURS:\n            return None, \"Outside run\"\n        if not self.stamps:\n            return None, \"No output\"\n        selected = min(self.stamps, key=lambda hour: (abs(hour - target), hour)) if nearest else target\n        return (selected, \"\") if selected in self.stamps else (None, \"No output\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L26-L40",
+      "docstring": "Time axis and coordinates for one case's saved arrays.",
+      "decorators": [
+        "dataclass"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "coords: tuple",
+        "labels: tuple",
+        "stamps: dict",
+        "read: Callable[[float], np.ndarray]"
+      ],
+      "members": [
+        "plume.fr2_panels.SavedField.match"
+      ],
+      "calledBy": [
+        "plume.fr2_panels._saved_field"
+      ],
+      "notes": {
+        "summary": [
+          "1 ケース分の座標、軸ラベル、経過時間から保存時刻文字列への辞書、指定時間の配列を読む関数を保持します。",
+          "match メソッドで指定時間に対応する保存時刻を探します。"
+        ],
+        "translation": "1 ケース分の保存配列に対応する時間軸と座標です。"
+      }
+    },
+    "plume.fr2_panels.SavedField.match": {
+      "name": "plume.fr2_panels.SavedField.match",
+      "kind": "method",
+      "start": 34,
+      "end": 40,
+      "code": "    def match(self, target, *, nearest):\n        if not 0 <= target <= RUN_HOURS:\n            return None, \"Outside run\"\n        if not self.stamps:\n            return None, \"No output\"\n        selected = min(self.stamps, key=lambda hour: (abs(hour - target), hour)) if nearest else target\n        return (selected, \"\") if selected in self.stamps else (None, \"No output\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L34-L40",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, target, *, nearest)",
+      "returns": null,
+      "hash": "8138b20c50b2a4f091f61abee0727fb2bb5cfe321890c2af6c0e5641c900b83c",
+      "notes": {
+        "summary": [
+          "目標時刻を時間単位で受け取り、nearest が真なら最も近い保存時刻、偽なら一致する時刻を探します。等距離なら早い時刻を選びます。",
+          "見つかれば時刻と空文字列を返し、0～42 時間の範囲外や出力がない場合は None と理由を返します。"
+        ]
+      }
+    },
+    "plume.fr2_panels._saved_field": {
+      "name": "plume.fr2_panels._saved_field",
+      "kind": "function",
+      "start": 43,
+      "end": 67,
+      "code": "def _saved_field(folder, tag, number, expected, *, variable, flux_x=None):\n    problems = differences(folder, expected, tag=tag, offline=True, verify=False)\n    if problems:\n        raise ValueError(\"；\".join(problems))\n\n    def path(name):\n        return typed_result_path(folder / name, number)\n\n    stamps = np.load(path(\"processed_times.npy\"), allow_pickle=False)\n    elapsed = {stamp_to_seconds(stamp, start_stamp=\"0000000_000000\") / 3600: str(stamp) for stamp in stamps}\n    with np.load(path(\"coordinates.npz\"), allow_pickle=False) as saved:\n        if flux_x is None:\n            coords = saved[\"horizontal\"], saved[\"vertical\"]\n            labels = str(saved[\"xlabel\"].item()), str(saved[\"ylabel\"].item())\n        else:\n            coords = saved[\"y_center\"], saved[\"z_grad\"]\n            labels = axis_label(\"y\"), axis_label(\"reference_z\")\n        wet = saved[\"wet\"] if \"wet\" in saved else None\n\n    def read(hour):\n        prefix = variable if flux_x is None else f\"F_z_x_{flux_x}\"\n        values = np.load(path(f\"{prefix}.{elapsed[hour]}.npy\"), allow_pickle=False)\n        return values if wet is None else np.where(wet, values, np.nan)\n\n    return SavedField(coords, labels, elapsed, read)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L43-L67",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(folder, tag, number, expected, *, variable, flux_x=None)",
+      "returns": null,
+      "hash": "7aa20ed268532b8aacbf40d05bd825a56bb523cd167e849e56c8cd34f3df46e3",
+      "calls": [
+        "plume.fr2_panels.SavedField",
+        "plume.fr_paths.typed_result_path",
+        "plume.intermediate.differences",
+        "plume.plot_labels.axis_label",
+        "plume.salinity_budget_io.stamp_to_seconds"
+      ],
+      "calledBy": [
+        "plume.fr2_panels.section_panels",
+        "plume.fr2_panels.flux_panels"
+      ],
+      "notes": {
+        "summary": [
+          "保存フォルダー、タグ、ケース番号、期待する条件、変数名、任意の鉛直フラックス断面番号を受け取ります。",
+          "保存時刻と座標を読み込み、指定時刻の配列を読み出して必要なら水域マスクを適用する関数を含む SavedField を返します。",
+          "保存条件の不一致を検出すると ValueError になり、時刻・座標ファイルの読み取りエラーも伝わります。"
+        ]
+      }
+    },
+    "plume.fr2_panels._pick": {
+      "name": "plume.fr2_panels._pick",
+      "kind": "function",
+      "start": 70,
+      "end": 85,
+      "code": "def _pick(field, target, nearest, control=None):\n    hour, reason = field.match(target, nearest=nearest)\n    if hour is None:\n        return hour, None, reason\n    if control is not None and hour not in control.stamps:\n        return hour, None, \"No const output at this time\"\n    try:\n        values = field.read(hour)\n        if control is not None:\n            if not all(np.array_equal(a, b) for a, b in zip(field.coords, control.coords)):\n                return hour, None, \"Grid differs from const\"\n            values = values - control.read(hour)\n    except (OSError, ValueError) as error:\n        print(f\"{hour:g} h: 保存した配列を読めません。計算セルを再実行してください。詳細 {error}\")\n        return hour, None, \"Saved array unavailable\"\n    return hour, values, \"\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L70-L85",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(field, target, nearest, control=None)",
+      "returns": null,
+      "hash": "2d5bd7dda424ef92cac583b4072b6213074ecb9bf9cf206f82d46441de0d0e0d",
+      "calledBy": [
+        "plume.fr2_panels._panels"
+      ],
+      "notes": {
+        "summary": [
+          "ケースの SavedField、目標時刻、最近傍選択の指定、任意の対照ケースを受け取ります。",
+          "選ばれた時刻、配列、状態文字列を返し、対照があれば同じ保存時刻・同じ格子を確認して差を取ります。",
+          "時刻・格子が合わない場合や OSError・ValueError で配列を読めない場合は、配列を None にして理由を返します。"
+        ]
+      }
+    },
+    "plume.fr2_panels._panels": {
+      "name": "plume.fr2_panels._panels",
+      "kind": "function",
+      "start": 88,
+      "end": 101,
+      "code": "def _panels(fields, selected, criterion, *, phase, difference):\n    panels = {}\n    for number, design in CASES.items():\n        if number not in selected:\n            panels[number] = None, None, \"Not selected\"\n        elif number not in fields:\n            panels[number] = None, None, \"No saved result\"\n        else:\n            target = criterion\n            if phase:\n                target = PEAK_HOUR if number == 0 else PEAK_HOUR + criterion * design.width_hours\n            panels[number] = _pick(fields[number], target, number != 0 and phase,\n                                   fields[0] if difference else None)\n    return panels",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L88-L101",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(fields, selected, criterion, *, phase, difference)",
+      "returns": null,
+      "hash": "18dec05a6a29e0bedfc0b6723a8e9a983084220d1a0dc807d4f89cd2bbea3488",
+      "calls": [
+        "plume.fr2_panels._pick"
+      ],
+      "calledBy": [
+        "plume.fr2_panels.draw_panels"
+      ],
+      "notes": {
+        "summary": [
+          "ケース別の保存情報、選択ケース、時刻または位相の値、位相比較と差の指定を受け取ります。",
+          "位相比較では一定条件を 12 時間で、パルスケースを 12 時間に位相と幅の積を加えた時刻の最近傍で探し、全ケースの時刻・配列・理由を辞書で返します。"
+        ]
+      }
+    },
+    "plume.fr2_panels._scale": {
+      "name": "plume.fr2_panels._scale",
+      "kind": "function",
+      "start": 104,
+      "end": 117,
+      "code": "def _scale(plot, panels, *, difference):\n    if not difference and plot.get(\"limits\") is not None:\n        low, high = plot[\"limits\"]\n    else:\n        largest = max((np.max(np.abs(values[np.isfinite(values)]), initial=0)\n                       for _, values, _ in panels if values is not None), default=0)\n        low, high = (-largest, largest) if largest else (-1., 1.)\n    if difference:\n        return Normalize(low, high), SIGNED_CMAP\n    if plot[\"scale\"] == \"log\":\n        return LogNorm(low, high), plot[\"cmap\"]\n    if plot[\"scale\"] == \"symlog\":\n        return SymLogNorm(automatic_linthresh(plot[\"linthresh\"], high), vmin=low, vmax=high), plot[\"cmap\"]\n    return Normalize(low, high), plot[\"cmap\"]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L104-L117",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(plot, panels, *, difference)",
+      "returns": null,
+      "hash": "4b7019987b13b2033b3a92b6f09db8aa11232e53d9f143577602849c609c205a",
+      "calls": [
+        "plume.plot_colors.automatic_linthresh"
+      ],
+      "calledBy": [
+        "plume.fr2_panels.draw_panels"
+      ],
+      "notes": {
+        "summary": [
+          "描画設定、時刻・配列・理由の組の列、差の有無を受け取り、正規化オブジェクトとカラーマップを返します。",
+          "差の表示や上限・下限を指定しない表示では有限値の絶対最大値から対称範囲を求めます。差は発散色の線形尺度で、通常表示は設定に従って線形、対数、対称対数を切り替えます。"
+        ]
+      }
+    },
+    "plume.fr2_panels._render_panels": {
+      "name": "plume.fr2_panels._render_panels",
+      "kind": "function",
+      "start": 120,
+      "end": 150,
+      "code": "def _render_panels(fields, panels, variable, title, norm, cmap, *, difference):\n    fig, axes = plt.subplots(2, 5, figsize=(16, 7), layout=\"none\")\n    fig.subplots_adjust(left=.06, right=.91, top=.87, bottom=.10, wspace=.45, hspace=.48)\n    positions = {number: axes[(number - 1) % 2, (number - 1) // 2] for number in range(1, 9)}\n    positions[0] = axes[0, 4]\n    axes[1, 4].set_axis_off()\n    if difference:\n        axes[1, 4].text(.5, .5, \"Each case minus const\\nat the same output time\",\n                        ha=\"center\", va=\"center\", transform=axes[1, 4].transAxes)\n    for number, axis in positions.items():\n        hour, values, reason = panels[number]\n        label = fr2_label(number)\n        axis.set_title(label if hour is None else f\"{label} · {hour:g} h\", fontsize=10)\n        field = fields.get(number)\n        if field is not None:\n            horizontal, vertical = field.coords\n            axis.set(xlim=(horizontal.min(), horizontal.max()), ylim=(vertical.min(), vertical.max()),\n                     xlabel=field.labels[0], ylabel=field.labels[1])\n        if values is None:\n            axis.text(.5, .5, reason, ha=\"center\", va=\"center\", fontsize=9, transform=axis.transAxes)\n            if field is None:\n                axis.set_xticks([])\n                axis.set_yticks([])\n            continue\n        axis.set_facecolor(\"lightgray\")\n        axis.pcolormesh(*field.coords, np.ma.masked_invalid(values), norm=norm, cmap=cmap, shading=\"auto\")\n    color_axis = fig.add_axes((.92, .19, .011, .64))\n    ticks = signed_colorbar_ticks(norm) if isinstance(norm, SymLogNorm) else {}\n    fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=color_axis, **ticks)\n    fig.suptitle(title)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L120-L150",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(fields, panels, variable, title, norm, cmap, *, difference)",
+      "returns": null,
+      "hash": "ca7ec973babaa5b4ec13a708b791950850ec7c5decd1347e1ecc41bebc2bb5ed",
+      "calls": [
+        "plume.fr2_design.fr2_label",
+        "plume.plot_colors.signed_colorbar_ticks"
+      ],
+      "calledBy": [
+        "plume.fr2_panels.draw_panels"
+      ],
+      "notes": {
+        "summary": [
+          "ケース別の保存情報と選択済み配列、タイトル、正規化、カラーマップ、差の指定を受け取ります。",
+          "2 行 5 列に A・B のペアと一定条件を配置して色尺度を共有し、配列がない位置には理由を表示した Matplotlib Figure を返します。"
+        ]
+      }
+    },
+    "plume.fr2_panels.draw_panels": {
+      "name": "plume.fr2_panels.draw_panels",
+      "kind": "function",
+      "start": 153,
+      "end": 202,
+      "code": "def draw_panels(root, case_dirs, variable, field_for_case, plot, *, clock_hours, phases,\n                make_png=True, make_gif=True, dpi=100, fps=4, condition=None):\n    \"\"\"Draw clock and phase comparisons, preserving one scale across GIF frames.\"\"\"\n    for name, values in ((\"FR2_CLOCK_HOURS\", clock_hours), (\"FR2_PHASES\", phases)):\n        if not isinstance(values, (tuple, list)) or any(\n            type(value) not in (int, float) or not np.isfinite(value) for value in values\n        ):\n            raise ValueError(f\"{name} は有限な数のタプルにしてください。描かない場合は () を指定してください。\")\n    if not (clock_hours or phases) or not (make_png or make_gif):\n        return\n    fields = {}\n    for number, case_dir in case_dirs.items():\n        try:\n            fields[number] = field_for_case(number, case_dir)\n        except (OSError, ValueError, KeyError) as error:\n            print(f\"ケース {number}: {variable} の保存結果がありません。先に計算セルを実行してください。詳細 {error}\")\n    if not fields:\n        return\n    deltas = variable in DIFFERENCE_VARIABLES and 0 in fields\n    if variable in DIFFERENCE_VARIABLES and not deltas:\n        print(\"const の保存結果が選択されていないため、差の並べ図を省きます。\")\n    checked_cmap(plot[\"cmap\"])\n    if deltas:\n        checked_cmap(SIGNED_CMAP)\n    folder = analysis_result_dir(root, \"fr2_panels\", condition or variable)\n    tag = comparison_case_tag(case_dirs)\n    render_dpi = min(dpi, 100)\n    for axis_name, values in ((\"clock\", clock_hours), (\"phase\", phases)):\n        if not values:\n            continue\n        for difference in (False, True) if deltas else (False,):\n            select = partial(_panels, fields, case_dirs, phase=axis_name == \"phase\", difference=difference)\n            scale = _scale(plot, (panel for value in values for panel in select(value).values()), difference=difference)\n            key = f\"{axis_name}_{'minus_const' if difference else 'value'}\"\n            writer = imageio.get_writer(analysis_result_path(folder, f\"{key}.gif\", tag), format=\"GIF-PIL\",\n                                        mode=\"I\", duration=1 / fps, loop=0) if make_gif else nullcontext(None)\n            with writer as movie:\n                for value in values:\n                    time = f\"Elapsed time {value:g} h\" if axis_name == \"clock\" else f\"Pulse phase {value:g}\"\n                    title = f\"{'Case − const' if difference else 'Fr_2'} | {configured_label(variable, plot)} | {time}\"\n                    fig = _render_panels(fields, select(value), variable, title, *scale, difference=difference)\n                    fig.set_dpi(render_dpi)\n                    try:\n                        if make_png:\n                            fig.savefig(analysis_result_path(folder, f\"{key}_{value:g}.png\", tag))\n                        if movie is not None:\n                            fig.canvas.draw()\n                            movie.append_data(np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy())\n                    finally:\n                        plt.close(fig)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L153-L202",
+      "docstring": "Draw clock and phase comparisons, preserving one scale across GIF frames.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, case_dirs, variable, field_for_case, plot, *, clock_hours, phases, make_png=True, make_gif=True, dpi=100, fps=4, condition=None)",
+      "returns": null,
+      "hash": "ba4e7a4dc1e180c3941e84d5c0e867d853729ffcb1417a2ea8d0295e9eae603f",
+      "calls": [
+        "plume.fr2_panels._panels",
+        "plume.fr2_panels._render_panels",
+        "plume.fr2_panels._scale",
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.plot_colors.checked_cmap",
+        "plume.plot_labels.configured_label"
+      ],
+      "calledBy": [
+        "plume.fr2_panels.section_panels",
+        "plume.fr2_panels.flux_panels"
+      ],
+      "notes": {
+        "summary": [
+          "出力ルート、ケースのパス、変数名、保存情報を読む関数、描画設定、経過時間・位相と出力オプションを受け取ります。",
+          "比較ごとに全フレームの色尺度をそろえて PNG・GIF を保存し、一定条件の結果があれば S・SSH・U・V について同時刻との差も描きます。戻り値は None です。",
+          "時間または位相の指定が有限な数のリスト・タプルでない場合は ValueError になり、保存結果を読めないケースは詳細を表示して次に進みます。"
+        ],
+        "translation": "経過時間と位相の比較図を描き、GIF の全フレームで同じ色尺度を保ちます。"
+      }
+    },
+    "plume.fr2_panels.section_panels": {
+      "name": "plume.fr2_panels.section_panels",
+      "kind": "function",
+      "start": 205,
+      "end": 214,
+      "code": "def section_panels(root, sections, case_dirs, analysis, analysis_dir, views, **options):\n    for variable, view in views:\n        def field(number, case_dir):\n            folder = sections.output_folder(variable, view, sections.analysis_path(case_dir, analysis, analysis_dir))\n            return _saved_field(folder, sections._tag(number), number, sections._signature(variable, view),\n                                variable=variable)\n\n        index = sections.x_index if view == \"cross\" else sections.surface_index\n        draw_panels(root, case_dirs, variable, field, sections.plot_settings[variable],\n                    condition=f\"{variable}_{view}_{index}\", **options)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L205-L214",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, sections, case_dirs, analysis, analysis_dir, views, **options)",
+      "returns": null,
+      "hash": "6ffb0904336c5998ac9e7820f0d263772804b7110f5e8f3280b0a9121ed94bab",
+      "calls": [
+        "plume.fr2_panels._saved_field",
+        "plume.fr2_panels.draw_panels"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/Richardson_analysis.ipynb",
+          "cell": 18,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "analysis/SSH_analysis.ipynb",
+          "cell": 15,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/SSH_analysis.ipynb"
+        },
+        {
+          "file": "analysis/S_analysis.ipynb",
+          "cell": 21,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/S_analysis.ipynb"
+        },
+        {
+          "file": "analysis/turbulence_analysis.ipynb",
+          "cell": 22,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/turbulence_analysis.ipynb"
+        },
+        {
+          "file": "analysis/velocity_analysis.ipynb",
+          "cell": 23,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/velocity_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力ルート、断面解析オブジェクト、ケース別のパス、解析先の設定、変数と表示面の組の列、描画オプションを受け取ります。",
+          "組ごとに保存済み断面を読み込む関数を作り、変数・面・断面または表層の番号を条件名として比較図の保存を委ねます。戻り値は None です。"
+        ],
+        "sections": [
+          [
+            205,
+            210,
+            "変数と表示面の組を順に処理します。断面解析の出力先と保存時の署名を求め、ケース番号ごとに保存済み分布を読む関数を定義します。"
+          ],
+          [
+            212,
+            214,
+            "横断面では x_index、それ以外では surface_index を出力条件に含めます。変数ごとの描画設定と時間・位相などのオプションを draw_panels に渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.fr2_panels.flux_panels": {
+      "name": "plume.fr2_panels.flux_panels",
+      "kind": "function",
+      "start": 217,
+      "end": 230,
+      "code": "def flux_panels(root, cases, settings, **options):\n    from .flux_case import saved_flux_signature\n\n    x = settings[\"x_idx\"]\n    explicit = settings[\"OUT_DIR\"]\n\n    def field(number, case_dir):\n        folder = (case_dir if explicit is None else Path(explicit)) / \"analysis_results\" / \"FLUX\" / \"S_vertical_lazy\" / f\"x_{x}\"\n        return _saved_field(folder, None if explicit is None else number, number, saved_flux_signature(settings),\n                            variable=\"F_z\", flux_x=x)\n\n    limit = settings[\"FLUX_LIMIT\"]\n    plot = dict(scale=\"symlog\", cmap=SIGNED_CMAP, limits=(-limit, limit), linthresh=settings[\"LINEAR_THRESHOLD\"])\n    draw_panels(root, cases, \"F_z\", field, plot, condition=f\"F_z_cross_{x}\", **options)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L217-L230",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, cases, settings, **options)",
+      "returns": null,
+      "hash": "861b615a5c4014d2cbd6540c8df389afc4c3e3d3a82db52530c294d73e949f18",
+      "calls": [
+        "plume.flux_case.saved_flux_signature",
+        "plume.fr2_panels._saved_field",
+        "plume.fr2_panels.draw_panels"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 16,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力ルート、ケース別のパス、鉛直塩分フラックス設定と描画オプションを受け取ります。",
+          "保存した断面番号と条件を使って F_z の配列を読み、設定された対称対数尺度で比較図を保存します。戻り値は None です。"
+        ],
+        "sections": [
+          [
+            217,
+            226,
+            "x_idx と OUT_DIR を取り出し、ケースフォルダーまたは明示された別の出力先の下にある鉛直フラックスの保存フォルダーを選びます。保存署名と x 断面番号を _saved_field に渡します。"
+          ],
+          [
+            228,
+            230,
+            "FLUX_LIMIT の正負を色範囲にし、LINEAR_THRESHOLD と発散カラーマップを設定して F_z の比較図を描きます。出力条件に断面番号を入れます。"
+          ]
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,667 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.analysis_parallel": {
+      "name": "plume.analysis_parallel",
+      "kind": "module",
+      "start": 1,
+      "end": 144,
+      "file": "analysis/src/plume/analysis_parallel.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L1-L144",
+      "code": "\"\"\"Bounded process pools and elapsed-time summaries for analysis notebooks.\"\"\"\n\nfrom concurrent.futures import ProcessPoolExecutor\nfrom contextlib import contextmanager, redirect_stdout\nfrom io import StringIO\nfrom itertools import islice\nfrom multiprocessing import get_context\nimport os\nfrom pathlib import Path\nfrom time import perf_counter\n\n\nSECTION_BYTES = 500_000_000\nVOLUME_BYTES = 1_500_000_000\nTHREAD_SETTINGS = (\"OMP_NUM_THREADS\", \"OPENBLAS_NUM_THREADS\", \"MKL_NUM_THREADS\",\n                   \"NUMEXPR_NUM_THREADS\", \"VECLIB_MAXIMUM_THREADS\")\n\n\ndef available_memory_bytes():\n    \"\"\"Read MemAvailable in bytes on Linux, when the OS exposes it.\"\"\"\n    try:\n        for line in Path(\"/proc/meminfo\").read_text().splitlines():\n            if line.startswith(\"MemAvailable:\"):\n                return int(line.split()[1]) * 1024\n    except OSError:\n        pass\n    return None\n\n\ndef validate_parallel(cases, frames=1, *, case_bytes):\n    if any(type(value) is not int or value < 1 for value in (cases, frames)):\n        raise ValueError(\"PARALLEL_CASES と PARALLEL_FRAMES は 1 以上の整数を指定してください。\")\n    cpu = os.cpu_count() or 1\n    active = cases + frames if cases > 1 and frames > 1 else max(cases, frames)\n    if active > cpu:\n        raise ValueError(f\"PARALLEL_CASES と PARALLEL_FRAMES の並列数 {active} が利用できる CPU 数 {cpu} を超えます。\")\n    if active > 1:\n        memory = available_memory_bytes()\n        estimate = max(cases * case_bytes, frames * SECTION_BYTES)\n        if memory is not None and estimate > .7 * memory:\n            raise ValueError(f\"並列処理のメモリ見込み {estimate / 1e9:.2f} GB が利用可能な \"\n                             f\"{memory / 1e9:.2f} GB の7割を超えます。並列数を下げてください。\")\n\n\nclass Timing:\n    def __init__(self):\n        self.seconds = dict.fromkeys((\"read\", \"calculate\", \"draw\"), 0.)\n\n    @contextmanager\n    def measure(self, phase):\n        start = perf_counter()\n        try:\n            yield\n        finally:\n            self.seconds[phase] += perf_counter() - start\n\n    def report(self, label):\n        values = self.seconds\n        print(f\"{label} 読み込み {values['read']:.2f} 秒 / \"\n              f\"計算・保存 {values['calculate']:.2f} 秒 / 描画（PNG/GIF） {values['draw']:.2f} 秒\")\n\n\ndef _initialize_plot_worker():\n    import matplotlib\n\n    matplotlib.use(\"Agg\")\n\n\n@contextmanager\ndef _pool(workers):\n    original = {name: os.environ.get(name) for name in THREAD_SETTINGS}\n    try:\n        for name in THREAD_SETTINGS:\n            os.environ[name] = \"1\"\n        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context(\"spawn\"),\n                                 initializer=_initialize_plot_worker) as executor:\n            yield executor\n    finally:\n        for name, value in original.items():\n            if value is None:\n                os.environ.pop(name, None)\n            else:\n                os.environ[name] = value\n\n\ndef _case_job(worker, args):\n    log = StringIO()\n    with redirect_stdout(log):\n        result = worker(*args)\n    return result, log.getvalue()\n\n\ndef run_case_jobs(worker, jobs, workers):\n    \"\"\"Return (case, result) in submission order, after all workers have exited.\"\"\"\n    if workers == 1:\n        return [(case, worker(*args)) for case, args in jobs]\n    jobs = tuple(jobs)\n    if not jobs:\n        return []\n    results, errors = [], []\n    with _pool(min(workers, len(jobs))) as executor:\n        pending = [(case, executor.submit(_case_job, worker, args)) for case, args in jobs]\n        for case, future in pending:\n            try:\n                result, log = future.result()\n                print(log, end=\"\")\n                results.append((case, result))\n            except Exception as error:\n                errors.append((case, error))\n    if errors:\n        detail = \"\\n\".join(f\"ケース {case}: {type(error).__name__}: {error}\" for case, error in errors)\n        raise RuntimeError(f\"ケースの計算に失敗しました。\\n{detail}\") from errors[0][1]\n    return results\n\n\ndef ordered_frames(worker, items, workers):\n    \"\"\"Return frames in order, bounding the pending RGB payloads by a small batch.\"\"\"\n    with _pool(workers) as executor:\n        items = iter(items)\n        while batch := tuple(islice(items, 2 * workers)):\n            yield from executor.map(worker, batch)\n\n\nclass TimedDataset:\n    \"\"\"Delegate data access while retaining elapsed time for full field reads.\"\"\"\n\n    def __init__(self, dataset, timing):\n        self.dataset = dataset\n        self.timing = timing\n\n    def read_salinity(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_salinity(*args, **kwargs)\n\n    def read_field(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_field(*args, **kwargs)\n\n    def read_wet_mask(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_wet_mask(*args, **kwargs)\n\n    def __getattr__(self, name):\n        return getattr(self.dataset, name)\n",
+      "docstring": "Bounded process pools and elapsed-time summaries for analysis notebooks.",
+      "imports": [
+        [
+          3,
+          "from concurrent.futures import ProcessPoolExecutor"
+        ],
+        [
+          4,
+          "from contextlib import contextmanager, redirect_stdout"
+        ],
+        [
+          5,
+          "from io import StringIO"
+        ],
+        [
+          6,
+          "from itertools import islice"
+        ],
+        [
+          7,
+          "from multiprocessing import get_context"
+        ],
+        [
+          8,
+          "import os"
+        ],
+        [
+          9,
+          "from pathlib import Path"
+        ],
+        [
+          10,
+          "from time import perf_counter"
+        ]
+      ],
+      "constants": [
+        [
+          13,
+          "SECTION_BYTES = 500_000_000"
+        ],
+        [
+          14,
+          "VOLUME_BYTES = 1_500_000_000"
+        ],
+        [
+          15,
+          "THREAD_SETTINGS = (\"OMP_NUM_THREADS\", \"OPENBLAS_NUM_THREADS\", \"MKL_NUM_THREADS\",\n                   \"NUMEXPR_NUM_THREADS\", \"VECLIB_MAXIMUM_THREADS\")"
+        ]
+      ],
+      "members": [
+        "plume.analysis_parallel.available_memory_bytes",
+        "plume.analysis_parallel.validate_parallel",
+        "plume.analysis_parallel.Timing",
+        "plume.analysis_parallel._initialize_plot_worker",
+        "plume.analysis_parallel._pool",
+        "plume.analysis_parallel._case_job",
+        "plume.analysis_parallel.run_case_jobs",
+        "plume.analysis_parallel.ordered_frames",
+        "plume.analysis_parallel.TimedDataset"
+      ],
+      "notes": {
+        "summary": [
+          "ケース計算や描画のプロセス数を制限し、ケース結果とフレームを入力順に取り出します。",
+          "読込・計算と保存・描画の経過時間も記録できます。"
+        ],
+        "translation": "解析 Notebook 向けの上限付きプロセスプールと経過時間の集計を提供します。"
+      }
+    },
+    "plume.analysis_parallel.available_memory_bytes": {
+      "name": "plume.analysis_parallel.available_memory_bytes",
+      "kind": "function",
+      "start": 19,
+      "end": 27,
+      "code": "def available_memory_bytes():\n    \"\"\"Read MemAvailable in bytes on Linux, when the OS exposes it.\"\"\"\n    try:\n        for line in Path(\"/proc/meminfo\").read_text().splitlines():\n            if line.startswith(\"MemAvailable:\"):\n                return int(line.split()[1]) * 1024\n    except OSError:\n        pass\n    return None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L19-L27",
+      "docstring": "Read MemAvailable in bytes on Linux, when the OS exposes it.",
+      "decorators": [],
+      "internal": false,
+      "signature": "()",
+      "returns": null,
+      "hash": "eff3a0cb76290749161d8715a91b0f4c86392354dd24cb37937655d2ac8200f2",
+      "calledBy": [
+        "plume.analysis_parallel.validate_parallel"
+      ],
+      "notes": {
+        "summary": [
+          "Linux の /proc/meminfo から MemAvailable を探し、値を 1024 倍してバイト数で返します。",
+          "該当行がない場合やファイルを読めない場合は None を返します。"
+        ],
+        "translation": "OS が値を公開している場合、Linux の MemAvailable をバイト単位で読み取ります。"
+      }
+    },
+    "plume.analysis_parallel.validate_parallel": {
+      "name": "plume.analysis_parallel.validate_parallel",
+      "kind": "function",
+      "start": 30,
+      "end": 42,
+      "code": "def validate_parallel(cases, frames=1, *, case_bytes):\n    if any(type(value) is not int or value < 1 for value in (cases, frames)):\n        raise ValueError(\"PARALLEL_CASES と PARALLEL_FRAMES は 1 以上の整数を指定してください。\")\n    cpu = os.cpu_count() or 1\n    active = cases + frames if cases > 1 and frames > 1 else max(cases, frames)\n    if active > cpu:\n        raise ValueError(f\"PARALLEL_CASES と PARALLEL_FRAMES の並列数 {active} が利用できる CPU 数 {cpu} を超えます。\")\n    if active > 1:\n        memory = available_memory_bytes()\n        estimate = max(cases * case_bytes, frames * SECTION_BYTES)\n        if memory is not None and estimate > .7 * memory:\n            raise ValueError(f\"並列処理のメモリ見込み {estimate / 1e9:.2f} GB が利用可能な \"\n                             f\"{memory / 1e9:.2f} GB の7割を超えます。並列数を下げてください。\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L30-L42",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(cases, frames=1, *, case_bytes)",
+      "returns": null,
+      "hash": "6681e2c82afe5f7619fba189f6feab970ca1dca24324f51e821e28ab9f05b8b2",
+      "calls": [
+        "plume.analysis_parallel.available_memory_bytes"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.FrComparisonSettings.__post_init__",
+        "plume.fr_comparison.analyze_layer_froude",
+        "plume.section_views.SectionViews.__post_init__"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース並列数、フレーム並列数、ケースごとの見込みバイト数を受け取ります。",
+          "並列数が正の整数でない、合計稼働数が CPU 数を超える、または見込みメモリが取得できた空きメモリの7割を超える場合に ValueError を送出し、正常時は None を返します。"
+        ],
+        "sections": [
+          [
+            30,
+            36,
+            "型と下限を確認し、両方が並列なら和、片方だけなら大きい値を CPU 数と比較します。"
+          ],
+          [
+            37,
+            42,
+            "稼働数が複数の場合はケースとフレームの見込みの大きい方を取り、取得できた利用可能メモリの7割と比較します。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_parallel.Timing": {
+      "name": "plume.analysis_parallel.Timing",
+      "kind": "class",
+      "start": 45,
+      "end": 60,
+      "code": "class Timing:\n    def __init__(self):\n        self.seconds = dict.fromkeys((\"read\", \"calculate\", \"draw\"), 0.)\n\n    @contextmanager\n    def measure(self, phase):\n        start = perf_counter()\n        try:\n            yield\n        finally:\n            self.seconds[phase] += perf_counter() - start\n\n    def report(self, label):\n        values = self.seconds\n        print(f\"{label} 読み込み {values['read']:.2f} 秒 / \"\n              f\"計算・保存 {values['calculate']:.2f} 秒 / 描画（PNG/GIF） {values['draw']:.2f} 秒\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L45-L60",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "bases": [],
+      "fields": [],
+      "members": [
+        "plume.analysis_parallel.Timing.__init__",
+        "plume.analysis_parallel.Timing.measure",
+        "plume.analysis_parallel.Timing.report"
+      ],
+      "calledBy": [
+        "plume.flux_case.write_case_flux",
+        "plume.flux_case.plot_case_flux",
+        "plume.flux_case._flux_frame",
+        "plume.fr_comparison._draw_salinity",
+        "plume.fr_comparison._salinity_frame",
+        "plume.fr_comparison._layer_froude_job",
+        "plume.freshwater_case.process_case",
+        "plume.interface_band._profile_frame",
+        "plume.interface_band._draw_profiles",
+        "plume.interface_band._saved_interface_frame",
+        "plume.interface_band.draw_saved_profiles",
+        "plume.richardson_analysis.process_richardson",
+        "plume.salt_case.compute_salt_case",
+        "plume.section_views.SectionViews.draw_saved_variable",
+        "plume.section_views.SectionViews._write_frames",
+        "plume.section_views._draw_saved_frame",
+        "plume.transient_case._transient_case"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "読込・計算と保存・描画の3区分に対し、経過時間を秒単位で保持します。",
+          "measure で区分別に時間を加算し、report でひとまとめに表示します。"
+        ]
+      }
+    },
+    "plume.analysis_parallel.Timing.__init__": {
+      "name": "plume.analysis_parallel.Timing.__init__",
+      "kind": "method",
+      "start": 46,
+      "end": 47,
+      "code": "    def __init__(self):\n        self.seconds = dict.fromkeys((\"read\", \"calculate\", \"draw\"), 0.)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L46-L47",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "17874cf50b16f16ebce90f3cd026f2267be6b8593d3284e479f3b436f3aa78d0",
+      "notes": {
+        "summary": [
+          "引数なしで計測器を初期化します。",
+          "read・calculate・draw をキーとする seconds 辞書を各 0.0 秒で作成します。"
+        ]
+      }
+    },
+    "plume.analysis_parallel.Timing.measure": {
+      "name": "plume.analysis_parallel.Timing.measure",
+      "kind": "method",
+      "start": 49,
+      "end": 55,
+      "code": "    @contextmanager\n    def measure(self, phase):\n        start = perf_counter()\n        try:\n            yield\n        finally:\n            self.seconds[phase] += perf_counter() - start",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L49-L55",
+      "docstring": null,
+      "decorators": [
+        "contextmanager"
+      ],
+      "internal": false,
+      "signature": "(self, phase)",
+      "returns": null,
+      "hash": "63f2af993ee7c9114119b8b84dbc7b8bce9a53c7ba22bc8e0986118d39f4afca",
+      "calledBy": [
+        "plume.flux_case.write_case_flux",
+        "plume.flux_case.plot_case_flux",
+        "plume.flux_case._flux_frame",
+        "plume.fr_comparison._draw_salinity",
+        "plume.fr_comparison._salinity_frame",
+        "plume.fr_comparison._layer_froude_job",
+        "plume.freshwater_case.process_case",
+        "plume.interface_band._profile_frame",
+        "plume.interface_band._saved_interface_frame",
+        "plume.interface_band.draw_saved_profiles",
+        "plume.richardson_analysis.process_richardson",
+        "plume.salt_case.compute_salt_case",
+        "plume.section_views.SectionViews.draw_saved_variable",
+        "plume.section_views.SectionViews._write_frames",
+        "plume.section_views._draw_saved_frame"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "計測区分を受け取るコンテキストマネージャーです。",
+          "with ブロックを抜けると例外時も経過秒を区分に加算し、区分が未登録なら KeyError を送出します。"
+        ],
+        "sections": [
+          [
+            49,
+            53,
+            "with ブロックの実行直前に perf_counter の値を取得します。"
+          ],
+          [
+            54,
+            55,
+            "ブロック終了時に終了値と開始値の差を指定の計測区分に加算します。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_parallel.Timing.report": {
+      "name": "plume.analysis_parallel.Timing.report",
+      "kind": "method",
+      "start": 57,
+      "end": 60,
+      "code": "    def report(self, label):\n        values = self.seconds\n        print(f\"{label} 読み込み {values['read']:.2f} 秒 / \"\n              f\"計算・保存 {values['calculate']:.2f} 秒 / 描画（PNG/GIF） {values['draw']:.2f} 秒\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L57-L60",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, label)",
+      "returns": null,
+      "hash": "daf2ddcc0c1af2e61e1f0ee0e38a9f6c6a57c66ac5b483a868ab65f1c29eebea",
+      "calledBy": [
+        "plume.flux_case.write_case_flux",
+        "plume.flux_case.plot_case_flux",
+        "plume.fr_comparison._draw_salinity",
+        "plume.fr_comparison._layer_froude_job",
+        "plume.freshwater_case.process_case",
+        "plume.interface_band.draw_saved_profiles",
+        "plume.richardson_analysis.process_richardson",
+        "plume.salt_case.compute_salt_case",
+        "plume.section_views.SectionViews.draw_saved_variable",
+        "plume.section_views.SectionViews._write_frames",
+        "plume.transient_case._transient_case"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 10,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 11,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "表示用のラベルを受け取ります。",
+          "読み込み、計算・保存、PNG/GIF 描画の累計を小数点以下2桁の秒数で標準出力に表示し、None を返します。"
+        ],
+        "sections": [
+          [
+            57,
+            60,
+            "内部に蓄えた3区分の秒数をラベル付きの1行に整形して表示します。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_parallel._initialize_plot_worker": {
+      "name": "plume.analysis_parallel._initialize_plot_worker",
+      "kind": "function",
+      "start": 63,
+      "end": 66,
+      "code": "def _initialize_plot_worker():\n    import matplotlib\n\n    matplotlib.use(\"Agg\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L63-L66",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "()",
+      "returns": null,
+      "hash": "3fd32033aca3851304d3cfe327e80a46ebf4387b580111870029949ae55b90f2",
+      "notes": {
+        "summary": [
+          "プロセスワーカーの初期化時に Matplotlib を読み込みます。",
+          "描画バックエンドを Agg に切り替え、None を返します。"
+        ]
+      }
+    },
+    "plume.analysis_parallel._pool": {
+      "name": "plume.analysis_parallel._pool",
+      "kind": "function",
+      "start": 69,
+      "end": 83,
+      "code": "@contextmanager\ndef _pool(workers):\n    original = {name: os.environ.get(name) for name in THREAD_SETTINGS}\n    try:\n        for name in THREAD_SETTINGS:\n            os.environ[name] = \"1\"\n        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context(\"spawn\"),\n                                 initializer=_initialize_plot_worker) as executor:\n            yield executor\n    finally:\n        for name, value in original.items():\n            if value is None:\n                os.environ.pop(name, None)\n            else:\n                os.environ[name] = value",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L69-L83",
+      "docstring": null,
+      "decorators": [
+        "contextmanager"
+      ],
+      "internal": true,
+      "signature": "(workers)",
+      "returns": null,
+      "hash": "02a70b2febe8c48d6b6c8f56c6f390cee27bef2fb2f2965ed4fa9a0e19958770",
+      "calledBy": [
+        "plume.analysis_parallel.run_case_jobs",
+        "plume.analysis_parallel.ordered_frames"
+      ],
+      "notes": {
+        "summary": [
+          "ワーカー数を受け取り、数値ライブラリのスレッド設定を一時的に1にして、spawn 方式かつ Agg を設定したプロセスプールを渡します。",
+          "with ブロック終了時にプールを閉じ、例外時も元の環境変数を復元します。"
+        ]
+      }
+    },
+    "plume.analysis_parallel._case_job": {
+      "name": "plume.analysis_parallel._case_job",
+      "kind": "function",
+      "start": 86,
+      "end": 90,
+      "code": "def _case_job(worker, args):\n    log = StringIO()\n    with redirect_stdout(log):\n        result = worker(*args)\n    return result, log.getvalue()",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L86-L90",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(worker, args)",
+      "returns": null,
+      "hash": "174ec69598878b7f8cc739ae1b9c031a0b551f67e8e7a4ab2e9573d3db010ff5",
+      "notes": {
+        "summary": [
+          "ワーカー関数と位置引数を受け取り、実行中の標準出力を文字列バッファーに捕捉します。",
+          "結果と出力文字列の組を返し、関数の例外は呼び出し元に伝わります。"
+        ]
+      }
+    },
+    "plume.analysis_parallel.run_case_jobs": {
+      "name": "plume.analysis_parallel.run_case_jobs",
+      "kind": "function",
+      "start": 93,
+      "end": 113,
+      "code": "def run_case_jobs(worker, jobs, workers):\n    \"\"\"Return (case, result) in submission order, after all workers have exited.\"\"\"\n    if workers == 1:\n        return [(case, worker(*args)) for case, args in jobs]\n    jobs = tuple(jobs)\n    if not jobs:\n        return []\n    results, errors = [], []\n    with _pool(min(workers, len(jobs))) as executor:\n        pending = [(case, executor.submit(_case_job, worker, args)) for case, args in jobs]\n        for case, future in pending:\n            try:\n                result, log = future.result()\n                print(log, end=\"\")\n                results.append((case, result))\n            except Exception as error:\n                errors.append((case, error))\n    if errors:\n        detail = \"\\n\".join(f\"ケース {case}: {type(error).__name__}: {error}\" for case, error in errors)\n        raise RuntimeError(f\"ケースの計算に失敗しました。\\n{detail}\") from errors[0][1]\n    return results",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L93-L113",
+      "docstring": "Return (case, result) in submission order, after all workers have exited.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(worker, jobs, workers)",
+      "returns": null,
+      "hash": "27d1f1bf3863d0a39aa67ed13ca918d8709deb09b2491819158195670afca3dc",
+      "calls": [
+        "plume.analysis_parallel._pool"
+      ],
+      "calledBy": [
+        "plume.fr_comparison.analyze_layer_froude",
+        "plume.section_views.SectionViews.process_cases"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/Richardson_analysis.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/Richardson_analysis.ipynb"
+        },
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        },
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        },
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 13,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ワーカー関数、ケースと引数の組の反復対象、ワーカー数を受け取ります。",
+          "1ワーカーの場合はその場で順に実行し、複数ではプロセスプールを使って入力順に結果とログを取り出します。",
+          "並列処理で失敗したケースがあれば終了後にまとめて RuntimeError を送出し、成功時はケースと結果の組のリストを返します。"
+        ],
+        "translation": "すべてのワーカーが終了した後、投入順に（ケース、結果）の組を返します。",
+        "sections": [
+          [
+            93,
+            99,
+            "ワーカーが1つなら順次実行し、並列でジョブが空なら空リストを返します。"
+          ],
+          [
+            100,
+            109,
+            "件数以下のプロセスプールに投入し、投入順に結果を取得してログを表示し、例外をケース別に集めます。"
+          ],
+          [
+            110,
+            113,
+            "失敗があればケース番号・例外型・内容をまとめ、成功時は結果リストを返します。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_parallel.ordered_frames": {
+      "name": "plume.analysis_parallel.ordered_frames",
+      "kind": "function",
+      "start": 116,
+      "end": 121,
+      "code": "def ordered_frames(worker, items, workers):\n    \"\"\"Return frames in order, bounding the pending RGB payloads by a small batch.\"\"\"\n    with _pool(workers) as executor:\n        items = iter(items)\n        while batch := tuple(islice(items, 2 * workers)):\n            yield from executor.map(worker, batch)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L116-L121",
+      "docstring": "Return frames in order, bounding the pending RGB payloads by a small batch.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(worker, items, workers)",
+      "returns": null,
+      "hash": "fa23c64173f9bc8b6ed4907018c3204b6cdf7b550a61d9735b8ead5f8cbd9fda",
+      "calls": [
+        "plume.analysis_parallel._pool"
+      ],
+      "calledBy": [
+        "plume.flux_case.plot_case_flux",
+        "plume.fr_comparison._draw_salinity",
+        "plume.interface_band._draw_profiles",
+        "plume.interface_band.draw_saved_profiles",
+        "plume.section_views.SectionViews.draw_saved_variable"
+      ],
+      "notes": {
+        "summary": [
+          "ワーカー関数、入力の反復対象、ワーカー数を受け取ります。",
+          "入力をワーカー数の2倍までの単位に分け、並列処理されたフレームを入力順に生成します。"
+        ],
+        "translation": "保留中の RGB データを少数のバッチで抑えながら、フレームを順に返します。"
+      }
+    },
+    "plume.analysis_parallel.TimedDataset": {
+      "name": "plume.analysis_parallel.TimedDataset",
+      "kind": "class",
+      "start": 124,
+      "end": 144,
+      "code": "class TimedDataset:\n    \"\"\"Delegate data access while retaining elapsed time for full field reads.\"\"\"\n\n    def __init__(self, dataset, timing):\n        self.dataset = dataset\n        self.timing = timing\n\n    def read_salinity(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_salinity(*args, **kwargs)\n\n    def read_field(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_field(*args, **kwargs)\n\n    def read_wet_mask(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_wet_mask(*args, **kwargs)\n\n    def __getattr__(self, name):\n        return getattr(self.dataset, name)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L124-L144",
+      "docstring": "Delegate data access while retaining elapsed time for full field reads.",
+      "decorators": [],
+      "internal": false,
+      "bases": [],
+      "fields": [],
+      "members": [
+        "plume.analysis_parallel.TimedDataset.__init__",
+        "plume.analysis_parallel.TimedDataset.read_salinity",
+        "plume.analysis_parallel.TimedDataset.read_field",
+        "plume.analysis_parallel.TimedDataset.read_wet_mask",
+        "plume.analysis_parallel.TimedDataset.__getattr__"
+      ],
+      "calledBy": [
+        "plume.fr_comparison._layer_froude_job",
+        "plume.freshwater_case.process_case",
+        "plume.transient_case._transient_case"
+      ],
+      "notes": {
+        "summary": [
+          "元のデータセットと計測器を保持します。",
+          "塩分・任意の場・湿潤マスクの読み込みを計測して元のデータセットに処理を委ね、その他の属性も元のデータセットから取得できます。"
+        ],
+        "translation": "場全体の読み込みにかかった時間を記録しながら、データアクセスを元のデータセットに委ねます。"
+      }
+    },
+    "plume.analysis_parallel.TimedDataset.__init__": {
+      "name": "plume.analysis_parallel.TimedDataset.__init__",
+      "kind": "method",
+      "start": 127,
+      "end": 129,
+      "code": "    def __init__(self, dataset, timing):\n        self.dataset = dataset\n        self.timing = timing",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L127-L129",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, dataset, timing)",
+      "returns": null,
+      "hash": "d5ca6cc8a97d4db16b96da11ffc72d0a41325308cf2616767e6303505525ae26",
+      "notes": {
+        "summary": [
+          "データセットと計測器を受け取ります。",
+          "後続の読込に使うため、それぞれを dataset と timing 属性に保存します。"
+        ]
+      }
+    },
+    "plume.analysis_parallel.TimedDataset.read_salinity": {
+      "name": "plume.analysis_parallel.TimedDataset.read_salinity",
+      "kind": "method",
+      "start": 131,
+      "end": 133,
+      "code": "    def read_salinity(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_salinity(*args, **kwargs)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L131-L133",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, *args, **kwargs)",
+      "returns": null,
+      "hash": "bb7247be35d185b035ac6c886b2be8568167ac31a2449204a53366c1f8737bb3",
+      "notes": {
+        "summary": [
+          "位置引数とキーワード引数を元のデータセットの read_salinity に渡し、塩分の読込結果を返します。",
+          "呼び出し中は read 区分として経過時間を記録します。"
+        ]
+      }
+    },
+    "plume.analysis_parallel.TimedDataset.read_field": {
+      "name": "plume.analysis_parallel.TimedDataset.read_field",
+      "kind": "method",
+      "start": 135,
+      "end": 137,
+      "code": "    def read_field(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_field(*args, **kwargs)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L135-L137",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, *args, **kwargs)",
+      "returns": null,
+      "hash": "8d8d63da627acecb2b959284f8dc39d9b7a48704a721dd2a1362a12d8d9839c2",
+      "notes": {
+        "summary": [
+          "位置引数とキーワード引数を元のデータセットの read_field に渡し、指定した場の読込結果を返します。",
+          "呼び出し中は read 区分として経過時間を記録します。"
+        ]
+      }
+    },
+    "plume.analysis_parallel.TimedDataset.read_wet_mask": {
+      "name": "plume.analysis_parallel.TimedDataset.read_wet_mask",
+      "kind": "method",
+      "start": 139,
+      "end": 141,
+      "code": "    def read_wet_mask(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_wet_mask(*args, **kwargs)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L139-L141",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, *args, **kwargs)",
+      "returns": null,
+      "hash": "f3be1de6afbaa469d711f5d591f533cc0a8b7bd1848c1b855db44f0f71fa073e",
+      "calledBy": [
+        "plume.transient_case._transient_case"
+      ],
+      "notes": {
+        "summary": [
+          "位置引数とキーワード引数を元のデータセットの read_wet_mask に渡し、湿潤マスクの読込結果を返します。",
+          "呼び出し中は read 区分として経過時間を記録します。"
+        ]
+      }
+    },
+    "plume.analysis_parallel.TimedDataset.__getattr__": {
+      "name": "plume.analysis_parallel.TimedDataset.__getattr__",
+      "kind": "method",
+      "start": 143,
+      "end": 144,
+      "code": "    def __getattr__(self, name):\n        return getattr(self.dataset, name)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L143-L144",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, name)",
+      "returns": null,
+      "hash": "be5c2f5a30fa7918828fae16103631a3fb6482c0c0b133a90076ea28ce84177d",
+      "notes": {
+        "summary": [
+          "ラッパーで見つからない属性名を受け取ります。",
+          "元のデータセットを参照して属性を返し、そこにもなければ AttributeError が伝わります。"
+        ]
+      }
+    }
+  }
+}

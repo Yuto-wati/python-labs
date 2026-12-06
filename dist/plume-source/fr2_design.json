@@ -1,0 +1,240 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.fr2_design": {
+      "name": "plume.fr2_design",
+      "kind": "module",
+      "start": 1,
+      "end": 83,
+      "file": "analysis/src/plume/fr2_design.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L1-L83",
+      "code": "\"\"\"Fr_2 input design, shared styles and the prescribed pulse phase.\"\"\"\n\nfrom dataclasses import dataclass\nimport math\nfrom types import MappingProxyType\n\n\nPEAK_HOUR = 12.0\nPAIR_COLORS = (\"#0072b2\", \"#d55e00\", \"#009e73\", \"#a65091\")\n_BACKGROUND_FR = .3 / math.sqrt(9.81 * (35 - 20) / 35 * 2)\n# Series A: experiment-settings/Fr_2/{1,3,5,7}/makesetting.ipynb and RUNINFO.\n# The 3 h Gaussian is truncated at 8 and 16 h. Series B: generate_V_SOUTH_SERIES.py\n# solves the width on the 600 s input schedule to match the specified volume.\n_A_VOLUME_PER_AMPLITUDE = 360 * 3 * 3600 * math.erf(math.sqrt(math.pi) * 4 / 3)\n\n\n@dataclass(frozen=True)\nclass Fr2Case:\n    number: int\n    series: str\n    pair: int | None\n    amplitude: float\n    width_hours: float | None\n    extra_volume_m3: float\n    estimated_peak_fr: float\n\n    def phase(self, elapsed_hours):\n        return None if self.width_hours is None else (elapsed_hours - PEAK_HOUR) / self.width_hours\n\n\ndef _pulse_cases():\n    for pair, (amplitude, target_fr, width) in enumerate(\n        zip((2, 4, 6, 8), (.3, .5, .7, .9), (8.425444, 4.17436, 2.774843, 2.078122)), 1\n    ):\n        yield Fr2Case(2 * pair - 1, \"A\", pair, amplitude, 3., amplitude * _A_VOLUME_PER_AMPLITUDE,\n                      (1 + amplitude) * _BACKGROUND_FR)\n        yield Fr2Case(2 * pair, \"B\", pair, target_fr / _BACKGROUND_FR - 1, width, 20_736_000., target_fr)\n\n\nCASES = MappingProxyType({case.number: case for case in (\n    Fr2Case(0, \"const\", None, 0., None, 0., _BACKGROUND_FR), *_pulse_cases(),\n)})\n\n\ndef fr2_label(number):\n    case = CASES[number]\n    return \"const\" if number == 0 else f\"Exp.{number} ({case.series}, Fr≈{case.estimated_peak_fr:.2f})\"\n\n\ndef fr2_style(number, palette=None, *, markers=True):\n    if number == 0:\n        options = {\"color\": \"#666666\", \"linestyle\": \"--\", \"linewidth\": 2.8}\n        return {**options, \"marker\": \"^\"} if markers else options\n    case = CASES[number]\n    if palette is not None and not palette:\n        raise ValueError(\"CASE_COLORS に色名を1つ以上指定するか、None を指定してください。\")\n    color = PAIR_COLORS[case.pair - 1] if palette is None else palette[(number - 1) % len(palette)]\n    options = {\"color\": color, \"linestyle\": \"-\" if case.series == \"A\" else \"--\", \"linewidth\": 2}\n    return {**options, \"marker\": \"o\" if case.series == \"A\" else \"s\"} if markers else options\n\n\ndef plot_peak_series(axis, points, *, annotate=True):\n    \"\"\"Draw (case, peak Fr, value) rows with paired colors and A/B trend lines.\"\"\"\n    import numpy as np\n\n    for series in (\"A\", \"B\", \"const\"):\n        rows = sorted((row for row in points if CASES[row[0]].series == series\n                       and np.isfinite(row[1]) and np.isfinite(row[2])), key=lambda row: (row[1], row[0]))\n        if not rows:\n            continue\n        numbers, peaks, values = zip(*rows)\n        style = fr2_style(numbers[0])\n        legend = \"const\" if series == \"const\" else f\"Series {series}\"\n        axis.plot(peaks, values, color=\"#666666\", linestyle=style[\"linestyle\"] if series != \"const\" else \"none\",\n                  linewidth=style[\"linewidth\"], label=legend)\n        for number, peak, value in rows:\n            style = fr2_style(number)\n            axis.scatter(peak, value, color=style[\"color\"], marker=style[\"marker\"], zorder=3)\n            if annotate:\n                axis.annotate(str(number) if number else \"const\", (peak, value), xytext=(4, 4),\n                              textcoords=\"offset points\")\n    if axis.lines:\n        axis.legend()\n",
+      "docstring": "Fr_2 input design, shared styles and the prescribed pulse phase.",
+      "imports": [
+        [
+          3,
+          "from dataclasses import dataclass"
+        ],
+        [
+          4,
+          "import math"
+        ],
+        [
+          5,
+          "from types import MappingProxyType"
+        ]
+      ],
+      "constants": [
+        [
+          8,
+          "PEAK_HOUR = 12.0"
+        ],
+        [
+          9,
+          "PAIR_COLORS = (\"#0072b2\", \"#d55e00\", \"#009e73\", \"#a65091\")"
+        ],
+        [
+          10,
+          "_BACKGROUND_FR = .3 / math.sqrt(9.81 * (35 - 20) / 35 * 2)"
+        ],
+        [
+          14,
+          "_A_VOLUME_PER_AMPLITUDE = 360 * 3 * 3600 * math.erf(math.sqrt(math.pi) * 4 / 3)"
+        ],
+        [
+          40,
+          "CASES = MappingProxyType({case.number: case for case in (\n    Fr2Case(0, \"const\", None, 0., None, 0., _BACKGROUND_FR), *_pulse_cases(),\n)})"
+        ]
+      ],
+      "members": [
+        "plume.fr2_design.Fr2Case",
+        "plume.fr2_design._pulse_cases",
+        "plume.fr2_design.fr2_label",
+        "plume.fr2_design.fr2_style",
+        "plume.fr2_design.plot_peak_series"
+      ],
+      "calls": [
+        "plume.fr2_design.Fr2Case",
+        "plume.fr2_design._pulse_cases"
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 の一定条件ケースと A・B 系列の設計値を、ケース番号で参照できる読み取り専用の辞書にまとめます。",
+          "設計上のピーク時刻は開始から 12 時間で、ケースラベル、共通の描画スタイル、ピーク Fr と指標値の比較図に使います。"
+        ],
+        "translation": "Fr_2 の入力設計、共通の描画スタイル、所定のパルス位相を定義します。"
+      }
+    },
+    "plume.fr2_design.Fr2Case": {
+      "name": "plume.fr2_design.Fr2Case",
+      "kind": "class",
+      "start": 17,
+      "end": 28,
+      "code": "@dataclass(frozen=True)\nclass Fr2Case:\n    number: int\n    series: str\n    pair: int | None\n    amplitude: float\n    width_hours: float | None\n    extra_volume_m3: float\n    estimated_peak_fr: float\n\n    def phase(self, elapsed_hours):\n        return None if self.width_hours is None else (elapsed_hours - PEAK_HOUR) / self.width_hours",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L17-L28",
+      "docstring": null,
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "number: int",
+        "series: str",
+        "pair: int | None",
+        "amplitude: float",
+        "width_hours: float | None",
+        "extra_volume_m3: float",
+        "estimated_peak_fr: float"
+      ],
+      "members": [
+        "plume.fr2_design.Fr2Case.phase"
+      ],
+      "calledBy": [
+        "plume.fr2_design._pulse_cases",
+        "plume.fr2_design"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、系列、ペア番号、振幅、幅（時間）、追加流入体積（m³）、推定ピーク Fr を保持する変更不可のデータクラスです。",
+          "一定条件のケースではペア番号と幅が None になり、phase メソッドも None を返します。"
+        ]
+      }
+    },
+    "plume.fr2_design.Fr2Case.phase": {
+      "name": "plume.fr2_design.Fr2Case.phase",
+      "kind": "method",
+      "start": 27,
+      "end": 28,
+      "code": "    def phase(self, elapsed_hours):\n        return None if self.width_hours is None else (elapsed_hours - PEAK_HOUR) / self.width_hours",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L27-L28",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, elapsed_hours)",
+      "returns": null,
+      "hash": "2c6d4c99c9893427a14ad54dec39881d915b1d3f4921491777793031e1b5661f",
+      "notes": {
+        "summary": [
+          "経過時間を時間単位で受け取り、ピーク時刻の 12 時間を引いてケースの幅で割った無次元位相を返します。",
+          "幅が None のケースでは None を返します。"
+        ]
+      }
+    },
+    "plume.fr2_design._pulse_cases": {
+      "name": "plume.fr2_design._pulse_cases",
+      "kind": "function",
+      "start": 31,
+      "end": 37,
+      "code": "def _pulse_cases():\n    for pair, (amplitude, target_fr, width) in enumerate(\n        zip((2, 4, 6, 8), (.3, .5, .7, .9), (8.425444, 4.17436, 2.774843, 2.078122)), 1\n    ):\n        yield Fr2Case(2 * pair - 1, \"A\", pair, amplitude, 3., amplitude * _A_VOLUME_PER_AMPLITUDE,\n                      (1 + amplitude) * _BACKGROUND_FR)\n        yield Fr2Case(2 * pair, \"B\", pair, target_fr / _BACKGROUND_FR - 1, width, 20_736_000., target_fr)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L31-L37",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "()",
+      "returns": null,
+      "hash": "effc7c6c0243f9dcf6582b0123bacbddaf61ccdae81a6fc31526e8cb291d4189",
+      "calls": [
+        "plume.fr2_design.Fr2Case"
+      ],
+      "calledBy": [
+        "plume.fr2_design"
+      ],
+      "notes": {
+        "summary": [
+          "4 組の振幅、目標ピーク Fr、幅の定数を順に使い、各組につき A と B の Fr2Case を 1 件ずつ生成します。",
+          "A は奇数番号で幅 3 時間と振幅に比例する追加流入体積を、B は偶数番号で組ごとの幅と一定の追加流入体積 20,736,000 m³ を持ちます。"
+        ]
+      }
+    },
+    "plume.fr2_design.fr2_label": {
+      "name": "plume.fr2_design.fr2_label",
+      "kind": "function",
+      "start": 45,
+      "end": 47,
+      "code": "def fr2_label(number):\n    case = CASES[number]\n    return \"const\" if number == 0 else f\"Exp.{number} ({case.series}, Fr≈{case.estimated_peak_fr:.2f})\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L45-L47",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(number)",
+      "returns": null,
+      "hash": "6495a3988641b6deb143ffebddc06d02d364e1cc3ad315c21357b8d868568188",
+      "calledBy": [
+        "plume.analysis_preview.preview_plan",
+        "plume.analysis_preview._case_colors",
+        "plume.fr2_panels._render_panels",
+        "plume.fr2_summary._phase_figure",
+        "plume.fr2_summary._particle_release_figures",
+        "plume.fr_comparison.draw_comparison",
+        "plume.fr_comparison._salinity_frame",
+        "plume.inflow_preview.plot_inflow_all_cases"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号を受け取り、0 には const、パルスケースにはケース番号・系列・小数点以下 2 桁の推定ピーク Fr を含む文字列を返します。",
+          "CASES にない番号は KeyError になります。"
+        ]
+      }
+    },
+    "plume.fr2_design.fr2_style": {
+      "name": "plume.fr2_design.fr2_style",
+      "kind": "function",
+      "start": 50,
+      "end": 59,
+      "code": "def fr2_style(number, palette=None, *, markers=True):\n    if number == 0:\n        options = {\"color\": \"#666666\", \"linestyle\": \"--\", \"linewidth\": 2.8}\n        return {**options, \"marker\": \"^\"} if markers else options\n    case = CASES[number]\n    if palette is not None and not palette:\n        raise ValueError(\"CASE_COLORS に色名を1つ以上指定するか、None を指定してください。\")\n    color = PAIR_COLORS[case.pair - 1] if palette is None else palette[(number - 1) % len(palette)]\n    options = {\"color\": color, \"linestyle\": \"-\" if case.series == \"A\" else \"--\", \"linewidth\": 2}\n    return {**options, \"marker\": \"o\" if case.series == \"A\" else \"s\"} if markers else options",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L50-L59",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(number, palette=None, *, markers=True)",
+      "returns": null,
+      "hash": "91134e318b9417fb98d40d26d8f317424c5b918b96bb7f34e5e20818a4499e54",
+      "calledBy": [
+        "plume.analysis_preview._case_colors",
+        "plume.fr2_design.plot_peak_series",
+        "plume.fr2_summary._phase_figure",
+        "plume.fr_comparison.case_style",
+        "plume.fr_comparison._salinity_frame",
+        "plume.particle_dilution.plot_dilution_comparison"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、任意の色の並び、マーカーの有無を受け取り、Matplotlib に渡せる描画オプションの辞書を返します。",
+          "0 は灰色の破線で、A と B は既定ではペアごとに同じ色を使い、線種とマーカー形状を区別します。",
+          "パルスケースで空の色の並びを指定すると ValueError、未知の番号を指定すると KeyError になります。"
+        ]
+      }
+    },
+    "plume.fr2_design.plot_peak_series": {
+      "name": "plume.fr2_design.plot_peak_series",
+      "kind": "function",
+      "start": 62,
+      "end": 83,
+      "code": "def plot_peak_series(axis, points, *, annotate=True):\n    \"\"\"Draw (case, peak Fr, value) rows with paired colors and A/B trend lines.\"\"\"\n    import numpy as np\n\n    for series in (\"A\", \"B\", \"const\"):\n        rows = sorted((row for row in points if CASES[row[0]].series == series\n                       and np.isfinite(row[1]) and np.isfinite(row[2])), key=lambda row: (row[1], row[0]))\n        if not rows:\n            continue\n        numbers, peaks, values = zip(*rows)\n        style = fr2_style(numbers[0])\n        legend = \"const\" if series == \"const\" else f\"Series {series}\"\n        axis.plot(peaks, values, color=\"#666666\", linestyle=style[\"linestyle\"] if series != \"const\" else \"none\",\n                  linewidth=style[\"linewidth\"], label=legend)\n        for number, peak, value in rows:\n            style = fr2_style(number)\n            axis.scatter(peak, value, color=style[\"color\"], marker=style[\"marker\"], zorder=3)\n            if annotate:\n                axis.annotate(str(number) if number else \"const\", (peak, value), xytext=(4, 4),\n                              textcoords=\"offset points\")\n    if axis.lines:\n        axis.legend()",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L62-L83",
+      "docstring": "Draw (case, peak Fr, value) rows with paired colors and A/B trend lines.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(axis, points, *, annotate=True)",
+      "returns": null,
+      "hash": "a43f9fada521ce0280b20a339de88fb4d96083398508d2ea9ba9a2f932dbb301",
+      "calls": [
+        "plume.fr2_design.fr2_style"
+      ],
+      "calledBy": [
+        "plume.fr2_summary._freshwater_figure",
+        "plume.fr_comparison.compare_layer_response",
+        "plume.particle_dilution.plot_dilution_comparison",
+        "plume.transient.comparison_figures"
+      ],
+      "notes": {
+        "summary": [
+          "Matplotlib の Axes と、ケース番号・ピーク Fr・指標値の行を受け取り、有限な値を系列ごとにピーク Fr の順で描きます。",
+          "各点をケースの色と形で描き、既定でケース番号または const を添えます。戻り値は None で、未知のケース番号は KeyError になります。"
+        ],
+        "translation": "（ケース、ピーク Fr、値）の行を、ペアで共通の色と A・B 系列の傾向線を使って描きます。"
+      }
+    }
+  }
+}

@@ -1,14 +1,14 @@
 {
-  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
   "entries": {
     "plume.vertical_mixing": {
       "name": "plume.vertical_mixing",
       "kind": "module",
       "start": 1,
-      "end": 103,
-      "file": "experiments/Fr/analysis/src/plume/vertical_mixing.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_mixing.py#L1-L103",
-      "code": "\"\"\"Resolved vertical diffusive salinity-variance dissipation on reference levels.\"\"\"\n\nimport numpy as np\n\nfrom .salinity_interface import LayerColumn, plume_base\n\n\ndef vertical_dissipation(salt, diffusivity, wet, z_edges):\n    \"\"\"Return χ, dual-cell bounds, and average salt on adjacent-center spans.\"\"\"\n    salt, diffusivity, wet = map(np.asarray, (salt, diffusivity, wet))\n    edges = np.asarray(z_edges, dtype=float)\n    if salt.ndim != 3 or salt.shape != diffusivity.shape or salt.shape != wet.shape:\n        raise ValueError(\"Expected matching (z,y,x) tracer fields\")\n    if edges.shape != (len(salt) + 1,) or not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):\n        raise ValueError(\"Expected nz+1 increasing finite layer edges\")\n    centers = 0.5*(edges[1:] + edges[:-1])\n    gradient = np.diff(salt.astype(float), axis=0) / np.diff(centers)[:, None, None]\n    valid = (wet[:-1] & wet[1:] & np.isfinite(gradient)\n             & np.isfinite(diffusivity[:-1]) & np.isfinite(diffusivity[1:])\n             & (diffusivity[:-1] >= 0) & (diffusivity[1:] >= 0))\n    kz = (diffusivity[:-1].astype(float) + diffusivity[1:]) * 0.5\n    return np.where(valid, 2*kz*gradient**2, np.nan), centers, (\n        salt[:-1].astype(float) + salt[1:]\n    )*.5\n\n\ndef mixing_snapshot(salt, diffusivity, wet, z_edges, area, salinity_cuts, *,\n                    target=32.0, depth_m=None, distance_zones=None, n_zones=None):\n    \"\"\"Integrate χ, split by layer, depth, salinity band or radial zone.\"\"\"\n    chi, centers, gradient_salt = vertical_dissipation(salt, diffusivity, wet, z_edges)\n    wet_spans = wet[:-1] & wet[1:]\n    thickness = np.diff(centers)[:, None, None]\n    if not np.isfinite(area) or area <= 0:\n        raise ValueError(\"Horizontal cell area must be positive\")\n    cuts = np.asarray(salinity_cuts, dtype=float)\n    if cuts.ndim != 1 or not np.isfinite(cuts).all() or np.any(np.diff(cuts) <= 0):\n        raise ValueError(\"Salinity cuts must be finite and strictly increasing\")\n\n    def integrate(height, use=wet_spans):\n        volume = area * np.broadcast_to(height, chi.shape)\n        active = use & (volume > 0)\n        return float(np.sum(chi[active] * volume[active]))\n\n    def fraction_above(z):\n        return np.clip(centers[1:, None, None] - z, 0.0, thickness)\n\n    row = {\"mixing_total\": integrate(thickness),\n           \"mixing_valid_volume_m3\": float(np.sum(np.where(wet_spans & np.isfinite(chi), thickness*area, 0.))),\n           \"mixing_wet_volume_m3\": float(np.sum(np.where(wet_spans, thickness*area, 0.)))}\n    base, state = plume_base(salt, wet, z_edges, target, classify=True)\n    if not np.any(state == LayerColumn.UNDEFINED):\n        layer = fraction_above(base)\n        row[\"mixing_layer_inside\"] = integrate(layer)\n        row[\"mixing_layer_outside\"] = integrate(thickness-layer)\n    else:\n        row.update(mixing_layer_inside=np.nan, mixing_layer_outside=np.nan)\n\n    if depth_m is not None:\n        if not np.isfinite(depth_m) or depth_m <= 0:\n            raise ValueError(\"Depth must be positive\")\n        above = fraction_above(-depth_m)\n        row[\"mixing_above\"] = integrate(above)\n        row[\"mixing_below\"] = integrate(thickness-above)\n\n    bands = np.searchsorted(cuts, gradient_salt, side=\"right\")\n    missing_band = np.any(wet_spans & ~np.isfinite(gradient_salt))\n    for i in range(len(cuts) + 1):\n        row[f\"mixing_band_{i}\"] = np.nan if missing_band else integrate(thickness, wet_spans & (bands == i))\n    if distance_zones is not None:\n        if np.shape(distance_zones) != wet.shape[1:] or n_zones is None:\n            raise ValueError(\"Supply the zone count and (y,x) radial zone IDs\")\n        for i in range(n_zones):\n            row[f\"mixing_distance_{i}\"] = integrate(thickness, wet_spans & (distance_zones == i))\n    return row\n\n\ndef cumulative_mixing(rows, max_gap_seconds):\n    \"\"\"Cumulative time integrals from the first output, preserving missing intervals.\"\"\"\n    rates = [key for key in rows[0] if key.startswith(\"mixing_\") and not key.endswith(\"_volume_m3\")]\n    output = [{\"stamp\": row[\"stamp\"], \"seconds\": row[\"seconds\"]} for row in rows]\n    seconds = np.asarray([row[\"seconds\"] for row in rows])\n    dt = np.diff(seconds)\n    if np.any(dt <= 0) or not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"Mixing integrals require increasing times and a positive maximum gap\")\n    for key in rates:\n        values = np.asarray([row[key] for row in rows])\n        valid = (dt <= max_gap_seconds) & np.isfinite(values[:-1]) & np.isfinite(values[1:])\n        cum = np.r_[0., np.cumsum(np.where(valid, dt*.5*(values[:-1]+values[1:]), np.nan))]\n        for row, value in zip(output, cum):\n            row[key] = float(value)\n    return output\n\n\ndef salinity_tendencies(mean, volume, external_water, external_salt, exchange, diffusion, *,\n                        target=32.0):\n    \"\"\"Layer-mean salinity tendencies [psu/s] from mass and volume budgets.\"\"\"\n    if not np.isfinite(volume) or volume <= 0:\n        return dict(entrainment=np.nan, diffusion=np.nan, horizontal=np.nan, total=np.nan)\n    entrainment = (target-mean)*exchange/volume\n    diffusive = diffusion/volume\n    horizontal = -(external_salt-mean*external_water)/volume\n    return dict(entrainment=entrainment, diffusion=diffusive, horizontal=horizontal,\n                total=entrainment+diffusive+horizontal)\n",
+      "end": 149,
+      "file": "analysis/src/plume/vertical_mixing.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L1-L149",
+      "code": "\"\"\"Resolved vertical diffusive salinity-variance dissipation on reference levels.\"\"\"\n\nimport numpy as np\n\nfrom .salinity_interface import LayerColumn, plume_base\n\n\ndef require_zero_background_diffusion(diff_v):\n    \"\"\"DIFFT represents the turbulent coefficient only.\"\"\"\n    if diff_v is not None and diff_v != 0:\n        raise ValueError(\"Vertical mixing requires DIFF_V=0; DIFFT omits background diffusion\")\n\n\ndef diffusivity_on_spans(diffusivity, *, position=\"center\"):\n    \"\"\"Return Kz [m²/s] at interior gradient points from compact (z,y,x) output.\"\"\"\n    values = np.asarray(diffusivity, dtype=float)\n    if values.ndim != 3:\n        raise ValueError(\"Expected compact (z,y,x) DIFFT\")\n    values = np.where(np.isfinite(values) & (values >= 0), values, np.nan)\n    if position == \"center\":\n        return (values[:-1] + values[1:]) * .5\n    if position == \"w_upper\":\n        return values[:-1]\n    raise ValueError(\"DIFFT_POSITION must be 'center' or 'w_upper'\")\n\n\ndef _gradient_spans(salt, wet, z_edges):\n    salt, wet = map(np.asarray, (salt, wet))\n    edges = np.asarray(z_edges, dtype=float)\n    if salt.ndim != 3 or salt.shape != wet.shape:\n        raise ValueError(\"Expected matching (z,y,x) tracer fields\")\n    if edges.shape != (len(salt) + 1,) or not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):\n        raise ValueError(\"Expected nz+1 increasing finite layer edges\")\n    centers = 0.5*(edges[1:] + edges[:-1])\n    gradient = np.diff(salt.astype(float), axis=0) / np.diff(centers)[:, None, None]\n    return np.where(wet[:-1] & wet[1:] & np.isfinite(gradient), gradient, np.nan), centers\n\n\ndef vertical_dissipation(salt, diffusivity, wet, z_edges, *, diffusivity_position=\"center\"):\n    \"\"\"Return 2 Kz (dS/dz)² [psu²/s], dual-cell bounds and band salinity.\"\"\"\n    if np.shape(salt) != np.shape(diffusivity):\n        raise ValueError(\"Expected DIFFT with the same compact shape as S\")\n    gradient, centers = _gradient_spans(salt, wet, z_edges)\n    kz = diffusivity_on_spans(diffusivity, position=diffusivity_position)\n    salt = np.asarray(salt)\n    return 2*kz*gradient**2, centers, (\n        salt[:-1].astype(float) + salt[1:]\n    )*.5\n\n\ndef dissipation_from_flux(salt, flux, wet, z_edges):\n    \"\"\"Return -2 Fz dS/dz [psu²/s] for upward, instantaneous Fz on nz−1 internal faces.\"\"\"\n    gradient, _ = _gradient_spans(salt, wet, z_edges)\n    flux = np.asarray(flux, dtype=float)\n    if flux.shape != gradient.shape:\n        raise ValueError(\"Expected FZ_S_DIFF on the same (nz-1,y,x) gradient spans\")\n    return -2 * np.where(np.isfinite(flux), flux, np.nan) * gradient\n\n\ndef mixing_snapshot(salt, diffusivity, wet, z_edges, area, salinity_cuts, *,\n                    target=32.0, depth_m=None, distance_zones=None, n_zones=None,\n                    diffusivity_position=\"center\", diffusive_flux=None, zone_masks=None):\n    \"\"\"Integrate χ, split by layer, depth, salinity band or radial zone.\"\"\"\n    chi, centers, gradient_salt = vertical_dissipation(\n        salt, diffusivity, wet, z_edges, diffusivity_position=diffusivity_position,\n    )\n    wet_spans = wet[:-1] & wet[1:]\n    thickness = np.diff(centers)[:, None, None]\n    if not np.isfinite(area) or area <= 0:\n        raise ValueError(\"Horizontal cell area must be positive\")\n    cuts = np.asarray(salinity_cuts, dtype=float)\n    if cuts.ndim != 1 or not np.isfinite(cuts).all() or np.any(np.diff(cuts) <= 0):\n        raise ValueError(\"Salinity cuts must be finite and strictly increasing\")\n\n    def integrate(height, use=wet_spans, *, field=chi):\n        volume = area * np.broadcast_to(height, chi.shape)\n        active = use & (volume > 0)\n        return float(np.sum(field[active] * volume[active]))\n\n    def fraction_above(z):\n        return np.clip(centers[1:, None, None] - z, 0.0, thickness)\n\n    row = {\"mixing_total\": integrate(thickness),\n           \"mixing_valid_volume_m3\": float(np.sum(np.where(wet_spans & np.isfinite(chi), thickness*area, 0.))),\n           \"mixing_wet_volume_m3\": float(np.sum(np.where(wet_spans, thickness*area, 0.)))}\n    if diffusive_flux is not None:\n        flux_chi = dissipation_from_flux(salt, diffusive_flux, wet, z_edges)\n        row[\"mixing_flux_total\"] = integrate(thickness, field=flux_chi)\n        row[\"mixing_flux_abs_difference\"] = integrate(thickness, field=np.abs(flux_chi - chi))\n        row[\"mixing_flux_valid_volume_m3\"] = float(\n            np.sum(np.where(wet_spans & np.isfinite(flux_chi), thickness*area, 0.))\n        )\n    base, state = plume_base(salt, wet, z_edges, target, classify=True)\n    if not np.any(state == LayerColumn.UNDEFINED):\n        layer = fraction_above(base)\n        row[\"mixing_layer_inside\"] = integrate(layer)\n        row[\"mixing_layer_outside\"] = integrate(thickness-layer)\n    else:\n        row.update(mixing_layer_inside=np.nan, mixing_layer_outside=np.nan)\n\n    if depth_m is not None:\n        if not np.isfinite(depth_m) or depth_m <= 0:\n            raise ValueError(\"Depth must be positive\")\n        above = fraction_above(-depth_m)\n        row[\"mixing_above\"] = integrate(above)\n        row[\"mixing_below\"] = integrate(thickness-above)\n\n    bands = np.searchsorted(cuts, gradient_salt, side=\"right\")\n    missing_band = np.any(wet_spans & ~np.isfinite(gradient_salt))\n    for i in range(len(cuts) + 1):\n        row[f\"mixing_band_{i}\"] = np.nan if missing_band else integrate(thickness, wet_spans & (bands == i))\n    if distance_zones is not None:\n        if np.shape(distance_zones) != wet.shape[1:] or n_zones is None:\n            raise ValueError(\"Supply the zone count and (y,x) radial zone IDs\")\n        for i in range(n_zones):\n            row[f\"mixing_distance_{i}\"] = integrate(thickness, wet_spans & (distance_zones == i))\n    for name, mask in (zone_masks or {}).items():\n        row[f\"{name}_mixing\"] = integrate(thickness, wet_spans & mask)\n    return row\n\n\ndef cumulative_mixing(rows, max_gap_seconds):\n    \"\"\"Cumulative time integrals from the first output, preserving missing intervals.\"\"\"\n    rates = [key for key in rows[0] if (key.startswith(\"mixing_\") or key.endswith(\"_mixing\"))\n             and not key.endswith(\"_volume_m3\")]\n    output = [{\"stamp\": row[\"stamp\"], \"seconds\": row[\"seconds\"]} for row in rows]\n    seconds = np.asarray([row[\"seconds\"] for row in rows])\n    dt = np.diff(seconds)\n    if np.any(dt <= 0) or not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"Mixing integrals require increasing times and a positive maximum gap\")\n    for key in rates:\n        values = np.asarray([row[key] for row in rows])\n        valid = (dt <= max_gap_seconds) & np.isfinite(values[:-1]) & np.isfinite(values[1:])\n        cum = np.r_[0., np.cumsum(np.where(valid, dt*.5*(values[:-1]+values[1:]), np.nan))]\n        for row, value in zip(output, cum):\n            row[key] = float(value)\n    return output\n\n\ndef salinity_tendencies(mean, volume, external_water, external_salt, exchange, diffusion, *,\n                        target=32.0):\n    \"\"\"Layer-mean salinity tendencies [psu/s] from mass and volume budgets.\"\"\"\n    if not np.isfinite(volume) or volume <= 0:\n        return dict(entrainment=np.nan, diffusion=np.nan, horizontal=np.nan, total=np.nan)\n    entrainment = (target-mean)*exchange/volume\n    diffusive = diffusion/volume\n    horizontal = -(external_salt-mean*external_water)/volume\n    return dict(entrainment=entrainment, diffusion=diffusive, horizontal=horizontal,\n                total=entrainment+diffusive+horizontal)\n",
       "docstring": "Resolved vertical diffusive salinity-variance dissipation on reference levels.",
       "imports": [
         [
@@ -22,136 +22,223 @@
       ],
       "constants": [],
       "members": [
+        "plume.vertical_mixing.require_zero_background_diffusion",
+        "plume.vertical_mixing.diffusivity_on_spans",
+        "plume.vertical_mixing._gradient_spans",
         "plume.vertical_mixing.vertical_dissipation",
+        "plume.vertical_mixing.dissipation_from_flux",
         "plume.vertical_mixing.mixing_snapshot",
         "plume.vertical_mixing.cumulative_mixing",
         "plume.vertical_mixing.salinity_tendencies"
       ],
       "notes": {
         "summary": [
-          "上下の塩分差と拡散係数から、鉛直混合の強さを計算します。区画別の集計や、各時刻の値をつないだ積分にも使えます。"
+          "基準鉛直格子で塩分勾配と鉛直拡散係数を組み合わせ、塩分分散の散逸率を計算します。",
+          "散逸率を層・固定深度・塩分帯・距離帯で体積積分し、時刻間隔を検証して累積値を求めます。"
         ],
-        "translation": "基準とする高さの格子で、鉛直拡散による塩分分散の消散を求めます。"
+        "translation": "基準鉛直層における、解像された鉛直拡散による塩分分散の散逸を扱います。"
+      }
+    },
+    "plume.vertical_mixing.require_zero_background_diffusion": {
+      "name": "plume.vertical_mixing.require_zero_background_diffusion",
+      "kind": "function",
+      "start": 8,
+      "end": 11,
+      "code": "def require_zero_background_diffusion(diff_v):\n    \"\"\"DIFFT represents the turbulent coefficient only.\"\"\"\n    if diff_v is not None and diff_v != 0:\n        raise ValueError(\"Vertical mixing requires DIFF_V=0; DIFFT omits background diffusion\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L8-L11",
+      "docstring": "DIFFT represents the turbulent coefficient only.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(diff_v)",
+      "returns": null,
+      "hash": "d60bc0a1307d0235099053b20bffda0bfda71cb10126705fec1060ff413189b9",
+      "calledBy": [
+        "plume.column_transport.ColumnRun.layer_transport",
+        "plume.freshwater_aux.FreshwaterAux.__init__",
+        "plume.freshwater_case.mixing_inputs",
+        "plume.transient.summarize_case"
+      ],
+      "notes": {
+        "summary": [
+          "モデルの背景鉛直拡散係数を受け取ります。",
+          "DIFFT に含まれない背景拡散が非ゼロの場合は ValueError を送出し、0または None なら処理を続行できます。"
+        ],
+        "translation": "DIFFT は乱流拡散係数のみを表します。"
+      }
+    },
+    "plume.vertical_mixing.diffusivity_on_spans": {
+      "name": "plume.vertical_mixing.diffusivity_on_spans",
+      "kind": "function",
+      "start": 14,
+      "end": 24,
+      "code": "def diffusivity_on_spans(diffusivity, *, position=\"center\"):\n    \"\"\"Return Kz [m²/s] at interior gradient points from compact (z,y,x) output.\"\"\"\n    values = np.asarray(diffusivity, dtype=float)\n    if values.ndim != 3:\n        raise ValueError(\"Expected compact (z,y,x) DIFFT\")\n    values = np.where(np.isfinite(values) & (values >= 0), values, np.nan)\n    if position == \"center\":\n        return (values[:-1] + values[1:]) * .5\n    if position == \"w_upper\":\n        return values[:-1]\n    raise ValueError(\"DIFFT_POSITION must be 'center' or 'w_upper'\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L14-L24",
+      "docstring": "Return Kz [m²/s] at interior gradient points from compact (z,y,x) output.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(diffusivity, *, position='center')",
+      "returns": null,
+      "hash": "765b79189a66511c8867d4c5f2e8419bbd4279c5552d5ce38f6c19045109e9dd",
+      "calledBy": [
+        "plume.column_transport.ColumnRun.layer_transport",
+        "plume.freshwater_aux.FreshwaterAux.snapshot",
+        "plume.transient._sample_diffusive_flux",
+        "plume.vertical_mixing.vertical_dissipation"
+      ],
+      "notes": {
+        "summary": [
+          "鉛直拡散係数 DIFFT の (z, y, x) 配列を受け取り、負値と非有限値を NaN に置き換えます。",
+          "セル中心に格納された値なら上下の平均、上面に格納された値なら最上段を除いた配列を返します。",
+          "配列が3次元でない場合や配置指定が不正な場合は ValueError を送出します。"
+        ],
+        "translation": "(z, y, x) のコンパクトな出力から、内部の勾配評価点における Kz [m²/s] を返します。"
+      }
+    },
+    "plume.vertical_mixing._gradient_spans": {
+      "name": "plume.vertical_mixing._gradient_spans",
+      "kind": "function",
+      "start": 27,
+      "end": 36,
+      "code": "def _gradient_spans(salt, wet, z_edges):\n    salt, wet = map(np.asarray, (salt, wet))\n    edges = np.asarray(z_edges, dtype=float)\n    if salt.ndim != 3 or salt.shape != wet.shape:\n        raise ValueError(\"Expected matching (z,y,x) tracer fields\")\n    if edges.shape != (len(salt) + 1,) or not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):\n        raise ValueError(\"Expected nz+1 increasing finite layer edges\")\n    centers = 0.5*(edges[1:] + edges[:-1])\n    gradient = np.diff(salt.astype(float), axis=0) / np.diff(centers)[:, None, None]\n    return np.where(wet[:-1] & wet[1:] & np.isfinite(gradient), gradient, np.nan), centers",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L27-L36",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(salt, wet, z_edges)",
+      "returns": null,
+      "hash": "98b346daafee490e0954348db719ce980c5ce7e6c6bc64e6975c17fb6c165f11",
+      "calledBy": [
+        "plume.vertical_mixing.vertical_dissipation",
+        "plume.vertical_mixing.dissipation_from_flux"
+      ],
+      "notes": {
+        "summary": [
+          "塩分と湿潤マスクの3次元配列および鉛直層境界を受け取ります。",
+          "隣接層の中心間で塩分差を中心間距離で割り、両方が湿潤で有限な勾配だけを残し、層中心座標と一緒に返します。",
+          "形状が一致しない場合、または有限で昇順の境界が層数より一つ多くなければ ValueError を送出します。"
+        ]
       }
     },
     "plume.vertical_mixing.vertical_dissipation": {
       "name": "plume.vertical_mixing.vertical_dissipation",
       "kind": "function",
-      "start": 8,
-      "end": 24,
-      "code": "def vertical_dissipation(salt, diffusivity, wet, z_edges):\n    \"\"\"Return χ, dual-cell bounds, and average salt on adjacent-center spans.\"\"\"\n    salt, diffusivity, wet = map(np.asarray, (salt, diffusivity, wet))\n    edges = np.asarray(z_edges, dtype=float)\n    if salt.ndim != 3 or salt.shape != diffusivity.shape or salt.shape != wet.shape:\n        raise ValueError(\"Expected matching (z,y,x) tracer fields\")\n    if edges.shape != (len(salt) + 1,) or not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):\n        raise ValueError(\"Expected nz+1 increasing finite layer edges\")\n    centers = 0.5*(edges[1:] + edges[:-1])\n    gradient = np.diff(salt.astype(float), axis=0) / np.diff(centers)[:, None, None]\n    valid = (wet[:-1] & wet[1:] & np.isfinite(gradient)\n             & np.isfinite(diffusivity[:-1]) & np.isfinite(diffusivity[1:])\n             & (diffusivity[:-1] >= 0) & (diffusivity[1:] >= 0))\n    kz = (diffusivity[:-1].astype(float) + diffusivity[1:]) * 0.5\n    return np.where(valid, 2*kz*gradient**2, np.nan), centers, (\n        salt[:-1].astype(float) + salt[1:]\n    )*.5",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_mixing.py#L8-L24",
-      "docstring": "Return χ, dual-cell bounds, and average salt on adjacent-center spans.",
+      "start": 39,
+      "end": 48,
+      "code": "def vertical_dissipation(salt, diffusivity, wet, z_edges, *, diffusivity_position=\"center\"):\n    \"\"\"Return 2 Kz (dS/dz)² [psu²/s], dual-cell bounds and band salinity.\"\"\"\n    if np.shape(salt) != np.shape(diffusivity):\n        raise ValueError(\"Expected DIFFT with the same compact shape as S\")\n    gradient, centers = _gradient_spans(salt, wet, z_edges)\n    kz = diffusivity_on_spans(diffusivity, position=diffusivity_position)\n    salt = np.asarray(salt)\n    return 2*kz*gradient**2, centers, (\n        salt[:-1].astype(float) + salt[1:]\n    )*.5",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L39-L48",
+      "docstring": "Return 2 Kz (dS/dz)² [psu²/s], dual-cell bounds and band salinity.",
       "decorators": [],
       "internal": false,
-      "signature": "(salt, diffusivity, wet, z_edges)",
+      "signature": "(salt, diffusivity, wet, z_edges, *, diffusivity_position='center')",
       "returns": null,
-      "hash": "accd133cb272c824f5fdd08ecd384f89f46f96ffdf540e99fa15fb6affc5e607",
+      "hash": "0bcd0358100836caedeb8aa458560ebd6bac096bf0827cb1b56eee58e8a6e6cc",
       "calledBy": [
         "plume.transient.summarize_case",
         "plume.vertical_mixing.mixing_snapshot"
       ],
+      "calls": [
+        "plume.vertical_mixing._gradient_spans",
+        "plume.vertical_mixing.diffusivity_on_spans"
+      ],
       "notes": {
         "summary": [
-          "塩分、拡散係数、海水の場所、高さの境目を受け取ります。上下のセル中心間で混合の指標 χ を計算し、中心の高さと上下の平均塩分も返します。配列の形の不一致、または境目が有限な昇順でなければ ValueError です。"
+          "塩分、鉛直拡散係数、湿潤マスク、鉛直層境界を受け取ります。",
+          "内部の勾配区間について 2 Kz (dS/dz)² と、区間を定める層中心、隣接層の平均塩分を返します。",
+          "塩分と DIFFT の形状が一致しない場合は ValueError を送出します。"
         ],
-        "translation": "隣り合うセル中心の間ごとに、χ、その区間の境界と平均塩分を返します。"
+        "translation": "2 Kz (dS/dz)² [psu²/s]、双対セルの境界、区間を代表する塩分を返します。"
+      }
+    },
+    "plume.vertical_mixing.dissipation_from_flux": {
+      "name": "plume.vertical_mixing.dissipation_from_flux",
+      "kind": "function",
+      "start": 51,
+      "end": 57,
+      "code": "def dissipation_from_flux(salt, flux, wet, z_edges):\n    \"\"\"Return -2 Fz dS/dz [psu²/s] for upward, instantaneous Fz on nz−1 internal faces.\"\"\"\n    gradient, _ = _gradient_spans(salt, wet, z_edges)\n    flux = np.asarray(flux, dtype=float)\n    if flux.shape != gradient.shape:\n        raise ValueError(\"Expected FZ_S_DIFF on the same (nz-1,y,x) gradient spans\")\n    return -2 * np.where(np.isfinite(flux), flux, np.nan) * gradient",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L51-L57",
+      "docstring": "Return -2 Fz dS/dz [psu²/s] for upward, instantaneous Fz on nz−1 internal faces.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(salt, flux, wet, z_edges)",
+      "returns": null,
+      "hash": "5296f9c95d90ae7f3337b31673da4ca308b6e3c9494c8ac58bea8fa46013e1da",
+      "calls": [
+        "plume.vertical_mixing._gradient_spans"
+      ],
+      "calledBy": [
+        "plume.vertical_mixing.mixing_snapshot"
+      ],
+      "notes": {
+        "summary": [
+          "塩分、上向きを正とする瞬時の鉛直拡散塩分フラックス、湿潤マスク、鉛直層境界を受け取ります。",
+          "隣接層間の塩分勾配とフラックスから −2 Fz dS/dz を求め、非有限のフラックスを NaN として扱います。",
+          "フラックスが内部面の形状 (nz−1, y, x) と一致しない場合は ValueError を送出します。"
+        ],
+        "translation": "nz−1 個の内部面における上向き正の瞬時 Fz から、−2 Fz dS/dz [psu²/s] を返します。"
       }
     },
     "plume.vertical_mixing.mixing_snapshot": {
       "name": "plume.vertical_mixing.mixing_snapshot",
       "kind": "function",
-      "start": 27,
-      "end": 74,
-      "code": "def mixing_snapshot(salt, diffusivity, wet, z_edges, area, salinity_cuts, *,\n                    target=32.0, depth_m=None, distance_zones=None, n_zones=None):\n    \"\"\"Integrate χ, split by layer, depth, salinity band or radial zone.\"\"\"\n    chi, centers, gradient_salt = vertical_dissipation(salt, diffusivity, wet, z_edges)\n    wet_spans = wet[:-1] & wet[1:]\n    thickness = np.diff(centers)[:, None, None]\n    if not np.isfinite(area) or area <= 0:\n        raise ValueError(\"Horizontal cell area must be positive\")\n    cuts = np.asarray(salinity_cuts, dtype=float)\n    if cuts.ndim != 1 or not np.isfinite(cuts).all() or np.any(np.diff(cuts) <= 0):\n        raise ValueError(\"Salinity cuts must be finite and strictly increasing\")\n\n    def integrate(height, use=wet_spans):\n        volume = area * np.broadcast_to(height, chi.shape)\n        active = use & (volume > 0)\n        return float(np.sum(chi[active] * volume[active]))\n\n    def fraction_above(z):\n        return np.clip(centers[1:, None, None] - z, 0.0, thickness)\n\n    row = {\"mixing_total\": integrate(thickness),\n           \"mixing_valid_volume_m3\": float(np.sum(np.where(wet_spans & np.isfinite(chi), thickness*area, 0.))),\n           \"mixing_wet_volume_m3\": float(np.sum(np.where(wet_spans, thickness*area, 0.)))}\n    base, state = plume_base(salt, wet, z_edges, target, classify=True)\n    if not np.any(state == LayerColumn.UNDEFINED):\n        layer = fraction_above(base)\n        row[\"mixing_layer_inside\"] = integrate(layer)\n        row[\"mixing_layer_outside\"] = integrate(thickness-layer)\n    else:\n        row.update(mixing_layer_inside=np.nan, mixing_layer_outside=np.nan)\n\n    if depth_m is not None:\n        if not np.isfinite(depth_m) or depth_m <= 0:\n            raise ValueError(\"Depth must be positive\")\n        above = fraction_above(-depth_m)\n        row[\"mixing_above\"] = integrate(above)\n        row[\"mixing_below\"] = integrate(thickness-above)\n\n    bands = np.searchsorted(cuts, gradient_salt, side=\"right\")\n    missing_band = np.any(wet_spans & ~np.isfinite(gradient_salt))\n    for i in range(len(cuts) + 1):\n        row[f\"mixing_band_{i}\"] = np.nan if missing_band else integrate(thickness, wet_spans & (bands == i))\n    if distance_zones is not None:\n        if np.shape(distance_zones) != wet.shape[1:] or n_zones is None:\n            raise ValueError(\"Supply the zone count and (y,x) radial zone IDs\")\n        for i in range(n_zones):\n            row[f\"mixing_distance_{i}\"] = integrate(thickness, wet_spans & (distance_zones == i))\n    return row",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_mixing.py#L27-L74",
+      "start": 60,
+      "end": 119,
+      "code": "def mixing_snapshot(salt, diffusivity, wet, z_edges, area, salinity_cuts, *,\n                    target=32.0, depth_m=None, distance_zones=None, n_zones=None,\n                    diffusivity_position=\"center\", diffusive_flux=None, zone_masks=None):\n    \"\"\"Integrate χ, split by layer, depth, salinity band or radial zone.\"\"\"\n    chi, centers, gradient_salt = vertical_dissipation(\n        salt, diffusivity, wet, z_edges, diffusivity_position=diffusivity_position,\n    )\n    wet_spans = wet[:-1] & wet[1:]\n    thickness = np.diff(centers)[:, None, None]\n    if not np.isfinite(area) or area <= 0:\n        raise ValueError(\"Horizontal cell area must be positive\")\n    cuts = np.asarray(salinity_cuts, dtype=float)\n    if cuts.ndim != 1 or not np.isfinite(cuts).all() or np.any(np.diff(cuts) <= 0):\n        raise ValueError(\"Salinity cuts must be finite and strictly increasing\")\n\n    def integrate(height, use=wet_spans, *, field=chi):\n        volume = area * np.broadcast_to(height, chi.shape)\n        active = use & (volume > 0)\n        return float(np.sum(field[active] * volume[active]))\n\n    def fraction_above(z):\n        return np.clip(centers[1:, None, None] - z, 0.0, thickness)\n\n    row = {\"mixing_total\": integrate(thickness),\n           \"mixing_valid_volume_m3\": float(np.sum(np.where(wet_spans & np.isfinite(chi), thickness*area, 0.))),\n           \"mixing_wet_volume_m3\": float(np.sum(np.where(wet_spans, thickness*area, 0.)))}\n    if diffusive_flux is not None:\n        flux_chi = dissipation_from_flux(salt, diffusive_flux, wet, z_edges)\n        row[\"mixing_flux_total\"] = integrate(thickness, field=flux_chi)\n        row[\"mixing_flux_abs_difference\"] = integrate(thickness, field=np.abs(flux_chi - chi))\n        row[\"mixing_flux_valid_volume_m3\"] = float(\n            np.sum(np.where(wet_spans & np.isfinite(flux_chi), thickness*area, 0.))\n        )\n    base, state = plume_base(salt, wet, z_edges, target, classify=True)\n    if not np.any(state == LayerColumn.UNDEFINED):\n        layer = fraction_above(base)\n        row[\"mixing_layer_inside\"] = integrate(layer)\n        row[\"mixing_layer_outside\"] = integrate(thickness-layer)\n    else:\n        row.update(mixing_layer_inside=np.nan, mixing_layer_outside=np.nan)\n\n    if depth_m is not None:\n        if not np.isfinite(depth_m) or depth_m <= 0:\n            raise ValueError(\"Depth must be positive\")\n        above = fraction_above(-depth_m)\n        row[\"mixing_above\"] = integrate(above)\n        row[\"mixing_below\"] = integrate(thickness-above)\n\n    bands = np.searchsorted(cuts, gradient_salt, side=\"right\")\n    missing_band = np.any(wet_spans & ~np.isfinite(gradient_salt))\n    for i in range(len(cuts) + 1):\n        row[f\"mixing_band_{i}\"] = np.nan if missing_band else integrate(thickness, wet_spans & (bands == i))\n    if distance_zones is not None:\n        if np.shape(distance_zones) != wet.shape[1:] or n_zones is None:\n            raise ValueError(\"Supply the zone count and (y,x) radial zone IDs\")\n        for i in range(n_zones):\n            row[f\"mixing_distance_{i}\"] = integrate(thickness, wet_spans & (distance_zones == i))\n    for name, mask in (zone_masks or {}).items():\n        row[f\"{name}_mixing\"] = integrate(thickness, wet_spans & mask)\n    return row",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L60-L119",
       "docstring": "Integrate χ, split by layer, depth, salinity band or radial zone.",
       "decorators": [],
       "internal": false,
-      "signature": "(salt, diffusivity, wet, z_edges, area, salinity_cuts, *, target=32.0, depth_m=None, distance_zones=None, n_zones=None)",
+      "signature": "(salt, diffusivity, wet, z_edges, area, salinity_cuts, *, target=32.0, depth_m=None, distance_zones=None, n_zones=None, diffusivity_position='center', diffusive_flux=None, zone_masks=None)",
       "returns": null,
-      "hash": "e71e44f156ef1152df395d632c5f067c308c75c47505ef3d89340becfc785ace",
+      "hash": "a6b1a26888c2d41d1868a8d1a9edf7c13ab6f3a01a36c54d629b9b1eff9e88dd",
+      "calledBy": [
+        "plume.freshwater_case.process_case"
+      ],
       "calls": [
         "plume.salinity_interface.plume_base",
+        "plume.vertical_mixing.dissipation_from_flux",
         "plume.vertical_mixing.vertical_dissipation"
-      ],
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        }
       ],
       "notes": {
         "summary": [
-          "1時刻の塩分、拡散係数、海水の位置、格子と区分の設定を受け取ります。混合の指標に各範囲の体積を掛け、全体、層の内外、塩分帯などに分けて辞書に返します。面積が0以下、塩分の境目が昇順でない、区分の形が合わない場合などは ValueError です。"
+          "1時刻の塩分、鉛直拡散係数、湿潤範囲、層境界、セル面積、塩分閾値を受け取ります。",
+          "散逸率を体積積分し、プルーム内外、固定深度上下、塩分帯、指定した距離帯ごとの値を辞書で返します。",
+          "上向き拡散フラックスがあれば独立に求めた散逸との差を加え、不正な面積・深度・区分には ValueError を送出します。"
         ],
-        "translation": "χ を積分し、層、深さ、塩分帯、河口からの距離帯に分けて集計します。",
-        "sections": [
-          [
-            29,
-            46,
-            "上下の中心間の混合 χ と厚さを作り、面積と塩分の境界を確認します。体積が正の水域だけ χ と体積の積を足せるようにし、全体と有効な体積を記録します。"
-          ],
-          [
-            47,
-            61,
-            "塩分の境界の上下で、セルの厚さを分けて積分します。境界を決められない列があれば層の値は NaN とし、指定深さがあればその上下も集計します。"
-          ],
-          [
-            62,
-            74,
-            "平均塩分から帯を選び、指定されていれば水平の距離帯でも積分します。例えば距離帯0の結果は mixing_distance_0 に入ります。"
-          ]
-        ]
+        "translation": "χ を積分し、層、深度、塩分帯、または放射距離帯に分けます。"
       }
     },
     "plume.vertical_mixing.cumulative_mixing": {
       "name": "plume.vertical_mixing.cumulative_mixing",
       "kind": "function",
-      "start": 77,
-      "end": 91,
-      "code": "def cumulative_mixing(rows, max_gap_seconds):\n    \"\"\"Cumulative time integrals from the first output, preserving missing intervals.\"\"\"\n    rates = [key for key in rows[0] if key.startswith(\"mixing_\") and not key.endswith(\"_volume_m3\")]\n    output = [{\"stamp\": row[\"stamp\"], \"seconds\": row[\"seconds\"]} for row in rows]\n    seconds = np.asarray([row[\"seconds\"] for row in rows])\n    dt = np.diff(seconds)\n    if np.any(dt <= 0) or not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"Mixing integrals require increasing times and a positive maximum gap\")\n    for key in rates:\n        values = np.asarray([row[key] for row in rows])\n        valid = (dt <= max_gap_seconds) & np.isfinite(values[:-1]) & np.isfinite(values[1:])\n        cum = np.r_[0., np.cumsum(np.where(valid, dt*.5*(values[:-1]+values[1:]), np.nan))]\n        for row, value in zip(output, cum):\n            row[key] = float(value)\n    return output",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_mixing.py#L77-L91",
+      "start": 122,
+      "end": 137,
+      "code": "def cumulative_mixing(rows, max_gap_seconds):\n    \"\"\"Cumulative time integrals from the first output, preserving missing intervals.\"\"\"\n    rates = [key for key in rows[0] if (key.startswith(\"mixing_\") or key.endswith(\"_mixing\"))\n             and not key.endswith(\"_volume_m3\")]\n    output = [{\"stamp\": row[\"stamp\"], \"seconds\": row[\"seconds\"]} for row in rows]\n    seconds = np.asarray([row[\"seconds\"] for row in rows])\n    dt = np.diff(seconds)\n    if np.any(dt <= 0) or not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"Mixing integrals require increasing times and a positive maximum gap\")\n    for key in rates:\n        values = np.asarray([row[key] for row in rows])\n        valid = (dt <= max_gap_seconds) & np.isfinite(values[:-1]) & np.isfinite(values[1:])\n        cum = np.r_[0., np.cumsum(np.where(valid, dt*.5*(values[:-1]+values[1:]), np.nan))]\n        for row, value in zip(output, cum):\n            row[key] = float(value)\n    return output",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L122-L137",
       "docstring": "Cumulative time integrals from the first output, preserving missing intervals.",
       "decorators": [],
       "internal": false,
       "signature": "(rows, max_gap_seconds)",
       "returns": null,
-      "hash": "b813dfd9da66197e40e21736d4bbba4a988f06d2ed6aedf3453b9aa72c5be1e4",
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/freshwater_transport_analysis.ipynb",
-          "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/freshwater_transport_analysis.ipynb"
-        }
+      "hash": "4a2d1e73bf48dabbfc2df49f2f1e0cefeb1feaecfc0e6c5575709a1231f383eb",
+      "calledBy": [
+        "plume.freshwater_case.process_case"
       ],
       "notes": {
         "summary": [
-          "時刻ごとの結果の行と、つないでよい最大の秒数を受け取ります。隣の時刻との平均に間隔を掛けて足し、最初の時刻からの積分を各行に返します。時刻が増加していないか、最大間隔が有限な正の値でないと ValueError です。空の行は先頭を読めず IndexError です。"
+          "時刻順の混合診断行と許容する最大時刻間隔を受け取り、混合率の時系列を最初の時刻から台形則で積分します。",
+          "間隔が上限を超えるか端点値が欠損すると、その区間以降の累積値は NaN になります。",
+          "時刻が単調増加しないか、間隔上限が有限の正数でない場合は ValueError を送出します。"
         ],
-        "translation": "最初の出力から、時間について累積積分します。欠けた区間は欠測のまま扱います。",
-        "sections": [
-          [
-            79,
-            84,
-            "mixing_ で始まり体積で終わらない列を選び、隣接時刻の秒の差を作ります。空の入力では先頭の行を参照できません。"
-          ],
-          [
-            85,
-            91,
-            "間隔が許容値以下で両端が有限なら、二つの値の平均に間隔を掛けて累積します。欠測区間があれば、その時刻以降の同じ列は NaN になります。"
-          ]
-        ]
+        "translation": "欠測区間を保ったまま、最初の出力時刻からの累積時間積分を求めます。"
       }
     },
     "plume.vertical_mixing.salinity_tendencies": {
       "name": "plume.vertical_mixing.salinity_tendencies",
       "kind": "function",
-      "start": 94,
-      "end": 103,
+      "start": 140,
+      "end": 149,
       "code": "def salinity_tendencies(mean, volume, external_water, external_salt, exchange, diffusion, *,\n                        target=32.0):\n    \"\"\"Layer-mean salinity tendencies [psu/s] from mass and volume budgets.\"\"\"\n    if not np.isfinite(volume) or volume <= 0:\n        return dict(entrainment=np.nan, diffusion=np.nan, horizontal=np.nan, total=np.nan)\n    entrainment = (target-mean)*exchange/volume\n    diffusive = diffusion/volume\n    horizontal = -(external_salt-mean*external_water)/volume\n    return dict(entrainment=entrainment, diffusion=diffusive, horizontal=horizontal,\n                total=entrainment+diffusive+horizontal)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/vertical_mixing.py#L94-L103",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L140-L149",
       "docstring": "Layer-mean salinity tendencies [psu/s] from mass and volume budgets.",
       "decorators": [],
       "internal": false,

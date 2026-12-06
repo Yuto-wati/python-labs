@@ -1,0 +1,734 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.fr2_summary": {
+      "name": "plume.fr2_summary",
+      "kind": "module",
+      "start": 1,
+      "end": 538,
+      "file": "analysis/src/plume/fr2_summary.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L1-L538",
+      "code": "\"\"\"Summarize saved Fr_2 CSV outputs without opening model data.\"\"\"\n\nimport csv\nimport json\nfrom pathlib import Path\nimport re\n\nimport matplotlib.pyplot as plt\nimport numpy as np\n\nfrom .fr2_design import CASES, PEAK_HOUR, fr2_label, fr2_style, plot_peak_series\nfrom .fr_paths import _split_result_root, analysis_result_dir, analysis_result_path, comparison_case_tag\nfrom .salinity_budget_io import stamp_to_seconds\n\n\n_FRESH_SETTINGS = (\n    \"run_label\", \"requested_region\", \"events_seconds_from_run_start\", \"time_selection\",\n    \"s_ref_psu\", \"fixed_depth_m\", \"geometry_basis\", \"surface_mode\", \"use_mouth_layout\",\n)\n_FRESH_SELECTION = {\"A\": (0, 1, 3, 5, 7), \"B\": (0, 2, 4, 6, 8)}\n_PRE_PULSE = {\"A\": 28800, \"B\": 600}\n_RELEASE_TIMES = (8., 10., 12., 14., 16.)\n\n\ndef _number(value):\n    text = str(value).strip()\n    if text in {\"const\", \"control\"}:\n        return 0\n    match = re.fullmatch(r\"(?:(?:Fr(?:_[12])?-|Exp[. ]?))?([0-8])\", text)\n    if match:\n        return int(match[1])\n    raise ValueError(f\"Fr_2 のケース番号を読み取れません。値 {value!r}\")\n\n\ndef _float(value):\n    try:\n        return float(value)\n    except (TypeError, ValueError):\n        return np.nan\n\n\ndef _read(path, required):\n    path = Path(path).expanduser()\n    try:\n        with path.open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n            reader = csv.DictReader(stream)\n            absent = set(required) - set(reader.fieldnames or ())\n            if absent:\n                raise ValueError(f\"{path} に必要な列がありません。{', '.join(sorted(absent))}\")\n            return list(reader)\n    except OSError as error:\n        raise ValueError(f\"{path} を読めません。保存済みCSVのパスを確認してください。\") from error\n\n\ndef _write(path, rows):\n    if rows:\n        with path.open(\"w\", encoding=\"utf-8\", newline=\"\") as stream:\n            writer = csv.DictWriter(stream, fieldnames=list(dict.fromkeys(key for row in rows for key in row)))\n            writer.writeheader()\n            writer.writerows(rows)\n\n\ndef _setting_file(path):\n    root, parts = _split_result_root(path)\n    tag = path.stem.removeprefix(\"control_difference_\")\n    return root.joinpath(\"json\", *parts[1:-1], f\"settings_{tag}.json\")\n\n\ndef select_freshwater_runs(root, supplied):\n    \"\"\"Resolve the two intended freshwater runs and reject ambiguous discovery.\"\"\"\n    chosen = {}\n    if set(supplied) - set(_FRESH_SELECTION):\n        raise ValueError(\"FRESHWATER_CSVS のキーは A と B です。\")\n    base = Path(root) / \"analysis_results/csv/freshwater_transport\"\n    for series, numbers in _FRESH_SELECTION.items():\n        explicit = supplied.get(series)\n        if explicit is not None:\n            chosen[series] = Path(explicit).expanduser().resolve()\n            continue\n        tag = comparison_case_tag(numbers)\n        matches = sorted(base.rglob(f\"control_difference_{tag}.csv\"))\n        if len(matches) != 1:\n            raise ValueError(f\"系列{series}の比較CSVが {len(matches)} 件あります。\"\n                             f\" FRESHWATER_CSVS に対象の control_difference_{tag}.csv を指定してください。\")\n        chosen[series] = matches[0]\n    return chosen\n\n\ndef _validate_freshwater_runs(paths):\n    settings = {}\n    for series, path in paths.items():\n        info = _setting_file(path)\n        try:\n            settings[series] = json.loads(info.read_text(encoding=\"utf-8\"))\n        except (OSError, ValueError) as error:\n            raise ValueError(f\"淡水輸送の設定を読めません。CSVと同じ条件の {info} を確認してください。\") from error\n        cfg = settings[series]\n        if cfg.get(\"series\") != \"Fr_2\" or cfg.get(\"pre_pulse_end_s\") != _PRE_PULSE[series]:\n            raise ValueError(f\"系列{series}は Fr_2 と PRE_PULSE_END_S={_PRE_PULSE[series]} の設定で保存してください。\")\n    a, b = settings[\"A\"], settings[\"B\"]\n    different = [key for key in _FRESH_SETTINGS if a.get(key) != b.get(key)]\n    if different:\n        raise ValueError(\"系列AとBの設定が異なります。DOMAIN_M・RUN_LABEL・TIME_SELECTION・EVENTSを揃えてください。\"\n                         f\" 設定の違い {', '.join(different)}\")\n    for key in (\"events_seconds_from_run_start\", \"time_selection\"):\n        if key not in a or key not in b:\n            raise ValueError(f\"実行条件を確認できません。設定ファイルに {key} が必要です。\")\n    a_control = a.get(\"cases\", {}).get(\"control\", {})\n    b_control = b.get(\"cases\", {}).get(\"control\", {})\n    for key in (\"bounds\", \"x_edges_m\", \"y_edges_m\"):\n        if a_control.get(key) != b_control.get(key):\n            raise ValueError(f\"系列AとBのconstの格子が異なります。設定項目 {key}\")\n        if key in a_control and any(info.get(key) != a_control[key]\n                                    for cfg in settings.values() for info in cfg.get(\"cases\", {}).values()):\n            raise ValueError(f\"淡水輸送のケース間で解析領域の格子が異なります。設定項目 {key}\")\n    return settings\n\n\ndef freshwater_comparison(paths):\n    \"\"\"Combine the original event rows and add zero differences for the control.\"\"\"\n    cfg = _validate_freshwater_runs(paths)\n    grouped = {}\n    seen = set()\n    for series, path in paths.items():\n        for source in _read(path, (\"case\", \"event\", \"start_seconds\", \"end_seconds\", \"delta_storage_change_m3\")):\n            number = _number(source[\"case\"])\n            event = source[\"event\"]\n            if number == 0 or CASES[number].series != series or (event, number) in seen:\n                raise ValueError(f\"{path} のケースとイベントを確認してください。系列 {series}、ケース {number}、イベント {event}\")\n            seen.add((event, number))\n            grouped.setdefault(event, []).append({\n                **source, \"case\": number, \"series\": series, \"peak_fr_estimate\": CASES[number].estimated_peak_fr,\n                \"run_condition\": path.parent.name, \"source_csv\": str(path), \"status\": \"保存済み\",\n            })\n    result = []\n    for event, rows in grouped.items():\n        endpoints = {(float(row[\"start_seconds\"]), float(row[\"end_seconds\"])) for row in rows}\n        if len(endpoints) != 1:\n            raise ValueError(f\"イベント {event} の開始・終了時刻が一致しません。\")\n        if {row[\"series\"] for row in rows} != {\"A\", \"B\"}:\n            raise ValueError(f\"イベント {event} が淡水輸送の両方の実行に必要です。\")\n        start, end = endpoints.pop()\n        control = {key: 0. for row in rows for key in row if key.startswith(\"delta_\")}\n        result.extend([{\n            \"case\": 0, \"series\": \"const\", \"event\": event, \"start_seconds\": start, \"end_seconds\": end,\n            **control, \"peak_fr_estimate\": CASES[0].estimated_peak_fr,\n            \"run_condition\": \" | \".join(p.parent.name for p in paths.values()),\n            \"source_csv\": \" | \".join(map(str, paths.values())),\n            \"status\": \"対照\",\n        }])\n        by_case = {row[\"case\"]: row for row in rows}\n        for number in range(1, 9):\n            series = CASES[number].series\n            result.append(by_case.get(number, {\n                \"case\": number, \"series\": series, \"event\": event, \"start_seconds\": start,\n                \"end_seconds\": end, \"peak_fr_estimate\": CASES[number].estimated_peak_fr,\n                \"run_condition\": paths[series].parent.name, \"source_csv\": str(paths[series]), \"status\": \"結果なし\",\n            }))\n    if not result:\n        raise ValueError(\"淡水輸送の比較CSVにイベント行がありません。\")\n    return result, cfg\n\n\ndef _phase_rows(rows, case, seconds_key=\"seconds\"):\n    for row in rows:\n        seconds = _float(row[seconds_key])\n        if not np.isfinite(seconds):\n            raise ValueError(f\"ケース {case}: {seconds_key} に有効な経過秒が必要です。\")\n        hour = seconds / 3600\n        yield {**row, \"case\": case, \"elapsed_hours\": hour, \"phase\": CASES[case].phase(hour)}\n\n\ndef _paths_by_case(settings, explicit):\n    \"\"\"Use each source run's exact per-case output directory, including archived const.\"\"\"\n    candidates = {}\n    for cfg in settings.values():\n        for label, info in cfg.get(\"cases\", {}).items():\n            number = _number(info.get(\"case_number\", label))\n            folder = info.get(\"result_directory\")\n            if folder is None:\n                continue\n            path = Path(folder)\n            try:\n                result_root, parts = _split_result_root(path)\n            except ValueError:\n                continue\n            name = f\"{label}_cumulative_{number}.csv\"\n            csv_root = result_root / \"csv\"\n            options = [csv_root.joinpath(*parts, name)]\n            options += [p for p in csv_root.joinpath(*parts[:-1]).glob(f\"_old/{parts[-1]}/{name}\")]\n            found = next((file for file in options if file.is_file()), None)\n            if found is not None:\n                candidates[(cfg[\"pre_pulse_end_s\"], number)] = found\n    for key, path in explicit.items():\n        if not isinstance(key, tuple) or len(key) != 2 or key[0] not in _PRE_PULSE:\n            raise ValueError(\"FRESHWATER_HISTORIES のキーは ('A', 1) のように系列とケース番号を指定してください。\")\n        candidates[_PRE_PULSE[key[0]], _number(key[1])] = path\n    return candidates\n\n\ndef freshwater_time_difference(settings, explicit):\n    paths = _paths_by_case(settings, explicit)\n    result = []\n    for series, numbers in _FRESH_SELECTION.items():\n        prefix = _PRE_PULSE[series]\n        if (prefix, 0) not in paths:\n            print(f\"系列{series}: constの累積CSVが無いため時間差を作れません。FRESHWATER_HISTORIES を指定してください。\")\n            continue\n        keys = (\"start_seconds\", \"end_seconds\", \"storage_change_m3\")\n        control = _read(paths[prefix, 0], keys)\n        control_at = {(float(row[\"start_seconds\"]), float(row[\"end_seconds\"])): row for row in control}\n        for number in numbers[1:]:\n            if (prefix, number) not in paths:\n                print(f\"ケース {number}: 累積CSVが無いため時間差を省きます。\")\n                continue\n            path = paths[prefix, number]\n            for row in _read(path, keys):\n                k = (float(row[\"start_seconds\"]), float(row[\"end_seconds\"]))\n                reference = control_at.get(k)\n                values = {f\"delta_{field}\": _float(value) - _float(reference.get(field))\n                          for field, value in row.items() if reference and field.endswith(\"_m3\")}\n                result.extend(_phase_rows([{\n                    \"seconds\": k[1], **values, \"reference_available\": reference is not None,\n                    \"source_csv\": str(path), \"control_csv\": str(paths[prefix, 0]),\n                }], number))\n    return result\n\n\ndef pair_metrics(source, rows, groups, fields):\n    \"\"\"Create one row per metric and pair, with explicit missing and zero reasons.\"\"\"\n    index = {}\n    for row in rows:\n        if row.get(\"status\") == \"結果なし\":\n            continue\n        number = _number(row[\"case\"])\n        key = tuple(row.get(group, \"\") for group in groups)\n        if (key, number) in index:\n            raise ValueError(f\"{source} のケース {number} に重複した行があります。条件 {key}\")\n        index[key, number] = row\n    results = []\n    for key in sorted({key for key, _ in index}, key=str):\n        for pair, odd in enumerate((1, 3, 5, 7), 1):\n            even = odd + 1\n            a, b = (index.get((key, number), {}) for number in (odd, even))\n            for field in fields:\n                left, right = _float(a.get(field)), _float(b.get(field))\n                both = np.isfinite(left) and np.isfinite(right)\n                if source in {\"salinity\", \"freshwater\"} and a and b:\n                    aligned = all(_float(a.get(k)) == _float(b.get(k)) for k in (\"start_seconds\", \"end_seconds\"))\n                else:\n                    aligned = True\n                reason = (\"端点不一致\" if not aligned else \"片方のケースが未保存\" if not a or not b else\n                          \"値が欠測\" if not both else \"奇数ケースの値が0のため比は未定義\" if left == 0 else \"\")\n                results.append({\n                    \"source\": source, \"group\": \" / \".join(map(str, key)), \"metric\": field,\n                    \"pair\": pair, \"odd_case\": odd, \"even_case\": even,\n                    \"odd\": left, \"even\": right, \"even_minus_odd\": right - left if both and aligned else np.nan,\n                    \"even_over_odd\": right / left if both and aligned and left != 0 else np.nan,\n                    \"extra_volume_ratio_B_over_A\": CASES[even].extra_volume_m3 / CASES[odd].extra_volume_m3,\n                    \"width_ratio_B_over_A\": CASES[even].width_hours / CASES[odd].width_hours,\n                    \"reason\": reason, \"odd_csv\": a.get(\"source_csv\", \"\"), \"even_csv\": b.get(\"source_csv\", \"\"),\n                })\n    return results\n\n\ndef particle_phase(rows, number, path):\n    for row in rows:\n        hour = float(row[\"release_seconds\"]) / 3600\n        yield {**row, \"case\": number, \"release_hour\": hour, \"release_phase\": CASES[number].phase(hour),\n               \"control_comparable_release\": hour in _RELEASE_TIMES, \"source_csv\": str(path)}\n\n\ndef _load_case_rows(paths, required, *, phase=False):\n    result = []\n    for number, path in paths.items():\n        number = _number(number)\n        rows = _read(path, required)\n        if phase:\n            result.extend(particle_phase(rows, number, path))\n        else:\n            result.extend({**row, \"case\": number, \"source_csv\": str(path)} for row in rows)\n    return result\n\n\ndef _phase_figure(rows, metrics, *, title):\n    fig, axes = plt.subplots(len(metrics), 2, figsize=(13, 3.2 * len(metrics)), squeeze=False, layout=\"constrained\")\n    for (metric, ylabel), (clock, phase) in zip(metrics, axes):\n        for number in CASES:\n            selected = sorted((r for r in rows if r[\"case\"] == number), key=lambda r: r[\"elapsed_hours\"])\n            if not selected:\n                continue\n            y = [_float(row.get(metric)) for row in selected]\n            if not np.isfinite(y).any():\n                continue\n            style = fr2_style(number)\n            style[\"markevery\"] = max(1, len(selected) // 10)\n            clock.plot([row[\"elapsed_hours\"] for row in selected], y, label=fr2_label(number), **style)\n            if number:\n                phase.plot([row[\"phase\"] for row in selected], y, **style)\n        clock.set(xlabel=\"Elapsed time [h]\", ylabel=ylabel)\n        phase.set(xlabel=r\"Pulse phase $(t-12\\,\\mathrm{h})/L$\", ylabel=ylabel)\n        for axis in (clock, phase):\n            axis.grid(alpha=.25)\n    if axes[0, 0].lines:\n        axes[0, 0].legend(ncols=2, fontsize=8)\n    fig.suptitle(title)\n    return fig\n\n\ndef _freshwater_figure(rows):\n    events = list(dict.fromkeys(row[\"event\"] for row in rows))\n    fields = list(dict.fromkeys(key for row in rows for key in row if key.startswith(\"fraction_\")))\n    fig, axes = plt.subplots(len(events), 2, squeeze=False, figsize=(13, 4.5 * len(events)), layout=\"constrained\")\n    for event, (storage, shares) in zip(events, axes):\n        selected = [row for row in rows if row[\"event\"] == event]\n        plot_peak_series(storage, [(r[\"case\"], r[\"peak_fr_estimate\"], _float(r.get(\"delta_storage_change_m3\")))\n                                  for r in selected])\n        storage.set(title=f\"{event} · freshwater storage change relative to const\",\n                    xlabel=\"Estimated peak mouth Fr\", ylabel=\"Δ freshwater [m³]\")\n        for index, field in enumerate(fields):\n            for series in (\"A\", \"B\"):\n                ordered = sorted((r for r in selected if r[\"series\"] == series), key=lambda r: r[\"peak_fr_estimate\"])\n                y = [_float(r.get(field)) for r in ordered]\n                if np.isfinite(y).any():\n                    shares.plot([r[\"peak_fr_estimate\"] for r in ordered], y, color=f\"C{index % 10}\",\n                                linestyle=\"-\" if series == \"A\" else \"--\", marker=\"o\" if series == \"A\" else \"s\",\n                                label=field.removeprefix(\"fraction_\") if series == \"A\" else \"_nolegend_\")\n        shares.set(title=f\"{event} · allocation (A solid; B dashed)\", xlabel=\"Estimated peak mouth Fr\",\n                   ylabel=\"Fraction of extra net freshwater inflow\")\n        if shares.get_legend_handles_labels()[0]:\n            shares.legend(fontsize=8)\n        for axis in (storage, shares):\n            axis.grid(alpha=.25)\n    return fig\n\n\ndef _pairs_figures(rows):\n    from itertools import groupby\n\n    grouped = sorted(rows, key=lambda r: (r[\"source\"], r[\"group\"], r[\"metric\"], r[\"pair\"]))\n    for source, selected in groupby(grouped, key=lambda r: r[\"source\"]):\n        subsets = [list(items) for _, items in groupby(selected, key=lambda r: (r[\"group\"], r[\"metric\"]))]\n        for index in range(0, len(subsets), 6):\n            page = subsets[index:index + 6]\n            fig, axes = plt.subplots(len(page), 2, figsize=(12, 2.6 * len(page)), squeeze=False, layout=\"constrained\")\n            for subset, (delta, ratio) in zip(page, axes):\n                pairs = [r[\"pair\"] for r in subset]\n                for axis, field, baseline in ((delta, \"even_minus_odd\", 0), (ratio, \"even_over_odd\", 1)):\n                    axis.bar(pairs, [r[field] for r in subset])\n                    axis.axhline(baseline, color=\".6\", linewidth=.7)\n                    axis.set_xticks(pairs, [f'{r[\"odd_case\"]}–{r[\"even_case\"]}\\n'\n                                            f'V×{r[\"extra_volume_ratio_B_over_A\"]:.2f}, L×{r[\"width_ratio_B_over_A\"]:.2f}'\n                                            for r in subset])\n                    axis.set_title(f'{subset[0][\"group\"]} · {subset[0][\"metric\"]} · {\"B−A\" if baseline == 0 else \"B/A\"}',\n                                   fontsize=9)\n            yield f\"pairs_{source}_{index // 6 + 1}\", fig\n\n\ndef _particle_release_figures(rows):\n    from .particles import release_colors\n\n    for number in sorted({row[\"case\"] for row in rows}):\n        selected = [r for r in rows if r[\"case\"] == number]\n        colors = release_colors(r[\"release_seconds\"] for r in selected)\n        fig, axes = plt.subplots(1, 2, sharey=True, figsize=(11, 4), layout=\"constrained\")\n        for axis, category in zip(axes, sorted({r[\"category\"] for r in selected})):\n            current = [r for r in selected if r[\"category\"] == category]\n            for release in sorted({r[\"release_hour\"] for r in current}):\n                cohort = sorted((r for r in current if r[\"release_hour\"] == release),\n                                key=lambda r: float(r[\"elapsed_hours\"]))\n                phase = cohort[0][\"release_phase\"]\n                suffix = \"\" if phase is None else f\" (ξ={phase:.2f})\"\n                axis.plot([float(r[\"elapsed_hours\"]) for r in cohort],\n                          [_float(r.get(\"offshore_observed_fraction\")) for r in cohort],\n                          label=f\"{release:g} h{suffix}\", color=colors[cohort[0][\"release_seconds\"]])\n            axis.set(title=category, xlabel=\"Elapsed time [h]\", ylim=(-.03, 1.03))\n            if axis.lines:\n                axis.legend(ncols=2, fontsize=8)\n        axes[0].set_ylabel(\"Observed offshore fraction\")\n        fig.suptitle(f\"{fr2_label(number)} · common with control: 8, 10, 12, 14, 16 h\")\n        yield number, fig\n\n\ndef _particle_figure(release_rows, dilution_rows, *, elapsed):\n    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), layout=\"constrained\")\n    views = (\n        (axes[0], [r for r in release_rows if _float(r.get(\"elapsed_hours\")) == elapsed],\n         \"offshore_observed_fraction\", f\"Observed offshore fraction at t={elapsed:g} h\", 1),\n        (axes[1], dilution_rows, \"tau50_s\", \"τ50 after mouth crossing [h]\", 3600),\n    )\n    for axis, rows, key, title, divisor in views:\n        categories = sorted({row[\"category\"] for row in rows})\n        for i, category in enumerate(categories):\n            selected = [r for r in rows if r[\"category\"] == category and r[\"release_hour\"] == PEAK_HOUR]\n            if selected:\n                axis.scatter([r[\"case\"] for r in selected], [_float(r.get(key)) / divisor for r in selected],\n                             label=category, marker=(\"o\", \"s\")[i % 2])\n        axis.set(title=title, xlabel=\"Case · release at 12 h\", xticks=tuple(CASES),\n                 xticklabels=[\"const\", *map(str, range(1, 9))])\n        if axis.collections:\n            axis.legend()\n    fig.suptitle(\"12 h release (ξ = 0 in pulse cases). Control shares releases at 8, 10, 12, 14, 16 h.\")\n    return fig\n\n\ndef summarize(root, *, freshwater_csvs, freshwater_histories, salinity_events, salinity_histories,\n              mouth_csv, transient_csv, dilution_csvs, release_csvs, particle_elapsed_hour=24, dpi=100):\n    \"\"\"Write outputs from explicitly chosen CSVs or the unambiguous Fr_2 defaults.\"\"\"\n    root = Path(root)\n    output = analysis_result_dir(root, \"fr2_summary\", \"saved_csv\")\n    tag = comparison_case_tag(CASES)\n\n    def table(name, rows):\n        if rows:\n            _write(analysis_result_path(output, f\"{name}.csv\", tag), rows)\n\n    def figure(name, fig):\n        try:\n            fig.savefig(analysis_result_path(output, f\"{name}.png\", tag), dpi=dpi)\n        finally:\n            plt.close(fig)\n\n    freshwater, settings = freshwater_comparison(select_freshwater_runs(root, freshwater_csvs))\n    fw_series = freshwater_time_difference(settings, freshwater_histories)\n    salt = [{**row, \"source_csv\": str(salinity_events)} for row in\n            _read(salinity_events, (\"case\", \"event\", \"start_seconds\", \"end_seconds\"))] if salinity_events else []\n    salt_series = []\n    for number, path in salinity_histories.items():\n        salt_series.extend(_phase_rows(_load_case_rows({number: path}, (\"seconds\", \"full_salt\")), _number(number)))\n    mouth_series = []\n    if mouth_csv:\n        from .froude import _mouth_csv_values\n\n        for number, samples in _mouth_csv_values(Path(mouth_csv), timed=True).items():\n            for stamp, value in samples:\n                sec = stamp_to_seconds(stamp, start_stamp=\"0000000_000000\")\n                mouth_series.extend(_phase_rows([{\"stamp\": stamp, \"Fr\": value, \"seconds\": sec,\n                                                  \"source_csv\": str(mouth_csv)}], _number(number)))\n    transient = [{**row, \"source_csv\": str(transient_csv)} for row in\n                 _read(transient_csv, (\"case\", \"scale\", \"peak\", \"lag_hours\", \"integral\"))] if transient_csv else []\n    dilution = _load_case_rows(dilution_csvs, (\"release_seconds\", \"category\", \"tau50_s\"), phase=True)\n    release = _load_case_rows(release_csvs, (\"release_seconds\", \"category\", \"elapsed_hours\"), phase=True)\n\n    def columns(rows, predicate):\n        return tuple(dict.fromkeys(k for row in rows for k in row if predicate(k)))\n\n    salt_fields = columns(salt, lambda k: k.startswith((\"full_\", \"plume_\", \"target_\"))\n                          and \"coverage\" not in k)\n    fresh_fields = columns(freshwater, lambda k: k.startswith((\"delta_\", \"fraction_\")))\n    pairs = (\n        pair_metrics(\"salinity\", salt, (\"event\",), salt_fields)\n        + pair_metrics(\"freshwater\", freshwater, (\"event\",), fresh_fields)\n        + pair_metrics(\"transient\", transient, (\"scale\",), (\"peak\", \"lag_hours\", \"integral\"))\n        + pair_metrics(\"particle\", dilution, (\"release_hour\", \"category\"), (\"tau50_s\",))\n    )\n    for name, rows in ((\"塩分収支イベント\", salt), (\"塩分履歴\", salt_series), (\"河口Fr\", mouth_series),\n                       (\"過渡応答\", transient), (\"粒子希釈\", dilution), (\"粒子投入\", release)):\n        if not rows:\n            print(f\"{name} の保存CSVがないため、この項目を省きます。\")\n    table(\"freshwater_cases\", freshwater)\n    table(\"pair_metrics\", pairs)\n    for name, rows, metrics in (\n        (\"freshwater_time\", fw_series, ((\"delta_storage_change_m3\", \"Δ freshwater storage [m³]\"),\n                                        (\"delta_river_in_m3\", \"Δ river input [m³]\"))),\n        (\"salinity_time\", salt_series, ((\"full_salt\", \"Full-column salt [psu m³]\"),\n                                       (\"plume_salt\", \"Plume salt [psu m³]\"))),\n        (\"mouth_fr_time\", mouth_series, ((\"Fr\", \"Mouth Fr\"),)),\n    ):\n        if rows:\n            table(name, rows)\n            figure(name, _phase_figure(rows, metrics, title=name.replace(\"_\", \" \")))\n    table(\"particle_release_phase\", release)\n    table(\"particle_dilution_phase\", dilution)\n    figure(\"freshwater_cases\", _freshwater_figure(freshwater))\n    for name, fig in _pairs_figures(pairs):\n        figure(name, fig)\n    if release or dilution:\n        figure(\"particle_release_12h\", _particle_figure(release, dilution, elapsed=particle_elapsed_hour))\n    for number, fig in _particle_release_figures(release):\n        try:\n            fig.savefig(analysis_result_path(output, \"particle_release_phases.png\", number), dpi=dpi)\n        finally:\n            plt.close(fig)\n    print(f\"Fr_2 のまとめを保存しました。{root / 'analysis_results'}\")\n    return output\n\n\ndef summary_sources(root, values):\n    \"\"\"Resolve optional inputs from the standard result locations.\"\"\"\n    root = Path(root)\n    all_cases = comparison_case_tag(CASES)\n\n    def unique(path, pattern, setting):\n        matches = sorted(path.glob(pattern))\n        if len(matches) > 1:\n            raise ValueError(f\"{setting} の候補が複数あります。使うCSVをパスで指定してください。\")\n        return matches[0] if matches else None\n\n    salt = values[\"SALINITY_EVENTS\"] or unique(\n        root / \"analysis_results/csv/salinity_budget\", f\"*/events_{all_cases}.csv\", \"SALINITY_EVENTS\",\n    )\n    histories = values[\"SALINITY_HISTORIES\"]\n    if salt and not histories:\n        condition = Path(salt).parent.name\n        histories = {}\n        for number in CASES:\n            case = root / (str(number) if number else \"const\")\n            path = case / \"analysis_results/csv/salinity_budget\"\n            candidates = [*path.glob(f\"{condition}/*_history_{number}.csv\"),\n                          *path.glob(f\"_old/{condition}/*_history_{number}.csv\")]\n            if len(candidates) == 1:\n                histories[number] = candidates[0]\n    mouth = values[\"MOUTH_FR_CSV\"] or unique(\n        root / \"comparison_results/csv/Fr/mouth\", f\"mouth_comparison_{all_cases}.csv\", \"MOUTH_FR_CSV\",\n    )\n    transient = values[\"TRANSIENT_CSV\"] or unique(\n        root / \"analysis_results/csv/transient_response\", f\"*/comparison_{all_cases}.csv\", \"TRANSIENT_CSV\",\n    )\n\n    def particle_paths(setting, kind, filename):\n        if values[setting]:\n            return values[setting]\n        paths = {}\n        for number in CASES:\n            case = root / (str(number) if number else \"const\")\n            folder = case / \"analysis_results/csv/particles\" / kind\n            found = unique(folder, f\"{filename}_{number}.csv\", setting)\n            if found:\n                paths[number] = found\n        return paths\n\n    return {\n        \"freshwater_csvs\": values[\"FRESHWATER_CSVS\"], \"freshwater_histories\": values[\"FRESHWATER_HISTORIES\"],\n        \"salinity_events\": salt, \"salinity_histories\": histories, \"mouth_csv\": mouth, \"transient_csv\": transient,\n        \"dilution_csvs\": particle_paths(\"PARTICLE_DILUTION_CSVS\", \"dilution\", \"dilution_metrics\"),\n        \"release_csvs\": particle_paths(\"PARTICLE_RELEASE_CSVS\", \"release_fate\", \"release_history\"),\n        \"particle_elapsed_hour\": values[\"PARTICLE_ELAPSED_HOUR\"], \"dpi\": values[\"DPI\"],\n    }\n",
+      "docstring": "Summarize saved Fr_2 CSV outputs without opening model data.",
+      "imports": [
+        [
+          3,
+          "import csv"
+        ],
+        [
+          4,
+          "import json"
+        ],
+        [
+          5,
+          "from pathlib import Path"
+        ],
+        [
+          6,
+          "import re"
+        ],
+        [
+          8,
+          "import matplotlib.pyplot as plt"
+        ],
+        [
+          9,
+          "import numpy as np"
+        ],
+        [
+          11,
+          "from .fr2_design import CASES, PEAK_HOUR, fr2_label, fr2_style, plot_peak_series"
+        ],
+        [
+          12,
+          "from .fr_paths import _split_result_root, analysis_result_dir, analysis_result_path, comparison_case_tag"
+        ],
+        [
+          13,
+          "from .salinity_budget_io import stamp_to_seconds"
+        ]
+      ],
+      "constants": [
+        [
+          16,
+          "_FRESH_SETTINGS = (\n    \"run_label\", \"requested_region\", \"events_seconds_from_run_start\", \"time_selection\",\n    \"s_ref_psu\", \"fixed_depth_m\", \"geometry_basis\", \"surface_mode\", \"use_mouth_layout\",\n)"
+        ],
+        [
+          20,
+          "_FRESH_SELECTION = {\"A\": (0, 1, 3, 5, 7), \"B\": (0, 2, 4, 6, 8)}"
+        ],
+        [
+          21,
+          "_PRE_PULSE = {\"A\": 28800, \"B\": 600}"
+        ],
+        [
+          22,
+          "_RELEASE_TIMES = (8., 10., 12., 14., 16.)"
+        ]
+      ],
+      "members": [
+        "plume.fr2_summary._number",
+        "plume.fr2_summary._float",
+        "plume.fr2_summary._read",
+        "plume.fr2_summary._write",
+        "plume.fr2_summary._setting_file",
+        "plume.fr2_summary.select_freshwater_runs",
+        "plume.fr2_summary._validate_freshwater_runs",
+        "plume.fr2_summary.freshwater_comparison",
+        "plume.fr2_summary._phase_rows",
+        "plume.fr2_summary._paths_by_case",
+        "plume.fr2_summary.freshwater_time_difference",
+        "plume.fr2_summary.pair_metrics",
+        "plume.fr2_summary.particle_phase",
+        "plume.fr2_summary._load_case_rows",
+        "plume.fr2_summary._phase_figure",
+        "plume.fr2_summary._freshwater_figure",
+        "plume.fr2_summary._pairs_figures",
+        "plume.fr2_summary._particle_release_figures",
+        "plume.fr2_summary._particle_figure",
+        "plume.fr2_summary.summarize",
+        "plume.fr2_summary.summary_sources"
+      ],
+      "notes": {
+        "summary": [
+          "保存済みの淡水輸送、塩分収支、河口 Fr、過渡応答、粒子解析の CSV を集約します。",
+          "各ケースの経過時間やパルス位相、A・B のペア差と比を表や比較図にして保存します。"
+        ],
+        "translation": "モデルデータを開かずに、保存済みの Fr_2 の CSV 出力を集約します。"
+      }
+    },
+    "plume.fr2_summary._number": {
+      "name": "plume.fr2_summary._number",
+      "kind": "function",
+      "start": 25,
+      "end": 32,
+      "code": "def _number(value):\n    text = str(value).strip()\n    if text in {\"const\", \"control\"}:\n        return 0\n    match = re.fullmatch(r\"(?:(?:Fr(?:_[12])?-|Exp[. ]?))?([0-8])\", text)\n    if match:\n        return int(match[1])\n    raise ValueError(f\"Fr_2 のケース番号を読み取れません。値 {value!r}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L25-L32",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(value)",
+      "returns": null,
+      "hash": "28045d127a66d1657c3c3a45904783b25bf833fd75ec296566e8b24ad892bcdd",
+      "calledBy": [
+        "plume.fr2_summary.freshwater_comparison",
+        "plume.fr2_summary._paths_by_case",
+        "plume.fr2_summary.pair_metrics",
+        "plume.fr2_summary._load_case_rows",
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "ケース値の前後の空白を除き、const と control を 0、許可された接頭辞を含む 0～8 を対応する整数に変換します。",
+          "形式に合わない値を渡すと ValueError になります。"
+        ]
+      }
+    },
+    "plume.fr2_summary._float": {
+      "name": "plume.fr2_summary._float",
+      "kind": "function",
+      "start": 35,
+      "end": 39,
+      "code": "def _float(value):\n    try:\n        return float(value)\n    except (TypeError, ValueError):\n        return np.nan",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L35-L39",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(value)",
+      "returns": null,
+      "hash": "dab78bca7b508e7b9460dd59a0e27e045a3268aafa2d42b0f377b9e3bb03dfa2",
+      "calledBy": [
+        "plume.fr2_summary._phase_rows",
+        "plume.fr2_summary.freshwater_time_difference",
+        "plume.fr2_summary.pair_metrics",
+        "plume.fr2_summary._phase_figure",
+        "plume.fr2_summary._freshwater_figure",
+        "plume.fr2_summary._particle_release_figures",
+        "plume.fr2_summary._particle_figure"
+      ],
+      "notes": {
+        "summary": [
+          "値を受け取って float に変換します。",
+          "変換時に TypeError または ValueError が出る値は NaN として返します。"
+        ]
+      }
+    },
+    "plume.fr2_summary._read": {
+      "name": "plume.fr2_summary._read",
+      "kind": "function",
+      "start": 42,
+      "end": 52,
+      "code": "def _read(path, required):\n    path = Path(path).expanduser()\n    try:\n        with path.open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n            reader = csv.DictReader(stream)\n            absent = set(required) - set(reader.fieldnames or ())\n            if absent:\n                raise ValueError(f\"{path} に必要な列がありません。{', '.join(sorted(absent))}\")\n            return list(reader)\n    except OSError as error:\n        raise ValueError(f\"{path} を読めません。保存済みCSVのパスを確認してください。\") from error",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L42-L52",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(path, required)",
+      "returns": null,
+      "hash": "c7b30505bed58007dd4f0715cae18097063b5a3bd4afe62477f5b6be18303261",
+      "calledBy": [
+        "plume.fr2_summary.freshwater_comparison",
+        "plume.fr2_summary.freshwater_time_difference",
+        "plume.fr2_summary._load_case_rows",
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "CSV のパスと必須列を受け取り、ユーザーのホーム記号を展開して UTF-8 の CSV を行辞書のリストとして読みます。",
+          "必須列が不足している場合や OSError でファイルが開けない場合は、パスを含む ValueError になります。"
+        ]
+      }
+    },
+    "plume.fr2_summary._write": {
+      "name": "plume.fr2_summary._write",
+      "kind": "function",
+      "start": 55,
+      "end": 60,
+      "code": "def _write(path, rows):\n    if rows:\n        with path.open(\"w\", encoding=\"utf-8\", newline=\"\") as stream:\n            writer = csv.DictWriter(stream, fieldnames=list(dict.fromkeys(key for row in rows for key in row)))\n            writer.writeheader()\n            writer.writerows(rows)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L55-L60",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(path, rows)",
+      "returns": null,
+      "hash": "a341072faad1ac1db9c538d81f3fad52eeeab15453f7ea6729bde567a6a0234d",
+      "calledBy": [
+        "plume.fr2_summary.summarize",
+        "plume.fr2_summary_demo.prepare_summary_demo"
+      ],
+      "notes": {
+        "summary": [
+          "出力パスと行辞書のリストを受け取り、全行に登場するキーを初出順に列名として UTF-8 の CSV を書きます。",
+          "行が空の場合は書き込みを省き、戻り値はいずれも None です。"
+        ]
+      }
+    },
+    "plume.fr2_summary._setting_file": {
+      "name": "plume.fr2_summary._setting_file",
+      "kind": "function",
+      "start": 63,
+      "end": 66,
+      "code": "def _setting_file(path):\n    root, parts = _split_result_root(path)\n    tag = path.stem.removeprefix(\"control_difference_\")\n    return root.joinpath(\"json\", *parts[1:-1], f\"settings_{tag}.json\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L63-L66",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "59c59e16f6f3b9aba27f85a29fc2b6da06fe7f5d4ace74e3812e6f455d6c7a43",
+      "calls": [
+        "plume.fr_paths._split_result_root"
+      ],
+      "calledBy": [
+        "plume.fr2_summary._validate_freshwater_runs"
+      ],
+      "notes": {
+        "summary": [
+          "淡水輸送の control_difference CSV の Path を受け取り、ファイル名からケースタグを取り出します。",
+          "同じ結果ルートの json フォルダー内で解析条件を保った settings_<タグ>.json の Path を返します。"
+        ]
+      }
+    },
+    "plume.fr2_summary.select_freshwater_runs": {
+      "name": "plume.fr2_summary.select_freshwater_runs",
+      "kind": "function",
+      "start": 69,
+      "end": 86,
+      "code": "def select_freshwater_runs(root, supplied):\n    \"\"\"Resolve the two intended freshwater runs and reject ambiguous discovery.\"\"\"\n    chosen = {}\n    if set(supplied) - set(_FRESH_SELECTION):\n        raise ValueError(\"FRESHWATER_CSVS のキーは A と B です。\")\n    base = Path(root) / \"analysis_results/csv/freshwater_transport\"\n    for series, numbers in _FRESH_SELECTION.items():\n        explicit = supplied.get(series)\n        if explicit is not None:\n            chosen[series] = Path(explicit).expanduser().resolve()\n            continue\n        tag = comparison_case_tag(numbers)\n        matches = sorted(base.rglob(f\"control_difference_{tag}.csv\"))\n        if len(matches) != 1:\n            raise ValueError(f\"系列{series}の比較CSVが {len(matches)} 件あります。\"\n                             f\" FRESHWATER_CSVS に対象の control_difference_{tag}.csv を指定してください。\")\n        chosen[series] = matches[0]\n    return chosen",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L69-L86",
+      "docstring": "Resolve the two intended freshwater runs and reject ambiguous discovery.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, supplied)",
+      "returns": null,
+      "hash": "c3e9710d8e91e1c03666b175c32da6a18875bc52bbf4cdf206510cc66761785b",
+      "calledBy": [
+        "plume.analysis_preview.preview_plan",
+        "plume.fr2_summary.summarize"
+      ],
+      "calls": [
+        "plume.fr_paths.comparison_case_tag"
+      ],
+      "notes": {
+        "summary": [
+          "結果ルートと、系列 A・B ごとの任意の CSV 指定を受け取り、各系列の control_difference CSV の Path を返します。",
+          "明示パスがなければ所定のケース集合のタグで標準保存先を検索し、候補が 1 件でない場合や未知の系列キーがある場合は ValueError になります。"
+        ],
+        "translation": "対象の淡水輸送実行を 2 件特定し、自動検索で候補を一意に絞れない場合はエラーにします。"
+      }
+    },
+    "plume.fr2_summary._validate_freshwater_runs": {
+      "name": "plume.fr2_summary._validate_freshwater_runs",
+      "kind": "function",
+      "start": 89,
+      "end": 116,
+      "code": "def _validate_freshwater_runs(paths):\n    settings = {}\n    for series, path in paths.items():\n        info = _setting_file(path)\n        try:\n            settings[series] = json.loads(info.read_text(encoding=\"utf-8\"))\n        except (OSError, ValueError) as error:\n            raise ValueError(f\"淡水輸送の設定を読めません。CSVと同じ条件の {info} を確認してください。\") from error\n        cfg = settings[series]\n        if cfg.get(\"series\") != \"Fr_2\" or cfg.get(\"pre_pulse_end_s\") != _PRE_PULSE[series]:\n            raise ValueError(f\"系列{series}は Fr_2 と PRE_PULSE_END_S={_PRE_PULSE[series]} の設定で保存してください。\")\n    a, b = settings[\"A\"], settings[\"B\"]\n    different = [key for key in _FRESH_SETTINGS if a.get(key) != b.get(key)]\n    if different:\n        raise ValueError(\"系列AとBの設定が異なります。DOMAIN_M・RUN_LABEL・TIME_SELECTION・EVENTSを揃えてください。\"\n                         f\" 設定の違い {', '.join(different)}\")\n    for key in (\"events_seconds_from_run_start\", \"time_selection\"):\n        if key not in a or key not in b:\n            raise ValueError(f\"実行条件を確認できません。設定ファイルに {key} が必要です。\")\n    a_control = a.get(\"cases\", {}).get(\"control\", {})\n    b_control = b.get(\"cases\", {}).get(\"control\", {})\n    for key in (\"bounds\", \"x_edges_m\", \"y_edges_m\"):\n        if a_control.get(key) != b_control.get(key):\n            raise ValueError(f\"系列AとBのconstの格子が異なります。設定項目 {key}\")\n        if key in a_control and any(info.get(key) != a_control[key]\n                                    for cfg in settings.values() for info in cfg.get(\"cases\", {}).values()):\n            raise ValueError(f\"淡水輸送のケース間で解析領域の格子が異なります。設定項目 {key}\")\n    return settings",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L89-L116",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(paths)",
+      "returns": null,
+      "hash": "d19111a854a3f32decfffa6b705f6afb412147d38c1f6064009c911526cae2a7",
+      "calledBy": [
+        "plume.analysis_preview.preview_plan",
+        "plume.fr2_summary.freshwater_comparison"
+      ],
+      "calls": [
+        "plume.fr2_summary._setting_file"
+      ],
+      "notes": {
+        "summary": [
+          "系列 A・B の CSV のパスを受け取り、対応する settings JSON を読み込んで、実験、パルス前の区間端、設定、格子を比較します。",
+          "条件がそろえば系列別の設定辞書を返し、設定を読めない場合、必要な条件がない場合、設定や格子が一致しない場合は ValueError になります。"
+        ]
+      }
+    },
+    "plume.fr2_summary.freshwater_comparison": {
+      "name": "plume.fr2_summary.freshwater_comparison",
+      "kind": "function",
+      "start": 119,
+      "end": 161,
+      "code": "def freshwater_comparison(paths):\n    \"\"\"Combine the original event rows and add zero differences for the control.\"\"\"\n    cfg = _validate_freshwater_runs(paths)\n    grouped = {}\n    seen = set()\n    for series, path in paths.items():\n        for source in _read(path, (\"case\", \"event\", \"start_seconds\", \"end_seconds\", \"delta_storage_change_m3\")):\n            number = _number(source[\"case\"])\n            event = source[\"event\"]\n            if number == 0 or CASES[number].series != series or (event, number) in seen:\n                raise ValueError(f\"{path} のケースとイベントを確認してください。系列 {series}、ケース {number}、イベント {event}\")\n            seen.add((event, number))\n            grouped.setdefault(event, []).append({\n                **source, \"case\": number, \"series\": series, \"peak_fr_estimate\": CASES[number].estimated_peak_fr,\n                \"run_condition\": path.parent.name, \"source_csv\": str(path), \"status\": \"保存済み\",\n            })\n    result = []\n    for event, rows in grouped.items():\n        endpoints = {(float(row[\"start_seconds\"]), float(row[\"end_seconds\"])) for row in rows}\n        if len(endpoints) != 1:\n            raise ValueError(f\"イベント {event} の開始・終了時刻が一致しません。\")\n        if {row[\"series\"] for row in rows} != {\"A\", \"B\"}:\n            raise ValueError(f\"イベント {event} が淡水輸送の両方の実行に必要です。\")\n        start, end = endpoints.pop()\n        control = {key: 0. for row in rows for key in row if key.startswith(\"delta_\")}\n        result.extend([{\n            \"case\": 0, \"series\": \"const\", \"event\": event, \"start_seconds\": start, \"end_seconds\": end,\n            **control, \"peak_fr_estimate\": CASES[0].estimated_peak_fr,\n            \"run_condition\": \" | \".join(p.parent.name for p in paths.values()),\n            \"source_csv\": \" | \".join(map(str, paths.values())),\n            \"status\": \"対照\",\n        }])\n        by_case = {row[\"case\"]: row for row in rows}\n        for number in range(1, 9):\n            series = CASES[number].series\n            result.append(by_case.get(number, {\n                \"case\": number, \"series\": series, \"event\": event, \"start_seconds\": start,\n                \"end_seconds\": end, \"peak_fr_estimate\": CASES[number].estimated_peak_fr,\n                \"run_condition\": paths[series].parent.name, \"source_csv\": str(paths[series]), \"status\": \"結果なし\",\n            }))\n    if not result:\n        raise ValueError(\"淡水輸送の比較CSVにイベント行がありません。\")\n    return result, cfg",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L119-L161",
+      "docstring": "Combine the original event rows and add zero differences for the control.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(paths)",
+      "returns": null,
+      "hash": "2109f76129323b651c731bf1361b5e79db5dd6a123e8a0cd77667b7b667d683b",
+      "calls": [
+        "plume.fr2_summary._number",
+        "plume.fr2_summary._read",
+        "plume.fr2_summary._validate_freshwater_runs"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "系列別の淡水輸送比較 CSV を受け取り、元のイベント行にケース情報を加え、イベント別に整理した一覧と系列別の設定を返します。",
+          "差をゼロにした一定条件の行を加え、未保存のパルスケースにはその旨を記録します。ケースや系列が不正、同じ行が重複、イベント端点が不一致、または片方の系列だけにイベントがある場合などは ValueError になります。"
+        ],
+        "translation": "元のイベント行を統合し、対照ケースには差がゼロの行を加えます。"
+      }
+    },
+    "plume.fr2_summary._phase_rows": {
+      "name": "plume.fr2_summary._phase_rows",
+      "kind": "function",
+      "start": 164,
+      "end": 170,
+      "code": "def _phase_rows(rows, case, seconds_key=\"seconds\"):\n    for row in rows:\n        seconds = _float(row[seconds_key])\n        if not np.isfinite(seconds):\n            raise ValueError(f\"ケース {case}: {seconds_key} に有効な経過秒が必要です。\")\n        hour = seconds / 3600\n        yield {**row, \"case\": case, \"elapsed_hours\": hour, \"phase\": CASES[case].phase(hour)}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L164-L170",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows, case, seconds_key='seconds')",
+      "returns": null,
+      "hash": "b41b68146a42fd0f7f7fadfd195baa7edcfdc8275f93d3c9b3c86f4e3cd4a314",
+      "calls": [
+        "plume.fr2_summary._float"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.freshwater_time_difference",
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "行の列、ケース番号、経過秒の列名を受け取り、元の行にケース番号、経過時間、パルス位相を加えた辞書を順に返します。",
+          "経過秒を有限値へ変換できないと ValueError になり、一定条件の位相は None になります。"
+        ]
+      }
+    },
+    "plume.fr2_summary._paths_by_case": {
+      "name": "plume.fr2_summary._paths_by_case",
+      "kind": "function",
+      "start": 173,
+      "end": 198,
+      "code": "def _paths_by_case(settings, explicit):\n    \"\"\"Use each source run's exact per-case output directory, including archived const.\"\"\"\n    candidates = {}\n    for cfg in settings.values():\n        for label, info in cfg.get(\"cases\", {}).items():\n            number = _number(info.get(\"case_number\", label))\n            folder = info.get(\"result_directory\")\n            if folder is None:\n                continue\n            path = Path(folder)\n            try:\n                result_root, parts = _split_result_root(path)\n            except ValueError:\n                continue\n            name = f\"{label}_cumulative_{number}.csv\"\n            csv_root = result_root / \"csv\"\n            options = [csv_root.joinpath(*parts, name)]\n            options += [p for p in csv_root.joinpath(*parts[:-1]).glob(f\"_old/{parts[-1]}/{name}\")]\n            found = next((file for file in options if file.is_file()), None)\n            if found is not None:\n                candidates[(cfg[\"pre_pulse_end_s\"], number)] = found\n    for key, path in explicit.items():\n        if not isinstance(key, tuple) or len(key) != 2 or key[0] not in _PRE_PULSE:\n            raise ValueError(\"FRESHWATER_HISTORIES のキーは ('A', 1) のように系列とケース番号を指定してください。\")\n        candidates[_PRE_PULSE[key[0]], _number(key[1])] = path\n    return candidates",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L173-L198",
+      "docstring": "Use each source run's exact per-case output directory, including archived const.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(settings, explicit)",
+      "returns": null,
+      "hash": "a8b4c33124d4ee8dea8f8a2398c6e4eeaa48ea704be8515c180db8623523c525",
+      "calls": [
+        "plume.fr2_summary._number",
+        "plume.fr_paths._split_result_root"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.freshwater_time_difference"
+      ],
+      "notes": {
+        "summary": [
+          "系列別の保存設定と、系列・ケースの組をキーとする明示パスを受け取り、パルス前の区間端とケース番号をキーとする累積 CSV の辞書を返します。",
+          "設定に記載された出力先と _old を検索し、明示パスを優先します。明示指定のキーの形式や系列が不正なら ValueError になります。"
+        ],
+        "translation": "アーカイブ済みの const も含め、各実行の元の設定が示すケース別出力ディレクトリを使います。"
+      }
+    },
+    "plume.fr2_summary.freshwater_time_difference": {
+      "name": "plume.fr2_summary.freshwater_time_difference",
+      "kind": "function",
+      "start": 201,
+      "end": 226,
+      "code": "def freshwater_time_difference(settings, explicit):\n    paths = _paths_by_case(settings, explicit)\n    result = []\n    for series, numbers in _FRESH_SELECTION.items():\n        prefix = _PRE_PULSE[series]\n        if (prefix, 0) not in paths:\n            print(f\"系列{series}: constの累積CSVが無いため時間差を作れません。FRESHWATER_HISTORIES を指定してください。\")\n            continue\n        keys = (\"start_seconds\", \"end_seconds\", \"storage_change_m3\")\n        control = _read(paths[prefix, 0], keys)\n        control_at = {(float(row[\"start_seconds\"]), float(row[\"end_seconds\"])): row for row in control}\n        for number in numbers[1:]:\n            if (prefix, number) not in paths:\n                print(f\"ケース {number}: 累積CSVが無いため時間差を省きます。\")\n                continue\n            path = paths[prefix, number]\n            for row in _read(path, keys):\n                k = (float(row[\"start_seconds\"]), float(row[\"end_seconds\"]))\n                reference = control_at.get(k)\n                values = {f\"delta_{field}\": _float(value) - _float(reference.get(field))\n                          for field, value in row.items() if reference and field.endswith(\"_m3\")}\n                result.extend(_phase_rows([{\n                    \"seconds\": k[1], **values, \"reference_available\": reference is not None,\n                    \"source_csv\": str(path), \"control_csv\": str(paths[prefix, 0]),\n                }], number))\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L201-L226",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, explicit)",
+      "returns": null,
+      "hash": "5784e0db8675e6a90a8b3e1785b715375bcac3b199fc1f9a71da16e153a0f06c",
+      "calls": [
+        "plume.fr2_summary._float",
+        "plume.fr2_summary._paths_by_case",
+        "plume.fr2_summary._phase_rows",
+        "plume.fr2_summary._read"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "系列設定と明示した累積 CSV のパスを受け取り、開始・終了秒が一致する一定条件の各行を基準に、各パルスケースの m³ 列の差を計算します。",
+          "経過時間、位相、参照行の有無、入力パスを含む辞書のリストを返します。ファイルのパスが見つからない系列・ケースはメッセージを出して省きます。"
+        ]
+      }
+    },
+    "plume.fr2_summary.pair_metrics": {
+      "name": "plume.fr2_summary.pair_metrics",
+      "kind": "function",
+      "start": 229,
+      "end": 263,
+      "code": "def pair_metrics(source, rows, groups, fields):\n    \"\"\"Create one row per metric and pair, with explicit missing and zero reasons.\"\"\"\n    index = {}\n    for row in rows:\n        if row.get(\"status\") == \"結果なし\":\n            continue\n        number = _number(row[\"case\"])\n        key = tuple(row.get(group, \"\") for group in groups)\n        if (key, number) in index:\n            raise ValueError(f\"{source} のケース {number} に重複した行があります。条件 {key}\")\n        index[key, number] = row\n    results = []\n    for key in sorted({key for key, _ in index}, key=str):\n        for pair, odd in enumerate((1, 3, 5, 7), 1):\n            even = odd + 1\n            a, b = (index.get((key, number), {}) for number in (odd, even))\n            for field in fields:\n                left, right = _float(a.get(field)), _float(b.get(field))\n                both = np.isfinite(left) and np.isfinite(right)\n                if source in {\"salinity\", \"freshwater\"} and a and b:\n                    aligned = all(_float(a.get(k)) == _float(b.get(k)) for k in (\"start_seconds\", \"end_seconds\"))\n                else:\n                    aligned = True\n                reason = (\"端点不一致\" if not aligned else \"片方のケースが未保存\" if not a or not b else\n                          \"値が欠測\" if not both else \"奇数ケースの値が0のため比は未定義\" if left == 0 else \"\")\n                results.append({\n                    \"source\": source, \"group\": \" / \".join(map(str, key)), \"metric\": field,\n                    \"pair\": pair, \"odd_case\": odd, \"even_case\": even,\n                    \"odd\": left, \"even\": right, \"even_minus_odd\": right - left if both and aligned else np.nan,\n                    \"even_over_odd\": right / left if both and aligned and left != 0 else np.nan,\n                    \"extra_volume_ratio_B_over_A\": CASES[even].extra_volume_m3 / CASES[odd].extra_volume_m3,\n                    \"width_ratio_B_over_A\": CASES[even].width_hours / CASES[odd].width_hours,\n                    \"reason\": reason, \"odd_csv\": a.get(\"source_csv\", \"\"), \"even_csv\": b.get(\"source_csv\", \"\"),\n                })\n    return results",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L229-L263",
+      "docstring": "Create one row per metric and pair, with explicit missing and zero reasons.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(source, rows, groups, fields)",
+      "returns": null,
+      "hash": "7d5743792554a1689e84a11dd6342e433b86149355129138ece4c654f2916188",
+      "calls": [
+        "plume.fr2_summary._float",
+        "plume.fr2_summary._number"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "集計の出典名、ケース行、グループ用の列、指標列を受け取り、同じ条件の奇数・偶数ケースごとの指標値、差と比、設計値の比を返します。",
+          "欠測、端点の不一致、奇数ケースの値がゼロなどの理由を記録します。同じ条件に同一ケースの行が重複すると ValueError になります。"
+        ],
+        "translation": "指標とペアの組ごとに 1 行を作り、欠測や値がゼロの場合の理由を明示します。"
+      }
+    },
+    "plume.fr2_summary.particle_phase": {
+      "name": "plume.fr2_summary.particle_phase",
+      "kind": "function",
+      "start": 266,
+      "end": 270,
+      "code": "def particle_phase(rows, number, path):\n    for row in rows:\n        hour = float(row[\"release_seconds\"]) / 3600\n        yield {**row, \"case\": number, \"release_hour\": hour, \"release_phase\": CASES[number].phase(hour),\n               \"control_comparable_release\": hour in _RELEASE_TIMES, \"source_csv\": str(path)}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L266-L270",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, number, path)",
+      "returns": null,
+      "hash": "1609cb6ae3219d7383e31e9ef2d264ba448ead4552125158946798652ea0aa3f",
+      "calledBy": [
+        "plume.fr2_summary._load_case_rows"
+      ],
+      "notes": {
+        "summary": [
+          "粒子解析の行、ケース番号、出典パスを受け取り、投入秒を時間に換算してパルス位相とともに各行に加えます。",
+          "8、10、12、14、16 時間の投入を対照ケースと比較可能と記した辞書を順に返します。投入秒を数値に変換できない場合は変換エラーが伝わります。"
+        ]
+      }
+    },
+    "plume.fr2_summary._load_case_rows": {
+      "name": "plume.fr2_summary._load_case_rows",
+      "kind": "function",
+      "start": 273,
+      "end": 282,
+      "code": "def _load_case_rows(paths, required, *, phase=False):\n    result = []\n    for number, path in paths.items():\n        number = _number(number)\n        rows = _read(path, required)\n        if phase:\n            result.extend(particle_phase(rows, number, path))\n        else:\n            result.extend({**row, \"case\": number, \"source_csv\": str(path)} for row in rows)\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L273-L282",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(paths, required, *, phase=False)",
+      "returns": null,
+      "hash": "cd9f034c1adbac75c0e3fb721cde701dc178299aad2e27d321ffffc9e66a97ad",
+      "calls": [
+        "plume.fr2_summary._number",
+        "plume.fr2_summary._read",
+        "plume.fr2_summary.particle_phase"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "ケースごとの CSV パス、必須列、粒子投入位相を付けるかどうかを受け取ります。",
+          "行にケース番号と出典パスを付けたリストを返し、指定時は粒子の投入時間と位相も付けます。ケース番号や必須列が不正なら ValueError になります。"
+        ]
+      }
+    },
+    "plume.fr2_summary._phase_figure": {
+      "name": "plume.fr2_summary._phase_figure",
+      "kind": "function",
+      "start": 285,
+      "end": 307,
+      "code": "def _phase_figure(rows, metrics, *, title):\n    fig, axes = plt.subplots(len(metrics), 2, figsize=(13, 3.2 * len(metrics)), squeeze=False, layout=\"constrained\")\n    for (metric, ylabel), (clock, phase) in zip(metrics, axes):\n        for number in CASES:\n            selected = sorted((r for r in rows if r[\"case\"] == number), key=lambda r: r[\"elapsed_hours\"])\n            if not selected:\n                continue\n            y = [_float(row.get(metric)) for row in selected]\n            if not np.isfinite(y).any():\n                continue\n            style = fr2_style(number)\n            style[\"markevery\"] = max(1, len(selected) // 10)\n            clock.plot([row[\"elapsed_hours\"] for row in selected], y, label=fr2_label(number), **style)\n            if number:\n                phase.plot([row[\"phase\"] for row in selected], y, **style)\n        clock.set(xlabel=\"Elapsed time [h]\", ylabel=ylabel)\n        phase.set(xlabel=r\"Pulse phase $(t-12\\,\\mathrm{h})/L$\", ylabel=ylabel)\n        for axis in (clock, phase):\n            axis.grid(alpha=.25)\n    if axes[0, 0].lines:\n        axes[0, 0].legend(ncols=2, fontsize=8)\n    fig.suptitle(title)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L285-L307",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows, metrics, *, title)",
+      "returns": null,
+      "hash": "ef1786e362107c0e8d66f9302d7bb73f43d2efbc5af8b8255db8bee5b84dd7f3",
+      "calls": [
+        "plume.fr2_design.fr2_label",
+        "plume.fr2_design.fr2_style",
+        "plume.fr2_summary._float"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "経過時間と位相を含む行の列、指標キーと軸ラベルの組の列、タイトルを受け取ります。",
+          "指標ごとに経過時間とパルス位相の折れ線を並べた Figure を返します。一定条件は経過時間の図に描かれます。"
+        ]
+      }
+    },
+    "plume.fr2_summary._freshwater_figure": {
+      "name": "plume.fr2_summary._freshwater_figure",
+      "kind": "function",
+      "start": 310,
+      "end": 334,
+      "code": "def _freshwater_figure(rows):\n    events = list(dict.fromkeys(row[\"event\"] for row in rows))\n    fields = list(dict.fromkeys(key for row in rows for key in row if key.startswith(\"fraction_\")))\n    fig, axes = plt.subplots(len(events), 2, squeeze=False, figsize=(13, 4.5 * len(events)), layout=\"constrained\")\n    for event, (storage, shares) in zip(events, axes):\n        selected = [row for row in rows if row[\"event\"] == event]\n        plot_peak_series(storage, [(r[\"case\"], r[\"peak_fr_estimate\"], _float(r.get(\"delta_storage_change_m3\")))\n                                  for r in selected])\n        storage.set(title=f\"{event} · freshwater storage change relative to const\",\n                    xlabel=\"Estimated peak mouth Fr\", ylabel=\"Δ freshwater [m³]\")\n        for index, field in enumerate(fields):\n            for series in (\"A\", \"B\"):\n                ordered = sorted((r for r in selected if r[\"series\"] == series), key=lambda r: r[\"peak_fr_estimate\"])\n                y = [_float(r.get(field)) for r in ordered]\n                if np.isfinite(y).any():\n                    shares.plot([r[\"peak_fr_estimate\"] for r in ordered], y, color=f\"C{index % 10}\",\n                                linestyle=\"-\" if series == \"A\" else \"--\", marker=\"o\" if series == \"A\" else \"s\",\n                                label=field.removeprefix(\"fraction_\") if series == \"A\" else \"_nolegend_\")\n        shares.set(title=f\"{event} · allocation (A solid; B dashed)\", xlabel=\"Estimated peak mouth Fr\",\n                   ylabel=\"Fraction of extra net freshwater inflow\")\n        if shares.get_legend_handles_labels()[0]:\n            shares.legend(fontsize=8)\n        for axis in (storage, shares):\n            axis.grid(alpha=.25)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L310-L334",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows)",
+      "returns": null,
+      "hash": "10f6f18e2a2e88cbf31faf52bdd371488a5776b3ba0e706e5f43b5e7096d4c0d",
+      "calls": [
+        "plume.fr2_design.plot_peak_series",
+        "plume.fr2_summary._float"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "イベント別の淡水輸送の行を受け取り、左に貯留変化の対照差、右に fraction_ で始まる列の配分割合を描きます。",
+          "イベントを行に並べ、推定ピーク河口 Fr を横軸とした Figure を返します。"
+        ]
+      }
+    },
+    "plume.fr2_summary._pairs_figures": {
+      "name": "plume.fr2_summary._pairs_figures",
+      "kind": "function",
+      "start": 337,
+      "end": 356,
+      "code": "def _pairs_figures(rows):\n    from itertools import groupby\n\n    grouped = sorted(rows, key=lambda r: (r[\"source\"], r[\"group\"], r[\"metric\"], r[\"pair\"]))\n    for source, selected in groupby(grouped, key=lambda r: r[\"source\"]):\n        subsets = [list(items) for _, items in groupby(selected, key=lambda r: (r[\"group\"], r[\"metric\"]))]\n        for index in range(0, len(subsets), 6):\n            page = subsets[index:index + 6]\n            fig, axes = plt.subplots(len(page), 2, figsize=(12, 2.6 * len(page)), squeeze=False, layout=\"constrained\")\n            for subset, (delta, ratio) in zip(page, axes):\n                pairs = [r[\"pair\"] for r in subset]\n                for axis, field, baseline in ((delta, \"even_minus_odd\", 0), (ratio, \"even_over_odd\", 1)):\n                    axis.bar(pairs, [r[field] for r in subset])\n                    axis.axhline(baseline, color=\".6\", linewidth=.7)\n                    axis.set_xticks(pairs, [f'{r[\"odd_case\"]}–{r[\"even_case\"]}\\n'\n                                            f'V×{r[\"extra_volume_ratio_B_over_A\"]:.2f}, L×{r[\"width_ratio_B_over_A\"]:.2f}'\n                                            for r in subset])\n                    axis.set_title(f'{subset[0][\"group\"]} · {subset[0][\"metric\"]} · {\"B−A\" if baseline == 0 else \"B/A\"}',\n                                   fontsize=9)\n            yield f\"pairs_{source}_{index // 6 + 1}\", fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L337-L356",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows)",
+      "returns": null,
+      "hash": "284588339b3d2ce3d206b8835657e26d93c0fb3b240df1c764d6e26351c57cdf",
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "ペア比較の行を出典、グループ、指標、ペア番号の順に並べ、1 ページに最大 6 組の指標を配置します。",
+          "B−A と B/A の棒グラフを並べ、ケースの組と体積・幅の比を横軸に付けて、出力名と Figure の組を順に返します。"
+        ]
+      }
+    },
+    "plume.fr2_summary._particle_release_figures": {
+      "name": "plume.fr2_summary._particle_release_figures",
+      "kind": "function",
+      "start": 359,
+      "end": 381,
+      "code": "def _particle_release_figures(rows):\n    from .particles import release_colors\n\n    for number in sorted({row[\"case\"] for row in rows}):\n        selected = [r for r in rows if r[\"case\"] == number]\n        colors = release_colors(r[\"release_seconds\"] for r in selected)\n        fig, axes = plt.subplots(1, 2, sharey=True, figsize=(11, 4), layout=\"constrained\")\n        for axis, category in zip(axes, sorted({r[\"category\"] for r in selected})):\n            current = [r for r in selected if r[\"category\"] == category]\n            for release in sorted({r[\"release_hour\"] for r in current}):\n                cohort = sorted((r for r in current if r[\"release_hour\"] == release),\n                                key=lambda r: float(r[\"elapsed_hours\"]))\n                phase = cohort[0][\"release_phase\"]\n                suffix = \"\" if phase is None else f\" (ξ={phase:.2f})\"\n                axis.plot([float(r[\"elapsed_hours\"]) for r in cohort],\n                          [_float(r.get(\"offshore_observed_fraction\")) for r in cohort],\n                          label=f\"{release:g} h{suffix}\", color=colors[cohort[0][\"release_seconds\"]])\n            axis.set(title=category, xlabel=\"Elapsed time [h]\", ylim=(-.03, 1.03))\n            if axis.lines:\n                axis.legend(ncols=2, fontsize=8)\n        axes[0].set_ylabel(\"Observed offshore fraction\")\n        fig.suptitle(f\"{fr2_label(number)} · common with control: 8, 10, 12, 14, 16 h\")\n        yield number, fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L359-L381",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows)",
+      "returns": null,
+      "hash": "c0e325b934f4e6e57c3a021b05758e1e3bc6315de9d1dd6fd20915b53bb0c6cf",
+      "calls": [
+        "plume.fr2_design.fr2_label",
+        "plume.fr2_summary._float",
+        "plume.particles.release_colors"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "ケース、分類、投入時刻、投入後の経過時間を持つ行を受け取り、投入時刻別の沖合観測割合を描きます。",
+          "ケース内では最大 2 分類を並べ、投入時刻ごとに色を変えて必要なら位相も凡例に示し、ケース番号と Figure の組を順に返します。"
+        ]
+      }
+    },
+    "plume.fr2_summary._particle_figure": {
+      "name": "plume.fr2_summary._particle_figure",
+      "kind": "function",
+      "start": 384,
+      "end": 403,
+      "code": "def _particle_figure(release_rows, dilution_rows, *, elapsed):\n    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), layout=\"constrained\")\n    views = (\n        (axes[0], [r for r in release_rows if _float(r.get(\"elapsed_hours\")) == elapsed],\n         \"offshore_observed_fraction\", f\"Observed offshore fraction at t={elapsed:g} h\", 1),\n        (axes[1], dilution_rows, \"tau50_s\", \"τ50 after mouth crossing [h]\", 3600),\n    )\n    for axis, rows, key, title, divisor in views:\n        categories = sorted({row[\"category\"] for row in rows})\n        for i, category in enumerate(categories):\n            selected = [r for r in rows if r[\"category\"] == category and r[\"release_hour\"] == PEAK_HOUR]\n            if selected:\n                axis.scatter([r[\"case\"] for r in selected], [_float(r.get(key)) / divisor for r in selected],\n                             label=category, marker=(\"o\", \"s\")[i % 2])\n        axis.set(title=title, xlabel=\"Case · release at 12 h\", xticks=tuple(CASES),\n                 xticklabels=[\"const\", *map(str, range(1, 9))])\n        if axis.collections:\n            axis.legend()\n    fig.suptitle(\"12 h release (ξ = 0 in pulse cases). Control shares releases at 8, 10, 12, 14, 16 h.\")\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L384-L403",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(release_rows, dilution_rows, *, elapsed)",
+      "returns": null,
+      "hash": "61c8e26dbfe8010b35f8649ac8579809734e6a5726c134405a0f931d442db940",
+      "calls": [
+        "plume.fr2_summary._float"
+      ],
+      "calledBy": [
+        "plume.fr2_summary.summarize"
+      ],
+      "notes": {
+        "summary": [
+          "投入の追跡行、希釈の行、追跡結果を選ぶ経過時間を受け取ります。",
+          "開始から 12 時間に投入された粒子を対象に、指定経過時間の沖合観測割合と、時間単位の τ50 をケース別・分類別に示す Figure を返します。"
+        ]
+      }
+    },
+    "plume.fr2_summary.summarize": {
+      "name": "plume.fr2_summary.summarize",
+      "kind": "function",
+      "start": 406,
+      "end": 485,
+      "code": "def summarize(root, *, freshwater_csvs, freshwater_histories, salinity_events, salinity_histories,\n              mouth_csv, transient_csv, dilution_csvs, release_csvs, particle_elapsed_hour=24, dpi=100):\n    \"\"\"Write outputs from explicitly chosen CSVs or the unambiguous Fr_2 defaults.\"\"\"\n    root = Path(root)\n    output = analysis_result_dir(root, \"fr2_summary\", \"saved_csv\")\n    tag = comparison_case_tag(CASES)\n\n    def table(name, rows):\n        if rows:\n            _write(analysis_result_path(output, f\"{name}.csv\", tag), rows)\n\n    def figure(name, fig):\n        try:\n            fig.savefig(analysis_result_path(output, f\"{name}.png\", tag), dpi=dpi)\n        finally:\n            plt.close(fig)\n\n    freshwater, settings = freshwater_comparison(select_freshwater_runs(root, freshwater_csvs))\n    fw_series = freshwater_time_difference(settings, freshwater_histories)\n    salt = [{**row, \"source_csv\": str(salinity_events)} for row in\n            _read(salinity_events, (\"case\", \"event\", \"start_seconds\", \"end_seconds\"))] if salinity_events else []\n    salt_series = []\n    for number, path in salinity_histories.items():\n        salt_series.extend(_phase_rows(_load_case_rows({number: path}, (\"seconds\", \"full_salt\")), _number(number)))\n    mouth_series = []\n    if mouth_csv:\n        from .froude import _mouth_csv_values\n\n        for number, samples in _mouth_csv_values(Path(mouth_csv), timed=True).items():\n            for stamp, value in samples:\n                sec = stamp_to_seconds(stamp, start_stamp=\"0000000_000000\")\n                mouth_series.extend(_phase_rows([{\"stamp\": stamp, \"Fr\": value, \"seconds\": sec,\n                                                  \"source_csv\": str(mouth_csv)}], _number(number)))\n    transient = [{**row, \"source_csv\": str(transient_csv)} for row in\n                 _read(transient_csv, (\"case\", \"scale\", \"peak\", \"lag_hours\", \"integral\"))] if transient_csv else []\n    dilution = _load_case_rows(dilution_csvs, (\"release_seconds\", \"category\", \"tau50_s\"), phase=True)\n    release = _load_case_rows(release_csvs, (\"release_seconds\", \"category\", \"elapsed_hours\"), phase=True)\n\n    def columns(rows, predicate):\n        return tuple(dict.fromkeys(k for row in rows for k in row if predicate(k)))\n\n    salt_fields = columns(salt, lambda k: k.startswith((\"full_\", \"plume_\", \"target_\"))\n                          and \"coverage\" not in k)\n    fresh_fields = columns(freshwater, lambda k: k.startswith((\"delta_\", \"fraction_\")))\n    pairs = (\n        pair_metrics(\"salinity\", salt, (\"event\",), salt_fields)\n        + pair_metrics(\"freshwater\", freshwater, (\"event\",), fresh_fields)\n        + pair_metrics(\"transient\", transient, (\"scale\",), (\"peak\", \"lag_hours\", \"integral\"))\n        + pair_metrics(\"particle\", dilution, (\"release_hour\", \"category\"), (\"tau50_s\",))\n    )\n    for name, rows in ((\"塩分収支イベント\", salt), (\"塩分履歴\", salt_series), (\"河口Fr\", mouth_series),\n                       (\"過渡応答\", transient), (\"粒子希釈\", dilution), (\"粒子投入\", release)):\n        if not rows:\n            print(f\"{name} の保存CSVがないため、この項目を省きます。\")\n    table(\"freshwater_cases\", freshwater)\n    table(\"pair_metrics\", pairs)\n    for name, rows, metrics in (\n        (\"freshwater_time\", fw_series, ((\"delta_storage_change_m3\", \"Δ freshwater storage [m³]\"),\n                                        (\"delta_river_in_m3\", \"Δ river input [m³]\"))),\n        (\"salinity_time\", salt_series, ((\"full_salt\", \"Full-column salt [psu m³]\"),\n                                       (\"plume_salt\", \"Plume salt [psu m³]\"))),\n        (\"mouth_fr_time\", mouth_series, ((\"Fr\", \"Mouth Fr\"),)),\n    ):\n        if rows:\n            table(name, rows)\n            figure(name, _phase_figure(rows, metrics, title=name.replace(\"_\", \" \")))\n    table(\"particle_release_phase\", release)\n    table(\"particle_dilution_phase\", dilution)\n    figure(\"freshwater_cases\", _freshwater_figure(freshwater))\n    for name, fig in _pairs_figures(pairs):\n        figure(name, fig)\n    if release or dilution:\n        figure(\"particle_release_12h\", _particle_figure(release, dilution, elapsed=particle_elapsed_hour))\n    for number, fig in _particle_release_figures(release):\n        try:\n            fig.savefig(analysis_result_path(output, \"particle_release_phases.png\", number), dpi=dpi)\n        finally:\n            plt.close(fig)\n    print(f\"Fr_2 のまとめを保存しました。{root / 'analysis_results'}\")\n    return output",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L406-L485",
+      "docstring": "Write outputs from explicitly chosen CSVs or the unambiguous Fr_2 defaults.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, *, freshwater_csvs, freshwater_histories, salinity_events, salinity_histories, mouth_csv, transient_csv, dilution_csvs, release_csvs, particle_elapsed_hour=24, dpi=100)",
+      "returns": null,
+      "hash": "eff7f4d8ece7edf8c176032406ed0aff8e7af1e5dc6c711dac70b5650cfceabf",
+      "calls": [
+        "plume.fr2_summary._freshwater_figure",
+        "plume.fr2_summary._load_case_rows",
+        "plume.fr2_summary._number",
+        "plume.fr2_summary._pairs_figures",
+        "plume.fr2_summary._particle_figure",
+        "plume.fr2_summary._particle_release_figures",
+        "plume.fr2_summary._phase_figure",
+        "plume.fr2_summary._phase_rows",
+        "plume.fr2_summary._read",
+        "plume.fr2_summary._write",
+        "plume.fr2_summary.freshwater_comparison",
+        "plume.fr2_summary.freshwater_time_difference",
+        "plume.fr2_summary.pair_metrics",
+        "plume.fr2_summary.select_freshwater_runs",
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.froude._mouth_csv_values",
+        "plume.salinity_budget_io.stamp_to_seconds"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/fr2_summary_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/fr2_summary_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 のルートと淡水、塩分、河口 Fr、過渡応答、粒子に関する保存済み CSV の指定を受け取ります。",
+          "淡水の集約表、系列間のペア比較、時間・位相の比較、粒子の図表を保存して論理出力ディレクトリの Path を返します。淡水の対応設定や必須列を確認できない場合などは ValueError になります。"
+        ],
+        "translation": "明示的に選んだ CSV または一意に特定できる Fr_2 の既定の CSV を使い、結果を書き出します。",
+        "sections": [
+          [
+            406,
+            421,
+            "比較全体のタグと出力条件を決め、空でない表だけを書き込む関数と、PNG の保存後に図を閉じる関数を用意します。"
+          ],
+          [
+            423,
+            442,
+            "淡水の比較実行を選んで設定と行を検証し、一定条件に対する累積値の差を計算します。塩分、河口 Fr、過渡応答、粒子の CSV も指定に応じて読み、時系列と粒子投入のデータに位相を付けます。"
+          ],
+          [
+            444,
+            459,
+            "塩分と淡水の指標列を収集し、塩分・淡水・過渡応答・粒子希釈ごとにペア指標を求めます。任意データの行がなければ省略した項目を表示します。"
+          ],
+          [
+            460,
+            485,
+            "淡水とペアの表、経過時間・位相の表と図、粒子の投入・希釈表を条件に応じて保存します。ペア図と粒子図も出力し、結果の論理ディレクトリを返します。"
+          ]
+        ]
+      }
+    },
+    "plume.fr2_summary.summary_sources": {
+      "name": "plume.fr2_summary.summary_sources",
+      "kind": "function",
+      "start": 488,
+      "end": 538,
+      "code": "def summary_sources(root, values):\n    \"\"\"Resolve optional inputs from the standard result locations.\"\"\"\n    root = Path(root)\n    all_cases = comparison_case_tag(CASES)\n\n    def unique(path, pattern, setting):\n        matches = sorted(path.glob(pattern))\n        if len(matches) > 1:\n            raise ValueError(f\"{setting} の候補が複数あります。使うCSVをパスで指定してください。\")\n        return matches[0] if matches else None\n\n    salt = values[\"SALINITY_EVENTS\"] or unique(\n        root / \"analysis_results/csv/salinity_budget\", f\"*/events_{all_cases}.csv\", \"SALINITY_EVENTS\",\n    )\n    histories = values[\"SALINITY_HISTORIES\"]\n    if salt and not histories:\n        condition = Path(salt).parent.name\n        histories = {}\n        for number in CASES:\n            case = root / (str(number) if number else \"const\")\n            path = case / \"analysis_results/csv/salinity_budget\"\n            candidates = [*path.glob(f\"{condition}/*_history_{number}.csv\"),\n                          *path.glob(f\"_old/{condition}/*_history_{number}.csv\")]\n            if len(candidates) == 1:\n                histories[number] = candidates[0]\n    mouth = values[\"MOUTH_FR_CSV\"] or unique(\n        root / \"comparison_results/csv/Fr/mouth\", f\"mouth_comparison_{all_cases}.csv\", \"MOUTH_FR_CSV\",\n    )\n    transient = values[\"TRANSIENT_CSV\"] or unique(\n        root / \"analysis_results/csv/transient_response\", f\"*/comparison_{all_cases}.csv\", \"TRANSIENT_CSV\",\n    )\n\n    def particle_paths(setting, kind, filename):\n        if values[setting]:\n            return values[setting]\n        paths = {}\n        for number in CASES:\n            case = root / (str(number) if number else \"const\")\n            folder = case / \"analysis_results/csv/particles\" / kind\n            found = unique(folder, f\"{filename}_{number}.csv\", setting)\n            if found:\n                paths[number] = found\n        return paths\n\n    return {\n        \"freshwater_csvs\": values[\"FRESHWATER_CSVS\"], \"freshwater_histories\": values[\"FRESHWATER_HISTORIES\"],\n        \"salinity_events\": salt, \"salinity_histories\": histories, \"mouth_csv\": mouth, \"transient_csv\": transient,\n        \"dilution_csvs\": particle_paths(\"PARTICLE_DILUTION_CSVS\", \"dilution\", \"dilution_metrics\"),\n        \"release_csvs\": particle_paths(\"PARTICLE_RELEASE_CSVS\", \"release_fate\", \"release_history\"),\n        \"particle_elapsed_hour\": values[\"PARTICLE_ELAPSED_HOUR\"], \"dpi\": values[\"DPI\"],\n    }",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L488-L538",
+      "docstring": "Resolve optional inputs from the standard result locations.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, values)",
+      "returns": null,
+      "hash": "4360be85a6c9042b7b56386c6dff091358af84de226fb5a7763f7829b81edcc9",
+      "calledBy": [
+        "plume.analysis_preview.preview_plan"
+      ],
+      "calls": [
+        "plume.fr_paths.comparison_case_tag"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/fr2_summary_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/fr2_summary_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 のルートとノートブックの設定値を受け取り、summarize に渡す CSV のパスや描画設定の辞書を組み立てます。",
+          "明示指定を優先し、任意 CSV の候補が複数あると ValueError になる検索ではパス指定を求めます。塩分履歴の自動検索ではケースごとに候補が 1 件のものだけを採用します。"
+        ],
+        "translation": "標準の結果保存先から任意の入力を特定します。",
+        "sections": [
+          [
+            488,
+            501,
+            "全ケースを表すタグを構成し、標準の保存先で一意のファイルを探す関数を用意します。塩分イベント CSV の指定が空なら、この関数で検索します。"
+          ],
+          [
+            502,
+            518,
+            "塩分履歴の指定がなければ、イベント CSV の解析条件と同じ名前のフォルダーを各ケースの現行・アーカイブ保存先で検索します。河口 Fr と過渡応答は設定に指定がある場合はそのパスを使います。"
+          ],
+          [
+            520,
+            538,
+            "粒子の希釈・投入も明示指定を優先し、なければ標準保存先でケース別 CSV を探します。淡水の指定、粒子の比較時間、DPI と合わせ、集約関数のキーワード引数に対応する辞書を返します。"
+          ]
+        ]
+      }
+    }
+  }
+}

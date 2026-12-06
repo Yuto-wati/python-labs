@@ -1,0 +1,131 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.particle_grave": {
+      "name": "plume.particle_grave",
+      "kind": "module",
+      "start": 1,
+      "end": 110,
+      "file": "analysis/src/plume/particle_grave.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_grave.py#L1-L110",
+      "code": "\"\"\"Convert the verified Fr_2 KINACO GRAVE records to release-analysis CSV.\"\"\"\n\nfrom collections import Counter\n\nimport numpy as np\n\nfrom .particles import PARTICLE_DTYPE, GraveEvent, _particle_paths, assign_release, release_schedule\nfrom .salinity_budget_io import _interval_seconds, read_run_config, stamp_to_seconds\n\n\ndef _records(path):\n    size = path.stat().st_size\n    count, extra = divmod(size, PARTICLE_DTYPE.itemsize)\n    if extra:\n        raise ValueError(f\"{path}: ファイルサイズが64バイトの整数倍ではありません。\")\n    data = np.fromfile(path, dtype=PARTICLE_DTYPE)\n    if len(data) != count or path.stat().st_size != size:\n        raise ValueError(f\"{path}: 読み込み中にファイルサイズが変更されました。\")\n    return data\n\n\ndef grave_interval_events(path, *, end, interval, model_step_seconds, releases, counts, shape_zyx):\n    \"\"\"Use the unique release whose AGE fits the end-labelled interval.\"\"\"\n    if interval <= 0:\n        raise ValueError(\"GRAVE の出力間隔が正ではありません。\")\n    if model_step_seconds <= 0:\n        raise ValueError(\"RUNINFO の DTIME が正ではありません。\")\n    # AGE can lag elapsed time by one model step.\n    lower_bound = end - interval - model_step_seconds\n    sizes = np.asarray(shape_zyx[::-1], dtype=np.int64)\n    for row in _records(path):\n        particle = int(row[\"id\"])\n        age = float(row[\"property\"][0])\n        code = int(row[\"category\"])\n        offset = row[\"position\"]\n        cell = row[\"cell\"]\n        if (not np.isfinite(age) or age < 0 or not np.isfinite(offset).all()\n                or np.any((offset < 0) | (offset > 1))\n                or np.any((cell < 0) | (cell > sizes + 1))):\n            raise ValueError(f\"{path}: 粒子ID {particle} の AGE または格子位置を確認してください。\")\n        candidates = [(index, release + age) for index, (release, cohort) in enumerate(zip(releases, counts), 1)\n                      if cohort.get(code, 0) and lower_bound < release + age <= end]\n        if len(candidates) != 1:\n            raise ValueError(f\"{path}: 粒子ID {particle} の区間内に該当する投入回が {len(candidates)} 件あります。\")\n        index, seconds = candidates[0]\n        grid = cell.astype(float) - 1 + offset\n        yield index, GraveEvent(seconds, particle, code, age, float(grid[0]), float(grid[1]))\n\n\ndef read_complete_graves(case_dir):\n    \"\"\"Read one full archive, then reconcile each release and category.\"\"\"\n    import f90nml\n\n    cfg = read_run_config(case_dir)\n    nml = f90nml.read(cfg.runinfo_path)\n    output = nml.get(\"particles\", {})\n    if not output.get(\"use_particles\") or not output.get(\"gravefile\") or output.get(\"initialfile\", \"$NONE\") != \"$NONE\":\n        raise ValueError(\"RUNINFO の USE_PARTICLES・GRAVEFILE を有効にし、INITIALFILE を確認してください。\")\n    releases, counts = release_schedule(nml, cfg)\n    categories = {code for cohort in counts for code in cohort}\n    groups = nml.get(\"particle_category\", [])\n    groups = groups if isinstance(groups, list) else [groups]\n    age_codes = {g[\"category_code\"] for g in groups if g.get(\"property_name\", [None])[0] == \"AGE\"\n                 and g.start_index.get(\"property_name\") == [1]}\n    if not categories <= age_codes:\n        raise ValueError(\"全投入カテゴリーで PROPERTY_NAME(1) が AGE か確認してください。\")\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=cfg.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=cfg.start_stamp)\n    run_end = stamp_to_seconds(cfg.end_stamp, start_stamp=cfg.start_stamp)\n    if start != 0 or interval <= 0:\n        raise ValueError(\"この変換には開始0秒・正の出力間隔が必要です。\")\n    last = run_end - run_end % interval\n    if end < last or last <= 0 or releases[-1] > last or run_end - last >= cfg.model_step_seconds:\n        raise ValueError(\"最終粒子出力で最後の投入後から計算終了までを照合できません。\")\n    paths = _particle_paths(cfg, \"PARTICLE_GRAVE\")\n    expected = set(range(interval, last + 1, interval))\n    missing = sorted(expected - paths.keys())\n    unexpected = sorted(paths.keys() - expected - {0})\n    if missing or unexpected or (0 in paths and paths[0].stat().st_size):\n        raise ValueError(f\"GRAVE の出力時刻を確認してください。欠落 [s]: {missing[:5]}、予定外 [s]: {unexpected[:5]}。\")\n    snapshots = _particle_paths(cfg, \"PARTICLES\")\n    if max(snapshots, default=-1) != last:\n        raise ValueError(f\"予定された最終 PARTICLES（{last} 秒）が確認できません。\")\n\n    events = []\n    dead_ids = set()\n    dead_cohorts = Counter()\n    for time in sorted(expected):\n        for release, event in grave_interval_events(\n            paths[time], end=time, interval=interval, model_step_seconds=cfg.model_step_seconds,\n            releases=releases, counts=counts, shape_zyx=cfg.shape_zyx,\n        ):\n            if event.particle_id in dead_ids:\n                raise ValueError(f\"粒子ID {event.particle_id} が GRAVE 内で重複しています。\")\n            dead_ids.add(event.particle_id)\n            dead_cohorts[release, event.category] += 1\n            events.append(event)\n    survivors = _records(snapshots[last])\n    survivor_ids = set(survivors[\"id\"])\n    if len(survivor_ids) != len(survivors) or survivor_ids & dead_ids:\n        raise ValueError(\"最終 PARTICLES のIDが重複、または GRAVE と重なっています。\")\n    membership = assign_release(last, survivors[\"property\"][:, 0], releases, cfg.model_step_seconds)\n    expected_counts = Counter({(i, code): n for i, cohort in enumerate(counts, 1) for code, n in cohort.items()})\n    tally = dead_cohorts + Counter(zip(membership, survivors[\"category\"]))\n    summary = f\"投入 {sum(expected_counts.values())} = GRAVE {len(events)} + 最終 PARTICLES {len(survivors)}\"\n    if tally != expected_counts:\n        mismatches = [key for key in sorted(set(tally) | set(expected_counts)) if tally[key] != expected_counts[key]]\n        raise ValueError(f\"{summary} を照合しましたが、投入回・カテゴリー別の個数が合いません: {mismatches[:5]}\")\n    return sorted(events, key=lambda event: (event.seconds, event.particle_id)), summary\n",
+      "docstring": "Convert the verified Fr_2 KINACO GRAVE records to release-analysis CSV.",
+      "imports": [
+        [
+          3,
+          "from collections import Counter"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ],
+        [
+          7,
+          "from .particles import PARTICLE_DTYPE, GraveEvent, _particle_paths, assign_release, release_schedule"
+        ],
+        [
+          8,
+          "from .salinity_budget_io import _interval_seconds, read_run_config, stamp_to_seconds"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.particle_grave._records",
+        "plume.particle_grave.grave_interval_events",
+        "plume.particle_grave.read_complete_graves"
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 KINACO のネイティブ GRAVE ファイルを、投入解析用 CSV に利用できるイベントへ変換します。",
+          "出力予定時刻、AGE、粒子 ID を点検し、消失粒子と最終スナップショットに残る粒子を投入回・カテゴリーごとに照合します。"
+        ],
+        "translation": "仕様を確認済みの Fr_2 KINACO の GRAVE レコードを投入解析用の CSV に変換します。"
+      }
+    },
+    "plume.particle_grave._records": {
+      "name": "plume.particle_grave._records",
+      "kind": "function",
+      "start": 11,
+      "end": 19,
+      "code": "def _records(path):\n    size = path.stat().st_size\n    count, extra = divmod(size, PARTICLE_DTYPE.itemsize)\n    if extra:\n        raise ValueError(f\"{path}: ファイルサイズが64バイトの整数倍ではありません。\")\n    data = np.fromfile(path, dtype=PARTICLE_DTYPE)\n    if len(data) != count or path.stat().st_size != size:\n        raise ValueError(f\"{path}: 読み込み中にファイルサイズが変更されました。\")\n    return data",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_grave.py#L11-L19",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "461016a0b7db5031385c885edac49f8551a7a04d834f3abbf6b7b84ac6706535",
+      "calledBy": [
+        "plume.particle_grave.grave_interval_events",
+        "plume.particle_grave.read_complete_graves"
+      ],
+      "notes": {
+        "summary": [
+          "パスを受け取り、バイナリを粒子レコード型 PARTICLE_DTYPE の NumPy 配列として読み込みます。",
+          "ファイルの長さがレコードのサイズの整数倍にならない場合や、読み込み前後で長さが変わった場合は ValueError を送出します。"
+        ]
+      }
+    },
+    "plume.particle_grave.grave_interval_events": {
+      "name": "plume.particle_grave.grave_interval_events",
+      "kind": "function",
+      "start": 22,
+      "end": 47,
+      "code": "def grave_interval_events(path, *, end, interval, model_step_seconds, releases, counts, shape_zyx):\n    \"\"\"Use the unique release whose AGE fits the end-labelled interval.\"\"\"\n    if interval <= 0:\n        raise ValueError(\"GRAVE の出力間隔が正ではありません。\")\n    if model_step_seconds <= 0:\n        raise ValueError(\"RUNINFO の DTIME が正ではありません。\")\n    # AGE can lag elapsed time by one model step.\n    lower_bound = end - interval - model_step_seconds\n    sizes = np.asarray(shape_zyx[::-1], dtype=np.int64)\n    for row in _records(path):\n        particle = int(row[\"id\"])\n        age = float(row[\"property\"][0])\n        code = int(row[\"category\"])\n        offset = row[\"position\"]\n        cell = row[\"cell\"]\n        if (not np.isfinite(age) or age < 0 or not np.isfinite(offset).all()\n                or np.any((offset < 0) | (offset > 1))\n                or np.any((cell < 0) | (cell > sizes + 1))):\n            raise ValueError(f\"{path}: 粒子ID {particle} の AGE または格子位置を確認してください。\")\n        candidates = [(index, release + age) for index, (release, cohort) in enumerate(zip(releases, counts), 1)\n                      if cohort.get(code, 0) and lower_bound < release + age <= end]\n        if len(candidates) != 1:\n            raise ValueError(f\"{path}: 粒子ID {particle} の区間内に該当する投入回が {len(candidates)} 件あります。\")\n        index, seconds = candidates[0]\n        grid = cell.astype(float) - 1 + offset\n        yield index, GraveEvent(seconds, particle, code, age, float(grid[0]), float(grid[1]))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_grave.py#L22-L47",
+      "docstring": "Use the unique release whose AGE fits the end-labelled interval.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path, *, end, interval, model_step_seconds, releases, counts, shape_zyx)",
+      "returns": null,
+      "hash": "7502bf3a8e9c00184a84ea4466c2fa670d8574e507da3c441baa4cf3b8f986b3",
+      "calls": [
+        "plume.particle_grave._records",
+        "plume.particles.GraveEvent"
+      ],
+      "calledBy": [
+        "plume.particle_grave.read_complete_graves"
+      ],
+      "notes": {
+        "summary": [
+          "GRAVE ファイル、終端時刻、出力間隔、モデル刻み、投入時刻と粒子数、格子形状を受け取ります。",
+          "AGE の遅れをモデルの 1 ステップ分だけ許容し、各レコードを一意の投入回へ割り当て、投入回番号と格子座標付き GraveEvent を逐次返します。",
+          "間隔や刻みが非正、AGE や格子位置が不正、または該当する投入回が一意に決まらない場合は ValueError を送出します。"
+        ],
+        "translation": "終端時刻をラベルとする出力区間に AGE から求めた時刻が収まる投入回を一意に特定し、その投入回を使います。"
+      }
+    },
+    "plume.particle_grave.read_complete_graves": {
+      "name": "plume.particle_grave.read_complete_graves",
+      "kind": "function",
+      "start": 50,
+      "end": 110,
+      "code": "def read_complete_graves(case_dir):\n    \"\"\"Read one full archive, then reconcile each release and category.\"\"\"\n    import f90nml\n\n    cfg = read_run_config(case_dir)\n    nml = f90nml.read(cfg.runinfo_path)\n    output = nml.get(\"particles\", {})\n    if not output.get(\"use_particles\") or not output.get(\"gravefile\") or output.get(\"initialfile\", \"$NONE\") != \"$NONE\":\n        raise ValueError(\"RUNINFO の USE_PARTICLES・GRAVEFILE を有効にし、INITIALFILE を確認してください。\")\n    releases, counts = release_schedule(nml, cfg)\n    categories = {code for cohort in counts for code in cohort}\n    groups = nml.get(\"particle_category\", [])\n    groups = groups if isinstance(groups, list) else [groups]\n    age_codes = {g[\"category_code\"] for g in groups if g.get(\"property_name\", [None])[0] == \"AGE\"\n                 and g.start_index.get(\"property_name\") == [1]}\n    if not categories <= age_codes:\n        raise ValueError(\"全投入カテゴリーで PROPERTY_NAME(1) が AGE か確認してください。\")\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=cfg.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=cfg.start_stamp)\n    run_end = stamp_to_seconds(cfg.end_stamp, start_stamp=cfg.start_stamp)\n    if start != 0 or interval <= 0:\n        raise ValueError(\"この変換には開始0秒・正の出力間隔が必要です。\")\n    last = run_end - run_end % interval\n    if end < last or last <= 0 or releases[-1] > last or run_end - last >= cfg.model_step_seconds:\n        raise ValueError(\"最終粒子出力で最後の投入後から計算終了までを照合できません。\")\n    paths = _particle_paths(cfg, \"PARTICLE_GRAVE\")\n    expected = set(range(interval, last + 1, interval))\n    missing = sorted(expected - paths.keys())\n    unexpected = sorted(paths.keys() - expected - {0})\n    if missing or unexpected or (0 in paths and paths[0].stat().st_size):\n        raise ValueError(f\"GRAVE の出力時刻を確認してください。欠落 [s]: {missing[:5]}、予定外 [s]: {unexpected[:5]}。\")\n    snapshots = _particle_paths(cfg, \"PARTICLES\")\n    if max(snapshots, default=-1) != last:\n        raise ValueError(f\"予定された最終 PARTICLES（{last} 秒）が確認できません。\")\n\n    events = []\n    dead_ids = set()\n    dead_cohorts = Counter()\n    for time in sorted(expected):\n        for release, event in grave_interval_events(\n            paths[time], end=time, interval=interval, model_step_seconds=cfg.model_step_seconds,\n            releases=releases, counts=counts, shape_zyx=cfg.shape_zyx,\n        ):\n            if event.particle_id in dead_ids:\n                raise ValueError(f\"粒子ID {event.particle_id} が GRAVE 内で重複しています。\")\n            dead_ids.add(event.particle_id)\n            dead_cohorts[release, event.category] += 1\n            events.append(event)\n    survivors = _records(snapshots[last])\n    survivor_ids = set(survivors[\"id\"])\n    if len(survivor_ids) != len(survivors) or survivor_ids & dead_ids:\n        raise ValueError(\"最終 PARTICLES のIDが重複、または GRAVE と重なっています。\")\n    membership = assign_release(last, survivors[\"property\"][:, 0], releases, cfg.model_step_seconds)\n    expected_counts = Counter({(i, code): n for i, cohort in enumerate(counts, 1) for code, n in cohort.items()})\n    tally = dead_cohorts + Counter(zip(membership, survivors[\"category\"]))\n    summary = f\"投入 {sum(expected_counts.values())} = GRAVE {len(events)} + 最終 PARTICLES {len(survivors)}\"\n    if tally != expected_counts:\n        mismatches = [key for key in sorted(set(tally) | set(expected_counts)) if tally[key] != expected_counts[key]]\n        raise ValueError(f\"{summary} を照合しましたが、投入回・カテゴリー別の個数が合いません: {mismatches[:5]}\")\n    return sorted(events, key=lambda event: (event.seconds, event.particle_id)), summary",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_grave.py#L50-L110",
+      "docstring": "Read one full archive, then reconcile each release and category.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir)",
+      "returns": null,
+      "hash": "e884034488b447061935540f39ddca727994286400956fd91f275a1fd9fbc074",
+      "calls": [
+        "plume.particle_grave._records",
+        "plume.particle_grave.grave_interval_events",
+        "plume.particles._particle_paths",
+        "plume.particles.assign_release",
+        "plume.particles.release_schedule",
+        "plume.salinity_budget_io._interval_seconds",
+        "plume.salinity_budget_io.read_run_config",
+        "plume.salinity_budget_io.stamp_to_seconds"
+      ],
+      "notes": {
+        "summary": [
+          "ケースのディレクトリから RUNINFO と全期間の GRAVE、最終 PARTICLES を読み込みます。",
+          "投入回・カテゴリーごとに消失数と残存数を合計して投入数と照合し、時刻と ID の順で並べたイベントと個数の確認文を返します。",
+          "設定や出力時刻が不完全な場合、粒子 ID が重複または両方の記録に出る場合、個数が合わない場合は ValueError を送出します。"
+        ],
+        "translation": "全期間のアーカイブを一つ読み込み、投入回とカテゴリーごとに個数を照合します。"
+      }
+    }
+  }
+}

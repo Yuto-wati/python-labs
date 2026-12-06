@@ -1,0 +1,103 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.fr2_summary_demo": {
+      "name": "plume.fr2_summary_demo",
+      "kind": "module",
+      "start": 1,
+      "end": 68,
+      "file": "analysis/src/plume/fr2_summary_demo.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary_demo.py#L1-L68",
+      "code": "\"\"\"Fabricate tiny saved CSV bundles to exercise the Fr_2 summary notebook.\"\"\"\n\nfrom pathlib import Path\nimport json\nfrom tempfile import mkdtemp\n\nfrom .fr2_design import CASES\nfrom .fr2_summary import _FRESH_SELECTION, _PRE_PULSE, _write\nfrom .fr_paths import analysis_result_dir, analysis_result_path, comparison_case_tag\n\n\ndef prepare_summary_demo():\n    root = Path(mkdtemp(prefix=\"fr2-summary-\")) / \"Fr_2\"\n    salt, transient, mouth = [], [], []\n    for series, numbers in _FRESH_SELECTION.items():\n        condition = f\"demo_{series}\"\n        folder = analysis_result_dir(root, \"freshwater_transport\", condition)\n        tag = comparison_case_tag(numbers)\n        metadata = {}\n        for number in numbers:\n            label = f\"Fr_2-{number}\" if number else \"control\"\n            case = root / (str(number) if number else \"const\")\n            case_folder = analysis_result_dir(case, \"freshwater_transport\", condition)\n            metadata[label] = {\"case_number\": number, \"result_directory\": str(case_folder)}\n            _write(analysis_result_path(case_folder, f\"{label}_cumulative.csv\", number), [\n                {\"start_seconds\": 0, \"end_seconds\": second, \"storage_change_m3\": number * second,\n                 \"river_in_m3\": (number + 1) * second}\n                for second in (0, 43200, 86400)\n            ])\n        _write(analysis_result_path(folder, \"control_difference.csv\", tag), [\n            {\"case\": f\"Fr_2-{number}\", \"event\": \"all\", \"start_seconds\": 0, \"end_seconds\": 86400,\n             \"delta_storage_change_m3\": number * 1000, \"delta_river_in_m3\": number * 2000,\n             \"fraction_storage_change\": .5, \"fraction_north_out\": .4, \"fraction_east_out\": .1}\n            for number in numbers if number\n        ])\n        analysis_result_path(folder, \"settings.json\", tag).write_text(json.dumps({\n            \"series\": \"Fr_2\", \"run_label\": \"demo\", \"requested_region\": [0, 300, 0, 400],\n            \"time_selection\": [None, None, None], \"events_seconds_from_run_start\": {\"all\": [0, 86400]},\n            \"pre_pulse_end_s\": _PRE_PULSE[series], \"cases\": metadata,\n        }), encoding=\"utf-8\")\n\n    all_cases = comparison_case_tag(CASES)\n    for number, design in CASES.items():\n        case = root / (str(number) if number else \"const\")\n        salt.append({\"case\": number, \"event\": \"all\", \"start_seconds\": 0, \"end_seconds\": 86400,\n                     \"full_storage_change\": number * 100, \"full_y_out\": number * -99})\n        rows = [{\"seconds\": time, \"full_salt\": 100 + number * time / 3600,\n                 \"plume_salt\": 10 + number * time / 3600} for time in (0, 43200, 86400)]\n        _write(analysis_result_path(analysis_result_dir(case, \"salinity_budget\", \"demo_salt\"),\n                                    \"demo_history.csv\", number), rows)\n        transient.append({\"case\": number, \"scale\": \"area\", \"peak\": number * .5, \"lag_hours\": number * .1,\n                          \"integral\": number * 100})\n        mouth.extend({\"case\": number, \"stamp\": time, \"Fr\": value} for time, value in (\n            (\"0000000_000000\", .1), (\"0000000_120000\", design.estimated_peak_fr), (\"0000001_000000\", .1),\n        ))\n        _write(analysis_result_path(analysis_result_dir(case, \"particles\", \"dilution\"), \"dilution_metrics.csv\", number),\n               [{\"release_seconds\": time * 3600, \"category\": \"ADV\", \"tau50_s\": 300 + number * 60}\n                for time in (8, 12, 16)])\n        _write(analysis_result_path(analysis_result_dir(case, \"particles\", \"release_fate\"), \"release_history.csv\", number),\n               [{\"release_seconds\": time * 3600, \"category\": \"ADV\", \"elapsed_hours\": 24,\n                 \"offshore_observed_fraction\": .1 * number} for time in (8, 12, 16)])\n    _write(analysis_result_path(analysis_result_dir(root, \"salinity_budget\", \"demo_salt\"), \"events.csv\", all_cases), salt)\n    _write(analysis_result_path(analysis_result_dir(root, \"transient_response\", \"demo\"), \"comparison.csv\", all_cases),\n           transient)\n    from .fr_paths import saved_result_path\n\n    _write(saved_result_path(root / \"comparison_results/Fr/mouth/mouth_comparison.csv\", all_cases), mouth)\n    return root\n",
+      "docstring": "Fabricate tiny saved CSV bundles to exercise the Fr_2 summary notebook.",
+      "imports": [
+        [
+          3,
+          "from pathlib import Path"
+        ],
+        [
+          4,
+          "import json"
+        ],
+        [
+          5,
+          "from tempfile import mkdtemp"
+        ],
+        [
+          7,
+          "from .fr2_design import CASES"
+        ],
+        [
+          8,
+          "from .fr2_summary import _FRESH_SELECTION, _PRE_PULSE, _write"
+        ],
+        [
+          9,
+          "from .fr_paths import analysis_result_dir, analysis_result_path, comparison_case_tag"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.fr2_summary_demo.prepare_summary_demo"
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 集約ノートブックを試すため、一時ディレクトリに小さな模擬 CSV と設定ファイルを生成します。",
+          "淡水、塩分、過渡応答、河口 Fr、粒子解析に対応する保存形式を用意します。"
+        ],
+        "translation": "Fr_2 の集約ノートブックを試すため、小規模な模擬 CSV 一式を作ります。"
+      }
+    },
+    "plume.fr2_summary_demo.prepare_summary_demo": {
+      "name": "plume.fr2_summary_demo.prepare_summary_demo",
+      "kind": "function",
+      "start": 12,
+      "end": 68,
+      "code": "def prepare_summary_demo():\n    root = Path(mkdtemp(prefix=\"fr2-summary-\")) / \"Fr_2\"\n    salt, transient, mouth = [], [], []\n    for series, numbers in _FRESH_SELECTION.items():\n        condition = f\"demo_{series}\"\n        folder = analysis_result_dir(root, \"freshwater_transport\", condition)\n        tag = comparison_case_tag(numbers)\n        metadata = {}\n        for number in numbers:\n            label = f\"Fr_2-{number}\" if number else \"control\"\n            case = root / (str(number) if number else \"const\")\n            case_folder = analysis_result_dir(case, \"freshwater_transport\", condition)\n            metadata[label] = {\"case_number\": number, \"result_directory\": str(case_folder)}\n            _write(analysis_result_path(case_folder, f\"{label}_cumulative.csv\", number), [\n                {\"start_seconds\": 0, \"end_seconds\": second, \"storage_change_m3\": number * second,\n                 \"river_in_m3\": (number + 1) * second}\n                for second in (0, 43200, 86400)\n            ])\n        _write(analysis_result_path(folder, \"control_difference.csv\", tag), [\n            {\"case\": f\"Fr_2-{number}\", \"event\": \"all\", \"start_seconds\": 0, \"end_seconds\": 86400,\n             \"delta_storage_change_m3\": number * 1000, \"delta_river_in_m3\": number * 2000,\n             \"fraction_storage_change\": .5, \"fraction_north_out\": .4, \"fraction_east_out\": .1}\n            for number in numbers if number\n        ])\n        analysis_result_path(folder, \"settings.json\", tag).write_text(json.dumps({\n            \"series\": \"Fr_2\", \"run_label\": \"demo\", \"requested_region\": [0, 300, 0, 400],\n            \"time_selection\": [None, None, None], \"events_seconds_from_run_start\": {\"all\": [0, 86400]},\n            \"pre_pulse_end_s\": _PRE_PULSE[series], \"cases\": metadata,\n        }), encoding=\"utf-8\")\n\n    all_cases = comparison_case_tag(CASES)\n    for number, design in CASES.items():\n        case = root / (str(number) if number else \"const\")\n        salt.append({\"case\": number, \"event\": \"all\", \"start_seconds\": 0, \"end_seconds\": 86400,\n                     \"full_storage_change\": number * 100, \"full_y_out\": number * -99})\n        rows = [{\"seconds\": time, \"full_salt\": 100 + number * time / 3600,\n                 \"plume_salt\": 10 + number * time / 3600} for time in (0, 43200, 86400)]\n        _write(analysis_result_path(analysis_result_dir(case, \"salinity_budget\", \"demo_salt\"),\n                                    \"demo_history.csv\", number), rows)\n        transient.append({\"case\": number, \"scale\": \"area\", \"peak\": number * .5, \"lag_hours\": number * .1,\n                          \"integral\": number * 100})\n        mouth.extend({\"case\": number, \"stamp\": time, \"Fr\": value} for time, value in (\n            (\"0000000_000000\", .1), (\"0000000_120000\", design.estimated_peak_fr), (\"0000001_000000\", .1),\n        ))\n        _write(analysis_result_path(analysis_result_dir(case, \"particles\", \"dilution\"), \"dilution_metrics.csv\", number),\n               [{\"release_seconds\": time * 3600, \"category\": \"ADV\", \"tau50_s\": 300 + number * 60}\n                for time in (8, 12, 16)])\n        _write(analysis_result_path(analysis_result_dir(case, \"particles\", \"release_fate\"), \"release_history.csv\", number),\n               [{\"release_seconds\": time * 3600, \"category\": \"ADV\", \"elapsed_hours\": 24,\n                 \"offshore_observed_fraction\": .1 * number} for time in (8, 12, 16)])\n    _write(analysis_result_path(analysis_result_dir(root, \"salinity_budget\", \"demo_salt\"), \"events.csv\", all_cases), salt)\n    _write(analysis_result_path(analysis_result_dir(root, \"transient_response\", \"demo\"), \"comparison.csv\", all_cases),\n           transient)\n    from .fr_paths import saved_result_path\n\n    _write(saved_result_path(root / \"comparison_results/Fr/mouth/mouth_comparison.csv\", all_cases), mouth)\n    return root",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary_demo.py#L12-L68",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "()",
+      "returns": null,
+      "hash": "e21939379d3d09fb1645c4f60c2f2c6aa143d4f403e49b9f6d864d818e56db25",
+      "calls": [
+        "plume.fr2_summary._write",
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.saved_result_path"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/fr2_summary_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/fr2_summary_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "引数を取らず、一時ディレクトリの下に Fr_2 を作成し、各系列とケースの保存先に模擬データを書き込みます。",
+          "淡水の累積値と一定条件との差、塩分履歴、過渡応答、河口 Fr、粒子の希釈と放出後の履歴を保存し、Fr_2 ディレクトリの Path を返します。"
+        ],
+        "sections": [
+          [
+            12,
+            40,
+            "一時ディレクトリの下の Fr_2 をルートにします。淡水解析の系列ごとに、各ケースの累積値と対照との差の CSV を作り、ケース出力先と時間・領域の条件を settings.json に保存します。"
+          ],
+          [
+            42,
+            61,
+            "一定条件を含む各ケースについて、塩分の履歴、過渡応答の指標、3 時刻の河口 Fr を用意し、粒子の希釈指標と放出後の履歴を書き出します。"
+          ],
+          [
+            62,
+            68,
+            "塩分イベント、過渡応答、河口 Fr のケース横断 CSV を保存します。作成した Fr_2 のルートを返します。"
+          ]
+        ]
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
-const plumeRevision = "39760e6d932759417e0f27ddb0d66d549497f62f";
-const plumeSourceVersion = "747b41920c79e9d2";
+const plumeRevision = "d647d8d1f43789291e7461ebd81c23f183446a47";
+const plumeSourceVersion = "576b0c6ec912a4fa";
 const plumeSourceRows = [
  [
   "plume",
@@ -9,457 +9,2956 @@ const plumeSourceRows = [
   1,
   "河口から海に広がる流れの解析で共用する処理を集めたパッケージです。配下のモジュールから、ファイル読み込みや塩分の計算などを選べます。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/__init__.py#L1-L1"
+ ],
+ [
+  "plume.analysis_parallel",
+  "module",
+  "analysis_parallel",
+  1,
+  144,
+  "ケース計算や描画のプロセス数を制限し、ケース結果とフレームを入力順に取り出します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L1-L144"
+ ],
+ [
+  "plume.analysis_parallel.available_memory_bytes",
+  "function",
+  "analysis_parallel",
+  19,
+  27,
+  "Linux の /proc/meminfo から MemAvailable を探し、値を 1024 倍してバイト数で返します。",
+  "()",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L19-L27"
+ ],
+ [
+  "plume.analysis_parallel.validate_parallel",
+  "function",
+  "analysis_parallel",
+  30,
+  42,
+  "ケース並列数、フレーム並列数、ケースごとの見込みバイト数を受け取ります。",
+  "(cases, frames=1, *, case_bytes)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L30-L42"
+ ],
+ [
+  "plume.analysis_parallel.Timing",
+  "class",
+  "analysis_parallel",
+  45,
+  60,
+  "読込・計算と保存・描画の3区分に対し、経過時間を秒単位で保持します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L45-L60"
+ ],
+ [
+  "plume.analysis_parallel.Timing.__init__",
+  "method",
+  "analysis_parallel",
+  46,
+  47,
+  "引数なしで計測器を初期化します。",
+  "(self)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L46-L47"
+ ],
+ [
+  "plume.analysis_parallel.Timing.measure",
+  "method",
+  "analysis_parallel",
+  49,
+  55,
+  "計測区分を受け取るコンテキストマネージャーです。",
+  "(self, phase)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L49-L55"
+ ],
+ [
+  "plume.analysis_parallel.Timing.report",
+  "method",
+  "analysis_parallel",
+  57,
+  60,
+  "表示用のラベルを受け取ります。",
+  "(self, label)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L57-L60"
+ ],
+ [
+  "plume.analysis_parallel._initialize_plot_worker",
+  "function",
+  "analysis_parallel",
+  63,
+  66,
+  "プロセスワーカーの初期化時に Matplotlib を読み込みます。",
+  "()",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L63-L66"
+ ],
+ [
+  "plume.analysis_parallel._pool",
+  "function",
+  "analysis_parallel",
+  69,
+  83,
+  "ワーカー数を受け取り、数値ライブラリのスレッド設定を一時的に1にして、spawn 方式かつ Agg を設定したプロセスプールを渡します。",
+  "(workers)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L69-L83"
+ ],
+ [
+  "plume.analysis_parallel._case_job",
+  "function",
+  "analysis_parallel",
+  86,
+  90,
+  "ワーカー関数と位置引数を受け取り、実行中の標準出力を文字列バッファーに捕捉します。",
+  "(worker, args)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L86-L90"
+ ],
+ [
+  "plume.analysis_parallel.run_case_jobs",
+  "function",
+  "analysis_parallel",
+  93,
+  113,
+  "ワーカー関数、ケースと引数の組の反復対象、ワーカー数を受け取ります。",
+  "(worker, jobs, workers)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L93-L113"
+ ],
+ [
+  "plume.analysis_parallel.ordered_frames",
+  "function",
+  "analysis_parallel",
+  116,
+  121,
+  "ワーカー関数、入力の反復対象、ワーカー数を受け取ります。",
+  "(worker, items, workers)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L116-L121"
+ ],
+ [
+  "plume.analysis_parallel.TimedDataset",
+  "class",
+  "analysis_parallel",
+  124,
+  144,
+  "元のデータセットと計測器を保持します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L124-L144"
+ ],
+ [
+  "plume.analysis_parallel.TimedDataset.__init__",
+  "method",
+  "analysis_parallel",
+  127,
+  129,
+  "データセットと計測器を受け取ります。",
+  "(self, dataset, timing)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L127-L129"
+ ],
+ [
+  "plume.analysis_parallel.TimedDataset.read_salinity",
+  "method",
+  "analysis_parallel",
+  131,
+  133,
+  "位置引数とキーワード引数を元のデータセットの read_salinity に渡し、塩分の読込結果を返します。",
+  "(self, *args, **kwargs)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L131-L133"
+ ],
+ [
+  "plume.analysis_parallel.TimedDataset.read_field",
+  "method",
+  "analysis_parallel",
+  135,
+  137,
+  "位置引数とキーワード引数を元のデータセットの read_field に渡し、指定した場の読込結果を返します。",
+  "(self, *args, **kwargs)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L135-L137"
+ ],
+ [
+  "plume.analysis_parallel.TimedDataset.read_wet_mask",
+  "method",
+  "analysis_parallel",
+  139,
+  141,
+  "位置引数とキーワード引数を元のデータセットの read_wet_mask に渡し、湿潤マスクの読込結果を返します。",
+  "(self, *args, **kwargs)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L139-L141"
+ ],
+ [
+  "plume.analysis_parallel.TimedDataset.__getattr__",
+  "method",
+  "analysis_parallel",
+  143,
+  144,
+  "ラッパーで見つからない属性名を受け取ります。",
+  "(self, name)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L143-L144"
+ ],
+ [
+  "plume.analysis_plan",
+  "module",
+  "analysis_plan",
+  1,
+  810,
+  "淡水輸送の計算前に、対象ケース、解析範囲、河口・距離帯、イベント時刻、計算項目を確認します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L1-L810"
+ ],
+ [
+  "plume.analysis_plan._with_defaults",
+  "function",
+  "analysis_plan",
+  33,
+  37,
+  "淡水輸送の設定辞書を受け取ります。",
+  "(settings)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L33-L37"
+ ],
+ [
+  "plume.analysis_plan.select_series_cases",
+  "function",
+  "analysis_plan",
+  54,
+  74,
+  "実験ディレクトリ、系列名、ケース番号の指定、定常対照の設定を受け取ります。",
+  "(fr_dir, series, case_number, case_numbers, *, auto_control=None, control_dir=None, saved=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L54-L74"
+ ],
+ [
+  "plume.analysis_plan.CaseLayout",
+  "class",
+  "analysis_plan",
+  77,
+  85,
+  "水平レイアウト、河口情報、解析範囲の南西端を基準にした河口座標を保持する変更不可のデータクラスです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L77-L85"
+ ],
+ [
+  "plume.analysis_plan.case_layout",
+  "function",
+  "analysis_plan",
+  88,
+  111,
+  "ケース、格子原点と解析範囲、区切り、河口と距離帯の設定を受け取ります。",
+  "(case, *, use_mouth_layout, origin_m, mouth_y, river_salinity, domain_m, x_cuts_m, y_cuts_m, river_x_m, distance_cuts_m, distance_zone_kinds)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L88-L111"
+ ],
+ [
+  "plume.analysis_plan.default_column_region",
+  "function",
+  "analysis_plan",
+  114,
+  117,
+  "水平格子の形状（y、x）と河口面の y 番号を受け取ります。",
+  "(shape_yx, mouth_y)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L114-L117"
+ ],
+ [
+  "plume.analysis_plan.Finding",
+  "class",
+  "analysis_plan",
+  124,
+  129,
+  "指摘レベル、設定名、日本語メッセージ、任意の修正案を保持する変更不可のデータクラスです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L124-L129"
+ ],
+ [
+  "plume.analysis_plan._km",
+  "function",
+  "analysis_plan",
+  141,
+  142,
+  "メートル単位の値を受け取り、float で解釈して 1000 で割ります。",
+  "(meters)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L141-L142"
+ ],
+ [
+  "plume.analysis_plan._h",
+  "function",
+  "analysis_plan",
+  145,
+  146,
+  "秒単位の値を受け取り、float で解釈して 3600 で割ります。",
+  "(seconds)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L145-L146"
+ ],
+ [
+  "plume.analysis_plan._explain",
+  "function",
+  "analysis_plan",
+  149,
+  155,
+  "例外と、メッセージ内のキーワードを日本語説明に対応づける辞書を受け取ります。",
+  "(error, table)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L149-L155"
+ ],
+ [
+  "plume.analysis_plan.settings_file_findings",
+  "function",
+  "analysis_plan",
+  158,
+  172,
+  "Notebook 名と任意のファイルパス、実行時上書きを受け取ります。",
+  "(notebook=_FRESHWATER_NOTEBOOK, *, path=None, overrides=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L158-L172"
+ ],
+ [
+  "plume.analysis_plan.check_settings",
+  "function",
+  "analysis_plan",
+  175,
+  239,
+  "淡水輸送の設定辞書を受け取り、不足分を同じ Notebook の既定設定で補います。",
+  "(settings)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L175-L239"
+ ],
+ [
+  "plume.analysis_plan.term_status",
+  "function",
+  "analysis_plan",
+  246,
+  291,
+  "淡水輸送の設定と、対照ケース・河口の有無を受け取ります。",
+  "(settings, *, has_control, river_detected)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L246-L291"
+ ],
+ [
+  "plume.analysis_plan.FreshwaterPlan",
+  "class",
+  "analysis_plan",
+  298,
+  312,
+  "設定、指摘、選択した系列とケース、代表ケースの格子情報を保持するデータクラスです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L298-L312"
+ ],
+ [
+  "plume.analysis_plan._add",
+  "function",
+  "analysis_plan",
+  315,
+  317,
+  "プレビュー、指摘レベル、設定、メッセージまたは例外、任意の修正案を受け取ります。",
+  "(plan, level, setting, error, fix='')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L315-L317"
+ ],
+ [
+  "plume.analysis_plan.freshwater_plan",
+  "function",
+  "analysis_plan",
+  320,
+  380,
+  "淡水輸送の設定を受け取り、設定の指摘、ケースの選択、格子と河口、時間、計算項目を含む FreshwaterPlan を返します。",
+  "(settings, *, read_inflow=True)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L320-L380"
+ ],
+ [
+  "plume.analysis_plan._control_check",
+  "function",
+  "analysis_plan",
+  383,
+  410,
+  "プレビュー、設定、既に開いているケース番号を受け取ります。",
+  "(plan, s, number)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L383-L410"
+ ],
+ [
+  "plume.analysis_plan._check_cuts_dropped",
+  "function",
+  "analysis_plan",
+  413,
+  428,
+  "河口を基準にしたプレビュー、設定、格子構成を受け取ります。",
+  "(plan, s, cfg)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L413-L428"
+ ],
+ [
+  "plume.analysis_plan._column_region",
+  "function",
+  "analysis_plan",
+  431,
+  465,
+  "プレビューと設定、格子構成を受け取り、全水柱収支の箱を指定値または既定値で設定します。",
+  "(plan, s, cfg)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L431-L465"
+ ],
+ [
+  "plume.analysis_plan._times",
+  "function",
+  "analysis_plan",
+  468,
+  490,
+  "プレビューと時刻設定を受け取り、代表ケースの出力時刻を保存します。",
+  "(plan, s)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L468-L490"
+ ],
+ [
+  "plume.analysis_plan._event_problem",
+  "function",
+  "analysis_plan",
+  493,
+  533,
+  "出力時刻、イベント定義、選択用スライスを受け取ります。",
+  "(output_times, events, time_selection)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L493-L533"
+ ],
+ [
+  "plume.analysis_plan._before_first_output",
+  "function",
+  "analysis_plan",
+  536,
+  542,
+  "全出力時刻、選択した時刻、イベント期間を受け取ります。",
+  "(output_times, selected, events)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L536-L542"
+ ],
+ [
+  "plume.analysis_plan._layout_problem",
+  "function",
+  "analysis_plan",
+  545,
+  582,
+  "範囲決めで生じた例外、設定、格子構成、河口基準の使用フラグを受け取ります。",
+  "(error, s, cfg, use_mouth)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L545-L582"
+ ],
+ [
+  "plume.analysis_plan._inflow",
+  "function",
+  "analysis_plan",
+  585,
+  605,
+  "プレビューと設定を受け取り、河口の湿潤マスクを使ってモデル入力の平均 V_SOUTH 時系列を読みます。",
+  "(plan, s)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L585-L605"
+ ],
+ [
+  "plume.analysis_plan._edges",
+  "function",
+  "analysis_plan",
+  615,
+  619,
+  "プレビューから格子の形状、間隔、原点を取り出します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L615-L619"
+ ],
+ [
+  "plume.analysis_plan.plot_plan_map",
+  "function",
+  "analysis_plan",
+  622,
+  683,
+  "プレビューと Matplotlib の Axes、拡大の有無、距離帯の種類を受け取ります。",
+  "(plan, axis, *, zoom=False, kind='offshore')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L622-L683"
+ ],
+ [
+  "plume.analysis_plan.plot_vertical",
+  "function",
+  "analysis_plan",
+  686,
+  703,
+  "プレビューと Matplotlib の Axes を受け取ります。",
+  "(plan, axis)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L686-L703"
+ ],
+ [
+  "plume.analysis_plan.plot_timeline",
+  "function",
+  "analysis_plan",
+  706,
+  730,
+  "プレビューと Matplotlib の Axes を受け取ります。",
+  "(plan, axis)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L706-L730"
+ ],
+ [
+  "plume.analysis_plan.plot_salinity_bands",
+  "function",
+  "analysis_plan",
+  733,
+  749,
+  "プレビューと Matplotlib の Axes を受け取ります。",
+  "(plan, axis)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L733-L749"
+ ],
+ [
+  "plume.analysis_plan.area_table",
+  "function",
+  "analysis_plan",
+  752,
+  778,
+  "プレビューを受け取り、解析全体、内部の x・y 区画、距離帯の面積情報を行のリストで返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L752-L778"
+ ],
+ [
+  "plume.analysis_plan.summary_lines",
+  "function",
+  "analysis_plan",
+  781,
+  810,
+  "プレビューを受け取り、決まった情報の要約を日本語の文字列のリストで返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L781-L810"
+ ],
+ [
+  "plume.analysis_preview",
+  "module",
+  "analysis_preview",
+  1,
+  2025,
+  "解析 Notebook が現在の設定で読むケース・時刻、出力する図、計算条件を事前に示します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1-L2025"
+ ],
+ [
+  "plume.analysis_preview.FigurePlan",
+  "class",
+  "analysis_preview",
+  80,
+  93,
+  "図のファイル名や名前のパターン、描く量と位置、軸・色の範囲、ケース・時刻・枚数・保存先を保持します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L80-L93"
+ ],
+ [
+  "plume.analysis_preview.ColorScale",
+  "class",
+  "analysis_preview",
+  96,
+  107,
+  "図の色または値の軸について、名前、線形・対数・符号付き対数の種類、上下限、色、軸ラベルを保持します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L96-L107"
+ ],
+ [
+  "plume.analysis_preview.Place",
+  "class",
+  "analysis_preview",
+  110,
+  119,
+  "地図または断面に描く矩形、線、セルの指定を、座標・色・凡例ラベルとともに保持します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L110-L119"
+ ],
+ [
+  "plume.analysis_preview.PreviewPlan",
+  "class",
+  "analysis_preview",
+  122,
+  152,
+  "Notebook 名と設定を受け取る、プレビュー全体のデータクラスです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L122-L152"
+ ],
+ [
+  "plume.analysis_preview.PreviewPlan.title",
+  "method",
+  "analysis_preview",
+  150,
+  152,
+  "計画の Notebook 名を ANALYSES で引き、表示用の日本語名を返します。",
+  "(self)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L150-L152"
+ ],
+ [
+  "plume.analysis_preview._add",
+  "function",
+  "analysis_preview",
+  155,
+  156,
+  "重大度、設定名、指摘文、任意の修正案から Finding を作ります。",
+  "(plan, level, setting, message, fix='')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L155-L156"
+ ],
+ [
+  "plume.analysis_preview.preview_plan",
+  "function",
+  "analysis_preview",
+  159,
+  227,
+  "Notebook 名、設定辞書または上書き値、設定ファイルの指定を受け取り、ケース・時刻・図・設定上の指摘を持つ PreviewPlan を返します。",
+  "(notebook, settings=None, *, overrides=None, sample_values=True, read_inflow=True, settings_path=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L159-L227"
+ ],
+ [
+  "plume.analysis_preview._resolve_cases",
+  "function",
+  "analysis_preview",
+  234,
+  282,
+  "設定の FR_DIR、SERIES、ケース番号から実験フォルダと対象ケースを選びます。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L234-L282"
+ ],
+ [
+  "plume.analysis_preview._open_grid",
+  "function",
+  "analysis_preview",
+  285,
+  303,
+  "先頭ケースのデータセットを開き、湿潤マスクと格子の情報をプレビューに保存します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L285-L303"
+ ],
+ [
+  "plume.analysis_preview._stamps",
+  "function",
+  "analysis_preview",
+  306,
+  314,
+  "対象ケースの変数フォルダから、変数名とピリオドで始まる実ファイルを探します。",
+  "(case_dir, variable)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L306-L314"
+ ],
+ [
+  "plume.analysis_preview._seconds",
+  "function",
+  "analysis_preview",
+  317,
+  325,
+  "選択された時刻文字列を順に、プレビューにあるケースの開始時刻からの経過秒へ変換します。",
+  "(plan, number, stamps)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L317-L325"
+ ],
+ [
+  "plume.analysis_preview._case_stamps",
+  "function",
+  "analysis_preview",
+  328,
+  343,
+  "各ケースの変数ごとに出力時刻を集め、全指定変数に共通する時刻を昇順に並べます。",
+  "(plan, variables, *, label_missing=True)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L328-L343"
+ ],
+ [
+  "plume.analysis_preview._apply_selection",
+  "function",
+  "analysis_preview",
+  346,
+  354,
+  "ケース番号と利用可能な時刻文字列を受け取り、TIME_SELECTION のスライスを適用します。",
+  "(plan, number, stamps)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L346-L354"
+ ],
+ [
+  "plume.analysis_preview._check_selection",
+  "function",
+  "analysis_preview",
+  357,
+  369,
+  "TIME_SELECTION がステップを省略した slice、または正のステップの slice かを確認します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L357-L369"
+ ],
+ [
+  "plume.analysis_preview._per_case_times",
+  "function",
+  "analysis_preview",
+  372,
+  386,
+  "変数を指定し、各ケース内で全変数に共通する時刻に TIME_SELECTION を適用します。",
+  "(plan, variables)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L372-L386"
+ ],
+ [
+  "plume.analysis_preview._aligned_times",
+  "function",
+  "analysis_preview",
+  389,
+  423,
+  "指定変数のうち先頭の変数について、各ケースの出力時刻の積集合を求めます。",
+  "(plan, variables, strict)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L389-L423"
+ ],
+ [
+  "plume.analysis_preview._differing_cases",
+  "function",
+  "analysis_preview",
+  426,
+  432,
+  "プレビューに記録したケース別の選択時刻の件数を数えます。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L426-L432"
+ ],
+ [
+  "plume.analysis_preview._describe_times",
+  "function",
+  "analysis_preview",
+  435,
+  445,
+  "指定したラベルの選択時刻を、件数、時間単位の範囲、分単位の出力間隔にまとめて返します。",
+  "(plan, label=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L435-L445"
+ ],
+ [
+  "plume.analysis_preview._times_text",
+  "function",
+  "analysis_preview",
+  448,
+  455,
+  "プレビューの全ケースについて時刻の要約を作ります。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L448-L455"
+ ],
+ [
+  "plume.analysis_preview._cases_text",
+  "function",
+  "analysis_preview",
+  458,
+  460,
+  "指定したケース番号、または省略時は計画内の全ケース番号を表示用ラベルに変換します。",
+  "(plan, numbers=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L458-L460"
+ ],
+ [
+  "plume.analysis_preview._grid",
+  "function",
+  "analysis_preview",
+  467,
+  470,
+  "プレビューのケース設定から z・y・x の格子形状を取り出します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L467-L470"
+ ],
+ [
+  "plume.analysis_preview._x_m",
+  "function",
+  "analysis_preview",
+  473,
+  474,
+  "与えられた x インデックスに 0.5 を加え、ケースの delta_x を掛けます。",
+  "(plan, index)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L473-L474"
+ ],
+ [
+  "plume.analysis_preview._section_text",
+  "function",
+  "analysis_preview",
+  477,
+  483,
+  "整数の x インデックスに対する岸沖断面の位置と湿潤セル数を説明します。",
+  "(plan, x_index)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L477-L483"
+ ],
+ [
+  "plume.analysis_preview._surface_text",
+  "function",
+  "analysis_preview",
+  486,
+  488,
+  "ケースの鉛直界面座標から表層セルのインデックスと下端深さを求めます。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L486-L488"
+ ],
+ [
+  "plume.analysis_preview._check_x_index",
+  "function",
+  "analysis_preview",
+  491,
+  504,
+  "指定設定の x インデックスが整数で格子内にあれば、計画に断面の位置と地図に描く x の線を追加して True を返します。",
+  "(plan, name, x_index)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L491-L504"
+ ],
+ [
+  "plume.analysis_preview._mouth_window",
+  "function",
+  "analysis_preview",
+  507,
+  544,
+  "x・z の半開区間、y インデックス、V 面の扱いを受け取り、範囲と湿潤面を点検します。",
+  "(plan, x_range, z_range, y_index, face, *, label='Mouth V face')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L507-L544"
+ ],
+ [
+  "plume.analysis_preview._mouth_line",
+  "function",
+  "analysis_preview",
+  547,
+  550,
+  "河口の y インデックスに dy を掛け、m 単位の位置を求めます。",
+  "(plan, mouth_y, label)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L547-L550"
+ ],
+ [
+  "plume.analysis_preview._region_box",
+  "function",
+  "analysis_preview",
+  553,
+  558,
+  "指定領域の x・y の境界インデックスを、格子間隔を掛けて m に変換します。",
+  "(plan, region, label, color)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L553-L558"
+ ],
+ [
+  "plume.analysis_preview._read_slice",
+  "function",
+  "analysis_preview",
+  565,
+  581,
+  "時刻付きの生ファイルを、指定 dtype または RAW_DTYPE でメモリマップします。",
+  "(plan, case_dir, variable, stamp, view, x_index=None, dtype=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L565-L581"
+ ],
+ [
+  "plume.analysis_preview._sample_range",
+  "function",
+  "analysis_preview",
+  584,
+  591,
+  "配列内の有限値から最小値と最大値を求め、スケールの上下限を外れる割合とともに返します。",
+  "(values, scale)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L584-L591"
+ ],
+ [
+  "plume.analysis_preview._with_sample",
+  "function",
+  "analysis_preview",
+  594,
+  599,
+  "色スケール、サンプル配列、説明を受け取り、最小・最大値と範囲外率を追加した ColorScale を返します。",
+  "(scale, values, description)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L594-L599"
+ ],
+ [
+  "plume.analysis_preview._first_and_last",
+  "function",
+  "analysis_preview",
+  602,
+  610,
+  "計画にあるケースを順に調べ、選択時刻がある先頭ケースの最後の時刻を選びます。",
+  "(plan, variable='S')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L602-L610"
+ ],
+ [
+  "plume.analysis_preview._sample_salinity",
+  "function",
+  "analysis_preview",
+  613,
+  626,
+  "最初に選択時刻のあるケースの最後の時刻で、塩分の表層または設定した x の断面を読みます。",
+  "(plan, threshold, *, surface=True, section=True)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L613-L626"
+ ],
+ [
+  "plume.analysis_preview._plot_example",
+  "function",
+  "analysis_preview",
+  636,
+  639,
+  "指定変数に対応する PLOT_SETTINGS の設定例を文字列で返します。",
+  "(variable)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L636-L639"
+ ],
+ [
+  "plume.analysis_preview._scale_problem",
+  "function",
+  "analysis_preview",
+  642,
+  673,
+  "変数の設定から scale、limits、cmap とラベルを点検し、不備があればメッセージと修正例の組を返します。",
+  "(variable, setting)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L642-L673"
+ ],
+ [
+  "plume.analysis_preview._scale_text",
+  "function",
+  "analysis_preview",
+  676,
+  689,
+  "ColorScale から、スケールの種類、色、範囲、参照線を示す説明を組み立てます。",
+  "(scale)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L676-L689"
+ ],
+ [
+  "plume.analysis_preview._sample_text",
+  "function",
+  "analysis_preview",
+  692,
+  699,
+  "サンプル付きの ColorScale から出典と最小・最大値を表示する文字列を作ります。",
+  "(scale)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L692-L699"
+ ],
+ [
+  "plume.analysis_preview._section_views",
+  "function",
+  "analysis_preview",
+  702,
+  795,
+  "計画の設定から、塩分・海面高度・流速・乱流量・Ri のうち対象の変数と表層・断面の組を選びます。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L702-L795"
+ ],
+ [
+  "plume.analysis_preview._sample_section_views",
+  "function",
+  "analysis_preview",
+  798,
+  853,
+  "最初に条件を満たすケースの最後の選択時刻を使って、変数ごとに最後に列挙された表示面を読み、結果を scales に格納します。",
+  "(plan, pairs, scales)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L798-L853"
+ ],
+ [
+  "plume.analysis_preview._velocity_mouth",
+  "function",
+  "analysis_preview",
+  856,
+  894,
+  "河口の V 面の範囲を確かめ、G_PRIME または塩分比から得る換算重力と MOUTH_DEPTH が有限かつ正かを検査します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L856-L894"
+ ],
+ [
+  "plume.analysis_preview._vertical_flux",
+  "function",
+  "analysis_preview",
+  901,
+  945,
+  "x_idx、色の上限とゼロ近傍の線形幅、GIF の FPS を点検し、S と DIFFT のケース別時刻を選びます。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L901-L945"
+ ],
+ [
+  "plume.analysis_preview._case_colors",
+  "function",
+  "analysis_preview",
+  952,
+  966,
+  "プレビューの設定とケース番号の並びから、凡例に対応する色の説明を組み立てます。",
+  "(plan, numbers)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L952-L966"
+ ],
+ [
+  "plume.analysis_preview._comparison_checks",
+  "function",
+  "analysis_preview",
+  969,
+  972,
+  "プレビュー設定で MAKE_GIF が有効な場合、FPS が正か検査します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L969-L972"
+ ],
+ [
+  "plume.analysis_preview._mouth_fr",
+  "function",
+  "analysis_preview",
+  975,
+  1015,
+  "河口の V 面と共通の出力時刻を調べ、代表水深 H が有限で正か検査します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L975-L1015"
+ ],
+ [
+  "plume.analysis_preview._isohaline",
+  "function",
+  "analysis_preview",
+  1018,
+  1061,
+  "指定 x の断面とケース間でそろえた S の時刻を使い、表層・断面の軸範囲と等塩分線の色、図の保存先を計画に記録します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1018-L1061"
+ ],
+ [
+  "plume.analysis_preview._contour_presence",
+  "function",
+  "analysis_preview",
+  1064,
+  1073,
+  "表層塩分のサンプルとしきい値を受け取り、有限値の最小値と最大値を比較します。",
+  "(plan, threshold)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1064-L1073"
+ ],
+ [
+  "plume.analysis_preview._interface_band",
+  "function",
+  "analysis_preview",
+  1076,
+  1145,
+  "指定断面と河口範囲を確かめ、BAND_WIDTH が 0 以上の整数か検査します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1076-L1145"
+ ],
+ [
+  "plume.analysis_preview._layer_froude",
+  "function",
+  "analysis_preview",
+  1148,
+  1199,
+  "S・U・V の共通時刻からケース別の選択を行い、層内 Fr を計算する場合の U・V 面の向きを点検します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1148-L1199"
+ ],
+ [
+  "plume.analysis_preview._particle_dilution",
+  "function",
+  "analysis_preview",
+  1206,
+  1255,
+  "河口通過後の時間ビン、塩分、最小粒子数、TIME_SELECTION を点検します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1206-L1255"
+ ],
+ [
+  "plume.analysis_preview._particles",
+  "function",
+  "analysis_preview",
+  1258,
+  1344,
+  "粒子追跡の設定から河口位置と散布図の範囲を用意し、ADV・ADV_DIFF の分類、RUNINFO の粒子追跡、投入後の時刻が出力間隔の倍数かを検査します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1258-L1344"
+ ],
+ [
+  "plume.analysis_preview._first_and_last_any",
+  "function",
+  "analysis_preview",
+  1347,
+  1352,
+  "ケースを順に調べ、S の出力がある最初のケースの時刻文字列を並べ替えます。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1347-L1352"
+ ],
+ [
+  "plume.analysis_preview._sample_salinity_at",
+  "function",
+  "analysis_preview",
+  1355,
+  1360,
+  "指定されたケース番号・フォルダ・時刻の表層塩分を読み、しきい値とラベルを添えてプレビューに保存します。",
+  "(plan, number, case_dir, stamp, threshold)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1355-L1360"
+ ],
+ [
+  "plume.analysis_preview._budget_times",
+  "function",
+  "analysis_preview",
+  1367,
+  1405,
+  "各ケースを開いて S の出力時刻を読み、計画に利用可能な秒時刻を登録します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1367-L1405"
+ ],
+ [
+  "plume.analysis_preview._budget_figure_cases",
+  "function",
+  "analysis_preview",
+  1408,
+  1415,
+  "計算ケースと代表ケースを指定し、FIGURE_CASES に従って描画するケースを選んで返します。",
+  "(plan, representative)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1408-L1415"
+ ],
+ [
+  "plume.analysis_preview._budget_label_suffix",
+  "function",
+  "analysis_preview",
+  1418,
+  1424,
+  "設定の RUN_LABEL を検証し、プレビューの保存先に表示する文字列を返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1418-L1424"
+ ],
+ [
+  "plume.analysis_preview._transport_source",
+  "function",
+  "analysis_preview",
+  1427,
+  1433,
+  "設定と上層を計算するかどうかを受け取り、側面流出を求める可否と出典の組を返します。",
+  "(s, plume)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1427-L1433"
+ ],
+ [
+  "plume.analysis_preview._salinity_budget",
+  "function",
+  "analysis_preview",
+  1436,
+  1517,
+  "全水柱と上層の塩分収支について、重複しない TARGETS、輸送補助ファイルの出典、SSH を省く固定格子の了承、面の向きと界面差分の設定を確認します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1436-L1517"
+ ],
+ [
+  "plume.analysis_preview._transient",
+  "function",
+  "analysis_preview",
+  1520,
+  1591,
+  "過渡応答の断面・河口位置と S・DIFFT の時刻を用意し、塩分帯の順序、出力間隔、界面交換の面、集計イベントを検査します。",
+  "(plan, sample_values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1520-L1591"
+ ],
+ [
+  "plume.analysis_preview._freshwater",
+  "function",
+  "analysis_preview",
+  1598,
+  1671,
+  "淡水厚さの符号付き対数スケールを点検し、read_inflow を freshwater_plan に渡して詳細計画と指摘を統合します。",
+  "(plan, read_inflow)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1598-L1671"
+ ],
+ [
+  "plume.analysis_preview.summary_lines",
+  "function",
+  "analysis_preview",
+  1678,
+  1698,
+  "確認結果を受け取り、系列、格子、断面、時刻、作る図の数を短い文にまとめた一覧を返します。例えば nx=3、ny=4、nz=2 は格子 3×4×2 と表示します。淡水の確認結果があれば専用の文を使います。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1678-L1698"
+ ],
+ [
+  "plume.analysis_preview.figure_rows",
+  "function",
+  "analysis_preview",
+  1701,
+  1707,
+  "確認結果にある図を一つずつ読み、名前や位置、値の範囲、ケース、時刻など九つの値を組にして返します。作らない図は最後の欄で理由も示します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1701-L1707"
+ ],
+ [
+  "plume.analysis_preview.overview_rows",
+  "function",
+  "analysis_preview",
+  1710,
+  1728,
+  "設定の上書き、設定ファイル、確認するNotebookの一覧を受け取ります。解析ごとのケースや時刻、エラー・警告の数を一行ずつ返します。一つの設定を読めない場合はその行に理由を示し、残りの確認に進みます。",
+  "(*, overrides=None, settings_path=None, notebooks=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1710-L1728"
+ ],
+ [
+  "plume.analysis_preview._extent",
+  "function",
+  "analysis_preview",
+  1735,
+  1737,
+  "確認結果から水平方向の格子数 nx・ny と、間隔 dx・dy を読みます。それぞれ格子数に間隔を掛けた東西・南北の全長をメートルで返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1735-L1737"
+ ],
+ [
+  "plume.analysis_preview._zoom_window",
+  "function",
+  "analysis_preview",
+  1740,
+  1755,
+  "確認結果にある平面のうち拡大指定のある長方形や断面を集めます。対象が全部入る範囲に余白を付け、格子の中へ収めた x と y の両端をメートルで返します。対象がなければ None です。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1740-L1755"
+ ],
+ [
+  "plume.analysis_preview.plot_preview_map",
+  "function",
+  "analysis_preview",
+  1758,
+  1800,
+  "確認結果と描画領域を受け取り、海と陸や設定の対象を水平面へ描きます。例えば x 座標2500 mは横軸の2.5 kmになります。淡水用の確認結果がある場合は専用処理を使い、描画領域を返します。",
+  "(plan, axis, *, zoom=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1758-L1800"
+ ],
+ [
+  "plume.analysis_preview.plot_preview_section",
+  "function",
+  "analysis_preview",
+  1803,
+  1843,
+  "確認結果と描画領域を受け取り、特定の x 位置での鉛直断面を描いて領域を返します。陸と海、最上層、試し読みした塩分の線や着目する範囲を示します。淡水用の結果があれば専用の断面を描く処理を使います。",
+  "(plan, axis)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1803-L1843"
+ ],
+ [
+  "plume.analysis_preview.plot_color_scales",
+  "function",
+  "analysis_preview",
+  1846,
+  1893,
+  "確認結果にある配色について、色と値の対応を見せる図を返します。値の範囲が未設定なら模式的な色帯か説明文を示し、設定済みなら試し読みした範囲も重ねます。配色の項目が一つもなければ None を返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1846-L1893"
+ ],
+ [
+  "plume.analysis_preview.plot_preview_timeline",
+  "function",
+  "analysis_preview",
+  1896,
+  1919,
+  "ケース別の時刻と描画領域を受け取り、記録がある時刻と使用予定の時刻を図にして、同じ描画領域を返します。指定期間は背景の色、散布図の時刻は三角で示します。淡水用の確認結果なら専用関数を使います。",
+  "(plan, axis)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1896-L1919"
+ ],
+ [
+  "plume.analysis_preview.findings_markdown",
+  "function",
+  "analysis_preview",
+  1922,
+  1934,
+  "確認結果の指摘をエラー、警告、補足の順に並べ、設定名と問題点を含むMarkdown文字列を返します。直し方があれば同じ段に添え、指摘がなければ問題が見つからなかったと伝える文字列を返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1922-L1934"
+ ],
+ [
+  "plume.analysis_preview._cell",
+  "function",
+  "analysis_preview",
+  1937,
+  1938,
+  "表に入れる値を受け取って文字列にします。Markdownの列を分ける縦棒にはバックスラッシュを添え、改行は空白1個にして返します。",
+  "(text)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1937-L1938"
+ ],
+ [
+  "plume.analysis_preview.figures_markdown",
+  "function",
+  "analysis_preview",
+  1941,
+  1946,
+  "確認結果にある出力予定を図の名前、時刻、保存先など九つの欄を持つMarkdownの表にします。予定が空なら設定では図を作らない旨の一文を返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1941-L1946"
+ ],
+ [
+  "plume.analysis_preview.terms_markdown",
+  "function",
+  "analysis_preview",
+  1949,
+  1953,
+  "確認結果から計算項目、結果、その理由の組を読み、三列のMarkdown表にします。組がなければ空の文字列を返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1949-L1953"
+ ],
+ [
+  "plume.analysis_preview.overview_markdown",
+  "function",
+  "analysis_preview",
+  1956,
+  1962,
+  "解析ごとの確認結果を受け取り、Notebook名、ケース、時刻、件数などを並べたMarkdownの表を返します。件数0は空欄にし、最初のエラーは先頭160文字を載せます。",
+  "(rows)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1956-L1962"
+ ],
+ [
+  "plume.analysis_preview.intermediate_markdown",
+  "function",
+  "analysis_preview",
+  1965,
+  2025,
+  "確認結果の設定と保存済み結果の manifest を比べ、再利用できるかとファイルの整合性を表にします。退避先の _old は調べる対象から外し、現在の保存先に破損や設定の違いがあれば理由を示します。対象の解析や保存先がなければ、その旨を伝える文や行を返します。",
+  "(plan)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_preview.py#L1965-L2025"
+ ],
+ [
+  "plume.analysis_settings",
+  "module",
+  "analysis_settings",
+  1,
+  339,
+  "解析ごとの設定ファイルを構文木として読み取り、共通・個人・Notebook 個別・実行時上書きの値を統合します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L1-L339"
+ ],
+ [
+  "plume.analysis_settings.Setting",
+  "class",
+  "analysis_settings",
+  154,
+  160,
+  "設定値、元の式、設定の出どころを保持する変更不可のデータクラスです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L154-L160"
+ ],
+ [
+  "plume.analysis_settings._invalid",
+  "function",
+  "analysis_settings",
+  163,
+  164,
+  "設定ファイルのパスと構文木のノードを受け取ります。",
+  "(path, node)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L163-L164"
+ ],
+ [
+  "plume.analysis_settings._value",
+  "function",
+  "analysis_settings",
+  167,
+  191,
+  "式の構文木と設定ファイルのパスを受け取ります。",
+  "(node, path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L167-L191"
+ ],
+ [
+  "plume.analysis_settings._unknown",
+  "function",
+  "analysis_settings",
+  194,
+  197,
+  "出どころ、未知の名前、候補名を受け取ります。",
+  "(origin, name, choices)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L194-L197"
+ ],
+ [
+  "plume.analysis_settings._sections",
+  "function",
+  "analysis_settings",
+  200,
+  247,
+  "設定ファイルのパスを受け取り、UTF-8 として読み込んで一つずつ構文木の定義を調べます。",
+  "(path, *, personal=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L200-L247"
+ ],
+ [
+  "plume.analysis_settings.settings_files",
+  "function",
+  "analysis_settings",
+  250,
+  266,
+  "任意のパスを受け取り、実際に読むファイルの絶対パスを優先度の低い順に返します。",
+  "(path=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L250-L266"
+ ],
+ [
+  "plume.analysis_settings._layered_sections",
+  "function",
+  "analysis_settings",
+  269,
+  274,
+  "優先度順に並んだ設定ファイルを受け取ります。",
+  "(files)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L269-L274"
+ ],
+ [
+  "plume.analysis_settings.resolved_settings",
+  "function",
+  "analysis_settings",
+  277,
+  300,
+  "Notebook 名、任意の設定パス、上書き辞書を受け取ります。",
+  "(notebook, *, path=None, overrides=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L277-L300"
+ ],
+ [
+  "plume.analysis_settings.hidden_common_settings",
+  "function",
+  "analysis_settings",
+  303,
+  320,
+  "Notebook 名、設定パスと上書き辞書を受け取ります。",
+  "(notebook, *, path=None, overrides=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L303-L320"
+ ],
+ [
+  "plume.analysis_settings.load_analysis_settings",
+  "function",
+  "analysis_settings",
+  323,
+  339,
+  "Notebook 名、任意の設定ファイル、上書き辞書、表示の有無を受け取ります。",
+  "(notebook, *, path=None, overrides=None, show=True)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L323-L339"
+ ],
+ [
+  "plume.budget_csv",
+  "module",
+  "budget_csv",
+  1,
+  25,
+  "Notebook が保存した収支 CSV を型付きの行データに変換します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_csv.py#L1-L25"
+ ],
+ [
+  "plume.budget_csv.read_budget_rows",
+  "function",
+  "budget_csv",
+  7,
+  25,
+  "CSV パスと文字列として扱う列名の集合を受け取り、列名をキーとする辞書のリストを返します。",
+  "(path, *, text_fields=('case', 'event', 'stamp', 'source', 'method'))",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_csv.py#L7-L25"
+ ],
+ [
+  "plume.budget_runs",
+  "module",
+  "budget_runs",
+  1,
+  207,
+  "層の応答解析に使う保存済み収支を検索し、ケース間の格子範囲とイベント時刻を照合します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L1-L207"
+ ],
+ [
+  "plume.budget_runs.validate_run_label",
+  "function",
+  "budget_runs",
+  8,
+  12,
+  "ファイル名の一部に使うラベルと、その設定名を受け取ります。",
+  "(label, *, setting='RUN_LABEL')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L8-L12"
+ ],
+ [
+  "plume.budget_runs.retire_label_results",
+  "function",
+  "budget_runs",
+  18,
+  55,
+  "結果のルート、解析名、実行ラベルと任意の除外条件 keep を受け取ります。",
+  "(root, analysis, label, *, keep=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L18-L55"
+ ],
+ [
+  "plume.budget_runs._budget_result",
+  "function",
+  "budget_runs",
+  58,
+  99,
+  "ルート、解析名、ケース番号、ラベルまたは条件名、イベント名を受け取ります。",
+  "(root, analysis, number, selector, event)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L58-L99"
+ ],
+ [
+  "plume.budget_runs.response_tables_for_label",
+  "function",
+  "budget_runs",
+  102,
+  134,
+  "ケース番号ごとのルートと、共通ラベルまたは塩分収支・淡水輸送の条件名の組、イベント名を受け取ります。",
+  "(case_dirs, label, event, *, conditions=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L102-L134"
+ ],
+ [
+  "plume.budget_runs.configured_response_tables",
+  "function",
+  "budget_runs",
+  137,
+  146,
+  "ケースのルート、手動の表設定、自動検索用のラベル、イベント、条件名を受け取ります。",
+  "(case_dirs, tables, label, event, conditions)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L137-L146"
+ ],
+ [
+  "plume.budget_runs.find_budget_bundle",
+  "function",
+  "budget_runs",
+  149,
+  186,
+  "ルート、解析名、ケースまたは系列のタグ、設定と任意の実行記録を受け取ります。",
+  "(root, analysis, tag, settings, *, required=True, descriptor=None, manifest_name='manifest')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L149-L186"
+ ],
+ [
+  "plume.budget_runs.budget_explicit_cases",
+  "function",
+  "budget_runs",
+  189,
+  207,
+  "専用の保存ルート、解析名、設定、任意の manifest 名を受け取ります。",
+  "(root, analysis, settings, *, manifest_name='manifest')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_runs.py#L189-L207"
+ ],
+ [
+  "plume.column_saved",
+  "module",
+  "column_saved",
+  1,
+  94,
+  "KINACOの全水柱に対して、ケースごとの面配置検査または水・塩・淡水の収支計算を実行します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L1-L94"
+ ],
+ [
+  "plume.column_saved._column_descriptor",
+  "function",
+  "column_saved",
+  13,
+  40,
+  "解析名、設定、データセット、時刻、境界速度ディレクトリ、イベント定義を受け取ります。",
+  "(analysis, settings, dataset, stamps, boundary_dir, events)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L13-L40"
+ ],
+ [
+  "plume.column_saved.calculate_column",
+  "function",
+  "column_saved",
+  43,
+  77,
+  "ケース番号、出力時刻、イベントなどを受け取り、互換なマニフェストがあれば診断結果を再利用します。",
+  "(analysis, settings, dataset, number, stamps, events, *, output=None, s_ref)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L43-L77"
+ ],
+ [
+  "plume.column_saved.show_column",
+  "function",
+  "column_saved",
+  80,
+  88,
+  "出力ディレクトリ、設定、ケース番号を受け取り、全水柱診断の見出しを表示します。",
+  "(output, settings, number)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L80-L88"
+ ],
+ [
+  "plume.column_saved.show_saved_columns",
+  "function",
+  "column_saved",
+  91,
+  94,
+  "ケース番号を保存先に対応させた辞書を受け取ります。",
+  "(analysis, settings, roots)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_saved.py#L91-L94"
  ],
  [
   "plume.column_transport",
   "module",
   "column_transport",
   1,
-  480,
-  "KINACOの固定格子で、領域内にある水・塩分・淡水と、各境界を通る量を同じ範囲で集計します。",
+  553,
+  "KINACO の固定 C 格子上で、水・塩・淡水の全水柱貯留量と境界輸送を求めます。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L1-L553"
  ],
  [
   "plume.column_transport.Mouth",
   "class",
   "column_transport",
   14,
-  18,
-  "河口を表すデータクラスです。",
+  22,
+  "河口を横切る y 面の添字、河口が占める x 方向の範囲、鉛直・沿岸断面の湿潤マスクを保持します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L14-L22"
+ ],
+ [
+  "plume.column_transport.Mouth.local_xy",
+  "method",
+  "column_transport",
+  20,
+  22,
+  "選択領域の南西端の水平添字と格子間隔を受け取ります。",
+  "(self, x0, y0, dx, dy)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L20-L22"
  ],
  [
   "plume.column_transport.detect_mouth",
   "function",
   "column_transport",
-  21,
-  38,
+  25,
+  42,
   "海水セルの配列 wet と南の境界塩分 south_salinity を受け取り、河口面の番号・x の範囲・深さごとの開口部を Mouth にまとめて返します。",
   "(wet, south_salinity, *, mouth_y=20, river_salinity=20.0, atol=1e-05)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L25-L42"
  ],
  [
   "plume.column_transport.face_mask",
   "function",
   "column_transport",
-  41,
-  48,
+  45,
+  52,
   "海水セルを True とする wet と軸番号を受け取り、流れが通れる面を True とする配列を返します。",
   "(wet, axis, *, open_lower=False, open_upper=False)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L45-L52"
  ],
  [
   "plume.column_transport.expand_compact",
   "function",
   "column_transport",
-  51,
-  67,
+  55,
+  71,
   "各セルの片側だけが入った配列を axis に沿って1マス広げ、全ての面が並ぶ浮動小数点の配列を返します。",
   "(values, axis, side, *, omitted=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L55-L71"
  ],
  [
   "plume.column_transport.diagnose_compact_side",
   "function",
   "column_transport",
-  70,
-  81,
+  74,
+  85,
   "流速配列 values と海水セルの配列 wet から、各セルが座標の小さい側の面を記録している場合と、大きい側を記録している場合の両方を調べます。",
   "(values, wet, axis, *, open_lower=False, open_upper=False, atol=1e-08)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L74-L85"
  ],
  [
   "plume.column_transport.face_transport",
   "function",
   "column_transport",
-  84,
-  110,
+  88,
+  114,
   "セルの塩分・海水セルの位置・流速・面積を受け取り、axis の正方向を正とする全ての面の水輸送率と塩分輸送率を返します。",
   "(salt, wet, velocity, area, axis, side, *, method='centered', boundaries=(False, False), outside=(None, None), omitted=None, model_salt=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L88-L114"
  ],
  [
   "plume.column_transport.column_snapshot",
   "function",
   "column_transport",
-  113,
-  150,
-  "塩分・海水セルの位置・海面高度 SSH・格子寸法と、x・y の面ごとの輸送率を使い、1時刻の収支に必要な量を辞書で返します。",
+  117,
+  159,
+  "塩分、湿潤マスク、SSH、格子距離、領域、河口、面輸送量を受け取ります。",
   "(salt, wet, ssh, z_edges, dx, dy, region: Region, mouth: Mouth, water_x, water_y, salt_x, salt_y, *, s_ref=35.0)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L117-L159"
  ],
  [
   "plume.column_transport.column_event",
   "function",
   "column_transport",
-  156,
-  212,
-  "1時刻ごとの収支の行と、期間の開始・終了秒、許容できる最大時刻間隔を受け取り、水・塩分・淡水の蓄積量の変化、各境界の積算輸送量、収支の残差などを辞書で返します。",
+  165,
+  233,
+  "時系列行、厳密に一致するイベントの始終端、許容出力間隔、基準塩分、平均輸送の設定を受け取ります。",
   "(rows, start, end, max_gap_seconds, *, s_ref=35.0, mean_salt=False)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L165-L233"
  ],
  [
   "plume.column_transport.configured_boundary_salinity",
   "function",
   "column_transport",
-  215,
-  230,
+  236,
+  251,
   "設定 config と RUNINFO の内容 namelist、境界の向き side と断面形状 shape を受け取り、外側の塩分を返します。",
   "(config, namelist, side, shape)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L236-L251"
  ],
  [
   "plume.column_transport.ColumnRun",
   "class",
   "column_transport",
-  233,
-  404,
-  "Frのデータセットを受け取り、流速の保存位置、開放境界、河口、収支を取る領域を保持します。",
+  254,
+  466,
+  "データセット、コンパクト速度の格納面、河口設定、任意の領域と平均面設定を受け取ります。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L254-L466"
  ],
  [
   "plume.column_transport.ColumnRun.__init__",
   "method",
   "column_transport",
-  236,
-  268,
+  257,
+  289,
   "データセットと U・V の格納面を受け取り、格子の海水セル、RUNINFO の境界設定、河口、集計領域をインスタンスに保持します。",
   "(self, dataset, face_sides, *, mouth_y=20, river_salinity=20.0, s_ref=35.0, region=None, boundary_velocity_dir=None, mean_sides=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L257-L289"
  ],
  [
-  "plume.column_transport.ColumnRun._omitted_velocity",
+  "plume.column_transport.ColumnRun.omitted_velocity",
   "method",
   "column_transport",
-  270,
-  279,
-  "変数名と時刻識別子 stamp を受け取り、boundary_velocity_dir の velocity.<stamp>.npz からその変数の外側の面の値を返します。",
+  291,
+  300,
+  "変数名と時刻から、圧縮面出力で省かれた境界速度を収める velocity.{stamp}.npz を探します。",
   "(self, variable, stamp)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L291-L300"
  ],
  [
-  "plume.column_transport.ColumnRun._mean_flux",
+  "plume.column_transport.ColumnRun._mean_faces",
   "method",
   "column_transport",
-  281,
-  295,
-  "塩分輸送率の変数名・時刻・軸を受け取り、区間平均ファイルから全ての面を並べた配列を返します。",
+  302,
+  316,
+  "平均変数名、時刻、面の軸を受け取り、設定された格納形式に対応する形状でビッグエンディアンの配列を読み取ります。",
   "(self, variable, stamp, axis)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L302-L316"
+ ],
+ [
+  "plume.column_transport.ColumnRun._mean_interval",
+  "method",
+  "column_transport",
+  318,
+  337,
+  "平均出力を使う変数群を受け取り、RUNINFOの出力設定と既定値から各変数の MEAN=T の間隔を秒へ換算します。",
+  "(self, variables)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L318-L337"
  ],
  [
   "plume.column_transport.ColumnRun.layer_transport",
   "method",
   "column_transport",
-  297,
-  340,
-  "時刻識別子 stamp、領域 region、塩分輸送率を求める方法 method を受け取り、指定領域と周囲1セルの流速 u・v・w、隣接する中心間の拡散係数 kz、指定領域の各側面の塩分フラックス・水の有無・流速を辞書で返します。",
-  "(self, stamp, region, *, method='centered')",
-  null
+  339,
+  392,
+  "時刻と領域を受け取り、周囲1セルを含む領域の中心速度、東西南北面の塩フラックス密度・湿潤マスク・面速度、内部勾配点の Kz を返します。",
+  "(self, stamp, region, *, method='centered', diffusivity_position='center', allow_exterior=False, salinity=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L339-L392"
  ],
  [
   "plume.column_transport.ColumnRun.history",
   "method",
   "column_transport",
-  342,
-  404,
-  "時刻識別子のリスト stamps を受け取り、方法名をキー、時刻別の収支の行を値にした辞書を返します。",
+  394,
+  466,
+  "選択したスナップショットの時刻列を受け取り、水・塩・淡水の全水柱診断を手法別の時系列として返します。",
   "(self, stamps)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L394-L466"
  ],
  [
   "plume.column_transport.diagnose_case_faces",
   "function",
   "column_transport",
-  407,
-  427,
+  469,
+  489,
   "データセットと時刻識別子の並びを受け取り、U・V・W の各流速について、保存位置を lower と仮定した場合と upper と仮定した場合を比べます。",
   "(dataset, stamps, *, atol=1e-08)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L469-L489"
  ],
  [
   "plume.column_transport.column_events",
   "function",
   "column_transport",
-  430,
-  438,
+  492,
+  500,
   "方法ごとの時系列 histories、イベント名から開始・終了秒を引く辞書 events、許容する最大時刻間隔と基準塩分を使って、全ての方法と期間の組み合わせごとに収支を計算します。",
   "(histories, events, max_gap_seconds, s_ref)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L492-L500"
  ],
  [
   "plume.column_transport.display_column_events",
   "function",
   "column_transport",
-  441,
-  465,
-  "期間別の収支のリスト records と警告のしきい値 threshold を受け取り、水・塩分・淡水ごとに蓄積量の変化・各境界の輸送量・収支の残差などを Notebook の Markdown 表に表示します。",
+  503,
+  534,
+  "イベント集計と相対残差のしきい値を受け取り、手法ごとに水・塩・淡水の貯留差、境界輸送、残差を Markdown 表で表示します。",
   "(records, threshold)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L503-L534"
  ],
  [
   "plume.column_transport.save_column_diagnostics",
   "function",
   "column_transport",
-  468,
-  480,
-  "出力フォルダーとケース番号、方法別の時系列 histories、イベントの結果 records、設定 metadata を受け取ります。",
+  537,
+  553,
+  "出力ディレクトリ、ケース番号、履歴、イベント集計、設定メタデータを受け取ります。",
   "(output, case_number, histories, records, metadata)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/column_transport.py#L537-L553"
+ ],
+ [
+  "plume.demo_sections",
+  "module",
+  "demo_sections",
+  1,
+  98,
+  "配布用 Notebook で実行できるよう、小規模な KINACO 形式の合成格子と解析入力を作ります。固定した配列式を使い、一時ディレクトリに断面や応答比較の例を用意します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/demo_sections.py#L1-L98"
+ ],
+ [
+  "plume.demo_sections.demo_grid",
+  "function",
+  "demo_sections",
+  17,
+  18,
+  "引数なしで、格子間隔を持つ SimpleNamespace を返します。水平 x・y 方向は 100 m、鉛直 z 方向は 1 m です。",
+  "()",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/demo_sections.py#L17-L18"
+ ],
+ [
+  "plume.demo_sections.prepare_section_demo",
+  "function",
+  "demo_sections",
+  21,
+  63,
+  "一時ディレクトリの Fr_1 に const と 1 を用意し、6×5×4 格子のマスクと 3 時刻分の塩分・速度・乱流量などを書き出します。upstream_flux=True では、x インデックス 2 の鉛直拡散フラックスも中間結果として保存します。作業フォルダを表示し、その Path を返します。",
+  "(*, upstream_flux=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/demo_sections.py#L21-L63"
+ ],
+ [
+  "plume.demo_sections.prepare_layer_froude_demo",
+  "function",
+  "demo_sections",
+  66,
+  98,
+  "断面デモを作成し、const と 1 の RUNINFO、鉛直メトリック、南境界の塩分入力を全格子用に整えます。河口 Fr の比較 CSV と、各ケースの淡水量・イベント・混合量を含む応答用 CSV を書き出します。ルートと、ケース番号から 3 本の CSV パスとイベント名への対応表を返します。",
+  "()",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/demo_sections.py#L66-L98"
+ ],
+ [
+  "plume.flux_case",
+  "module",
+  "flux_case",
+  1,
+  315,
+  "ケースの塩分と DIFFT から、指定した沿岸添字 x の鉛直拡散フラックス断面を計算します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L1-L315"
+ ],
+ [
+  "plume.flux_case.saved_flux_signature",
+  "function",
+  "flux_case",
+  22,
+  24,
+  "鉛直拡散フラックス解析の設定を受け取ります。",
+  "(settings)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L22-L24"
+ ],
+ [
+  "plume.flux_case.list_output_files",
+  "function",
+  "flux_case",
+  27,
+  39,
+  "ケースディレクトリと変数名を受け取ります。",
+  "(case_dir, variable)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L27-L39"
+ ],
+ [
+  "plume.flux_case.read_cross_section",
+  "function",
+  "flux_case",
+  42,
+  53,
+  "生バイナリのパス、型、三次元形状、x 添字を受け取ります。",
+  "(path, dtype, shape, x_idx)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L42-L53"
+ ],
+ [
+  "plume.flux_case.grid_run",
+  "function",
+  "flux_case",
+  56,
+  63,
+  "ケースディレクトリとデモの指定を受け取ります。",
+  "(case_dir, *, demo)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L56-L63"
+ ],
+ [
+  "plume.flux_case.make_z_coordinates",
+  "function",
+  "flux_case",
+  66,
+  93,
+  "ケースディレクトリと鉛直層数を受け取り、基準層厚に METRIC_Z を掛けて実セル厚を求めます。",
+  "(case_dir, nz, *, demo, kinaco_path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L66-L93"
+ ],
+ [
+  "plume.flux_case.make_y_coordinates",
+  "function",
+  "flux_case",
+  98,
+  118,
+  "ケースディレクトリと y 方向のセル数を受け取り、基準格子幅に METRIC_Y を掛けて実幅を求めます。",
+  "(case_dir, ny, *, demo, kinaco_path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L98-L118"
+ ],
+ [
+  "plume.flux_case.compute_case_flux",
+  "function",
+  "flux_case",
+  121,
+  150,
+  "ケース番号、元データと中間配列のフォルダー、解析設定を受け取ります。",
+  "(case_number, case_dir, array_dir, settings, kinaco_path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L121-L150"
+ ],
+ [
+  "plume.flux_case.write_case_flux",
+  "function",
+  "flux_case",
+  153,
+  192,
+  "ケース番号、設定、時刻列、塩分と DIFFT のファイル一覧を受け取ります。",
+  "(case_number, case_dir, array_dir, stamps, s_files, k_files, settings, kinaco_path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L153-L192"
+ ],
+ [
+  "plume.flux_case.plot_case_flux",
+  "function",
+  "flux_case",
+  195,
+  262,
+  "ケース番号、保存先、色範囲・断面位置・描画速度などの設定を受け取ります。",
+  "(case_number, output_dir, settings)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L195-L262"
+ ],
+ [
+  "plume.flux_case._flux_frame",
+  "function",
+  "flux_case",
+  265,
+  315,
+  "描画設定、格子座標、等値線、正規化、保存先と時刻を受け取ります。",
+  "(settings, coords, levels, norm, array_dir, array_tag, frame_dir, case_number, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L265-L315"
+ ],
+ [
+  "plume.fr2_design",
+  "module",
+  "fr2_design",
+  1,
+  83,
+  "Fr_2 の一定条件ケースと A・B 系列の設計値を、ケース番号で参照できる読み取り専用の辞書にまとめます。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L1-L83"
+ ],
+ [
+  "plume.fr2_design.Fr2Case",
+  "class",
+  "fr2_design",
+  17,
+  28,
+  "ケース番号、系列、ペア番号、振幅、幅（時間）、追加流入体積（m³）、推定ピーク Fr を保持する変更不可のデータクラスです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L17-L28"
+ ],
+ [
+  "plume.fr2_design.Fr2Case.phase",
+  "method",
+  "fr2_design",
+  27,
+  28,
+  "経過時間を時間単位で受け取り、ピーク時刻の 12 時間を引いてケースの幅で割った無次元位相を返します。",
+  "(self, elapsed_hours)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L27-L28"
+ ],
+ [
+  "plume.fr2_design._pulse_cases",
+  "function",
+  "fr2_design",
+  31,
+  37,
+  "4 組の振幅、目標ピーク Fr、幅の定数を順に使い、各組につき A と B の Fr2Case を 1 件ずつ生成します。",
+  "()",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L31-L37"
+ ],
+ [
+  "plume.fr2_design.fr2_label",
+  "function",
+  "fr2_design",
+  45,
+  47,
+  "ケース番号を受け取り、0 には const、パルスケースにはケース番号・系列・小数点以下 2 桁の推定ピーク Fr を含む文字列を返します。",
+  "(number)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L45-L47"
+ ],
+ [
+  "plume.fr2_design.fr2_style",
+  "function",
+  "fr2_design",
+  50,
+  59,
+  "ケース番号、任意の色の並び、マーカーの有無を受け取り、Matplotlib に渡せる描画オプションの辞書を返します。",
+  "(number, palette=None, *, markers=True)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L50-L59"
+ ],
+ [
+  "plume.fr2_design.plot_peak_series",
+  "function",
+  "fr2_design",
+  62,
+  83,
+  "Matplotlib の Axes と、ケース番号・ピーク Fr・指標値の行を受け取り、有限な値を系列ごとにピーク Fr の順で描きます。",
+  "(axis, points, *, annotate=True)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_design.py#L62-L83"
+ ],
+ [
+  "plume.fr2_panels",
+  "module",
+  "fr2_panels",
+  1,
+  230,
+  "Fr_2 のケースごとに保存済みの時刻、座標、分布配列を読み込み、同じ経過時間や各ケースのパルス位相で並べて比較します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L1-L230"
+ ],
+ [
+  "plume.fr2_panels.SavedField",
+  "class",
+  "fr2_panels",
+  26,
+  40,
+  "1 ケース分の座標、軸ラベル、経過時間から保存時刻文字列への辞書、指定時間の配列を読む関数を保持します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L26-L40"
+ ],
+ [
+  "plume.fr2_panels.SavedField.match",
+  "method",
+  "fr2_panels",
+  34,
+  40,
+  "目標時刻を時間単位で受け取り、nearest が真なら最も近い保存時刻、偽なら一致する時刻を探します。等距離なら早い時刻を選びます。",
+  "(self, target, *, nearest)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L34-L40"
+ ],
+ [
+  "plume.fr2_panels._saved_field",
+  "function",
+  "fr2_panels",
+  43,
+  67,
+  "保存フォルダー、タグ、ケース番号、期待する条件、変数名、任意の鉛直フラックス断面番号を受け取ります。",
+  "(folder, tag, number, expected, *, variable, flux_x=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L43-L67"
+ ],
+ [
+  "plume.fr2_panels._pick",
+  "function",
+  "fr2_panels",
+  70,
+  85,
+  "ケースの SavedField、目標時刻、最近傍選択の指定、任意の対照ケースを受け取ります。",
+  "(field, target, nearest, control=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L70-L85"
+ ],
+ [
+  "plume.fr2_panels._panels",
+  "function",
+  "fr2_panels",
+  88,
+  101,
+  "ケース別の保存情報、選択ケース、時刻または位相の値、位相比較と差の指定を受け取ります。",
+  "(fields, selected, criterion, *, phase, difference)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L88-L101"
+ ],
+ [
+  "plume.fr2_panels._scale",
+  "function",
+  "fr2_panels",
+  104,
+  117,
+  "描画設定、時刻・配列・理由の組の列、差の有無を受け取り、正規化オブジェクトとカラーマップを返します。",
+  "(plot, panels, *, difference)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L104-L117"
+ ],
+ [
+  "plume.fr2_panels._render_panels",
+  "function",
+  "fr2_panels",
+  120,
+  150,
+  "ケース別の保存情報と選択済み配列、タイトル、正規化、カラーマップ、差の指定を受け取ります。",
+  "(fields, panels, variable, title, norm, cmap, *, difference)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L120-L150"
+ ],
+ [
+  "plume.fr2_panels.draw_panels",
+  "function",
+  "fr2_panels",
+  153,
+  202,
+  "出力ルート、ケースのパス、変数名、保存情報を読む関数、描画設定、経過時間・位相と出力オプションを受け取ります。",
+  "(root, case_dirs, variable, field_for_case, plot, *, clock_hours, phases, make_png=True, make_gif=True, dpi=100, fps=4, condition=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L153-L202"
+ ],
+ [
+  "plume.fr2_panels.section_panels",
+  "function",
+  "fr2_panels",
+  205,
+  214,
+  "出力ルート、断面解析オブジェクト、ケース別のパス、解析先の設定、変数と表示面の組の列、描画オプションを受け取ります。",
+  "(root, sections, case_dirs, analysis, analysis_dir, views, **options)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L205-L214"
+ ],
+ [
+  "plume.fr2_panels.flux_panels",
+  "function",
+  "fr2_panels",
+  217,
+  230,
+  "出力ルート、ケース別のパス、鉛直塩分フラックス設定と描画オプションを受け取ります。",
+  "(root, cases, settings, **options)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_panels.py#L217-L230"
+ ],
+ [
+  "plume.fr2_summary",
+  "module",
+  "fr2_summary",
+  1,
+  538,
+  "保存済みの淡水輸送、塩分収支、河口 Fr、過渡応答、粒子解析の CSV を集約します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L1-L538"
+ ],
+ [
+  "plume.fr2_summary._number",
+  "function",
+  "fr2_summary",
+  25,
+  32,
+  "ケース値の前後の空白を除き、const と control を 0、許可された接頭辞を含む 0～8 を対応する整数に変換します。",
+  "(value)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L25-L32"
+ ],
+ [
+  "plume.fr2_summary._float",
+  "function",
+  "fr2_summary",
+  35,
+  39,
+  "値を受け取って float に変換します。",
+  "(value)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L35-L39"
+ ],
+ [
+  "plume.fr2_summary._read",
+  "function",
+  "fr2_summary",
+  42,
+  52,
+  "CSV のパスと必須列を受け取り、ユーザーのホーム記号を展開して UTF-8 の CSV を行辞書のリストとして読みます。",
+  "(path, required)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L42-L52"
+ ],
+ [
+  "plume.fr2_summary._write",
+  "function",
+  "fr2_summary",
+  55,
+  60,
+  "出力パスと行辞書のリストを受け取り、全行に登場するキーを初出順に列名として UTF-8 の CSV を書きます。",
+  "(path, rows)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L55-L60"
+ ],
+ [
+  "plume.fr2_summary._setting_file",
+  "function",
+  "fr2_summary",
+  63,
+  66,
+  "淡水輸送の control_difference CSV の Path を受け取り、ファイル名からケースタグを取り出します。",
+  "(path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L63-L66"
+ ],
+ [
+  "plume.fr2_summary.select_freshwater_runs",
+  "function",
+  "fr2_summary",
+  69,
+  86,
+  "結果ルートと、系列 A・B ごとの任意の CSV 指定を受け取り、各系列の control_difference CSV の Path を返します。",
+  "(root, supplied)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L69-L86"
+ ],
+ [
+  "plume.fr2_summary._validate_freshwater_runs",
+  "function",
+  "fr2_summary",
+  89,
+  116,
+  "系列 A・B の CSV のパスを受け取り、対応する settings JSON を読み込んで、実験、パルス前の区間端、設定、格子を比較します。",
+  "(paths)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L89-L116"
+ ],
+ [
+  "plume.fr2_summary.freshwater_comparison",
+  "function",
+  "fr2_summary",
+  119,
+  161,
+  "系列別の淡水輸送比較 CSV を受け取り、元のイベント行にケース情報を加え、イベント別に整理した一覧と系列別の設定を返します。",
+  "(paths)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L119-L161"
+ ],
+ [
+  "plume.fr2_summary._phase_rows",
+  "function",
+  "fr2_summary",
+  164,
+  170,
+  "行の列、ケース番号、経過秒の列名を受け取り、元の行にケース番号、経過時間、パルス位相を加えた辞書を順に返します。",
+  "(rows, case, seconds_key='seconds')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L164-L170"
+ ],
+ [
+  "plume.fr2_summary._paths_by_case",
+  "function",
+  "fr2_summary",
+  173,
+  198,
+  "系列別の保存設定と、系列・ケースの組をキーとする明示パスを受け取り、パルス前の区間端とケース番号をキーとする累積 CSV の辞書を返します。",
+  "(settings, explicit)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L173-L198"
+ ],
+ [
+  "plume.fr2_summary.freshwater_time_difference",
+  "function",
+  "fr2_summary",
+  201,
+  226,
+  "系列設定と明示した累積 CSV のパスを受け取り、開始・終了秒が一致する一定条件の各行を基準に、各パルスケースの m³ 列の差を計算します。",
+  "(settings, explicit)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L201-L226"
+ ],
+ [
+  "plume.fr2_summary.pair_metrics",
+  "function",
+  "fr2_summary",
+  229,
+  263,
+  "集計の出典名、ケース行、グループ用の列、指標列を受け取り、同じ条件の奇数・偶数ケースごとの指標値、差と比、設計値の比を返します。",
+  "(source, rows, groups, fields)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L229-L263"
+ ],
+ [
+  "plume.fr2_summary.particle_phase",
+  "function",
+  "fr2_summary",
+  266,
+  270,
+  "粒子解析の行、ケース番号、出典パスを受け取り、投入秒を時間に換算してパルス位相とともに各行に加えます。",
+  "(rows, number, path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L266-L270"
+ ],
+ [
+  "plume.fr2_summary._load_case_rows",
+  "function",
+  "fr2_summary",
+  273,
+  282,
+  "ケースごとの CSV パス、必須列、粒子投入位相を付けるかどうかを受け取ります。",
+  "(paths, required, *, phase=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L273-L282"
+ ],
+ [
+  "plume.fr2_summary._phase_figure",
+  "function",
+  "fr2_summary",
+  285,
+  307,
+  "経過時間と位相を含む行の列、指標キーと軸ラベルの組の列、タイトルを受け取ります。",
+  "(rows, metrics, *, title)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L285-L307"
+ ],
+ [
+  "plume.fr2_summary._freshwater_figure",
+  "function",
+  "fr2_summary",
+  310,
+  334,
+  "イベント別の淡水輸送の行を受け取り、左に貯留変化の対照差、右に fraction_ で始まる列の配分割合を描きます。",
+  "(rows)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L310-L334"
+ ],
+ [
+  "plume.fr2_summary._pairs_figures",
+  "function",
+  "fr2_summary",
+  337,
+  356,
+  "ペア比較の行を出典、グループ、指標、ペア番号の順に並べ、1 ページに最大 6 組の指標を配置します。",
+  "(rows)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L337-L356"
+ ],
+ [
+  "plume.fr2_summary._particle_release_figures",
+  "function",
+  "fr2_summary",
+  359,
+  381,
+  "ケース、分類、投入時刻、投入後の経過時間を持つ行を受け取り、投入時刻別の沖合観測割合を描きます。",
+  "(rows)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L359-L381"
+ ],
+ [
+  "plume.fr2_summary._particle_figure",
+  "function",
+  "fr2_summary",
+  384,
+  403,
+  "投入の追跡行、希釈の行、追跡結果を選ぶ経過時間を受け取ります。",
+  "(release_rows, dilution_rows, *, elapsed)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L384-L403"
+ ],
+ [
+  "plume.fr2_summary.summarize",
+  "function",
+  "fr2_summary",
+  406,
+  485,
+  "Fr_2 のルートと淡水、塩分、河口 Fr、過渡応答、粒子に関する保存済み CSV の指定を受け取ります。",
+  "(root, *, freshwater_csvs, freshwater_histories, salinity_events, salinity_histories, mouth_csv, transient_csv, dilution_csvs, release_csvs, particle_elapsed_hour=24, dpi=100)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L406-L485"
+ ],
+ [
+  "plume.fr2_summary.summary_sources",
+  "function",
+  "fr2_summary",
+  488,
+  538,
+  "Fr_2 のルートとノートブックの設定値を受け取り、summarize に渡す CSV のパスや描画設定の辞書を組み立てます。",
+  "(root, values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary.py#L488-L538"
+ ],
+ [
+  "plume.fr2_summary_demo",
+  "module",
+  "fr2_summary_demo",
+  1,
+  68,
+  "Fr_2 集約ノートブックを試すため、一時ディレクトリに小さな模擬 CSV と設定ファイルを生成します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary_demo.py#L1-L68"
+ ],
+ [
+  "plume.fr2_summary_demo.prepare_summary_demo",
+  "function",
+  "fr2_summary_demo",
+  12,
+  68,
+  "引数を取らず、一時ディレクトリの下に Fr_2 を作成し、各系列とケースの保存先に模擬データを書き込みます。",
+  "()",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr2_summary_demo.py#L12-L68"
  ],
  [
   "plume.fr_comparison",
   "module",
   "fr_comparison",
   1,
-  563,
-  "KINACO のケース出力を共通の時刻でそろえ、海面を z=0 とする固定格子で河口の V と塩分等値線を比較するモジュールです。",
+  802,
+  "KINACO の実験ケースの共通時刻を選び、固定格子で河口の流速・流量・Fr と塩分等値線を比較します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L1-L802"
+ ],
+ [
+  "plume.fr_comparison.case_style",
+  "function",
+  "fr_comparison",
+  41,
+  47,
+  "ケース番号、任意の色の並び、実験系列を受け取り、Matplotlib に渡す色・線種・線幅などの辞書を返します。",
+  "(number, palette=None, *, series=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L41-L47"
  ],
  [
   "plume.fr_comparison.FrComparisonSettings",
   "class",
   "fr_comparison",
-  31,
-  95,
-  "ケースのパスと番号、格子の形状、河口・断面・時刻の選択、計算方法、保存と表示の設定を保持する frozen データクラスです。",
+  50,
+  131,
+  "ケースパスと番号、固定格子の寸法、河口と表示断面、時刻、出力などを保持する変更不可のデータクラスです。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L50-L131"
  ],
  [
   "plume.fr_comparison.FrComparisonSettings.__post_init__",
   "method",
   "fr_comparison",
-  92,
-  95,
-  "初期化直後の self に対して、case_dirs・case_number_by_label・turbulence_ylims をそれぞれ dict にコピーして MappingProxyType で包みます。",
+  118,
+  123,
+  "初期化後にフレームの並列数を検証し、ケース一覧、番号の対応、乱流グラフの軸範囲を読み取り専用のマッピングにします。",
   "(self)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L118-L123"
+ ],
+ [
+  "plume.fr_comparison.FrComparisonSettings.__getstate__",
+  "method",
+  "fr_comparison",
+  126,
+  127,
+  "現在の設定の属性を辞書にまとめ、読み取り専用にしたケースパス・ケース番号・乱流表示範囲のマッピングを通常の辞書へコピーします。",
+  "(self)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L126-L127"
+ ],
+ [
+  "plume.fr_comparison.FrComparisonSettings.__setstate__",
+  "method",
+  "fr_comparison",
+  129,
+  131,
+  "シリアライズされた状態辞書を受け取り、マッピングとして指定された属性を読み取り専用に戻して各項目を設定します。",
+  "(self, state)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L129-L131"
  ],
  [
   "plume.fr_comparison.list_files",
   "function",
   "fr_comparison",
-  98,
-  108,
+  134,
+  144,
   "case_dir / variable にある variable. で始まる通常ファイルから、直後の文字が数字で、以降が数字とアンダースコアだけの時刻名を採用します。",
   "(case_dir, variable)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L134-L144"
  ],
  [
   "plume.fr_comparison.align_times",
   "function",
   "fr_comparison",
-  111,
-  127,
+  147,
+  163,
   "ラベル別のファイル辞書 file_maps から時刻集合を作り、共通部分を文字列順に並べ、settings.time_selection を適用したリストを返します。",
   "(settings: FrComparisonSettings, file_maps)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L147-L163"
  ],
  [
   "plume.fr_comparison.open_raw",
   "function",
   "fr_comparison",
-  130,
-  135,
+  166,
+  171,
   "path のファイルを shape と dtype で読み取ります。dtype の省略時は settings.raw_dtype が使われます。",
   "(settings: FrComparisonSettings, path, shape, dtype=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L166-L171"
  ],
  [
   "plume.fr_comparison.prepare_folder",
   "function",
   "fr_comparison",
-  138,
-  142,
-  "settings.output_dir / name の下に png・gif・npy・csv の各サブディレクトリを作ります。",
+  174,
+  176,
+  "比較設定と結果のフォルダー名を受け取ります。",
   "(settings: FrComparisonSettings, name)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L174-L176"
  ],
  [
   "plume.fr_comparison.metric_vector",
   "function",
   "fr_comparison",
-  145,
-  159,
+  179,
+  193,
   "case_dir の METRIC_X などをビッグエンディアンの float64 で読み、指定した size の1次元格子係数を返します。ファイルがなければ長さ size の全要素が1の配列を返します。",
   "(settings: FrComparisonSettings, case_dir, axis, size)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L179-L193"
  ],
  [
   "plume.fr_comparison.validate_selection",
   "function",
   "fr_comparison",
-  162,
-  169,
+  196,
+  203,
   "settings の x_index・surface_index・mouth_y が各軸の範囲内にあることを確認します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L196-L203"
  ],
  [
   "plume.fr_comparison.load_geometry",
   "function",
   "fr_comparison",
-  172,
-  216,
-  "settings と case_dir の RUNINFO・METRIC_*・TOPOMASK から、各軸の格子幅・境界・中心座標と、表層・断面・河口の水域マスクを辞書で返します。",
+  206,
+  254,
+  "設定とケースのパスを受け取り、固定格子の幅・境界・中心、表層・断面・河口の水域マスク、河口の面積を辞書で返します。",
   "(settings: FrComparisonSettings, case_dir)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L206-L254"
  ],
  [
   "plume.fr_comparison.save_geometry",
   "function",
   "fr_comparison",
-  219,
-  222,
-  "geo の座標、マスク、格子幅、河口面積を展開して、folder / npy の座標 NPZ に保存します。",
+  257,
+  260,
+  "設定、出力フォルダー、ケースラベル、格子の辞書を受け取ります。",
   "(settings: FrComparisonSettings, folder, label, geo)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L257-L260"
  ],
  [
   "plume.fr_comparison.save_metadata",
   "function",
   "fr_comparison",
-  225,
-  246,
-  "settings・paths・stamps から、ケースパス、格子形状、選択した断面と河口、時刻、描画条件などを辞書にします。",
+  263,
+  284,
+  "設定、出力先、ケースパス、時刻、任意の追加項目を受け取り、格子・河口・断面・描画条件などのメタデータ辞書を作ります。",
   "(settings: FrComparisonSettings, folder, paths, stamps, extra=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L263-L284"
  ],
  [
   "plume.fr_comparison.reduced_gravity",
   "function",
   "fr_comparison",
-  249,
-  269,
+  287,
+  307,
   "settings と必要に応じて case_dir を受け取り、河口 Fr に使う換算重力 g′ と、算出元を表す文字列の組を返します。",
   "(settings: FrComparisonSettings, case_dir=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L287-L307"
  ],
  [
   "plume.fr_comparison.mouth_statistics",
   "function",
   "fr_comparison",
-  272,
-  273,
+  310,
+  311,
   "河口断面の V 値 values と、geo の wet_mouth・mouth_area、settings.mouth_average をフルード数計算用の断面集計に渡します。",
   "(settings: FrComparisonSettings, values, geo)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L310-L311"
  ],
  [
   "plume.fr_comparison.draw_comparison",
   "function",
   "fr_comparison",
-  276,
-  294,
-  "results の各ケースから key の時系列を取り、stamps の選択順を横軸とする折れ線図を作ります。reference を渡すと水平の基準線を追加します。",
-  "(settings: FrComparisonSettings, folder, results, stamps, key, ylabel, filename, reference=None)",
-  null
+  314,
+  345,
+  "設定、出力先、ケース別の時系列・時刻、描く指標と表示ラベルなどを受け取ります。横軸は各ケースの開始時刻からの経過時間で、RUNINFO に開始時刻がない場合は最初の出力を起点にします。",
+  "(settings: FrComparisonSettings, folder, results, stamps, key, ylabel, filename, reference=None, *, title=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L314-L345"
  ],
  [
   "plume.fr_comparison.MouthComparison",
   "class",
   "fr_comparison",
-  297,
-  302,
+  348,
+  353,
   "河口比較の出力先 folder、ラベル別の時系列辞書 results、時刻リスト stamps、Fr が旧方式の代理指標かどうかを示す is_proxy を受け取る frozen データクラスです。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L348-L353"
  ],
  [
   "plume.fr_comparison.collect_mouth",
   "function",
   "fr_comparison",
-  305,
-  361,
-  "settings で選んだケースの V を共通時刻ごとに読み、固定格子の河口断面から符号付き平均 V、参照流量、有効面積比、Fr = |平均 V| / √(g′h) を求めます。",
+  356,
+  412,
+  "比較設定を受け取り、各ケースの共通時刻の生 V から河口の平均流速、参照流量、有効面積比、換算重力と水深から求めた Fr を集計します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L356-L412"
  ],
  [
   "plume.fr_comparison.load_mouth_comparison",
   "function",
   "fr_comparison",
-  364,
-  378,
-  "settings のケース一覧と番号を使って mouth フォルダーの共通時刻 NPY とケース別の河口 NPZ を読み、MouthComparison を返します。",
+  415,
+  429,
+  "比較設定の出力先・ケース番号から、共通時刻 NPY とケース別の河口 NPZ を開き、保存済みの時系列を MouthComparison で返します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L415-L429"
  ],
  [
   "plume.fr_comparison.draw_mouth_result",
   "function",
   "fr_comparison",
-  381,
-  401,
-  "settings と保存済み比較 comparison を受け取り、key が mean_V、Q_ref、Fr のどれかに応じて河口平均流速、参照流量、フルード数の図を作ります。",
+  432,
+  452,
+  "設定、河口比較の結果、指標キーを受け取り、平均流速、参照流量、または Fr の比較を 1 枚描きます。",
   "(settings: FrComparisonSettings, comparison: MouthComparison, key)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L432-L452"
  ],
  [
   "plume.fr_comparison.read_salinity_view",
   "function",
   "fr_comparison",
-  405,
-  415,
+  456,
+  466,
   "settings の格子形状で path の S を読み、view が surface なら surface_index の面を、cross なら x_index の断面を float の配列としてコピーします。",
   "(settings: FrComparisonSettings, path, view, geo)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L456-L466"
+ ],
+ [
+  "plume.fr_comparison.comparison_source_files",
+  "function",
+  "fr_comparison",
+  469,
+  472,
+  "解析設定、ケースの Path、処理対象データのパスの列を受け取ります。",
+  "(settings, case_dir, data)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L469-L472"
+ ],
+ [
+  "plume.fr_comparison._salinity_paths",
+  "function",
+  "fr_comparison",
+  475,
+  481,
+  "比較設定と表示面を受け取り、対象ケースのパス辞書、ケース集合のタグ、保存フォルダーを返します。",
+  "(settings, view)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L475-L481"
+ ],
+ [
+  "plume.fr_comparison.calculate_salinity",
+  "function",
+  "fr_comparison",
+  484,
+  513,
+  "設定と表示面を受け取り、塩分の共通時刻を選んで各ケースの切り出し配列と格子・時刻情報を保存します。",
+  "(settings, view)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L484-L513"
+ ],
+ [
+  "plume.fr_comparison._saved_salinity_signature",
+  "function",
+  "fr_comparison",
+  516,
+  519,
+  "比較設定と表示面から等塩分線解析の識別子、計算データの版、計算条件を抽出します。",
+  "(settings, view)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L516-L519"
+ ],
+ [
+  "plume.fr_comparison._load_salinity_bundle",
+  "function",
+  "fr_comparison",
+  522,
+  534,
+  "比較設定と表示面を受け取り、保存結果の署名をモデル入力なしで確認して、処理時刻とケースごとの座標アーカイブを読みます。",
+  "(settings, view)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L522-L534"
+ ],
+ [
+  "plume.fr_comparison.draw_saved_salinity",
+  "function",
+  "fr_comparison",
+  537,
+  542,
+  "比較設定と表層・断面の表示面を受け取り、保存済みの塩分配列、時刻、格子を使って等塩分線の出力を行います。",
+  "(settings, view)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L537-L542"
+ ],
+ [
+  "plume.fr_comparison.draw_fr2_salinity_groups",
+  "function",
+  "fr_comparison",
+  545,
+  575,
+  "比較設定、表示面、経過時間のリストまたはタプルを受け取り、Fr_2 の A・B 系列ごとと 4 ペアごとに保存済み等塩分線を描きます。",
+  "(settings, view, hours)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L545-L575"
+ ],
+ [
+  "plume.fr_comparison._read_saved_salinity_frame",
+  "function",
+  "fr_comparison",
+  578,
+  581,
+  "設定、保存先、ケースラベル、時刻文字列を受け取り、対応するケース番号を付けた塩分配列のファイルパスを求めます。",
+  "(settings, folder, label, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L578-L581"
  ],
  [
   "plume.fr_comparison.compare_salinity",
   "function",
   "fr_comparison",
-  418,
-  504,
-  "settings と view（surface または cross）を受け取り、共通時刻の S から各ケースの塩分等値線を同じ図に重ね、設定に応じて対照ケースも追加します。",
+  584,
+  603,
+  "比較設定と表示面を受け取り、ケース間の共通時刻と固定格子を求め、塩分等値線を重ねます。",
   "(settings: FrComparisonSettings, view)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L584-L603"
+ ],
+ [
+  "plume.fr_comparison._draw_salinity",
+  "function",
+  "fr_comparison",
+  606,
+  647,
+  "設定、表示面、保存先、ケース、タグ、時刻、格子、配列を読む関数を受け取り、等塩分線フレームとその状態を時刻順に処理します。",
+  "(settings, view, folder, paths, tag, stamps, geometries, read, *, allow_parallel=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L606-L647"
+ ],
+ [
+  "plume.fr_comparison._salinity_frame",
+  "function",
+  "fr_comparison",
+  651,
+  720,
+  "比較設定、表示面、出力先、ケースと格子、読み取り関数、1 時刻分の入力を受け取り、陸地マスクを背景にケース別の等塩分線を描きます。",
+  "(settings, view, folder, paths, tag, geometries, read, item, *, make_frame, show=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L651-L720"
  ],
  [
   "plume.fr_comparison.reference_case_dir",
   "function",
   "fr_comparison",
-  507,
-  508,
+  723,
+  724,
   "settings.reference_dir が指定されていれば、チルダを展開した Path を返します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L723-L724"
  ],
  [
   "plume.fr_comparison.analyze_layer_froude",
   "function",
   "fr_comparison",
-  511,
-  523,
-  "case_dirs の各ケースを固定参照格子として開き、S・U・V の共通出力時刻に time_selection を適用します。選択時刻が空なら ValueError を送出します。",
-  "(case_dirs, case_numbers, time_selection, *, stored_sides, target, mouth_y, river_salinity, ocean_salinity)",
-  null
+  727,
+  737,
+  "ケースのパスと番号、時刻選択、格納面の向き、塩分閾値、河口位置、河川と海の塩分、並列数を受け取ります。",
+  "(case_dirs, case_numbers, time_selection, *, stored_sides, target, mouth_y, river_salinity, ocean_salinity, parallel_cases=1)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L727-L737"
+ ],
+ [
+  "plume.fr_comparison._layer_froude_job",
+  "function",
+  "fr_comparison",
+  740,
+  753,
+  "ケースのパスと番号、時刻選択、計算オプションを受け取り、固定基準面のデータセットで S・U・V がそろう時刻を選びます。",
+  "(case_dir, number, time_selection, options)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L740-L753"
  ],
  [
   "plume.fr_comparison.compare_layer_response",
   "function",
   "fr_comparison",
-  526,
-  563,
-  "case_dirs のうち response_tables に登録されたケースについて、保存済み河口 Fr のピークと、指定イベントの交換量・混合積分・層淡水量変化を表と散布図にします。",
-  "(root, case_numbers, case_dirs, response_tables, *, mouth_csv=None, dpi=150, show_figures=True)",
-  null
+  756,
+  802,
+  "ルート、ケース別のパスと番号、応答表の指定、任意の河口 Fr CSV と描画設定を受け取ります。",
+  "(root, case_numbers, case_dirs, response_tables, *, mouth_csv=None, dpi=150, show_figures=True, response_label=None, series=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_comparison.py#L756-L802"
  ],
  [
   "plume.fr_forcing",
   "module",
   "fr_forcing",
   1,
-  155,
-  "Fr系列の計算開始条件と河口から与える流速を読みます。変動するケースを定常対照と比べる前に、同じ条件から始めたことを確かめます。",
+  262,
+  "Fr 系列の RUNINFO、初期条件、南側の流速・塩分入力を調べ、パルスケースと一定条件を比較するための条件を確認します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L1-L262"
  ],
  [
   "plume.fr_forcing._groups",
@@ -469,217 +2968,492 @@ const plumeSourceRows = [
   14,
   "設定と項目名を受け取ります。項目が1件ならリストに包み、設定になければ空のリストを返します。",
   "(namelist, name)",
-  null
- ],
- [
-  "plume.fr_forcing._input",
-  "function",
-  "fr_forcing",
-  17,
-  21,
-  "設定と変数名を受け取ります。input 欄から変数名を大文字にそろえて照合し、1件だけ見つかった設定を返します。0件や複数件なら ValueError です。",
-  "(namelist, variable)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L12-L14"
  ],
  [
   "plume.fr_forcing._filename",
   "function",
   "fr_forcing",
-  24,
-  30,
+  17,
+  23,
   "設定の一まとまりを受け取り、filename にあるファイル名または一様値の指定を文字列で返します。単独の要素が入ったリストも読めます。空や文字列以外は ValueError です。",
   "(group)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L17-L23"
  ],
  [
   "plume.fr_forcing._profile",
   "function",
   "fr_forcing",
-  33,
-  37,
+  26,
+  30,
   "格子設定と名前を受け取ります。例えば '$0.2' なら高さ×横方向の配列を0.2で満たし、名前がファイルならその形で読みます。数に直らない一様値は ValueError です。",
   "(config, filename)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L26-L30"
+ ],
+ [
+  "plume.fr_forcing._seconds",
+  "function",
+  "fr_forcing",
+  33,
+  34,
+  "モデル設定と時刻を受け取り、時刻とモデル開始時刻を秒に換算します。",
+  "(config, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L33-L34"
+ ],
+ [
+  "plume.fr_forcing.south_velocity_schedule",
+  "function",
+  "fr_forcing",
+  37,
+  75,
+  "モデル設定と RUNINFO の解析結果を受け取り、南側境界速度 V_SOUTH の開始・終了秒、ファイル、モード、出所、INPUT グループの組を時刻順に返します。",
+  "(config, settings, *, allow_missing_base=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L37-L75"
  ],
  [
   "plume.fr_forcing.south_velocity",
   "function",
   "fr_forcing",
-  40,
-  59,
-  "RUNINFOの格子設定と境界設定を使い、南側の流速を時刻と (z, x) 配列の組で一件ずつ渡します。CONSTANT は0秒だけを渡し、LINEAR は名前の $n に時刻の通し番号を入れます。モード、開始時刻、間隔、枚数が規則に合わなければ ValueError です。",
+  78,
+  88,
+  "モデル設定、RUNINFO の境界設定、任意の打ち切り秒を受け取り、南側の境界流速を経過秒と (z, x) 配列の組で順に生成します。",
   "(config, settings, *, stop_seconds=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L78-L88"
+ ],
+ [
+  "plume.fr_forcing._span_velocity",
+  "function",
+  "fr_forcing",
+  91,
+  110,
+  "モデル設定、V_SOUTH の区間、次区間の開始秒、任意の打ち切り秒を受け取り、経過秒と鉛直・x 方向の速度配列を順に生成します。",
+  "(config, span, next_start, *, stop_seconds=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L91-L110"
+ ],
+ [
+  "plume.fr_forcing.mouth_inflow_series",
+  "function",
+  "fr_forcing",
+  113,
+  157,
+  "モデル設定と任意の鉛直・x の河口マスクを受け取り、経過秒の配列、開口部の平均南側境界速度（m/s）の配列、V_SOUTH の区間リストを返します。",
+  "(config, wet_zx, *, legacy_timeline=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L113-L157"
  ],
  [
   "plume.fr_forcing._initial_signatures",
   "function",
   "fr_forcing",
-  62,
-  78,
+  160,
+  176,
   "格子と初期条件を読み、変数ごとに設定の選択肢と入力の識別情報を辞書にします。同じファイルの内容かは SHA-256 という内容から作る短い識別値で照合でき、重複した変数は ValueError です。",
   "(config, settings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L160-L176"
  ],
  [
   "plume.fr_forcing.compare_control_forcing",
   "function",
   "fr_forcing",
-  81,
-  121,
-  "変動ケースと定常対照、変動前の比較秒数を受け取り、格子、初期値、境界塩分、変動前の流速が一致するかを確認します。異なるか必要な記録が不足すると ValueError、一致すれば比べた時間や枚数を辞書で返します。",
+  179,
+  219,
+  "パルスケースと一定条件の対照、変動前の比較区間の終端秒と流速の絶対許容差を受け取ります。",
   "(pulse, control, *, pre_pulse_end_s, atol=1e-07)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L179-L219"
+ ],
+ [
+  "plume.fr_forcing.configured_mouth",
+  "function",
+  "fr_forcing",
+  222,
+  229,
+  "データセット、河口の y 位置、河川塩分を受け取り、RUNINFO と格子形状から南側境界塩分を読みます。",
+  "(dataset, *, mouth_y, river_salinity)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L222-L229"
  ],
  [
   "plume.fr_forcing.fr1_mouth_layout",
   "function",
   "fr_forcing",
-  124,
-  146,
-  "格子、基準点、河口の位置・塩分、区切りの距離を受け取り、格子の面に基づく解析範囲を返します。自動検出した河口が南側の面に乗らない場合や、沖合の距離が正の有限値でなければ ValueError です。",
-  "(dataset, *, origin_m, mouth_y, river_salinity, bounds_m=None, x_cuts_m=(), y_cuts_m=(), offshore_distances_m=(), river_x_m=None)",
-  null
+  232,
+  253,
+  "データセット、基準点、河口設定、任意の解析範囲と区切り座標・沖合距離を受け取り、格子面に基づく解析領域を返します。",
+  "(dataset, *, origin_m, mouth_y, river_salinity, bounds_m=None, x_cuts_m=(), y_cuts_m=(), offshore_distances_m=(), river_x_m=None, mouth=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L232-L253"
  ],
  [
   "plume.fr_forcing.check_depth_face",
   "function",
   "fr_forcing",
-  149,
-  155,
+  256,
+  262,
   "高さの境目と分けたい水深を受け取ります。水深の位置が格子の境目ではなくセルの途中なら、厚さで分けることを警告します。値は返さないので、戻り値は None です。",
   "(z_edges, depth_m)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_forcing.py#L256-L262"
  ],
  [
   "plume.fr_paths",
   "module",
   "fr_paths",
   1,
-  182,
-  "Fr・Fr_1・Fr_2 のデータ、各ケース、解析結果の場所を組み立てます。ケース3の図なら、例えば figure.png から figure_3.png を作れます。",
+  288,
+  "Fr・Fr_1・Fr_2の系列、ケース、結果ファイルの場所を決めます。例えばケース3の図が figure.png なら、結果の拡張子別の階層に figure_3.png を置くパスを作れます。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L1-L288"
  ],
  [
   "plume.fr_paths._has_case",
   "function",
   "fr_paths",
-  12,
-  15,
-  "系列フォルダーの Path を受け取ります。1〜8と const を順に調べ、どれかの下に RUNINFO があれば True を返します。",
-  "(series_dir: Path)",
-  "bool"
+  13,
+  16,
+  "系列フォルダーの Path を受け取り、1〜8または const の下に RUNINFO があれば真を返します。saved=True なら、保存済みの系列比較フォルダーやケース別の解析結果フォルダーも、系列を見つける目印になります。",
+  "(series_dir: Path, *, saved=False)",
+  "bool",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L13-L16"
  ],
  [
   "plume.fr_paths._default_fr_dir",
   "function",
   "fr_paths",
-  18,
-  21,
+  19,
+  22,
   "引数を受け取らず、同梱ファイルの fr_dir の設定を読み、~ を展開した絶対パスを返します。設定項目がないと KeyError、ファイルが読めなければファイル読み込みエラーです。",
   "()",
-  "Path"
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L19-L22"
  ],
  [
   "plume.fr_paths.resolve_fr_dir",
   "function",
   "fr_paths",
-  24,
-  72,
-  "系列のパスや Fr_2 などの系列名を受け取り、RUNINFO のあるケースを含むフォルダーの Path を返します。未知の系列名は ValueError、指定や探索の結果が見つからない場合は FileNotFoundError です。",
-  "(fr_dir: str | Path | None=None, *, series: str | None=None)",
-  "Path"
+  25,
+  79,
+  "系列のパスや Fr_2 などの名前を受け取り、指定、環境変数、作業場所の周辺、同梱設定の順でデータの場所を探します。saved=True では保存済みの解析結果のみの系列からも Path を返せます。名前が既知の系列以外なら ValueError、探しても見つからなければ FileNotFoundError です。",
+  "(fr_dir: str | Path | None=None, *, series: str | None=None, saved=False)",
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L25-L79"
  ],
  [
   "plume.fr_paths.resolve_control_dir",
   "function",
   "fr_paths",
-  75,
-  81,
+  82,
+  88,
   "系列のパスから一定条件の対照ケースの場所を求めます。Fr_1 と Fr_2、または系列内に const があるときは const の Path を返し、それ以外は系列の隣の exp23 の Path を返します。",
   "(fr_dir: str | Path)",
-  "Path"
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L82-L88"
  ],
  [
   "plume.fr_paths._case_id",
   "function",
   "fr_paths",
-  84,
-  90,
+  91,
+  97,
   "ケース番号か文字列を受け取って文字列にし、0 と const は文字列 '0' にそろえます。1〜8、0、const 以外は ValueError です。",
   "(case_number: int | str)",
-  "str"
+  "str",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L91-L97"
  ],
  [
   "plume.fr_paths.resolve_case_dir",
   "function",
   "fr_paths",
-  93,
-  110,
-  "系列とケース番号を受け取り、RUNINFO のあるケースの Path を返します。番号を省くと作業場所からケースを推定し、当てはまらなければ1を使います。選んだケースに RUNINFO がなければ FileNotFoundError です。",
-  "(fr_dir: str | Path | None=None, case_number: int | str | None=None, *, series: str | None=None)",
-  "Path"
+  100,
+  118,
+  "系列、ケース番号、保存済み結果だけを使うかを受け取り、ケースの場所を Path で返します。番号を省くと作業場所から推定し、該当しなければ1を使います。RUNINFO がないと通常は FileNotFoundError ですが、saved=True でケースのフォルダーがあれば続けられます。",
+  "(fr_dir: str | Path | None=None, case_number: int | str | None=None, *, series: str | None=None, saved=False)",
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L100-L118"
  ],
  [
   "plume.fr_paths.resolve_case_selection",
   "function",
   "fr_paths",
-  113,
-  138,
-  "系列、一つの番号または番号の集まりを受け取ります。番号を整数のキー、場所を Path の値にした辞書を番号順に返し、空の選択や重複なら ValueError、指定の対照に RUNINFO がなければ FileNotFoundError です。",
-  "(fr_dir: str | Path, case_number: int | str | None=None, case_numbers=None, *, control_dir: str | Path | None=None)",
-  "dict[int, Path]"
+  121,
+  147,
+  "系列、一つの番号または複数の番号、必要なら対照ケースの場所を受け取ります。番号を整数のキー、場所を Path の値にして昇順の辞書で返します。空の選択や重複は ValueError で、明示の対照に RUNINFO がなければ saved=True でフォルダーが存在するときを除き FileNotFoundError です。",
+  "(fr_dir: str | Path, case_number: int | str | None=None, case_numbers=None, *, control_dir: str | Path | None=None, saved=False)",
+  "dict[int, Path]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L121-L147"
+ ],
+ [
+  "plume.fr_paths.select_figure_cases",
+  "function",
+  "fr_paths",
+  150,
+  165,
+  "描画対象の指定、ケースラベルと番号の辞書、代表ケースを受け取ります。None なら代表ケース、all なら全ケース、番号のタプルなら対応するラベルをケース処理順のタプルで返します。",
+  "(case_numbers, figure_cases, *, representative)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L150-L165"
  ],
  [
   "plume.fr_paths.comparison_case_tag",
   "function",
   "fr_paths",
-  141,
-  146,
+  168,
+  173,
   "ケース番号を並べた値を受け取ります。例えば [3, 1, 3] は重複を消して '1-3' を返し、空の入力と範囲外の番号は ValueError です。",
   "(case_numbers)",
-  "str"
+  "str",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L168-L173"
  ],
  [
   "plume.fr_paths.result_path",
   "function",
   "fr_paths",
-  149,
-  154,
+  176,
+  181,
   "元の場所とケース番号または比較用の番号列を受け取ります。例えば ('plot.png', '3-1') から Path('plot_1-3.png') を返します。番号が規則に合わない場合は ValueError です。",
   "(path: str | Path, case_number: int | str)",
-  "Path"
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L176-L181"
+ ],
+ [
+  "plume.fr_paths._split_result_root",
+  "function",
+  "fr_paths",
+  189,
+  197,
+  "Path を受け取り、最後に現れる analysis_results または comparison_results までの Path と、その下のパス要素のタプルを返します。",
+  "(path: Path)",
+  "tuple[Path, tuple[str, ...]]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L189-L197"
+ ],
+ [
+  "plume.fr_paths._extension",
+  "function",
+  "fr_paths",
+  200,
+  203,
+  "結果ファイルの Path を受け取り、最後の拡張子から先頭のピリオドを除いて小文字で返します。",
+  "(path: Path)",
+  "str",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L200-L203"
+ ],
+ [
+  "plume.fr_paths.typed_result_path",
+  "function",
+  "fr_paths",
+  206,
+  216,
+  "論理上の結果ファイルパスと任意のケース番号・比較タグを受け取り、結果ルートの直下に拡張子を挿入した Path を返します。",
+  "(path: str | Path, case_number: int | str | None)",
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L206-L216"
+ ],
+ [
+  "plume.fr_paths.saved_result_path",
+  "function",
+  "fr_paths",
+  219,
+  223,
+  "論理上の結果ファイルのパスと任意のケース番号・比較タグから、拡張子別の保存パスを求めます。",
+  "(path: str | Path, case_number: int | str | None)",
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L219-L223"
+ ],
+ [
+  "plume.fr_paths.result_folder_label",
+  "function",
+  "fr_paths",
+  226,
+  242,
+  "論理上の結果フォルダーを受け取り、結果ルート内の対応する既存ディレクトリを改行区切りの文字列で返します。",
+  "(folder: str | Path)",
+  "str",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L226-L242"
  ],
  [
   "plume.fr_paths.existing_result_path",
   "function",
   "fr_paths",
-  157,
-  161,
-  "元の場所とケース番号を受け取ります。番号付きのファイルがなく既存の旧名があると旧名の Path、それ以外では番号付きの Path を返します。",
+  245,
+  249,
+  "結果の場所とケース番号を受け取り、拡張子別の階層にある番号付きファイルの Path を優先します。番号付きが見つからず番号なしのファイルが存在するときだけ、番号なしの Path を返します。",
   "(path: str | Path, case_number: int | str)",
-  "Path"
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L245-L249"
+ ],
+ [
+  "plume.fr_paths.typed_layout_path",
+  "function",
+  "fr_paths",
+  252,
+  265,
+  "結果ルートとその配下のファイルパスを受け取り、旧形式の png・npy などの種類別フォルダーを除き、拡張子別フォルダーをルートの直下に置いた Path を返します。",
+  "(results_root: str | Path, file: str | Path)",
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L252-L265"
  ],
  [
   "plume.fr_paths.analysis_result_dir",
   "function",
   "fr_paths",
-  164,
-  169,
-  "起点のフォルダー、解析名、条件名を受け取って、起点の下の analysis_results/解析名/条件名 を返します。解析名・条件名に親フォルダーを指す '..' や階層を含む指定を渡すと ValueError です。",
+  268,
+  277,
+  "起点と解析名、条件名を受け取り、analysis_results/解析名/条件名 という作業用の Path を返します。例えば解析名 S、条件名 surface を渡せますが、階層を含む名前や '..' は ValueError です。実際にファイルを書き出す場所は後から拡張子ごとに決まります。",
   "(root: str | Path, analysis: str, condition: str)",
-  "Path"
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L268-L277"
  ],
  [
   "plume.fr_paths.analysis_result_path",
   "function",
   "fr_paths",
-  172,
-  182,
-  "条件のフォルダー、拡張子付きの単一のファイル名、ケース番号を受け取ります。拡張子ごとの下位フォルダーを作り、ケース番号を付けた Path を返します。不正なファイル名や番号は ValueError です。",
+  280,
+  288,
+  "条件のフォルダー、拡張子が付いたファイル名、ケース番号を受け取ります。結果の起点の直後に拡張子の階層を作り、ケース番号を含むファイルの Path を返します。ファイル名が階層を含むか拡張子がなければ ValueError です。",
   "(condition_dir: str | Path, filename: str | Path, case_number: int | str)",
-  "Path"
+  "Path",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/fr_paths.py#L280-L288"
+ ],
+ [
+  "plume.freshwater_aux",
+  "module",
+  "freshwater_aux",
+  1,
+  221,
+  "固定基準格子上の瞬時の塩分と速度から、淡水輸送診断が読む補助入力を作ります。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L1-L221"
+ ],
+ [
+  "plume.freshwater_aux.FreshwaterAux",
+  "class",
+  "freshwater_aux",
+  16,
+  115,
+  "1ケースの速度・塩分から、診断に必要な面輸送とマスクを領域に切り出します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L16-L115"
+ ],
+ [
+  "plume.freshwater_aux.FreshwaterAux.__init__",
+  "method",
+  "freshwater_aux",
+  19,
+  66,
+  "全水柱診断、領域範囲、中心法または上流法、任意の固定深度と検証済みの DIFFT 配置を受け取ります。",
+  "(self, run, bounds, *, method='centered', depth_m=None, verified_diffusivity=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L19-L66"
+ ],
+ [
+  "plume.freshwater_aux.FreshwaterAux.required_variables",
+  "method",
+  "freshwater_aux",
+  68,
+  76,
+  "選択した塩分時刻すべてで必要な瞬時出力の変数名をリストで返します。",
+  "(self)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L68-L76"
+ ],
+ [
+  "plume.freshwater_aux.FreshwaterAux.snapshot",
+  "method",
+  "freshwater_aux",
+  78,
+  115,
+  "時刻を受け取り、領域内の x・y 面の水輸送と移流塩輸送を辞書に格納します。",
+  "(self, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L78-L115"
+ ],
+ [
+  "plume.freshwater_aux.export_cases",
+  "function",
+  "freshwater_aux",
+  118,
+  221,
+  "シリーズや対象時刻の設定、出力ルート、再構成方法、DIFFT 検証フラグ、コミット情報を受け取ります。",
+  "(settings, *, output, method, diffusivity_verified, commit)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L118-L221"
+ ],
+ [
+  "plume.freshwater_case",
+  "module",
+  "freshwater_case",
+  1,
+  138,
+  "1ケース分の塩分と補助場を時刻順に読み、淡水量・輸送・淡水厚を計算します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L1-L138"
+ ],
+ [
+  "plume.freshwater_case.case_samples",
+  "function",
+  "freshwater_case",
+  16,
+  25,
+  "ケース、時刻列、領域の配置、補助データの場所を受け取るジェネレーターです。",
+  "(case, times, layout, companion)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L16-L25"
+ ],
+ [
+  "plume.freshwater_case.summarize_case",
+  "function",
+  "freshwater_case",
+  28,
+  53,
+  "ケース名、時系列、最大出力間隔、イベント、固定深度と間引き設定を受け取ります。",
+  "(label, history, gap, events, depth, EXTRA_RATES, SENSITIVITY_STRIDE)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L28-L53"
+ ],
+ [
+  "plume.freshwater_case.mixing_inputs",
+  "function",
+  "freshwater_case",
+  56,
+  74,
+  "データセット、領域、デモ設定、FZ_S_DIFF の格納面指定を受け取ります。",
+  "(dataset, layout, demo, face_side)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L56-L74"
+ ],
+ [
+  "plume.freshwater_case.thickness_writer",
+  "function",
+  "freshwater_case",
+  77,
+  87,
+  "出力パス、領域配置、フレーム数を受け取るコンテキストマネージャーです。",
+  "(path, layout, count)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L77-L87"
+ ],
+ [
+  "plume.freshwater_case.process_case",
+  "function",
+  "freshwater_case",
+  90,
+  138,
+  "ケースの領域・鉛直座標・出力間隔・読み込み関数と、淡水診断の設定を受け取ります。",
+  "(label, case, dataset, options, zones, events, extra_rates, depth, geometry_basis, surface_mode, keep_plot, archive, count)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_case.py#L90-L138"
  ],
  [
   "plume.freshwater_events",
@@ -689,7 +3463,8 @@ const plumeSourceRows = [
   143,
   "一定範囲の淡水量と、そこを出入りした流量を時系列でまとめます。ケースごとの収支と、定常対照を引いた差を求める処理があります。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_events.py#L1-L143"
  ],
  [
   "plume.freshwater_events._history",
@@ -699,7 +3474,8 @@ const plumeSourceRows = [
   17,
   "秒と観測値を含む行の並びを受け取ります。行はリスト、秒は数値配列にそろえて返し、行が空または秒が有限で厳密な昇順でなければ ValueError です。",
   "(rows)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_events.py#L10-L17"
  ],
  [
   "plume.freshwater_events._cumulative_budgets",
@@ -709,7 +3485,8 @@ const plumeSourceRows = [
   81,
   "時刻順の行、秒、最大間隔、追加の流量名を受け取り、各時刻までの流入出量と残差を辞書のリストで返します。最大間隔が正の有限値でないか、追加名が既存名などと重複すると ValueError です。欠けた流量を含む積分は NaN になります。",
   "(rows, seconds, max_gap_seconds, extra_rates)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_events.py#L20-L81"
  ],
  [
   "plume.freshwater_events.cumulative_budget",
@@ -719,7 +3496,8 @@ const plumeSourceRows = [
   101,
   "出力時刻ごとの淡水量と流入出の流量を受け取ります。最初の時刻から、出入りした量、値が得られた時間の割合、収支の残りを1時刻ずつ返します。時刻が有限な昇順でない、行がない、最大間隔が正の有限値でない場合は ValueError です。",
   "(rows, max_gap_seconds, *, extra_rates=())",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_events.py#L84-L101"
  ],
  [
   "plume.freshwater_events.event_budget",
@@ -729,7 +3507,8 @@ const plumeSourceRows = [
   115,
   "淡水の時系列と、開始・終了の秒、許容する記録間隔を受け取ります。指定の両端を含む期間だけで積分し、最後の収支を一つ返します。開始・終了の順が逆か、どちらかの秒が実際に記録されていなければ ValueError です。",
   "(rows, start_seconds, end_seconds, max_gap_seconds, *, extra_rates=())",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_events.py#L104-L115"
  ],
  [
   "plume.freshwater_events.control_difference",
@@ -739,7 +3518,8 @@ const plumeSourceRows = [
   143,
   "同じ期間の変動ケースと定常対照の結果を引き算し、流入・流出・貯留変化の差を辞書で返します。河川からの追加流入量がしきい値を超えれば、その量を分母にした割合も返します。二つの期間が異なるか、しきい値が有限な0以上でなければ ValueError です。",
   "(pulse, control, *, min_extra_inflow_m3, extra_rates=())",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_events.py#L118-L143"
  ],
  [
   "plume.freshwater_flux",
@@ -749,7 +3529,8 @@ const plumeSourceRows = [
   229,
   "モデルの格子面ごとに、流速・塩分・面積、または面を通る水と塩分の輸送量から淡水相当の輸送率を求めます。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L1-L229"
  ],
  [
   "plume.freshwater_flux._real_array",
@@ -759,7 +3540,8 @@ const plumeSourceRows = [
   21,
   "入力値 value を配列にし、指定した shape と一致する数値配列か確かめます。",
   "(value, name, shape)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L17-L21"
  ],
  [
   "plume.freshwater_flux._face_geometry",
@@ -769,7 +3551,8 @@ const plumeSourceRows = [
   32,
   "面の湿りを表す wet と面積 area を受け取り、両方の形が shape と一致するか確かめます。",
   "(wet, area, shape)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L24-L32"
  ],
  [
   "plume.freshwater_flux._positive_reference",
@@ -779,7 +3562,8 @@ const plumeSourceRows = [
   39,
   "淡水相当量の基準にする塩分 s_ref を一つ受け取ります。",
   "(s_ref)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L35-L39"
  ],
  [
   "plume.freshwater_flux._finish_flux",
@@ -789,7 +3573,8 @@ const plumeSourceRows = [
   45,
   "湿った面の位置を表す wet と、その位置だけの輸送率 wet_flux を受け取ります。",
   "(wet, wet_flux)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L42-L45"
  ],
  [
   "plume.freshwater_flux.freshwater_face_flux",
@@ -799,7 +3584,8 @@ const plumeSourceRows = [
   94,
   "基準塩分 s_ref、各面の wet と area、および輸送の入力を受け取り、各面の符号付き淡水相当輸送率を m³/s で返します。",
   "(*, s_ref: float, wet: NDArray[np.bool_], area: NDArray, velocity: NDArray | None=None, salinity: NDArray | None=None, salt_diffusion: NDArray | None=None, water_transport: NDArray | None=None, salt_transport: NDArray | None=None)",
-  "NDArray[np.float64]"
+  "NDArray[np.float64]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L48-L94"
  ],
  [
   "plume.freshwater_flux.HorizontalFaceFluxes",
@@ -809,7 +3595,8 @@ const plumeSourceRows = [
   114,
   "東向きを正とする flux_x、北向きを正とする flux_y と、それぞれの湿った面の位置・面積をまとめるデータクラスです。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L97-L114"
  ],
  [
   "plume.freshwater_flux._required",
@@ -819,7 +3606,8 @@ const plumeSourceRows = [
   120,
   "面データの辞書などを data として受け取り、指定した key の値を返します。",
   "(data, key)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L117-L120"
  ],
  [
   "plume.freshwater_flux._bounds_array",
@@ -829,7 +3617,8 @@ const plumeSourceRows = [
   130,
   "範囲を表す value を受け取り、4 個の整数 x0、x1、y0、y1 をタプルで返します。",
   "(value, name)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L123-L130"
  ],
  [
   "plume.freshwater_flux._vertical_components",
@@ -839,7 +3628,8 @@ const plumeSourceRows = [
   157,
   "指定深さにある面の流速・塩分・拡散・面積などを data から読み、移流と拡散の淡水相当輸送率を上向き正で辞書に返します。",
   "(data, shape, s_ref, depth_m)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L133-L157"
  ],
  [
   "plume.freshwater_flux.verified_face_fluxes",
@@ -849,7 +3639,8 @@ const plumeSourceRows = [
   212,
   "位置を確認済みの面データ、対象範囲 bounds、鉛直層数 nz、基準塩分 s_ref を受け取り、水平方向の面輸送率をまとめた HorizontalFaceFluxes を返します。",
   "(data: Mapping[str, NDArray], *, bounds: tuple[int, int, int, int], nz: int, s_ref: float, depth_m: float | None=None)",
-  "HorizontalFaceFluxes"
+  "HorizontalFaceFluxes",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L160-L212"
  ],
  [
   "plume.freshwater_flux.load_verified_face_fluxes",
@@ -859,7 +3650,74 @@ const plumeSourceRows = [
   229,
   "確認済みの面データを保存した NPZ の path と、対象範囲・層数・基準塩分を受け取ります。",
   "(path: str | Path, *, bounds: tuple[int, int, int, int], nz: int, s_ref: float, depth_m: float | None=None)",
-  "HorizontalFaceFluxes"
+  "HorizontalFaceFluxes",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_flux.py#L215-L229"
+ ],
+ [
+  "plume.freshwater_plots",
+  "module",
+  "freshwater_plots",
+  1,
+  132,
+  "型付きの淡水診断表、領域配置、淡水厚を読み込んだ結果から、ケースの収支と輸送経路を描きます。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L1-L132"
+ ],
+ [
+  "plume.freshwater_plots.values",
+  "function",
+  "freshwater_plots",
+  11,
+  12,
+  "行辞書の列名を受け取り、その列の値を浮動小数点の NumPy 配列として返します。",
+  "(rows, key)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L11-L12"
+ ],
+ [
+  "plume.freshwater_plots.style_time",
+  "function",
+  "freshwater_plots",
+  16,
+  20,
+  "時系列図の軸を受け取り、それぞれに格子とゼロの水平線を加えます。",
+  "(axes)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L16-L20"
+ ],
+ [
+  "plume.freshwater_plots.plot_case",
+  "function",
+  "freshwater_plots",
+  23,
+  84,
+  "領域配置、瞬時・累積の淡水診断、最終時刻の淡水厚、色範囲を受け取ります。",
+  "(layout, history, accum, thickness, representative, limit, *, depth, linthresh=DEFAULT_FRESHWATER_LINTHRESH)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L23-L84"
+ ],
+ [
+  "plume.freshwater_plots.plot_classes",
+  "function",
+  "freshwater_plots",
+  87,
+  114,
+  "代表ケースの履歴、対照との差の表、塩分帯の境界を受け取ります。",
+  "(history, representative, differences, *, salinity_edges)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L87-L114"
+ ],
+ [
+  "plume.freshwater_plots.plot_band_mixing",
+  "function",
+  "freshwater_plots",
+  118,
+  132,
+  "履歴、ケースラベル、塩分帯の境界を受け取ります。",
+  "(history, label, *, salinity_edges)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_plots.py#L118-L132"
  ],
  [
   "plume.freshwater_storage",
@@ -869,7 +3727,8 @@ const plumeSourceRows = [
   196,
   "呼び出し側が与える体積と格子の高さを使い、塩分から淡水相当の体積を計算します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L1-L196"
  ],
  [
   "plume.freshwater_storage.Storage",
@@ -879,7 +3738,8 @@ const plumeSourceRows = [
   18,
   "一つの範囲を積分した水の体積、塩分量、淡水相当量と、そのうち負に寄与した淡水相当量を保持します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L9-L18"
  ],
  [
   "plume.freshwater_storage.SalinityBand",
@@ -889,7 +3749,8 @@ const plumeSourceRows = [
   29,
   "一つの塩分帯の下限 lower_psu、上限 upper_psu、表示ラベル、水の体積、符号付きの淡水相当量を保持します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L21-L29"
  ],
  [
   "plume.freshwater_storage.FreshwaterStorage",
@@ -899,7 +3760,8 @@ const plumeSourceRows = [
   41,
   "全水柱の集計 total と、各塩分帯の集計 salinity_bands をまとめます。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L32-L41"
  ],
  [
   "plume.freshwater_storage._broadcast",
@@ -909,7 +3771,8 @@ const plumeSourceRows = [
   48,
   "体積や面積の値 values を浮動小数点の配列に変え、指定の shape にブロードキャストします。",
   "(values, shape, name)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L44-L48"
  ],
  [
   "plume.freshwater_storage._summarize",
@@ -919,7 +3782,8 @@ const plumeSourceRows = [
   64,
   "塩分 salt、淡水相当の割合 fraction、対象体積 volume、有効な塩分を示す valid を受け取り、積分結果を Storage にまとめます。",
   "(salt, fraction, volume, valid)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L51-L64"
  ],
  [
   "plume.freshwater_storage._vertical_edges",
@@ -929,7 +3793,8 @@ const plumeSourceRows = [
   79,
   "セルの上下の境界 z_edges と湿りを表す wet を受け取り、各セルの下端 bottom と上端 top を返します。",
   "(z_edges, wet)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L67-L79"
  ],
  [
   "plume.freshwater_storage._depth_volumes",
@@ -939,7 +3804,8 @@ const plumeSourceRows = [
   90,
   "各セルの体積と上下端から、固定面 z = -depth_m の上下に入る体積を二つの配列で返します。",
   "(volume, wet, bottom, top, depth_m)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L82-L90"
  ],
  [
   "plume.freshwater_storage._band_label",
@@ -949,7 +3815,8 @@ const plumeSourceRows = [
   100,
   "塩分帯の下限 low と上限 high から、表示用の文字列を返します。",
   "(low, high)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L93-L100"
  ],
  [
   "plume.freshwater_storage._salinity_bands",
@@ -959,7 +3826,8 @@ const plumeSourceRows = [
   121,
   "塩分の区切り cuts と、各セルの塩分・淡水相当割合・体積・有効性を受け取り、帯別の SalinityBand をタプルで返します。",
   "(cuts, salt, fraction, volume, wet, valid)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L103-L121"
  ],
  [
   "plume.freshwater_storage._thickness_map",
@@ -969,7 +3837,8 @@ const plumeSourceRows = [
   133,
   "各セルの体積と淡水相当割合を掛けて列ごとに合計し、水平面積 column_area で割った (y, x) の厚さを返します。",
   "(fraction, volume, wet, valid, column_area)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L124-L133"
  ],
  [
   "plume.freshwater_storage.freshwater_storage",
@@ -979,17 +3848,206 @@ const plumeSourceRows = [
   196,
   "一時刻の塩分 salt、湿りを表す wet、セル体積と上下の境界、基準塩分 s_ref を受け取り、FreshwaterStorage を返します。",
   "(salt, wet, cell_volume, s_ref, *, z_edges, depth_m=None, salinity_edges=(32.0,), column_area=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_storage.py#L136-L196"
+ ],
+ [
+  "plume.freshwater_thickness",
+  "module",
+  "freshwater_thickness",
+  1,
+  249,
+  "淡水厚の時系列と描画用の領域・時刻・色範囲を圧縮NPZに保存します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L1-L249"
+ ],
+ [
+  "plume.freshwater_thickness.ThicknessWriter",
+  "class",
+  "freshwater_thickness",
+  23,
+  58,
+  "領域とフレーム数で大きさが決まるディスク上の float32 配列を作り、淡水厚を1時刻ずつ記録します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L23-L58"
+ ],
+ [
+  "plume.freshwater_thickness.ThicknessWriter.__init__",
+  "method",
+  "freshwater_thickness",
+  26,
+  34,
+  "作業ディレクトリ、領域配置、予定時刻数を受け取り、h_fw_m.npy を float32 のメモリマップとして作成します。",
+  "(self, workspace, layout, count)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L26-L34"
+ ],
+ [
+  "plume.freshwater_thickness.ThicknessWriter.append",
+  "method",
+  "freshwater_thickness",
+  36,
+  42,
+  "時刻ラベル、経過秒、淡水厚を受け取り、次の位置に二次元フレームを書き込みます。",
+  "(self, stamp, seconds, thickness)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L36-L42"
+ ],
+ [
+  "plume.freshwater_thickness.ThicknessWriter.save",
+  "method",
+  "freshwater_thickness",
+  44,
+  55,
+  "保存先とケースラベルを受け取ります。",
+  "(self, path, label)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L44-L55"
+ ],
+ [
+  "plume.freshwater_thickness.ThicknessWriter.close",
+  "method",
+  "freshwater_thickness",
+  57,
+  58,
+  "ディスク上のフレームを参照するメモリマップの属性を None に設定します。",
+  "(self)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L57-L58"
+ ],
+ [
+  "plume.freshwater_thickness.thickness_metadata",
+  "function",
+  "freshwater_thickness",
+  61,
+  68,
+  "淡水厚NPZのパスを受け取り、ケース名、領域配置、色範囲の上限、経過秒、時刻ラベルを返します。",
+  "(path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L61-L68"
+ ],
+ [
+  "plume.freshwater_thickness.read_thickness",
+  "function",
+  "freshwater_thickness",
+  71,
+  85,
+  "淡水厚NPZを開き、一時ファイルに展開した淡水厚を読み取り専用のメモリマップで利用します。",
+  "(path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L71-L85"
+ ],
+ [
+  "plume.freshwater_thickness.find_thickness",
+  "function",
+  "freshwater_thickness",
+  88,
+  96,
+  "保存ルート、ケース番号、設定、必要に応じて実行記録を受け取ります。",
+  "(root, case_number, settings, *, required=True, descriptor=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L88-L96"
+ ],
+ [
+  "plume.freshwater_thickness.map_figsize",
+  "function",
+  "freshwater_thickness",
+  99,
+  103,
+  "領域の東西・南北方向の幅からアスペクト比を求めます。",
+  "(layout)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L99-L103"
+ ],
+ [
+  "plume.freshwater_thickness.map_plot",
+  "function",
+  "freshwater_thickness",
+  106,
+  126,
+  "描画軸、領域、淡水厚、タイトルと任意の色範囲を受け取ります。",
+  "(axis, layout, h, title, limit=None, *, linthresh=DEFAULT_FRESHWATER_LINTHRESH)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L106-L126"
+ ],
+ [
+  "plume.freshwater_thickness.save_map_gif",
+  "function",
+  "freshwater_thickness",
+  129,
+  155,
+  "出力先、領域、ケース名・番号、時刻付きの淡水厚フレーム、色範囲を受け取ります。",
+  "(output, region, representative, number, map_frames, limit, *, run_label, full_domain, linthresh=DEFAULT_FRESHWATER_LINTHRESH)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L129-L155"
+ ],
+ [
+  "plume.freshwater_thickness.thickness_descriptor",
+  "function",
+  "freshwater_thickness",
+  158,
+  186,
+  "設定、データセット、時刻、補助入力ディレクトリを受け取ります。",
+  "(settings, dataset, stamps, auxiliary_path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L158-L186"
+ ],
+ [
+  "plume.freshwater_thickness.load_case_tables",
+  "function",
+  "freshwater_thickness",
+  189,
+  200,
+  "保存フォルダー、ケース番号、ケースラベルを受け取ります。",
+  "(folder, number, label)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L189-L200"
+ ],
+ [
+  "plume.freshwater_thickness.saved_cases",
+  "function",
+  "freshwater_thickness",
+  203,
+  224,
+  "設定から保存済み結果の検索ルートをケース番号ごとに求めます。",
+  "(settings, *, all_cases=False, manifest_name='manifest')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L203-L224"
+ ],
+ [
+  "plume.freshwater_thickness.load_case_record",
+  "function",
+  "freshwater_thickness",
+  227,
+  229,
+  "保存フォルダーとケース番号を受け取ります。",
+  "(folder, number)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L227-L229"
+ ],
+ [
+  "plume.freshwater_thickness.load_freshwater_comparison",
+  "function",
+  "freshwater_thickness",
+  232,
+  249,
+  "設定を受け取り、対照ケース0と非対照ケースを含む比較結果を探します。",
+  "(settings)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_thickness.py#L232-L249"
  ],
  [
   "plume.freshwater_transport",
   "module",
   "freshwater_transport",
   1,
-  250,
-  "Fr の決められた領域で、塩分場と確認済みの格子面データを使って淡水相当量を診断します。",
+  253,
+  "Fr の固定領域と内部分割を格子面に合わせて指定し、塩分スナップショットから淡水貯留量と輸送を診断します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L1-L253"
  ],
  [
   "plume.freshwater_transport.Layout",
@@ -999,7 +4057,8 @@ const plumeSourceRows = [
   20,
   "解析する範囲の絶対格子番号 bounds、x・y 方向の面座標 [m]、領域内で数えた区画の境界番号を保持します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L11-L20"
  ],
  [
   "plume.freshwater_transport.physical_layout",
@@ -1009,7 +4068,8 @@ const plumeSourceRows = [
   66,
   "水平格子の形 shape_yx、格子幅 dx と dy、原点、領域の境界・内部断面・河口の座標を受け取り、対応する格子番号を Layout にまとめます。",
   "(shape_yx, dx, dy, *, origin_m=(0.0, 0.0), bounds_m=None, x_cuts_m=(), y_cuts_m=(), river_x_m=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L23-L66"
  ],
  [
   "plume.freshwater_transport._sum",
@@ -1019,7 +4079,8 @@ const plumeSourceRows = [
   70,
   "values の要素がすべて有限なら、float64 で合計して Python の float を返します。",
   "(values)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L69-L70"
  ],
  [
   "plume.freshwater_transport._transport_sum",
@@ -1029,7 +4090,8 @@ const plumeSourceRows = [
   77,
   "面ごとの輸送率 values、面積 area、湿りを表す wet から、輸送率の合計、湿った面積の合計、有効な面積の割合を返します。",
   "(values, area, wet)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L73-L77"
  ],
  [
   "plume.freshwater_transport._outer_faces",
@@ -1039,7 +4101,8 @@ const plumeSourceRows = [
   81,
   "東向き正の fx と北向き正の fy から、領域の最も外側の西・東・南・北の面を返します。",
   "(fx, fy)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L80-L81"
  ],
  [
   "plume.freshwater_transport._outflow",
@@ -1049,7 +4112,8 @@ const plumeSourceRows = [
   85,
   "X・Y の格子面の輸送率 fx と fy を受け取り、4 辺を外向き正にそろえた輸送率の合計を返します。",
   "(fx, fy)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L84-L85"
  ],
  [
   "plume.freshwater_transport._zone_rates",
@@ -1059,7 +4123,8 @@ const plumeSourceRows = [
   102,
   "各区画の外向き輸送率と、区画同士を分ける断面の軸正方向の通過率を計算して、渡された辞書 row に追加します。",
   "(row, x_flux, y_flux, layout)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L88-L102"
  ],
  [
   "plume.freshwater_transport._upper_flux",
@@ -1069,7 +4134,8 @@ const plumeSourceRows = [
   113,
   "各面の総輸送率 total、固定深さより上にある割合 fraction、面の湿りを表す wet を受け取り、上下それぞれの輸送率配列を返します。",
   "(total, fraction, wet)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L105-L113"
  ],
  [
   "plume.freshwater_transport._record_transport",
@@ -1079,27 +4145,30 @@ const plumeSourceRows = [
   159,
   "配置を確認済みの各面の輸送率と領域の設定を受け取り、四方の外向き輸送・湿った面積・有効面積の割合を row に追加します。",
   "(row, faces, layout, auxiliary, depth_m)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L116-L159"
  ],
  [
   "plume.freshwater_transport.diagnose_snapshot",
   "function",
   "freshwater_transport",
   162,
-  250,
-  "一時刻の塩分と湿ったセル、格子・領域・基準塩分を受け取り、診断値の辞書 row と淡水相当厚さ thickness の (y, x) 配列を返します。",
-  "(salt, wet, reference_z_edges, column_area, layout, s_ref, *, geometry_basis='reference', surface_mode='unknown', auxiliary=None, depth_m=None, salinity_edges=(32.0,))",
-  null
+  253,
+  "塩分、湿潤マスク、鉛直層境界、面積、領域配置、基準塩分、任意の補助場を受け取ります。",
+  "(salt, wet, reference_z_edges, column_area, layout, s_ref, *, geometry_basis='reference', surface_mode='unknown', auxiliary=None, depth_m=None, salinity_edges=(32.0,), zone_masks=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_transport.py#L162-L253"
  ],
  [
   "plume.froude",
   "module",
   "froude",
   1,
-  308,
-  "河口の流速から求めるフルード数と、基準格子上で塩分から判定した表層プルームのフルード数を扱う。",
+  338,
+  "固定基準格子上の河口 Fr とプルームの各鉛直列の層 Fr を処理します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L1-L338"
  ],
  [
   "plume.froude.linear_eos",
@@ -1109,7 +4178,8 @@ const plumeSourceRows = [
   22,
   "RUNINFO の parameters を読み、eq_of_state が 1 のときに線形状態方程式の塩分係数と重力加速度を辞書で返す。",
   "(runinfo)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L11-L22"
  ],
  [
   "plume.froude.reduced_gravity",
@@ -1119,7 +4189,8 @@ const plumeSourceRows = [
   30,
   "線形状態方程式の係数を入れた辞書と海水・河川水の塩分を受け取り、重力加速度 × 塩分係数 × 塩分差を m/s² で返す。",
   "(eos, ocean_salinity, river_salinity)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L25-L30"
  ],
  [
   "plume.froude.salinity_ratio_gravity",
@@ -1129,7 +4200,8 @@ const plumeSourceRows = [
   49,
   "海水塩分、河川水塩分、重力加速度を受け取り、河口フルード数に使う換算重力を m/s² で返す。既定値では約 4.2043 m/s² になる。",
   "(ocean_salinity=35.0, river_salinity=20.0, gravity=SALINITY_RATIO_GRAVITY)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L39-L49"
  ],
  [
   "plume.froude.mouth_statistics",
@@ -1139,7 +4211,8 @@ const plumeSourceRows = [
   72,
   "河口の流速、海域マスク、セル面積を受け取り、符号付き平均流速、流量、有限な流速が得られた面積の割合をタプルで返す。",
   "(values, wet, area, *, average='area')",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L52-L72"
  ],
  [
   "plume.froude.centered_velocity",
@@ -1149,7 +4222,8 @@ const plumeSourceRows = [
   81,
   "格子面上の流速配列と海域マスクを受け取り、指定軸に沿って各格子中心を挟む 2 面の平均を返す。",
   "(compact, wet, axis, stored_side, *, open_lower=False, open_upper=False)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L75-L81"
  ],
  [
   "plume.froude.layer_froude",
@@ -1159,7 +4233,8 @@ const plumeSourceRows = [
   106,
   "塩分、海域マスク、格子中心の水平流速 U・V、鉛直格子境界、海水塩分から、プルームの底面・厚さ・層平均塩分・流速の大きさ・フルード数などの水平分布を辞書で返す。",
   "(salt, wet, u, v, z_edges, ocean_salinity, *, target=32.0)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L84-L106"
  ],
  [
   "plume.froude.supercritical_footprint",
@@ -1169,7 +4244,8 @@ const plumeSourceRows = [
   118,
   "水平分布のフルード数、列分類、格子間隔、河口の位置から、Fr > 1 の面積、該当セル中心の河口からの最大距離、判定できなかった面積を返す。",
   "(froude, state, dx, dy, mouth_xy)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L109-L118"
  ],
  [
   "plume.froude.layer_froude_output_dir",
@@ -1179,7 +4255,8 @@ const plumeSourceRows = [
   125,
   "ケースのディレクトリとプルーム底面を判定する目標塩分を受け取る。",
   "(case_dir, target)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L121-L125"
  ],
  [
   "plume.froude.load_layer_froude_snapshot",
@@ -1187,9 +4264,10 @@ const plumeSourceRows = [
   "froude",
   128,
   139,
-  "ケース、目標塩分、出力時刻 stamp から保存済みの層フルード数の NPZ を探し、プルーム底面の b_m と froude を辞書で返す。",
+  "ケース、塩分閾値、時刻を指定し、対応する層 Fr の NPZ を探します。",
   "(case_dir, case_number, target, stamp)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L128-L139"
  ],
  [
   "plume.froude.write_layer_froude_case",
@@ -1199,7 +4277,8 @@ const plumeSourceRows = [
   185,
   "参照格子のデータセットと出力時刻の列、ケース番号、U・V の保存方向、河口や塩分の設定を受け取る。",
   "(dataset, stamps, case_number, *, stored_sides, target, mouth_y, river_salinity, ocean_salinity)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L142-L185"
  ],
  [
   "plume.froude.response_row",
@@ -1209,7 +4288,8 @@ const plumeSourceRows = [
   217,
   "指定したイベント名を基に、イベント表、層の淡水量の時系列、混合の時系列を読み込み、ケースの応答を表す辞書を返す。",
   "(number, mouth_peak, legacy_peak, layer_history, layer_events, mixing_history, event)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L188-L217"
  ],
  [
   "plume.froude.finite_mouth_fr_peak",
@@ -1219,287 +4299,745 @@ const plumeSourceRows = [
   224,
   "河口フルード数の値を浮動小数点配列に変換し、有限なサンプルだけから最大値を返す。",
   "(values)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L220-L224"
  ],
  [
   "plume.froude._mouth_csv_values",
   "function",
   "froude",
   227,
-  260,
-  "河口比較 CSV のパスを受け取り、物理的なフルード数の値をケース番号ごとに並べた辞書を返す。",
-  "(path)",
-  null
+  261,
+  "河口比較 CSV のパスを受け取り、ケース番号ごとに物理的な Fr の値を集めます。",
+  "(path, *, timed=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L227-L261"
  ],
  [
   "plume.froude.load_mouth_fr_peaks",
   "function",
   "froude",
-  263,
-  308,
-  "系列ディレクトリと対象ケース番号を受け取り、有限な物理的河口フルード数の最大値をケース別の辞書にまとめ、採用したファイルの絶対パスとともに返す。",
-  "(series_dir, case_numbers, *, path=None)",
-  null
+  264,
+  315,
+  "系列ディレクトリとケース番号を受け取り、河口の物理 Fr の有限値の最大と、その結果の出典パスを返します。",
+  "(series_dir, case_numbers, *, path=None, allow_partial=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L264-L315"
+ ],
+ [
+  "plume.froude.load_mouth_fr_pulse",
+  "function",
+  "froude",
+  318,
+  338,
+  "河口 Fr の CSV または NPZ、ケース番号、計算開始の時刻文字列を受け取ります。",
+  "(path, case_number, *, start_stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/froude.py#L318-L338"
+ ],
+ [
+  "plume.inflow_preview",
+  "module",
+  "inflow_preview",
+  1,
+  202,
+  "Fr シリーズの各ケースについて、南境界の設定流速 V_SOUTH と RUNINFO の END 前後を比較します。結果には時系列、切り替え表、警告が入り、Notebook から描画と保存ができます。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L1-L202"
+ ],
+ [
+  "plume.inflow_preview.InflowPreview",
+  "class",
+  "inflow_preview",
+  19,
+  28,
+  "シリーズ名、ケース番号ごとの時刻と流速、END 切り替え表、警告を保持します。最大の計算終了時刻、基準ファイルを仮定した区間、保存先ルート、任意のケース色も保持します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L19-L28"
+ ],
+ [
+  "plume.inflow_preview._switch_row",
+  "function",
+  "inflow_preview",
+  31,
+  56,
+  "ケースの設定、時刻、流速、入力区間を受け取り、計算内で終了する RUNINFO の区間から最後の LINEAR 区間を優先して選びます。END 時刻の先頭サンプルか区間内の最後のサンプルを使い、次区間があれば開始時刻の末尾サンプルとの差と出典を記録します。候補がない場合や区間内に値がない場合は、数値が NaN の行を返します。",
+  "(label, config, seconds, speeds, schedule)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L31-L56"
+ ],
+ [
+  "plume.inflow_preview._collect",
+  "function",
+  "inflow_preview",
+  59,
+  102,
+  "ルートにある const と 1～8 を順に調べ、指定の河口位置・河川塩分・モデル版で V_SOUTH の平均時系列を集めます。河口マスクを作れないときは全コマで一度でも非ゼロのセルを用い、入力を読めないケースや有限値がないケースは警告して省きます。END 後に入力がない場合や流速が約 1% 以上変わる場合も警告し、切り替え表と基準ファイル使用区間を含む InflowPreview を返します。",
+  "(root, series, *, mouth_y, river_salinity, model_version)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L59-L102"
+ ],
+ [
+  "plume.inflow_preview.preview_inflow_all_cases",
+  "function",
+  "inflow_preview",
+  105,
+  124,
+  "overrides のうちシリーズ、Fr ディレクトリ、河口位置、河川塩分の指定を使い、存在する全ケースを読み取ります。demo=True では一時ディレクトリに合成ケースを作り、保存先を持たない InflowPreview を返します。実データの Fr_2 では河口 Fr 解析のケース色も読み取ります。",
+  "(*, overrides=None, demo=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L105-L124"
+ ],
+ [
+  "plume.inflow_preview.plot_inflow_all_cases",
+  "function",
+  "inflow_preview",
+  127,
+  164,
+  "InflowPreview の流速を、時刻を秒から時間に換算して渡された Axes に描きます。END が全行で同じなら縦線を共用し、異なる場合はケース別に示します。END 後に基準ファイルを仮定した重複区間を統合して網掛けし、描画した Axes を返します。",
+  "(preview, axis)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L127-L164"
+ ],
+ [
+  "plume.inflow_preview.save_inflow_preview",
+  "function",
+  "inflow_preview",
+  167,
+  176,
+  "プレビューにルートがあり、時系列が 1 件以上ある場合は analysis_results/settings_preview にシリーズ名付きの PNG と CSV を保存します。PNG は 150 dpi、CSV には DataFrame のインデックスを含めません。保存した 2 パスを返し、保存の条件を満たさない場合は空のタプルを返します。",
+  "(preview, figure)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L167-L176"
+ ],
+ [
+  "plume.inflow_preview._write_demo",
+  "function",
+  "inflow_preview",
+  179,
+  202,
+  "渡された一時ルートに const、1、7 のケースを作り、RUNINFO、マスク、メトリック、南境界塩分と流速を書きます。線形入力は 6 時間間隔の 5 コマで、ピークはケース 1 が 0.8 m/s、ケース 7 が 1.9 m/s です。基準流速をケース 7 だけ 0.21 m/s にして、END で切り替わる例を用意します。",
+  "(root)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L179-L202"
  ],
  [
   "plume.interface_band",
   "module",
   "interface_band",
   1,
-  590,
+  769,
   "指定した断面と時刻の塩分を調べ、閾値（通常は32 psu）に最も近いセルを可視化します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L1-L769"
  ],
  [
   "plume.interface_band.nearest_salinity_cells",
   "function",
   "interface_band",
-  14,
-  31,
+  23,
+  40,
   "二次元の塩分断面 salt と有限な閾値 threshold を受け取り、各 y 列で閾値との差が最も小さいセルを最大1個選びます。",
   "(salt, threshold)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L23-L40"
  ],
  [
   "plume.interface_band.sum_selected_band",
   "function",
   "interface_band",
-  34,
-  45,
+  43,
+  54,
   "値の配列 values と同形状の選択マスク selected、0以上の整数の半幅 width を受け取り、選択セルの上下を含む帯を列ごとに作ります。",
   "(values, selected, width)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L43-L54"
  ],
  [
   "plume.interface_band.nearest_center_band_sum",
   "function",
   "interface_band",
-  48,
-  53,
+  57,
+  62,
   "セル中心の塩分 salt と同形状の変数 values、閾値 threshold、帯の半幅 width を受け取ります。",
   "(salt, values, threshold, width)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L57-L62"
  ],
  [
   "plume.interface_band.nearest_flux_band_sum",
   "function",
   "interface_band",
-  56,
-  70,
+  65,
+  79,
   "塩分断面 salt、鉛直塩分フラックス flux、閾値 threshold、半幅 width、および下から上に昇順の塩分セル中心座標 z_center を受け取ります。",
   "(salt, flux, threshold, width, z_center)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L65-L79"
  ],
  [
   "plume.interface_band.interface_band_sum",
   "function",
   "interface_band",
-  73,
-  99,
+  82,
+  108,
   "二次元の塩分断面 salt、隣接する中心の間にあるフラックス flux、閾値 threshold、非負の整数半幅 width を受け取ります。",
   "(salt, flux, threshold, width)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L82-L108"
  ],
  [
   "plume.interface_band.profile_paths",
   "function",
   "interface_band",
-  102,
-  113,
+  111,
+  123,
   "解析設定 settings とケースのディレクトリ case_dir を受け取ります。",
   "(settings: FrComparisonSettings, case_dir)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L111-L123"
  ],
  [
   "plume.interface_band.profile_plot_limits",
   "function",
   "interface_band",
-  116,
-  165,
+  126,
+  175,
   "各ケースの格子境界と時刻別プロファイルを含む records、表示に使う格子数 y_max_grid、縦軸の手動範囲 manual_ylim、軸の種類 scale を受け取ります。",
   "(records, y_max_grid, manual_ylim, scale='log')",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L126-L175"
  ],
  [
   "plume.interface_band.plot_interface_profile",
   "function",
   "interface_band",
-  168,
-  193,
+  178,
+  203,
   "設定、セル中心 y と幅 widths、列ごとの合計 summed、ケース名・時刻・処理番号、保存先、両軸の表示範囲を受け取ります。",
-  "(settings: FrComparisonSettings, y, widths, summed, label, stamp, step, frame_path, xlim, ylim, quantity='Flux', ylabel=None, scale='log')",
-  null
+  "(settings: FrComparisonSettings, y, widths, summed, label, stamp, step, frame_path, xlim, ylim, quantity='F_z', ylabel=None, scale='log')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L178-L203"
  ],
  [
   "plume.interface_band.save_interface_gif",
   "function",
   "interface_band",
-  196,
-  232,
+  206,
+  243,
   "設定とフレームディレクトリ、GIF の保存先、時刻の並び stamps、fps、ケース番号を受け取ります。",
   "(settings: FrComparisonSettings, frame_dir, gif_path, stamps, fps, *, case_number, frame_prefix=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L206-L243"
  ],
  [
   "plume.interface_band.collect_interface_flux",
   "function",
   "interface_band",
-  235,
-  297,
-  "設定、ケースラベル、ケースディレクトリから、既存の鉛直塩分フラックスと塩分断面を選択時刻ごとに読み込みます。",
-  "(settings: FrComparisonSettings, label, case_dir)",
-  null
+  246,
+  291,
+  "設定、ケースラベル、ケースディレクトリから、鉛直塩分フラックスと塩分断面の入力を選択時刻ごとに照合します。",
+  "(settings: FrComparisonSettings, label, case_dir, *, publish=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L246-L291"
+ ],
+ [
+  "plume.interface_band._write_interface_flux",
+  "function",
+  "interface_band",
+  294,
+  326,
+  "設定、ケース情報、出力先、選択時刻、塩分とフラックスの時刻別パスを受け取ります。",
+  "(settings, label, case_dir, npy_dir, input_dir, stamps, s_files, flux_paths)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L294-L326"
+ ],
+ [
+  "plume.interface_band._profile_frame",
+  "function",
+  "interface_band",
+  329,
+  343,
+  "設定、ケース情報、変数、共通軸範囲と一時刻分の値を受け取ります。",
+  "(settings, record, variable, xlim, ylim, item)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L329-L343"
+ ],
+ [
+  "plume.interface_band._draw_profiles",
+  "function",
+  "interface_band",
+  346,
+  357,
+  "設定、時刻別プロファイルのレコード、変数と表示範囲を受け取ります。",
+  "(settings, record, variable, xlim, ylim)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L346-L357"
  ],
  [
   "plume.interface_band.save_interface_flux",
   "function",
   "interface_band",
-  300,
-  339,
+  360,
+  393,
   "設定と1ケースの集計辞書 record、共通の横軸・縦軸範囲を受け取ります。",
   "(settings: FrComparisonSettings, record, xlim, ylim)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L360-L393"
  ],
  [
   "plume.interface_band.analyze_interface_flux",
   "function",
   "interface_band",
-  342,
-  346,
+  396,
+  400,
   "設定の case_dirs にある各ケースの鉛直塩分フラックスを集計します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L396-L400"
  ],
  [
   "plume.interface_band.center_interface_band_sum",
   "function",
   "interface_band",
-  349,
-  368,
+  403,
+  422,
   "同じ二次元形状の塩分 salt と変数 values、閾値 threshold、非負の整数半幅 width、境界の上側または下側を指定する anchor を受け取ります。",
   "(salt, values, threshold, width, anchor)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L403-L422"
  ],
  [
   "plume.interface_band.interface_turbulence_variables",
   "function",
   "interface_band",
-  371,
-  379,
+  425,
+  433,
   "設定から乱流解析変数の並びを取得し、元の順序でタプルを返します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L425-L433"
  ],
  [
   "plume.interface_band.collect_interface_turbulence",
   "function",
   "interface_band",
-  382,
-  410,
-  "設定、ケースラベル、ケースディレクトリ、乱流変数名を受け取り、塩分と変数の共通時刻と同じマスク付き断面を使って、閾値に最も近いセルの周囲を合計します。",
-  "(settings: FrComparisonSettings, label, case_dir, variable)",
-  null
+  436,
+  447,
+  "設定、ケースラベル、ケースディレクトリ、変数名を受け取り、塩分と指定変数のファイルから処理できる共通時刻を選びます。",
+  "(settings: FrComparisonSettings, label, case_dir, variable, *, publish=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L436-L447"
+ ],
+ [
+  "plume.interface_band._write_interface_turbulence",
+  "function",
+  "interface_band",
+  450,
+  470,
+  "設定、ケース情報、変数名、保存先、共通時刻と時刻別の入力パスを受け取ります。",
+  "(settings, label, case_dir, variable, arrays, stamps, maps)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L450-L470"
  ],
  [
   "plume.interface_band.save_interface_turbulence",
   "function",
   "interface_band",
-  413,
-  440,
+  473,
+  495,
   "設定、1ケースの集計辞書、乱流変数名、共通の両軸範囲を受け取ります。",
   "(settings: FrComparisonSettings, record, variable, xlim, ylim)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L473-L495"
  ],
  [
   "plume.interface_band.analyze_interface_turbulence",
   "function",
   "interface_band",
-  443,
-  449,
+  498,
+  504,
   "設定から検証済みの乱流変数を順に取り出し、変数ごとに全ケースの帯の合計を計算します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L498-L504"
  ],
  [
   "plume.interface_band.plot_interface_check",
   "function",
   "interface_band",
-  452,
-  483,
+  507,
+  538,
   "設定、二次元の塩分、選択マスク、断面格子、ケース名、時刻、画像の保存先を受け取ります。",
   "(settings: FrComparisonSettings, salt, interface, geo, label, stamp, frame_path)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L507-L538"
  ],
  [
   "plume.interface_band.check_case_interface",
   "function",
   "interface_band",
-  486,
-  530,
-  "設定、ケースラベル、ケースディレクトリを受け取り、選択された塩分断面を時刻順に確認します。",
-  "(settings: FrComparisonSettings, label, case_dir)",
-  null
+  541,
+  558,
+  "設定、ケースラベル、ケースディレクトリから、塩分断面を読む対象時刻を選びます。",
+  "(settings: FrComparisonSettings, label, case_dir, *, publish=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L541-L558"
+ ],
+ [
+  "plume.interface_band._write_interface_check",
+  "function",
+  "interface_band",
+  561,
+  597,
+  "設定、ケース情報、保存先、対象時刻、塩分パスと描画の指定を受け取ります。",
+  "(settings, label, case_dir, output, stamps, files, *, draw)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L561-L597"
  ],
  [
   "plume.interface_band.analyze_interface_check",
   "function",
   "interface_band",
-  533,
-  536,
+  600,
+  603,
   "設定 settings の case_dirs から、ケースラベルとディレクトリを登録順に取り出します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L600-L603"
  ],
  [
   "plume.interface_band.run_interface_batch",
   "function",
   "interface_band",
-  539,
-  568,
+  606,
+  635,
   "一つの設定から、境界確認、塩分フラックス、乱流変数のうち有効な解析をケース順に進めます。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L606-L635"
  ],
  [
   "plume.interface_band.collect_flux_cases",
   "function",
   "interface_band",
-  570,
-  572,
+  637,
+  639,
   "設定 settings のケース一覧を順にたどり、各ケースで鉛直塩分フラックスの帯合計を計算します。",
   "(settings: FrComparisonSettings)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L637-L639"
  ],
  [
   "plume.interface_band.draw_flux_cases",
   "function",
   "interface_band",
-  575,
-  578,
+  642,
+  645,
   "設定と、集計済みのフラックスプロファイルを持つケース辞書の並び records を受け取ります。",
   "(settings: FrComparisonSettings, records)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L642-L645"
  ],
  [
   "plume.interface_band.collect_turbulence_cases",
   "function",
   "interface_band",
-  581,
-  584,
+  648,
+  651,
   "設定と1種類の変数名 variable を受け取り、全ケースで塩分に基づく帯の合計を順に計算します。",
   "(settings: FrComparisonSettings, variable)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L648-L651"
  ],
  [
   "plume.interface_band.draw_turbulence_cases",
   "function",
   "interface_band",
-  587,
-  590,
+  654,
+  657,
   "設定、乱流の帯合計を計算済みのケース記録、変数名を受け取ります。",
   "(settings: FrComparisonSettings, records, variable)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L654-L657"
+ ],
+ [
+  "plume.interface_band._profile_folder",
+  "function",
+  "interface_band",
+  663,
+  670,
+  "設定、変数名、ケースディレクトリを受け取ります。",
+  "(settings, variable, case_dir)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L663-L670"
+ ],
+ [
+  "plume.interface_band._profile_settings",
+  "function",
+  "interface_band",
+  673,
+  674,
+  "比較解析設定と対象変数を受け取ります。",
+  "(settings, variable)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L673-L674"
+ ],
+ [
+  "plume.interface_band._profile_signature",
+  "function",
+  "interface_band",
+  677,
+  679,
+  "計算設定と変数名を受け取ります。",
+  "(settings, variable)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L677-L679"
+ ],
+ [
+  "plume.interface_band._profile_transaction",
+  "function",
+  "interface_band",
+  682,
+  690,
+  "解析設定、変数、保存先、ケース番号、入力、時刻、任意の上流マニフェストを受け取るコンテキストマネージャーです。",
+  "(settings, variable, folder, number, inputs, stamps, *, upstream=())",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L682-L690"
+ ],
+ [
+  "plume.interface_band.calculate_profile_cases",
+  "function",
+  "interface_band",
+  693,
+  711,
+  "設定と変数名から、全ケースの塩分断面・フラックス・乱流変数のいずれかの解析を起動します。",
+  "(settings, variable)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L693-L711"
+ ],
+ [
+  "plume.interface_band._saved_interface_frame",
+  "function",
+  "interface_band",
+  714,
+  725,
+  "設定、保存先、ケース番号、格子、ラベル、ファイル接頭辞と時刻を受け取ります。",
+  "(settings, output, case_number, geo, label, prefix, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L714-L725"
+ ],
+ [
+  "plume.interface_band.draw_saved_profiles",
+  "function",
+  "interface_band",
+  728,
+  769,
+  "設定と変数名を受け取り、ケースごとに保存済み配列の署名を検証して再描画します。",
+  "(settings, variable)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/interface_band.py#L728-L769"
+ ],
+ [
+  "plume.intermediate",
+  "module",
+  "intermediate",
+  1,
+  294,
+  "計算時の設定・入力・上流の履歴と、出力のサイズおよび SHA-256 を記録します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L1-L294"
+ ],
+ [
+  "plume.intermediate.validate_reuse",
+  "function",
+  "intermediate",
+  48,
+  51,
+  "中間結果の再利用モードを受け取ります。",
+  "(mode)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L48-L51"
+ ],
+ [
+  "plume.intermediate._json_value",
+  "function",
+  "intermediate",
+  54,
+  65,
+  "値を受け取り、slice を開始・終了・刻みの辞書、Path を文字列、データクラスを辞書に変換します。",
+  "(value)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L54-L65"
+ ],
+ [
+  "plume.intermediate.calculation_settings",
+  "function",
+  "intermediate",
+  68,
+  72,
+  "解析名と設定辞書を受け取ります。",
+  "(analysis, values)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L68-L72"
+ ],
+ [
+  "plume.intermediate._digest",
+  "function",
+  "intermediate",
+  75,
+  80,
+  "ファイルの Path を受け取り、バイナリを 1 MiB ずつ読み込みます。",
+  "(path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L75-L80"
+ ],
+ [
+  "plume.intermediate._fingerprint",
+  "function",
+  "intermediate",
+  83,
+  86,
+  "入力パスを絶対パスに変換して stat を呼びます。",
+  "(path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L83-L86"
+ ],
+ [
+  "plume.intermediate.describe_run",
+  "function",
+  "intermediate",
+  89,
+  96,
+  "解析名・設定・入力パス・出力時刻・上流の manifest を受け取ります。",
+  "(analysis, values, *, inputs, stamps, upstream=())",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L89-L96"
+ ],
+ [
+  "plume.intermediate.manifest_path",
+  "function",
+  "intermediate",
+  99,
+  100,
+  "出力フォルダー、任意のタグ、ファイル名を受け取ります。",
+  "(folder, tag=None, *, filename='manifest.json')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L99-L100"
+ ],
+ [
+  "plume.intermediate._load_manifest",
+  "function",
+  "intermediate",
+  103,
+  115,
+  "出力フォルダー、タグ、ファイル名から manifest を UTF-8 の JSON として読みます。",
+  "(folder, tag, filename)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L103-L115"
+ ],
+ [
+  "plume.intermediate._root_and_leaf",
+  "function",
+  "intermediate",
+  118,
+  120,
+  "出力フォルダーから manifest の仮パスを組み立てます。",
+  "(folder)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L118-L120"
+ ],
+ [
+  "plume.intermediate._member",
+  "function",
+  "intermediate",
+  123,
+  128,
+  "出力ルート、目的フォルダーの構成要素、manifest 内の相対名を受け取ります。",
+  "(root, leaf, name)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L123-L128"
+ ],
+ [
+  "plume.intermediate.verify_intermediate",
+  "function",
+  "intermediate",
+  131,
+  149,
+  "出力フォルダー、任意のタグ、manifest 名を受け取ります。",
+  "(folder, tag=None, *, filename='manifest.json')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L131-L149"
+ ],
+ [
+  "plume.intermediate.differences",
+  "function",
+  "intermediate",
+  152,
+  188,
+  "出力場所と期待する実行情報を受け取り、保存時の設定、時刻、入力情報などとの差を日本語のリストで返します。",
+  "(folder, expected, *, tag=None, offline=False, verify=True, filename='manifest.json')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L152-L188"
+ ],
+ [
+  "plume.intermediate.reuse_intermediate",
+  "function",
+  "intermediate",
+  191,
+  204,
+  "出力フォルダー、期待する実行情報と再利用モードを受け取ります。",
+  "(folder, expected, mode, *, tag=None, offline=False, filename='manifest.json')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L191-L204"
+ ],
+ [
+  "plume.intermediate._git_version",
+  "function",
+  "intermediate",
+  207,
+  215,
+  "モジュールのディレクトリを基準に Git の HEAD と作業ツリーの状態を読み取ります。",
+  "()",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L207-L215"
+ ],
+ [
+  "plume.intermediate._check_input_snapshot",
+  "function",
+  "intermediate",
+  218,
+  229,
+  "計算開始時の入力と上流 manifest の記録を受け取ります。",
+  "(descriptor)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L218-L229"
+ ],
+ [
+  "plume.intermediate.publish_intermediate",
+  "function",
+  "intermediate",
+  232,
+  259,
+  "出力フォルダーと実行情報を受け取り、with ブロック内で一時出力先の Path を渡します。",
+  "(folder, descriptor, *, tag=None, case_number=None, archive_case_files=True, filename='manifest.json')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L232-L259"
+ ],
+ [
+  "plume.intermediate._publish_bundle",
+  "function",
+  "intermediate",
+  262,
+  294,
+  "新旧の出力の位置と一時 manifest を受け取ります。",
+  "(folder, root, leaf, tag, case_number, archive_case_files, files, targets, staged_marker, marker, created, filename)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/intermediate.py#L262-L294"
  ],
  [
   "plume.kinaco_io",
@@ -1509,7 +5047,8 @@ const plumeSourceRows = [
   58,
   "KINACOが保存した数値だけのファイルから、配列を読みます。陸地のセルと読み取れない水中の値を扱う方法もまとめています。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/kinaco_io.py#L1-L58"
  ],
  [
   "plume.kinaco_io.map_raw_array",
@@ -1519,7 +5058,8 @@ const plumeSourceRows = [
   20,
   "ファイルの場所、配列の形、1個の値の記録形式を受け取ります。例えば形が (2, 3) で1個4バイトなら、ファイルが24バイトであることを確かめてから、読み取り専用のメモリマップを返します。形が空、各方向の個数が0以下、またはバイト数が不一致なら ValueError です。",
   "(path: str | Path, shape: tuple[int, ...], dtype: str)",
-  "np.memmap"
+  "np.memmap",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/kinaco_io.py#L11-L20"
  ],
  [
   "plume.kinaco_io.mask_values",
@@ -1529,7 +5069,8 @@ const plumeSourceRows = [
   29,
   "数値の配列と、セルが海水なら True の配列を受け取ります。元の値をコピーし、陸地と有限でない値を NaN（値を利用できない印）に置き換えて返します。2つの配列の形が違うと ValueError です。",
   "(values: NDArray[np.floating], wet: NDArray[np.bool_])",
-  "NDArray[np.floating]"
+  "NDArray[np.floating]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/kinaco_io.py#L23-L29"
  ],
  [
   "plume.kinaco_io.read_surface_salinity",
@@ -1539,287 +5080,976 @@ const plumeSourceRows = [
   58,
   "ケースのフォルダー、ファイル名に入る時刻、(z, y, x) の形を受け取り、選んだ高さの (y, x) の塩分と海水の位置を返します。高さの指定を省くと最後の層です。時刻に数字・アンダースコア以外が混じるか、層番号が範囲外なら ValueError です。",
   "(case_dir: str | Path, stamp: str, *, shape_zyx: tuple[int, int, int], layer: int | None=None)",
-  "tuple[NDArray[np.float64], NDArray[np.bool_]]"
+  "tuple[NDArray[np.float64], NDArray[np.bool_]]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/kinaco_io.py#L32-L58"
  ],
  [
   "plume.mouth_calibration",
   "module",
   "mouth_calibration",
   1,
-  158,
-  "Fr_2 の入力条件を決めるために、Fr と Fr_1 の出力から河口のフルード数 Fr の最大値を求め、入力流速の最大値との対応を直線で近似します。",
+  160,
+  "固定基準格子の河口 y 面における流速・流量・フルード数を、湿潤な流入口の断面から計算します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_calibration.py#L1-L160"
  ],
  [
   "plume.mouth_calibration.inlet_grid",
   "function",
   "mouth_calibration",
-  15,
-  27,
+  17,
+  29,
   "データセットと南側の流速入力ファイル名を受け取り、(z, x) 形の基準流速・水中で正の流速がある場所のマスク・面積配列を返します。",
   "(dataset, filename='V_SOUTH')",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_calibration.py#L17-L29"
  ],
  [
   "plume.mouth_calibration.mouth_history",
   "function",
   "mouth_calibration",
-  30,
-  68,
+  32,
+  70,
   "データセット、河口の面を選ぶ north_face_y、換算重力 g_prime、平常時の集計を終える秒数などを受け取ります。",
   "(dataset, *, north_face_y=19, g_prime=None, background_end_seconds=8 * 3600, ocean_salinity=35.0, river_salinity=20.0, gravity=9.81)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_calibration.py#L32-L70"
  ],
  [
   "plume.mouth_calibration.fit_amplitudes",
   "function",
   "mouth_calibration",
-  71,
-  80,
+  73,
+  82,
   "各ケースの入力最大流速 inlet_peak_m_s と河口の最大 Fr を入れた行を受け取り、最小二乗法で直線を当てはめて傾きと切片を返します。",
   "(rows)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_calibration.py#L73-L82"
  ],
  [
   "plume.mouth_calibration.estimate_amplitude",
   "function",
   "mouth_calibration",
-  83,
-  91,
+  85,
+  93,
   "目標の Fr、基準流速、近似直線の傾きと切片を受け取り、必要な最大流速が基準の何倍かを求めてから1を引き、その増分を返します。",
   "(target_fr, base_speed, fit)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_calibration.py#L85-L93"
  ],
  [
   "plume.mouth_calibration._write_csv",
   "function",
   "mouth_calibration",
-  94,
-  98,
+  96,
+  100,
   "保存先の Path と各行を表す辞書の列を受け取ります。",
   "(path, rows)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_calibration.py#L96-L100"
  ],
  [
   "plume.mouth_calibration.main",
   "function",
   "mouth_calibration",
-  101,
-  154,
-  "コマンドラインで Fr と Fr_1 がある親フォルダー、新しい出力フォルダー、モデルのバージョンなどを受け取り、2系列のケース1〜8を処理します。",
+  103,
+  156,
+  "CLIで元データのルートと新規出力先、モデル版、河口面、換算重力、背景期間の終端を受け取ります。",
   "()",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_calibration.py#L103-L156"
+ ],
+ [
+  "plume.mouth_distance",
+  "module",
+  "mouth_distance",
+  1,
+  34,
+  "選択領域のトレーサーセル中心を河口からの符号付き沖向き距離または平面上の直線距離で区分します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_distance.py#L1-L34"
+ ],
+ [
+  "plume.mouth_distance.distance_masks",
+  "function",
+  "mouth_distance",
+  9,
+  34,
+  "水平格子形状、間隔、河口座標、区分境界、距離の種類を受け取ります。",
+  "(shape, dx, dy, mouth, cuts, kinds)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/mouth_distance.py#L9-L34"
+ ],
+ [
+  "plume.particle_dilution",
+  "module",
+  "particle_dilution",
+  1,
+  265,
+  "ケースの RUNINFO と粒子スナップショットから軌跡を作り、河口通過を基準に塩分を集計するモジュールです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L1-L265"
+ ],
+ [
+  "plume.particle_dilution.read_case_tracks",
+  "function",
+  "particle_dilution",
+  15,
+  20,
+  "ケース、時刻を選ぶスライス、モデルのバージョン、河口の y 格子座標を受け取ります。",
+  "(case_dir, *, time_selection, model_version, mouth_y)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L15-L20"
+ ],
+ [
+  "plume.particle_dilution.prepare_case_tracks",
+  "function",
+  "particle_dilution",
+  23,
+  58,
+  "ケース、モデルバージョン、時刻選択、河口位置からケース設定と粒子ファイルを開きます。",
+  "(case_dir, *, time_selection, model_version, mouth_y)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L23-L58"
+ ],
+ [
+  "plume.particle_dilution.run_case_tracks",
+  "function",
+  "particle_dilution",
+  61,
+  73,
+  "準備済みデータセット、時刻別粒子ファイル、選択時刻、投入時刻・粒子数から粒子 ID 別の ParticleTracks を返します。",
+  "(dataset, paths, selected, releases, counts)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L61-L73"
+ ],
+ [
+  "plume.particle_dilution.particle_time_axis",
+  "function",
+  "particle_dilution",
+  76,
+  89,
+  "設定、粒子ファイルの時刻別辞書、投入時刻、出力設定から最初の投入以降の観測時刻を昇順に並べます。",
+  "(cfg, paths, releases, output)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L76-L89"
+ ],
+ [
+  "plume.particle_dilution.validate_dilution_settings",
+  "function",
+  "particle_dilution",
+  92,
+  106,
+  "ビン幅（分）、集計上限（時）、抜き出す時刻のタプル、最低粒子数、塩分参照値を点検します。",
+  "(bin_minutes, max_hours, summary_hours, min_particles, ocean, river)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L92-L106"
+ ],
+ [
+  "plume.particle_dilution._particle_bin_values",
+  "function",
+  "particle_dilution",
+  109,
+  120,
+  "粒子ごとの通過後経過秒数、河川水割合、ビン境界を受け取ります。",
+  "(tau, fractions, edges)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L109-L120"
+ ],
+ [
+  "plume.particle_dilution.dilution_tables",
+  "function",
+  "particle_dilution",
+  123,
+  170,
+  "粒子軌跡、投入情報、ビン境界、ケース・河口・塩分・パルス設定から投入回とカテゴリー別の統計を計算します。",
+  "(tracks, releases, counts, edges, *, case, mouth_y, ocean, river, min_particles, summary_hours, peak_hour, width_hour)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L123-L170"
+ ],
+ [
+  "plume.particle_dilution.read_dilution_csv",
+  "function",
+  "particle_dilution",
+  173,
+  175,
+  "保存済みの希釈解析表へのパスを受け取り、UTF-8 の CSV を開きます。",
+  "(path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L173-L175"
+ ],
+ [
+  "plume.particle_dilution.plot_dilution_curves",
+  "function",
+  "particle_dilution",
+  178,
+  199,
+  "集計したビン行とケースラベルを入力し、ADV と ADV_DIFF でパネルを分けます。",
+  "(rows, case_label)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L178-L199"
+ ],
+ [
+  "plume.particle_dilution.dilution_fr_inputs",
+  "function",
+  "particle_dilution",
+  202,
+  215,
+  "シリーズディレクトリ、ケース番号、ケース別推定値と任意の CSV パスを受け取ります。",
+  "(series_dir, case_numbers, estimates, *, mouth_csv=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L202-L215"
+ ],
+ [
+  "plume.particle_dilution.plot_dilution_comparison",
+  "function",
+  "particle_dilution",
+  218,
+  243,
+  "投入回別指標、ケース別のピーク河口 Fr、任意の出典を受け取ります。",
+  "(metrics, peaks, *, sources=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L218-L243"
+ ],
+ [
+  "plume.particle_dilution.demo_dilution_case",
+  "function",
+  "particle_dilution",
+  246,
+  265,
+  "ケース番号と河口位置から、各投入に二つのカテゴリーを 24 粒子ずつ含む合成ケースを作ります。",
+  "(number, mouth_y)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_dilution.py#L246-L265"
+ ],
+ [
+  "plume.particle_grave",
+  "module",
+  "particle_grave",
+  1,
+  110,
+  "Fr_2 KINACO のネイティブ GRAVE ファイルを、投入解析用 CSV に利用できるイベントへ変換します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_grave.py#L1-L110"
+ ],
+ [
+  "plume.particle_grave._records",
+  "function",
+  "particle_grave",
+  11,
+  19,
+  "パスを受け取り、バイナリを粒子レコード型 PARTICLE_DTYPE の NumPy 配列として読み込みます。",
+  "(path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_grave.py#L11-L19"
+ ],
+ [
+  "plume.particle_grave.grave_interval_events",
+  "function",
+  "particle_grave",
+  22,
+  47,
+  "GRAVE ファイル、終端時刻、出力間隔、モデル刻み、投入時刻と粒子数、格子形状を受け取ります。",
+  "(path, *, end, interval, model_step_seconds, releases, counts, shape_zyx)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_grave.py#L22-L47"
+ ],
+ [
+  "plume.particle_grave.read_complete_graves",
+  "function",
+  "particle_grave",
+  50,
+  110,
+  "ケースのディレクトリから RUNINFO と全期間の GRAVE、最終 PARTICLES を読み込みます。",
+  "(case_dir)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_grave.py#L50-L110"
+ ],
+ [
+  "plume.particle_saved",
+  "module",
+  "particle_saved",
+  1,
+  207,
+  "Fr 粒子解析の軌跡と投入回別の結果を、型付きのケース別ファイルに保存して再利用します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L1-L207"
+ ],
+ [
+  "plume.particle_saved.release_inputs",
+  "function",
+  "particle_saved",
+  26,
+  33,
+  "ケース設定と RUNINFO の namelist を受け取り、指紋の対象となる入力パスを返します。",
+  "(config, namelist)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L26-L33"
+ ],
+ [
+  "plume.particle_saved.save_tracks",
+  "function",
+  "particle_saved",
+  36,
+  44,
+  "保存先と粒子軌跡、投入時刻・個数、格子設定、鉛直界面、実在するスナップショット時刻を受け取ります。",
+  "(path, tracks, releases, counts, config, interfaces, snapshot_seconds)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L36-L44"
+ ],
+ [
+  "plume.particle_saved.read_tracks",
+  "function",
+  "particle_saved",
+  47,
+  53,
+  "軌跡 NPZ のパスを受け取り、pickle を無効にして配列を読み込みます。",
+  "(path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L47-L53"
+ ],
+ [
+  "plume.particle_saved.tracks_for_case",
+  "function",
+  "particle_saved",
+  56,
+  77,
+  "ケース、時刻のスライス、モデルバージョン、河口座標、保存設定を受け取ります。",
+  "(case_dir, case_number, *, time_selection, model_version, mouth_y, mode, save)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L56-L77"
+ ],
+ [
+  "plume.particle_saved._scatter_key",
+  "function",
+  "particle_saved",
+  80,
+  81,
+  "投入後の時間、投入番号、カテゴリーを受け取ります。",
+  "(hours, release, category)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L80-L81"
+ ],
+ [
+  "plume.particle_saved._save_releases",
+  "function",
+  "particle_saved",
+  84,
+  94,
+  "保存先、ケース番号、投入解析結果、描画時刻、集計行を受け取ります。",
+  "(output, number, result, hours, rows)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L84-L94"
+ ],
+ [
+  "plume.particle_saved._read_release",
+  "function",
+  "particle_saved",
+  97,
+  112,
+  "保存先とケース番号を受け取り、履歴 CSV と位置 NPZ を開きます。",
+  "(output, number)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L97-L112"
+ ],
+ [
+  "plume.particle_saved._release_settings",
+  "function",
+  "particle_saved",
+  115,
+  118,
+  "ケース番号、カテゴリー、河口座標、塩分閾値、任意の GRAVE ファイルを受け取ります。",
+  "(number, categories, mouth_y, salt_threshold, grave_path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L115-L118"
+ ],
+ [
+  "plume.particle_saved.calculate_releases",
+  "function",
+  "particle_saved",
+  121,
+  151,
+  "ケースと投入解析の設定を受け取り、関連ファイルと描画時刻を含む計算記述子を作ります。",
+  "(case_dir, number, *, hours, categories, mouth_y, salt_threshold, grave_path, mode)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L121-L151"
+ ],
+ [
+  "plume.particle_saved.load_releases",
+  "function",
+  "particle_saved",
+  154,
+  166,
+  "ケースと描画時刻、カテゴリー、河口座標、塩分閾値、GRAVE 設定を受け取ります。",
+  "(case_dir, number, *, hours, categories, mouth_y, salt_threshold, grave_path)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L154-L166"
+ ],
+ [
+  "plume.particle_saved._reconstruct_scatter",
+  "function",
+  "particle_saved",
+  169,
+  207,
+  "ケース、投入解析結果、追加の描画時刻を受け取り、両方のマニフェスト・格子・投入時刻と軌跡の利用可能性を点検します。",
+  "(case_dir, number, result, hours)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_saved.py#L169-L207"
+ ],
+ [
+  "plume.particle_tracks",
+  "module",
+  "particle_tracks",
+  1,
+  122,
+  "Fr_2 のスナップショットから粒子 ID ごとの時系列を作り、河口通過時刻を基準とする塩分解析に使います。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L1-L122"
+ ],
+ [
+  "plume.particle_tracks.ParticleTracks",
+  "class",
+  "particle_tracks",
+  10,
+  20,
+  "スナップショット時刻、ID、カテゴリー、1 始まりの投入回、格子座標、塩分 PROBE_S、粒子齢 AGE を保持する凍結データクラスです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L10-L20"
+ ],
+ [
+  "plume.particle_tracks.build_tracks",
+  "function",
+  "particle_tracks",
+  23,
+  85,
+  "昇順の時刻列、読み込み関数、投入時刻とカテゴリーごとの投入数、モデル刻みを受け取ります。",
+  "(seconds, read, release_seconds, release_counts, *, model_step_seconds)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L23-L85"
+ ],
+ [
+  "plume.particle_tracks.MouthPassages",
+  "class",
+  "particle_tracks",
+  88,
+  92,
+  "粒子ごとの河口通過秒数、通過後に川側へ戻ったか、最初の観測で既に海側にいたかを保持する凍結データクラスです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L88-L92"
+ ],
+ [
+  "plume.particle_tracks.mouth_passages",
+  "function",
+  "particle_tracks",
+  95,
+  114,
+  "粒子軌跡と河口の y 格子座標を受け取り、川側から海側へ移る最初の連続観測間で時刻を線形補間します。",
+  "(tracks, mouth_y)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L95-L114"
+ ],
+ [
+  "plume.particle_tracks.river_fraction",
+  "function",
+  "particle_tracks",
+  117,
+  122,
+  "粒子塩分と海水・河川水の参照塩分を受け取り、海水塩分との差を参照値の差で割って河川水の割合を返します。",
+  "(salinity, *, ocean, river)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particle_tracks.py#L117-L122"
  ],
  [
   "plume.particles",
   "module",
   "particles",
   1,
-  463,
+  554,
   "KINACO の PARTICLES 出力から粒子の位置と観測値を読み、同じ時刻に放流した粒子をグループにまとめて追跡する。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L1-L554"
  ],
  [
   "plume.particles.ParticleSnapshot",
   "class",
   "particles",
-  24,
-  32,
+  27,
+  35,
   "一時刻の粒子データを保持する、フィールドの再代入を禁止したデータクラス。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L27-L35"
  ],
  [
   "plume.particles.read_snapshot",
   "function",
   "particles",
-  35,
-  58,
+  38,
+  61,
   "生の PARTICLES ファイル、格子形状 (z, y, x)、水平格子間隔、鉛直格子境界を受け取り、ParticleSnapshot を返す。",
   "(path, *, shape_zyx, dx, dy, z_interfaces)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L38-L61"
  ],
  [
   "plume.particles.assign_release",
   "function",
   "particles",
-  61,
-  78,
+  64,
+  81,
   "出力時刻から各粒子の経過秒 AGE を引き、許容秒差以内で最も近い放流時刻を 1 始まりの番号で返す。",
   "(snapshot_seconds, age_s, release_seconds, tolerance_s)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L64-L81"
  ],
  [
   "plume.particles._category_counts",
   "function",
   "particles",
-  81,
-  94,
+  84,
+  97,
   "粒子入力 CSV の 5 列目を分類コードの整数として読み、コードごとの件数を Counter で返す。",
   "(path)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L84-L97"
  ],
  [
   "plume.particles._particle_groups",
   "function",
   "particles",
-  97,
-  99,
+  100,
+  102,
   "ネームリストから指定名の設定グループを取り出し、リストで返す。",
   "(namelist, name)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L100-L102"
  ],
  [
   "plume.particles.release_schedule",
   "function",
   "particles",
-  102,
-  126,
+  105,
+  129,
   "RUNINFO の粒子入力設定とケース情報から、モデル開始からの放流時刻と、各時刻の分類コード別粒子数を対応させて返す。",
   "(namelist, config)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L105-L129"
+ ],
+ [
+  "plume.particles.NoParticleSnapshots",
+  "class",
+  "particles",
+  132,
+  133,
+  "選択したケースの有効な粒子出力が足りないことを表す、FileNotFoundError の派生例外です。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L132-L133"
+ ],
+ [
+  "plume.particles.select_particle_cases",
+  "function",
+  "particles",
+  136,
+  148,
+  "シリーズ、単一ケース番号、任意のケース番号一覧と対照、保存結果を使うかを受け取ります。",
+  "(series_dir, case_number, case_numbers, control_case, *, saved=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L136-L148"
+ ],
+ [
+  "plume.particles.empty_grave_status",
+  "function",
+  "particles",
+  151,
+  174,
+  "ケース設定と粒子出力の namelist 設定を受け取り、期待される実行期間の GRAVE 時刻を求めます。",
+  "(config, output)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L151-L174"
+ ],
+ [
+  "plume.particles._particle_paths",
+  "function",
+  "particles",
+  177,
+  189,
+  "ケース設定と粒子出力名を受け取り、出力ディレクトリの直下および出力名のサブディレクトリを検索します。",
+  "(config, variable)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L177-L189"
  ],
  [
   "plume.particles._snapshots",
   "function",
   "particles",
-  129,
-  143,
-  "ケースの出力ディレクトリとその下の PARTICLES ディレクトリを調べ、出力時刻をモデル開始からの秒に直したキーとファイルパスの辞書を返す。",
+  192,
+  196,
+  "ケース設定を受け取り、PARTICLES スナップショットをモデル開始からの経過秒数で索引付けして返します。",
   "(config)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L192-L196"
  ],
  [
   "plume.particles.GraveEvent",
   "class",
   "particles",
-  146,
-  153,
+  199,
+  206,
   "GRAVE に記録された粒子イベント 1 件について、フィールドの再代入を禁止したデータクラス。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L199-L206"
  ],
  [
   "plume.particles.read_grave_events",
   "function",
   "particles",
-  156,
-  162,
+  209,
+  215,
   "GRAVE ファイルのパスを、呼び出し側が用意した検証済みのデコーダーに渡す。",
   "(path, verified_decoder)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L209-L215"
  ],
  [
   "plume.particles.read_grave_csv",
   "function",
   "particles",
-  165,
-  174,
+  218,
+  227,
   "検証済みの GRAVE 読み取り処理で整形した CSV を受け取り、各行を GraveEvent として順に生成する。",
   "(path)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L218-L227"
  ],
  [
   "plume.particles.exit_boundary",
   "function",
   "particles",
-  177,
-  190,
+  230,
+  243,
   "GRAVE イベントの水平格子座標と開放境界の設定を受け取り、指定の許容差で一致する開放面が一つなら north、east、south、west のいずれかを返す。",
   "(event, config, *, tolerance_grid=0.0001)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L230-L243"
  ],
  [
   "plume.particles._grave_cohorts",
   "function",
   "particles",
-  193,
-  207,
+  246,
+  260,
   "検証済みの GRAVE イベントから選択された粒子分類を抽出し、放流番号と分類コードでグループ化する。",
   "(events, config, releases, categories, tolerance_grid)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L246-L260"
  ],
  [
   "plume.particles._cohort_row",
   "function",
   "particles",
-  210,
-  248,
+  263,
+  301,
   "時刻ごとのスナップショット、その放流・分類に属する粒子の選択、放流数と GRAVE の記録を受け取り、集計表の 1 行を辞書で返す。",
   "(snapshot, selected, *, elapsed, release, start, category, count, mouth_y, salt_threshold, deaths, grave_verified)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L263-L301"
  ],
  [
   "plume.particles.ParticleReleaseResult",
   "class",
   "particles",
-  251,
-  261,
-  "ケース設定と、放流グループ別の集計表・散布図の座標を保持する、フィールドの再代入を禁止したデータクラス。",
+  304,
+  316,
+  "ケース設定、投入時刻とカテゴリー、集計行、選択時刻のメートル単位の粒子座標を保持する凍結データクラスです。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L304-L316"
  ],
  [
   "plume.particles.analyze_releases",
   "function",
   "particles",
-  264,
-  344,
-  "ケースディレクトリ、粒子分類、散布図に残す放流後の経過時間を指定し、出力を時刻順に読んで ParticleReleaseResult を返す。",
+  319,
+  404,
+  "ケース、対象カテゴリー、保存する投入後の描画時刻、河口位置や塩分閾値、任意の GRAVE イベントを受け取ります。",
   "(case_dir, *, elapsed_hours=(2, 4, 6), categories=('ADV', 'ADV_DIFF'), mouth_y=20.0, salt_threshold=32.0, grave_events=None, boundary_tolerance_grid=0.0001, model_version='see case RUNINFO')",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L319-L404"
+ ],
+ [
+  "plume.particles.demo_releases",
+  "function",
+  "particles",
+  407,
+  431,
+  "描画する投入後の時刻とカテゴリーから、格子、時系列、粒子座標を含むデモ用 ParticleReleaseResult を生成します。",
+  "(elapsed_hours, categories)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L407-L431"
  ],
  [
   "plume.particles.release_colors",
   "function",
   "particles",
-  347,
-  352,
+  434,
+  439,
   "放流時刻の秒の列を受け取り、重複を除いて昇順に並べ、各時刻の色を辞書で返す。",
   "(release_seconds)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L434-L439"
  ],
  [
   "plume.particles.plot_release_positions",
   "function",
   "particles",
-  355,
-  397,
+  442,
+  484,
   "解析結果と放流後の経過時間を受け取り、粒子分類ごとの位置を散布図にして Matplotlib の Figure を返す。",
   "(result, hours, *, view, case_label, mouth_y=20.0, xy_window_grid=((60, 90), (15, 55)), colors=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L442-L484"
  ],
  [
   "plume.particles.plot_release_fractions",
   "function",
   "particles",
-  400,
-  432,
+  487,
+  523,
   "放流グループ別の集計結果とケースの表示名を受け取り、分類ごとに 3 種類の割合を時系列で描いた Figure を返す。",
   "(result, case_label, *, colors=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L487-L523"
  ],
  [
   "plume.particles.plot_boundary_exits",
   "function",
   "particles",
-  435,
-  463,
+  526,
+  554,
   "検証済みの GRAVE を含む粒子解析結果から、開放境界ごとの累積流出数を放流数で割った割合の時系列を描く。",
   "(result, case_label, *, colors=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L526-L554"
+ ],
+ [
+  "plume.plot_colors",
+  "module",
+  "plot_colors",
+  1,
+  61,
+  "符号を持つ物理量の図で使うカラーマップ、対称対数スケール、目盛りを定義します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L1-L61"
+ ],
+ [
+  "plume.plot_colors.checked_cmap",
+  "function",
+  "plot_colors",
+  11,
+  18,
+  "カラーマップ名 name を Matplotlib のレジストリで確認し、有効なら同じ名前を返します。",
+  "(name)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L11-L18"
+ ],
+ [
+  "plume.plot_colors.positive_finite",
+  "function",
+  "plot_colors",
+  21,
+  22,
+  "value が int または float の正の有限値なら True を返します。",
+  "(value)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L21-L22"
+ ],
+ [
+  "plume.plot_colors.validate_symlog",
+  "function",
+  "plot_colors",
+  25,
+  35,
+  "対称対数表示の範囲 limits と、ゼロ付近を線形表示する幅 threshold を受け取ります。",
+  "(limits, threshold, *, name='linthresh')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L25-L35"
+ ],
+ [
+  "plume.plot_colors.automatic_linthresh",
+  "function",
+  "plot_colors",
+  38,
+  41,
+  "希望する線形幅 threshold を検査したうえで、描画範囲の正側上限 upper がそれより大きければ希望値を返します。",
+  "(threshold, upper, *, name='linthresh')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L38-L41"
+ ],
+ [
+  "plume.plot_colors.signed_colorbar_ticks",
+  "function",
+  "plot_colors",
+  44,
+  55,
+  "対称対数の正規化 norm から、負側と正側に対称な 10 の整数べきとゼロの目盛りを作ります。",
+  "(norm)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L44-L55"
+ ],
+ [
+  "plume.plot_colors.validate_flux_colors",
+  "function",
+  "plot_colors",
+  58,
+  61,
+  "鉛直フラックスの色範囲 limit と線形幅 threshold を受け取り、両方が正の有限値で 0 < threshold < limit かを検査します。",
+  "(limit, threshold)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L58-L61"
+ ],
+ [
+  "plume.plot_labels",
+  "module",
+  "plot_labels",
+  1,
+  178,
+  "描画変数のキーごとに、数式記号・英語名・単位を LABELS に定義します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L1-L178"
+ ],
+ [
+  "plume.plot_labels.symbol",
+  "function",
+  "plot_labels",
+  127,
+  128,
+  "変数キー key に対応する数式を LABELS から取り出します。",
+  "(key)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L127-L128"
+ ],
+ [
+  "plume.plot_labels.axis_label",
+  "function",
+  "plot_labels",
+  131,
+  134,
+  "変数キー key から、英語名、数式記号、単位を組み合わせた軸ラベルを返します。",
+  "(key, *, compact=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L131-L134"
+ ],
+ [
+  "plume.plot_labels.legend_label",
+  "function",
+  "plot_labels",
+  137,
+  138,
+  "変数キー key に対応する数式記号を凡例用に返します。",
+  "(key, *, explain=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L137-L138"
+ ],
+ [
+  "plume.plot_labels.salinity_band_label",
+  "function",
+  "plot_labels",
+  141,
+  147,
+  "下限 low と上限 high から、低い側を含み高い側を含まない塩分帯を図に表示する文字列を返します。",
+  "(low, high)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L141-L147"
+ ],
+ [
+  "plume.plot_labels.configured_label",
+  "function",
+  "plot_labels",
+  150,
+  165,
+  "変数キー variable と描画設定 settings を受け取り、label の指定がない場合は共通の軸ラベルを返します。",
+  "(variable, settings)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L150-L165"
+ ],
+ [
+  "plume.plot_labels.domain_label",
+  "function",
+  "plot_labels",
+  168,
+  174,
+  "x と y のセル端座標を m 単位で受け取り、両端を km に換算した図注を返します。",
+  "(x_edges_m, y_edges_m, *, run_label=None, full_domain=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L168-L174"
+ ],
+ [
+  "plume.plot_labels.elapsed_label",
+  "function",
+  "plot_labels",
+  177,
+  178,
+  "経過時間 hours を時間単位で受け取ります。",
+  "(hours)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_labels.py#L177-L178"
+ ],
+ [
+  "plume.richardson_analysis",
+  "module",
+  "richardson_analysis",
+  1,
+  96,
+  "浮力振動数二乗 BFREQ2 とせん断振動数二乗 SFREQ2 から、勾配 Richardson 数 Ri の断面を計算します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/richardson_analysis.py#L1-L96"
+ ],
+ [
+  "plume.richardson_analysis.calculate_richardson",
+  "function",
+  "richardson_analysis",
+  12,
+  18,
+  "浮力振動数二乗 buoyancy2、せん断振動数二乗 shear2、下限 shear2_min を受け取ります。",
+  "(buoyancy2, shear2, shear2_min)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/richardson_analysis.py#L12-L18"
+ ],
+ [
+  "plume.richardson_analysis.process_richardson",
+  "function",
+  "richardson_analysis",
+  21,
+  96,
+  "SectionViews、ケース情報、ビューの列、描画の指定を受け取り、同時刻の BFREQ2 と SFREQ2 を順に読んで水域の Ri を計算します。",
+  "(sections, views, case_dir, analysis_dir, case_number, draw)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/richardson_analysis.py#L21-L96"
  ],
  [
   "plume.salinity_budget",
   "module",
   "salinity_budget",
   1,
-  482,
-  "水平範囲と基準格子を固定し、塩分の貯留量と境界を通る輸送を計算するモジュールです。",
+  532,
+  "固定基準格子で水平範囲を指定し、全水深とプルーム上層の塩分収支を計算します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L1-L532"
  ],
  [
   "plume.salinity_budget.Region",
@@ -1829,7 +6059,8 @@ const plumeSourceRows = [
   45,
   "全体格子の中の矩形を x0、x1、y0、y1 の4つの添字で表す、作成後に値を変更できないデータクラスです。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L29-L45"
  ],
  [
   "plume.salinity_budget.Region.with_halo",
@@ -1839,7 +6070,8 @@ const plumeSourceRows = [
   45,
   "全体格子の行数 ny と列数 nx を受け取り、領域を四方に1セル広げた切り出し範囲 y、x と、その切り出し結果の中で元の領域を指す core を返します。",
   "(self, ny, nx)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L38-L45"
  ],
  [
   "plume.salinity_budget._strict_sum",
@@ -1849,7 +6081,8 @@ const plumeSourceRows = [
   51,
   "値の配列 values から used が真の要素を取り出し、すべて有限なら float64 で加算して float を返します。",
   "(values, used)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L48-L51"
  ],
  [
   "plume.salinity_budget._layer_thickness",
@@ -1859,7 +6092,8 @@ const plumeSourceRows = [
   58,
   "下から上に並んだ層境界 z_edges と任意の底面の高さ base から、各層のうち底面より上にある部分の厚さを求めます。",
   "(z_edges, base=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L54-L58"
  ],
  [
   "plume.salinity_budget.inventory",
@@ -1869,7 +6103,8 @@ const plumeSourceRows = [
   91,
   "同じ形状 (z, y, x) の塩分 salt と海水セルのマスク wet、層境界 z_edges、セル面積 area から、塩分貯留量と体積を返します。",
   "(salt, wet, z_edges, area, base=None, *, strict_columns=True)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L61-L91"
  ],
  [
   "plume.salinity_budget.side_transport",
@@ -1879,7 +6114,8 @@ const plumeSourceRows = [
   122,
   "横境界1面のフラックス密度 flux、同じ形状 (z, 境界に沿う方向) の真偽値マスク wet、層境界 z_edges、セル幅 width を受け取り、符号付き輸送量を返します。",
   "(flux, wet, z_edges, width, base=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L94-L122"
  ],
  [
   "plume.salinity_budget.load_transport",
@@ -1889,107 +6125,129 @@ const plumeSourceRows = [
   135,
   "directory、時刻名 stamp、対象の region を受け取り、transport.<stamp>.npz に入った輸送用の配列を辞書で返します。",
   "(directory, stamp, region)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L125-L135"
  ],
  [
   "plume.salinity_budget.face_layer_base",
   "function",
   "salinity_budget",
   138,
-  162,
-  "周囲1セルを含む底面配列 base と core、境界の向き side、その境界の海水マスク wet、層境界 z_edges から、境界で使う層の底面を求めます。",
-  "(base, core, side, wet, z_edges, *, method, velocity=None)",
-  null
+  169,
+  "周囲の列を含む基底面、対象範囲、側面名、水域の側面マスク、鉛直セル端を受け取ります。",
+  "(base, core, side, wet, z_edges, *, method, velocity=None, exterior_missing=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L138-L169"
  ],
  [
   "plume.salinity_budget._horizontal_rates",
   "function",
   "salinity_budget",
-  165,
-  195,
-  "四方の境界データとセル幅 dx、dy、対象領域の形状、層境界 z_edges を受け取り、x 方向と y 方向の正味の外向き輸送量を返します。",
-  "(transport, z_edges, dx, dy, shape, *, use_base, bases=None, core=None, face_method='centered', water=False)",
-  null
+  172,
+  202,
+  "側面輸送の辞書、格子間隔と形状を受け取り、東−西、北−南の輸送を返します。",
+  "(transport, z_edges, dx, dy, shape, *, use_base, bases=None, core=None, face_method='centered', water=False, exterior_missing=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L172-L202"
  ],
  [
   "plume.salinity_budget._vertical_flux",
   "function",
   "salinity_budget",
-  198,
-  207,
-  "輸送データ transport、塩分 salt、海水セルのマスク wet、各層の中心高度 centers を受け取り、鉛直拡散フラックスとその高度を返します。",
+  205,
+  214,
+  "輸送辞書、塩分、水域マスク、鉛直中心座標を受け取ります。",
   "(transport, salt, wet, centers)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L205-L214"
  ],
  [
   "plume.salinity_budget.budget_history",
   "function",
   "salinity_budget",
-  210,
-  372,
-  "時刻名 stamps、経過秒 seconds、塩分と海水マスクを読む関数 read_salinity、格子情報、対象領域 core を受け取り、1時刻につき1つの収支の辞書を順に返します。",
-  "(stamps, seconds, read_salinity, z_edges, dx, dy, core, *, max_gap_seconds, read_transport=None, analyze_plume=False, target=32.0, classify_layer=False, s_ref=35.0, mouth=None, distance_cuts=(), face_base_method=None)",
-  null
+  217,
+  406,
+  "時刻と経過秒、塩分読み取り関数、格子、対象範囲と許容時間差を受け取ります。",
+  "(stamps, seconds, read_salinity, z_edges, dx, dy, core, *, max_gap_seconds, read_transport=None, analyze_plume=False, target=32.0, classify_layer=False, s_ref=35.0, mouth=None, distance_cuts=(), face_base_method=None, zone_masks=None, interface_edge_slope='central')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L217-L406"
  ],
  [
   "plume.salinity_budget.layer_distance_zones",
   "function",
   "salinity_budget",
-  375,
-  381,
+  409,
+  415,
   "水平格子の形状 shape とセル間隔 dx、dy、河口の座標 mouth、メートル単位の距離境界 cuts から、各セル中心の距離帯を示す (y, x) の整数配列を返します。",
   "(shape, dx, dy, mouth, cuts)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L409-L415"
+ ],
+ [
+  "plume.salinity_budget._legacy_distance_masks",
+  "function",
+  "salinity_budget",
+  418,
+  420,
+  "水平方向の形状、格子間隔、河口の座標と半径区切りを受け取ります。",
+  "(shape, dx, dy, mouth, cuts)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L418-L420"
  ],
  [
   "plume.salinity_budget.layer_indicators",
   "function",
   "salinity_budget",
-  384,
-  424,
-  "塩分、海水セルのマスク、層境界とプルームの底面、水柱の状態、格子間隔、基準塩分 s_ref から、層の面積、体積、淡水量、平均塩分などを辞書で返します。",
-  "(salt, wet, z_edges, base, state, dx, dy, s_ref, mouth, distance_cuts)",
-  null
+  423,
+  462,
+  "塩分と水域、基底と列分類、格子、基準塩分、河口位置と領域区切りから、有効な上層の面積・厚さ・体積・淡水量と河口からの到達距離を求めます。",
+  "(salt, wet, z_edges, base, state, dx, dy, s_ref, mouth, distance_cuts, *, zone_masks=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L423-L462"
  ],
  [
   "plume.salinity_budget.time_integral",
   "function",
   "salinity_budget",
-  427,
-  440,
+  465,
+  478,
   "増加順の seconds、各時刻の瞬間値 values、許容間隔 max_gap_seconds を受け取り、符号付きの台形積分値と有効な時間の割合を返します。",
   "(seconds, values, max_gap_seconds)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L465-L478"
  ],
  [
   "plume.salinity_budget.event_budget",
   "function",
   "salinity_budget",
-  443,
-  474,
-  "予め計算した時刻別履歴 history から開始秒 start と終了秒 end の間の行を選び、塩分貯留量の変化、各輸送量の期間積算と有効時間割合、収支残差を辞書で返します。",
+  481,
+  524,
+  "時系列、開始と終了の実出力時刻、最大許容時間差、任意の基底塩分を受け取ります。",
   "(history, start, end, max_gap_seconds, target=32.0)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L481-L524"
  ],
  [
   "plume.salinity_budget.write_rows",
   "function",
   "salinity_budget",
-  477,
-  482,
+  527,
+  532,
   "保存先 path と1件以上の辞書の並び rows を受け取り、先頭の辞書のキーを列名にして UTF-8 の CSV ファイルを書きます。",
   "(path, rows)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget.py#L527-L532"
  ],
  [
   "plume.salinity_budget_io",
   "module",
   "salinity_budget_io",
   1,
-  348,
-  "Fr のケースディレクトリを受け取り、RUNINFO の設定、固定した鉛直格子、海水マスクを使って塩分などの出力を読めるようにします。",
+  383,
+  "指定した Fr ケースの RUNINFO、固定の鉛直基準格子と水域、時刻別の塩分や輸送関連変数を読みます。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L1-L383"
  ],
  [
   "plume.salinity_budget_io._clock_seconds",
@@ -1999,7 +6257,8 @@ const plumeSourceRows = [
   23,
   "Fr 形式の時刻名 stamp から、相対日番号と日内時刻を合わせた秒数を整数で返します。",
   "(stamp: str)",
-  "int"
+  "int",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L15-L23"
  ],
  [
   "plume.salinity_budget_io._interval_seconds",
@@ -2009,7 +6268,8 @@ const plumeSourceRows = [
   31,
   "出力間隔を示す interval を受け取り、秒数を整数で返します。",
   "(interval: str)",
-  "int"
+  "int",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L26-L31"
  ],
  [
   "plume.salinity_budget_io.stamp_to_seconds",
@@ -2019,7 +6279,8 @@ const plumeSourceRows = [
   39,
   "出力の時刻名 stamp と RUNINFO の開始時刻名 start_stamp を受け取り、開始からの経過秒を整数で返します。",
   "(stamp: str, *, start_stamp: str)",
-  "int"
+  "int",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L34-L39"
  ],
  [
   "plume.salinity_budget_io.OutputTime",
@@ -2029,157 +6290,184 @@ const plumeSourceRows = [
   45,
   "1件の出力時刻を、ファイル名に使われる文字列 stamp と実行開始後の整数秒 seconds の組で表します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L42-L45"
  ],
  [
   "plume.salinity_budget_io.select_budget_events",
   "function",
   "salinity_budget_io",
   48,
-  83,
-  "ケースごとの OutputTime の並び available_by_case、イベント指定 events、時刻を絞るスライス time_selection を受け取り、イベント端点とケースごとの採用時刻を返します。",
+  87,
+  "ケースごとの実出力時刻、イベントの設定、前向きの時刻スライスを受け取ります。",
   "(available_by_case, events, time_selection)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L48-L87"
+ ],
+ [
+  "plume.salinity_budget_io._missing_endpoint_message",
+  "function",
+  "salinity_budget_io",
+  90,
+  113,
+  "不足端点の一覧、元のイベント、ケース別の出力秒を受け取り、端点不足の理由を説明する文字列を作ります。",
+  "(problems, events, seconds)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L90-L113"
  ],
  [
   "plume.salinity_budget_io.RunConfig",
   "class",
   "salinity_budget_io",
-  86,
-  112,
-  "ケースのファイルパス、格子の形と間隔、モデルの開始・終了時刻、出力間隔や境界設定をまとめる、作成後に値を変更できないデータクラスです。",
+  116,
+  143,
+  "Fr ケースの設定を保持する不変データクラスです。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L116-L143"
  ],
  [
   "plume.salinity_budget_io.read_run_config",
   "function",
   "salinity_budget_io",
-  115,
-  175,
-  "対象ケースのディレクトリ case_dir にある Fortran 形式の RUNINFO を読み、入力と出力のパス、格子と実行時刻、出力や境界の設定を RunConfig で返します。",
+  146,
+  207,
+  "ケースディレクトリにある RUNINFO を Fortran namelist として開き、ローカル設定を RunConfig にまとめます。",
   "(case_dir: str | Path)",
-  "RunConfig"
+  "RunConfig",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L146-L207"
  ],
  [
   "plume.salinity_budget_io._region_slice",
   "function",
   "salinity_budget_io",
-  178,
-  186,
+  210,
+  218,
   "軸の切り出し指定 bounds、軸の長さ size、エラー表示用の軸名 axis を受け取り、有効な区間の slice を返します。",
   "(bounds: slice, size: int, axis: str)",
-  "slice"
+  "slice",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L210-L218"
  ],
  [
   "plume.salinity_budget_io._map_field",
   "function",
   "salinity_budget_io",
-  189,
-  196,
+  221,
+  228,
   "バイナリの path、全格子の形状 shape、候補のデータ型 allowed_dtypes を受け取り、ファイルの総バイト数と一致する型で読み取り専用のメモリマップを返します。",
   "(path, shape, allowed_dtypes)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L221-L228"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase",
   "class",
   "salinity_budget_io",
-  199,
-  348,
-  "実行設定 config、入力されたモデル版 model_version、基準海面を 0 m とする層境界 z_interfaces、固定の地形マスクを保持するデータクラスです。",
+  231,
+  383,
+  "ケース設定、モデル版、固定の鉛直セル端と TOPOMASK を保持するクラスです。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L231-L383"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase.open",
   "method",
   "salinity_budget_io",
-  212,
-  240,
+  244,
+  272,
   "ケースディレクトリ case_dir、実行に使ったモデル版 model_version、固定格子で SSH を反映しないことを確認する acknowledge_ssh_omission=True を受け取り、FixedReferenceCase を返します。",
   "(cls, case_dir: str | Path, *, model_version: str, acknowledge_ssh_omission: bool)",
-  "'FixedReferenceCase'"
+  "'FixedReferenceCase'",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L244-L272"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase._selection",
   "method",
   "salinity_budget_io",
-  242,
-  244,
+  274,
+  276,
   "x_slice と y_slice を受け取り、塩分・マスク配列で使う (z, y, x) 順のスライスを返します。",
   "(self, x_slice: slice, y_slice: slice)",
-  "tuple[slice, slice, slice]"
+  "tuple[slice, slice, slice]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L274-L276"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase.read_wet_mask",
   "method",
   "salinity_budget_io",
-  246,
-  250,
+  278,
+  282,
   "x_slice、y_slice で指定した水平矩形の全層について、(z, y, x) 順の真偽値マスクを返します。",
   "(self, *, x_slice: slice=slice(None), y_slice: slice=slice(None))",
-  "NDArray[np.bool_]"
+  "NDArray[np.bool_]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L278-L282"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase.read_salinity",
   "method",
   "salinity_budget_io",
-  252,
-  261,
+  284,
+  293,
   "1時刻の名前 stamp と任意の水平切り出し範囲 x_slice、y_slice を受け取り、全水深の塩分配列と海水マスクを (z, y, x) 順で返します。",
   "(self, stamp: str, *, x_slice: slice=slice(None), y_slice: slice=slice(None))",
-  "tuple[NDArray[np.float64], NDArray[np.bool_]]"
+  "tuple[NDArray[np.float64], NDArray[np.bool_]]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L284-L293"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase._elapsed_seconds",
   "method",
   "salinity_budget_io",
-  263,
-  268,
+  295,
+  300,
   "時刻名 stamp をケース開始からの秒数に直し、整数で返します。",
   "(self, stamp: str)",
-  "int"
+  "int",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L295-L300"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase.field_path",
   "method",
   "salinity_budget_io",
-  270,
-  278,
+  302,
+  310,
   "変数名 variable と時刻名 stamp を受け取り、その生データの候補パスを返します。mean=True ならファイル名の末尾に _MEAN を付けます。",
   "(self, variable, stamp, *, mean=False)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L302-L310"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase.read_field",
   "method",
   "salinity_budget_io",
-  280,
-  307,
-  "変数名と出力時刻を受け取り、格子面の流速 U、V、W、トレーサー格子上の DIFFT、あるいは2次元の SSH を読み込みます。",
+  312,
+  342,
+  "U・V・W、DIFFT、FZ_S_DIFF、SSH のいずれかと時刻、必要なら速度面の位置を受け取ります。",
   "(self, variable, stamp, *, face_side=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L312-L342"
  ],
  [
   "plume.salinity_budget_io.FixedReferenceCase.output_times",
   "method",
   "salinity_budget_io",
-  309,
-  348,
+  344,
+  383,
   "変数名の組 variables を受け取り、該当するすべての変数に共通する出力時刻を OutputTime のタプルで返します。データ本体は読みません。",
   "(self, variables: tuple[str, ...]=('S',), *, require_same: bool=True, mean: bool=False)",
-  "tuple[OutputTime, ...]"
+  "tuple[OutputTime, ...]",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_budget_io.py#L344-L383"
  ],
  [
   "plume.salinity_interface",
   "module",
   "salinity_interface",
   1,
-  209,
+  257,
   "固定された鉛直格子で、海面につながる低塩分層の底面を求める処理を収めています。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L1-L257"
  ],
  [
   "plume.salinity_interface._increasing_coordinates",
@@ -2189,7 +6477,8 @@ const plumeSourceRows = [
   17,
   "値 values を浮動小数点の NumPy 配列として読み取り、名前 name はエラーの表示に使います。",
   "(values, name)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L8-L17"
  ],
  [
   "plume.salinity_interface.LayerColumn",
@@ -2199,407 +6488,855 @@ const plumeSourceRows = [
   25,
   "海面につながる低塩分層の状態を水平格子の列ごとに表す整数列挙型です。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L20-L25"
  ],
  [
   "plume.salinity_interface.plume_base",
   "function",
   "salinity_interface",
   28,
-  81,
+  83,
   "(z, y, x) の塩分と真偽値の海水マスク、上向き正で海面が0のセル境界座標、塩分の閾値を受け取ります。",
   "(salinity, wet, z_edges, target=32.0, *, classify=False)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L28-L83"
+ ],
+ [
+  "plume.salinity_interface.detached_fresh_columns",
+  "function",
+  "salinity_interface",
+  86,
+  96,
+  "三次元の塩分、水域マスク、塩分閾値を受け取ります。",
+  "(salinity, wet, target=32.0)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L86-L96"
  ],
  [
   "plume.salinity_interface._horizontal_centers",
   "function",
   "salinity_interface",
-  84,
-  90,
+  99,
+  105,
   "幅 widths とセル数 count、エラー表示に使う名前 name を受け取ります。",
   "(widths, count, name)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L99-L105"
  ],
  [
   "plume.salinity_interface._sample_at_base",
   "function",
   "salinity_interface",
-  93,
-  127,
+  108,
+  142,
   "鉛直値 values と対応座標 coordinates、各列の底面 base、トレーサー中心座標 tracer_z、乾燥セル数の累積配列 dry_count を受け取ります。",
   "(values, coordinates, base, tracer_z, dry_count)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L108-L142"
+ ],
+ [
+  "plume.salinity_interface._coastal_gradient",
+  "function",
+  "salinity_interface",
+  145,
+  161,
+  "底面座標の配列、微分方向の座標、陸域の真偽値マスク、軸番号を受け取ります。",
+  "(base, coordinates, land, axis)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L145-L161"
  ],
  [
   "plume.salinity_interface.interface_exchange",
   "function",
   "salinity_interface",
-  130,
-  209,
-  "2または3時刻の底面、対応する秒時刻と対象番号、現在時刻のトレーサー格子上の流速 u・v・w と湿潤マスク、独自の鉛直座標を持つ拡散フラックス fz、水平格子幅 dx・dy を受け取ります。",
-  "(b_neighbors, seconds, index, u, v, w, fz, z_centers, z_flux, wet, dx, dy, *, state=None)",
-  null
+  164,
+  257,
+  "2 または 3 時刻の底面と秒時刻、対象番号、現在時刻のトレーサー格子の u・v・w と湿潤マスク、独自の鉛直座標を持つ拡散フラックス fz、水平格子幅 dx・dy を受け取ります。",
+  "(b_neighbors, seconds, index, u, v, w, fz, z_centers, z_flux, wet, dx, dy, *, state=None, edge_slope='central')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_interface.py#L164-L257"
+ ],
+ [
+  "plume.salinity_saved",
+  "module",
+  "salinity_saved",
+  1,
+  83,
+  "塩分収支計算の入力を記述し、保存済みのケース単位とシリーズ単位の表を描画に渡します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L1-L83"
+ ],
+ [
+  "plume.salinity_saved.salt_descriptor",
+  "function",
+  "salinity_saved",
+  15,
+  40,
+  "塩分収支の設定、任意のデータセット、タイムスタンプ、輸送ディレクトリ、イベントを受け取ります。",
+  "(settings, dataset, stamps, transport_directory, events)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L15-L40"
+ ],
+ [
+  "plume.salinity_saved.salt_case_record",
+  "function",
+  "salinity_saved",
+  43,
+  44,
+  "出力フォルダとケース番号または比較タグを受け取ります。",
+  "(output, number)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L43-L44"
+ ],
+ [
+  "plume.salinity_saved.salt_case_tables",
+  "function",
+  "salinity_saved",
+  47,
+  49,
+  "出力フォルダ、ケース番号、ケースラベルを指定します。",
+  "(output, number, label)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L47-L49"
+ ],
+ [
+  "plume.salinity_saved.saved_salt_cases",
+  "function",
+  "salinity_saved",
+  52,
+  60,
+  "塩分収支の設定と任意のマニフェスト名から、保存結果のルートとケース別のディレクトリを返します。",
+  "(settings, *, manifest_name='manifest')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L52-L60"
+ ],
+ [
+  "plume.salinity_saved.load_salt_plots",
+  "function",
+  "salinity_saved",
+  63,
+  83,
+  "塩分収支の設定を受け取り、ケース別の保存履歴とイベント行、複数ケースなら比較用イベント表を読み込みます。",
+  "(settings)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L63-L83"
+ ],
+ [
+  "plume.salt_case",
+  "module",
+  "salt_case",
+  1,
+  110,
+  "ケースごとに塩分収支の履歴とイベント集計を独立に計算します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salt_case.py#L1-L110"
+ ],
+ [
+  "plume.salt_case.demo_inputs",
+  "function",
+  "salt_case",
+  10,
+  44,
+  "ケース番号を受け取り、小さな湿潤格子の四時刻の塩分と輸送を生成するデモ入力を作ります。",
+  "(case_number)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salt_case.py#L10-L44"
+ ],
+ [
+  "plume.salt_case.compute_salt_case",
+  "function",
+  "salt_case",
+  47,
+  110,
+  "ケースの塩分・輸送読み込み関数と格子、イベント、閾値、領域情報、計算オプションを受け取ります。",
+  "(label, number, case, events, layer_targets, analyze_plume, mouth, zones, options)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salt_case.py#L47-L110"
  ],
  [
   "plume.section_views",
   "module",
   "section_views",
   1,
-  342,
-  "KINACOの表層や鉛直断面を読んで、時刻ごとの図・GIF・数値配列・CSVに整理します。",
+  576,
+  "KINACO の出力と固定格子から、指定した時刻の表層図や x を固定した鉛直断面を作ります。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L1-L576"
+ ],
+ [
+  "plume.section_views.velocity_display_limits",
+  "function",
+  "section_views",
+  25,
+  33,
+  "水域で有効な V の断面を複数受け取り、全断面の有限値の絶対値をまとめた 99 パーセンタイルを求めます。",
+  "(samples)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L25-L33"
  ],
  [
   "plume.section_views.SectionViews",
   "class",
   "section_views",
-  20,
-  342,
-  "格子の大きさ、取り出す面の位置、出力する時刻、色や保存形式をまとめて持つクラスです。作成すると設定を持つ SectionViews の値ができ、同じ条件で複数ケースのファイルを読めます。範囲外の面は、実際に格子を読む geometry() で検査します。",
+  36,
+  531,
+  "格子寸法、表層と x 断面の位置、時刻の選択、変数ごとの格子配置や色設定、保存と並列処理の指定を保持する不変データクラスです。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L36-L531"
+ ],
+ [
+  "plume.section_views.SectionViews.__post_init__",
+  "method",
+  "section_views",
+  72,
+  85,
+  "ケースとフレームの並列数を検証し、各変数のラベルとカラーマップを確認します。",
+  "(self)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L72-L85"
  ],
  [
   "plume.section_views.SectionViews.list_files",
   "method",
   "section_views",
-  48,
-  60,
+  87,
+  99,
   "変数名とケースの場所を受け取り、名前の末尾から読んだ時刻をキー、ファイルの Path を値にした辞書を返します。該当するファイルがなければ FileNotFoundError です。",
   "(variable, case_dir)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L87-L99"
  ],
  [
   "plume.section_views.SectionViews.map_file",
   "method",
   "section_views",
-  62,
-  67,
+  101,
+  106,
   "ファイルの場所と配列の形、必要なら数値の形式を受け取ります。ファイルのサイズが指定の形と型から計算したバイト数に合えば読み取り専用のメモリマップを返し、違えば ValueError です。",
   "(self, path, shape, dtype=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L101-L106"
  ],
  [
   "plume.section_views.SectionViews.read_view",
   "method",
   "section_views",
-  69,
-  84,
+  108,
+  123,
   "ファイルの場所、変数名、見たい面を受け取ります。表層なら指定の高さの (y, x)、断面なら指定した x の (z, y) の配列を新たに作って返します。SSH で断面を要求したり、未知の面を指定したりすると ValueError です。",
   "(self, path, variable, view)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L108-L123"
  ],
  [
   "plume.section_views.SectionViews.metric_vector",
   "method",
   "section_views",
-  86,
-  104,
+  125,
+  143,
   "方向、セル数、ケースの場所を受け取り、その方向の格子幅の倍率を返します。ファイルがなければ全て1、二次元の値が方向別に分けられないか個数が異なるなら ValueError です。",
   "(self, axis, count, case_dir)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L125-L143"
  ],
  [
   "plume.section_views.SectionViews.geometry",
   "method",
   "section_views",
-  106,
-  138,
-  "ケースの場所からセルの幅、境目、中心、海水の位置を読み、辞書で返します。面番号やセル幅が不正なら ValueError、RUNINFO がないなら FileNotFoundError です。",
+  145,
+  181,
+  "ケースディレクトリの RUNINFO、必要に応じて METRIC、TOPOMASK から描画座標を作ります。",
   "(self, case_dir)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L145-L181"
  ],
  [
   "plume.section_views.SectionViews.wet_for_view",
   "method",
   "section_views",
-  140,
-  143,
+  183,
+  186,
   "面の名前と geometry() が作った辞書を受け取り、その面で海水のセルが True の配列を返します。名前に対応するキーがなければ KeyError です。",
   "(view, geo)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L183-L186"
  ],
  [
   "plume.section_views.SectionViews.view_coordinates",
   "method",
   "section_views",
-  145,
-  158,
+  188,
+  201,
   "変数名、面、格子の辞書を受け取り、横座標・縦座標と軸ラベル2つを返します。座標を番号で返すか、位置をメートルで返すかは変数ごとの設定で決まり、未知の設定であれば ValueError です。",
   "(self, variable, view, geo)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L188-L201"
  ],
  [
   "plume.section_views.SectionViews.mask_values",
   "method",
   "section_views",
-  160,
-  162,
+  203,
+  205,
   "面の値と、面の名前・格子の辞書を受け取ります。海水でない位置や数として使えない位置を NaN とした新しい配列を返し、マスクと値の形が異なると ValueError です。",
   "(values, view, geo)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L203-L205"
  ],
  [
   "plume.section_views.SectionViews.selected_stamps",
   "method",
   "section_views",
-  164,
-  168,
+  207,
+  211,
   "ファイルの辞書など、時刻ラベルが取り出せる値を受け取ります。並べた時刻の中で設定した範囲に入るものをリストで返し、一つも残らないと ValueError です。",
   "(self, files)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L207-L211"
  ],
  [
   "plume.section_views.SectionViews.output_folder",
   "method",
   "section_views",
-  170,
-  173,
+  213,
+  216,
   "変数と面、解析の保存先を受け取り、変数名と位置を含む保存先の Path を返します。例えば断面で x_index が2なら最後のフォルダーは cross_x_2 です。",
   "(self, variable, view, analysis_dir)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L213-L216"
  ],
  [
   "plume.section_views.SectionViews.prepare_output",
   "method",
   "section_views",
-  175,
-  200,
-  "変数、面、格子、ケースと保存先を受け取り、形式ごとの下位フォルダーを作ります。ケース番号付きの座標ファイルと設定のJSONを書いて保存先を返します。書き込めない場合はファイル操作のエラーが伝わります。",
-  "(self, variable, view, geo, case_dir, analysis_dir, case_number)",
-  null
+  218,
+  244,
+  "変数、ビュー、格子辞書、ケース情報、解析用ディレクトリから出力先を決めます。",
+  "(self, variable, view, geo, case_dir, analysis_dir, case_number, *, folder=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L218-L244"
  ],
  [
   "plume.section_views.SectionViews.color_settings",
   "method",
   "section_views",
-  202,
-  217,
-  "変数名を受け取り、図で分ける数値の範囲と、値を色へ変換する設定を返します。対数の範囲が正でない、最小値と最大値が逆、対称対数の設定が条件に合わない場合などは ValueError です。",
+  246,
+  262,
+  "変数名を受け取り、色設定のスケールに対応する等値レベルと Matplotlib の正規化を返します。",
   "(self, variable)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L246-L262"
  ],
  [
   "plume.section_views.SectionViews.draw_frame",
   "method",
   "section_views",
-  219,
-  259,
-  "変数、面の配列、時刻、座標、出力先を受け取り、1コマの図を描きます。設定に応じてPNGに保存し、GIFを作る処理へ渡します。塩分やRiの特定の値を線で示す場合があり、色の範囲が不正なら ValueError が伝わります。",
-  "(self, variable, view, values, stamp, geo, folder, writer, case_number)",
-  null
+  264,
+  321,
+  "断面の値、時刻、座標、出力先を受け取り、その時刻の等値図を描きます。",
+  "(self, variable, view, values, stamp, geo, folder, writer, case_number, *, return_frame=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L264-L321"
  ],
  [
   "plume.section_views.SectionViews.writer_for",
   "method",
   "section_views",
-  261,
-  267,
-  "保存先、変数名、ケース番号から、GIFへコマを追加する道具を返します。GIFが不要なら with の内側に None が渡り、GIFを作るときに1秒間のコマ数が0以下なら ValueError です。",
+  323,
+  329,
+  "GIF の出力先、変数、ケース番号を受け取ります。",
   "(self, folder, variable, case_number)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L323-L329"
  ],
  [
   "plume.section_views.SectionViews.summary_row",
   "method",
   "section_views",
-  269,
-  275,
+  331,
+  337,
   "処理順、時刻、面の配列を受け取ります。有限な値だけの個数・平均・最小・最大を辞書で返し、値が0件なら個数が0、各統計値は NaN になります。",
   "(i, stamp, values)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L331-L337"
  ],
  [
   "plume.section_views.SectionViews.analysis_path",
   "method",
   "section_views",
-  277,
-  279,
-  "ケースの場所と解析名、必要なら明示の保存先を受け取ります。保存先を省けばケースの中の analysis_results/解析名、指定すればその値を Path にして返します。",
+  339,
+  342,
+  "ケースのディレクトリ、解析名、任意の共通出力先を受け取ります。",
   "(case_dir, analysis_name, analysis_dir=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L339-L342"
+ ],
+ [
+  "plume.section_views.SectionViews._signature",
+  "method",
+  "section_views",
+  344,
+  347,
+  "変数とビューを実効設定に加え、解析キーと計算バージョンを使って中間結果照合用の辞書を作ります。",
+  "(self, variable, view)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L344-L347"
+ ],
+ [
+  "plume.section_views.SectionViews._tag",
+  "method",
+  "section_views",
+  349,
+  350,
+  "ケース番号 number と共有結果の設定 shared_results を使います。",
+  "(self, number)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L349-L350"
+ ],
+ [
+  "plume.section_views.SectionViews.source_files",
+  "method",
+  "section_views",
+  352,
+  355,
+  "ケースディレクトリと対象時刻の生ファイルを並べた data を受け取ります。",
+  "(self, case_dir, data)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L352-L355"
+ ],
+ [
+  "plume.section_views.SectionViews.computation_descriptor",
+  "method",
+  "section_views",
+  357,
+  359,
+  "変数、ビュー、入力ファイル一覧、選択時刻を受け取ります。",
+  "(self, variable, view, inputs, stamps)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L357-L359"
+ ],
+ [
+  "plume.section_views.SectionViews._velocity_plot",
+  "method",
+  "section_views",
+  361,
+  371,
+  "V の描画上限・下限 limits を受け取り、既存設定に明示範囲があれば元のインスタンスを返します。",
+  "(self, limits)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L361-L371"
  ],
  [
   "plume.section_views.SectionViews.process_cases",
   "method",
   "section_views",
-  281,
-  285,
-  "変数、面、ケース番号と場所の辞書を受け取ります。辞書の順に一つずつ保存先を決めて読み込み・描画を行い、戻り値は None です。読み込みや保存に失敗すれば、その例外が伝わります。",
+  373,
+  417,
+  "変数、ビュー、ケースのパス、解析名を受け取り、中間配列を計算・保存するか、保存済み結果を検証して再利用します。",
+  "(self, variable, view, case_dirs, analysis_name, analysis_dir=None, *, transform=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L373-L417"
+ ],
+ [
+  "plume.section_views.SectionViews.plot_cases",
+  "method",
+  "section_views",
+  419,
+  424,
+  "変数、ビュー、ケース別のディレクトリと解析名から、保存済みファイルをケース順に描画します。",
   "(self, variable, view, case_dirs, analysis_name, analysis_dir=None)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L419-L424"
  ],
  [
   "plume.section_views.SectionViews.finish_summary",
   "method",
   "section_views",
-  287,
-  296,
-  "保存先、変数、時刻、集計した行を受け取り、集計CSVと時刻配列を保存します。設定に応じて平均の図を追加し、最後に保存先を表示します。集計の行が空のときは、先頭行が読めず IndexError です。",
+  426,
+  436,
+  "断面計算後のケース番号、変数、時刻と集計行を受け取ります。",
   "(self, folder, variable, stamps, rows, case_number, *, draw_mean=True)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L426-L436"
  ],
  [
   "plume.section_views.SectionViews.draw_summary",
   "method",
   "section_views",
-  298,
-  308,
-  "保存先、変数、集計行とケース番号を受け取ります。処理順を横、各行の平均を縦にした図をPNGに保存して閉じます。行に必要な列がなければ KeyError です。",
+  438,
+  448,
+  "要約行の step と sample_mean から、変数の重みなし標本平均の時系列を描きます。",
   "(self, folder, variable, rows, case_number)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L438-L448"
  ],
  [
   "plume.section_views.SectionViews.draw_saved_variable",
   "method",
   "section_views",
-  310,
-  323,
-  "変数、面、ケースと解析結果の場所を受け取ります。保存した時刻・値の配列から図を描き直し、CSVから平均の図も再作成します。必要な保存ファイルが読めなければファイル操作のエラーが伝わります。",
+  450,
+  489,
+  "変数、ビュー、ケース、解析先から保存済み断面を読み、時刻ごとの図と平均時系列図を作ります。",
   "(self, variable, view, case_dir, analysis_dir, case_number)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L450-L489"
  ],
  [
   "plume.section_views.SectionViews.process_variable",
   "method",
   "section_views",
-  325,
-  342,
-  "変数、一つ以上の面、ケースと保存先を受け取ります。採用する時刻を順に読み、陸地を外して必要な形式で保存し、面ごとの集計も作ります。データがなければ FileNotFoundError、時刻の選択結果が空なら ValueError が伝わります。",
+  491,
+  496,
+  "変数名、描画するビューの列、ケースと解析先を受け取ります。",
   "(self, variable, views, case_dir, analysis_dir, case_number)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L491-L496"
+ ],
+ [
+  "plume.section_views.SectionViews._write_frames",
+  "method",
+  "section_views",
+  498,
+  531,
+  "ケース、変数、ビュー、生ファイルと時刻一覧を受け取り、格子を用意して各時刻の断面を順に処理します。",
+  "(self, variable, view, case_dir, files, stamps, case_number, folder, *, draw, transform=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L498-L531"
+ ],
+ [
+  "plume.section_views._write_section_case",
+  "function",
+  "section_views",
+  535,
+  543,
+  "ケース番号、入力と時刻、出力先、照合情報をまとめた task と描画器を受け取ります。",
+  "(renderer, variable, view, task, transform)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L535-L543"
+ ],
+ [
+  "plume.section_views._read_saved_frame",
+  "function",
+  "section_views",
+  546,
+  548,
+  "変数、時刻、ケース番号から保存済みの .npy ファイルを特定し、配列を読みます。",
+  "(variable, geo, folder, case_number, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L546-L548"
+ ],
+ [
+  "plume.section_views._draw_saved_frame",
+  "function",
+  "section_views",
+  551,
+  558,
+  "時刻を一つ受け取り、保存済み配列を読み込んでビューを描画します。",
+  "(renderer, variable, view, geo, folder, case_number, stamp, *, return_frame)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L551-L558"
+ ],
+ [
+  "plume.section_views.gradient_reader",
+  "function",
+  "section_views",
+  561,
+  576,
+  "断面の描画設定と格子辞書を受け取り、上下のセル中心の中間座標と水域マスクを持つ格子辞書、時刻別に使える読み取り関数を返します。",
+  "(sections, geo)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/section_views.py#L561-L576"
  ],
  [
   "plume.transient",
   "module",
   "transient",
   1,
-  337,
-  "KINACO の固定参照格子で出力時刻ごとの塩分場などを読み、プルームの層、混合、交換と Fr の応答を要約するモジュールです。",
+  473,
+  "固定基準格子上の複数時刻から、断面、塩分帯、移動座標と上層応答の指標を作ります。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L1-L473"
  ],
  [
   "plume.transient.pulse_scale",
   "function",
   "transient",
-  19,
-  37,
+  18,
+  36,
   "seconds と speed から最大流速の時刻と、初期流速から最大流速までの差の半分を基準にしたパルス幅を、秒単位の2要素タプルで返します。",
   "(seconds, speed)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L18-L36"
  ],
  [
   "plume.transient.forcing_scale",
   "function",
   "transient",
-  40,
-  52,
+  39,
+  51,
   "dataset.config の RUNINFO と南境界の V_SOUTH を読み、wet_mouth に含まれる河川セルで各時刻の北向き流速の符号付き最大値を取ります。",
   "(dataset, wet_mouth)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L39-L51"
  ],
  [
   "plume.transient.front_distance",
   "function",
   "transient",
-  55,
-  81,
+  54,
+  80,
   "表層塩分 surface と水域マスク wet、セル中心の x・y、塩分閾値 target から、補間した等値線までの平面上の最短距離をセルごとに計算します。",
   "(surface, wet, x, y, target)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L54-L80"
  ],
  [
   "plume.transient.binned_mean",
   "function",
   "transient",
-  84,
-  95,
+  83,
+  94,
   "values と座標 coordinate の両方が有限で active が真のセルを、edges が定める左端を含み右端を含まない区間に振り分け、区間別の算術平均を返します。",
   "(values, coordinate, edges, active)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L83-L94"
  ],
  [
   "plume.transient._sum_on_grid",
   "function",
   "transient",
-  98,
-  100,
+  97,
+  99,
   "array のうち mask で選んだ要素の合計を float で返します。",
   "(array, mask)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L97-L99"
  ],
  [
   "plume.transient._sample_diffusive_flux",
   "function",
   "transient",
-  103,
-  114,
-  "隣接する湿潤層について salt の鉛直差分に、非負の diffusivity の両層平均を負符号付きで掛けて上向きの拡散フラックスを求めます。",
-  "(salt, diffusivity, wet, centers, base, state)",
-  null
+  102,
+  112,
+  "塩分、拡散係数、固定水域マスク、鉛直位置、プルーム基底とその分類を受け取ります。",
+  "(salt, diffusivity, wet, centers, flux_z, base, state, *, diffusivity_position)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L102-L112"
  ],
  [
   "plume.transient._layer_average",
   "function",
   "transient",
-  117,
-  122,
+  115,
+  120,
   "salt・wet・z_edges・base を使って、プルーム底面から海面までに含まれる各水域セル部分の厚さを求めます。",
   "(salt, wet, z_edges, base)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L115-L120"
  ],
  [
   "plume.transient.summarize_case",
   "function",
   "transient",
-  125,
-  229,
-  "dataset の stamps を順に処理し、塩分閾値 target のプルーム底面、固定 x_index 断面、cuts で分けた塩分帯の淡水量と混合、各時刻の応答指標を辞書の配列として返します。",
-  "(dataset, stamps, *, x_index, target, s_ref, cuts, mouth_xy=None, coordinate_bins=None, layer_at=None, exchange_transport=None, max_gap_seconds=None)",
-  null
+  123,
+  243,
+  "ケースのデータセット、時刻、固定 x、基底閾値、基準塩分と塩分帯を受け取ります。",
+  "(dataset, stamps, *, x_index, target, s_ref, cuts, mouth_xy=None, coordinate_bins=None, layer_at=None, exchange_transport=None, max_gap_seconds=None, diffusivity_position='center', reuse_exchange_salinity=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L123-L243"
+ ],
+ [
+  "plume.transient.moving_coordinate_limits",
+  "function",
+  "transient",
+  246,
+  259,
+  "同じ物理量を示す複数の図の値をまとめて受け取り、有限値の 2・98 パーセンタイルを共通の色範囲に使います。",
+  "(values, label)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L246-L259"
  ],
  [
   "plume.transient._heatmap",
   "function",
   "transient",
-  232,
-  235,
-  "t と coordinates を座標軸にして、時刻が先頭軸の field を転置して pcolormesh で描画します。",
-  "(figure, axis, t, coordinates, field, label, **colors)",
-  null
+  262,
+  265,
+  "図と軸、横の時刻、縦の座標、二次元の場、カラーバーラベルを受け取ります。",
+  "(figure, axis, t, coordinates, field, label, *, extend='neither', **colors)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L262-L265"
  ],
  [
   "plume.transient.summary_figures",
   "function",
   "transient",
-  238,
-  292,
-  "summarize_case の data から、経過時間を横軸とする断面 G2 と塩分帯 G3 の図を作ります。",
-  "(data, phase=None)",
-  null
+  268,
+  329,
+  "summarize_case の集計辞書を受け取り、x 固定断面の時間変化 G2 と塩分帯別 G3 の Figure を辞書で返します。",
+  "(data, phase=None, *, event=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L268-L329"
+ ],
+ [
+  "plume.transient.validate_event_settings",
+  "function",
+  "transient",
+  332,
+  343,
+  "パルス期間 event と、ピーク前後に取る幅 widths を受け取ります。",
+  "(event, widths)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L332-L343"
+ ],
+ [
+  "plume.transient.event_window",
+  "function",
+  "transient",
+  346,
+  362,
+  "出力時刻の秒配列、パルスのピークと幅、期間設定を受け取ります。",
+  "(seconds, phase, event=None, widths=(2.0, 4.0))",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L346-L362"
+ ],
+ [
+  "plume.transient.event_label",
+  "function",
+  "transient",
+  365,
+  367,
+  "開始秒と終了秒の組 event を受け取ります。",
+  "(event)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L365-L367"
  ],
  [
   "plume.transient.pulse_metrics",
   "function",
   "transient",
-  295,
-  319,
-  "data の各 scale_ 系列から、有限値の最大、強制ピーク時刻 phase[0] からの遅れ（時間）、符号付きの台形積分を求め、3行×6列の配列を返します。",
-  "(data, phase, max_gap_seconds, event=None)",
-  null
+  370,
+  403,
+  "各指標の時系列とパルスのピーク・幅、許容する最大出力間隔を受け取ります。",
+  "(data, phase, max_gap_seconds, event=None, *, widths=(2.0, 4.0), return_coverage=False)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L370-L403"
  ],
  [
   "plume.transient.comparison_figures",
   "function",
   "transient",
-  322,
-  337,
-  "ケース ID の列 case_ids、各ケースの河口 Fr ピーク mouth_fr、ケース×統計量×指標の配列 metrics を受け取ります。",
-  "(case_ids, mouth_fr, metrics)",
-  null
+  406,
+  437,
+  "ケース番号、河口 Fr のピーク、ケース×統計種別×指標の配列を受け取ります。",
+  "(case_ids, mouth_fr, metrics, *, windows=None, series=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L406-L437"
+ ],
+ [
+  "plume.transient.DemoTransientCase",
+  "class",
+  "transient",
+  440,
+  473,
+  "4×6×8 の固定格子で、600 秒間隔の 25 時刻を持つ過渡応答のデモケースです。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L440-L473"
+ ],
+ [
+  "plume.transient.DemoTransientCase._elapsed_seconds",
+  "method",
+  "transient",
+  449,
+  451,
+  "デモ時刻の番号を表す stamp を整数に直します。",
+  "(stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L449-L451"
+ ],
+ [
+  "plume.transient.DemoTransientCase.read_salinity",
+  "method",
+  "transient",
+  453,
+  460,
+  "デモ時刻から経過時間を計算し、x、y、深さに依存する背景塩分から時間方向にガウス形で変化する淡水の影響を差し引きます。",
+  "(self, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L453-L460"
+ ],
+ [
+  "plume.transient.DemoTransientCase.read_field",
+  "method",
+  "transient",
+  462,
+  463,
+  "変数名と時刻の引数を受け取るデモ用の場の読み取り口です。",
+  "(self, variable, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L462-L463"
+ ],
+ [
+  "plume.transient.DemoTransientCase.layer_at",
+  "method",
+  "transient",
+  465,
+  468,
+  "デモ時刻と塩分閾値を受け取り、その時刻の塩分から基底高さ b_m を求めます。",
+  "(self, stamp, target)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L465-L468"
+ ],
+ [
+  "plume.transient.DemoTransientCase.transport",
+  "method",
+  "transient",
+  470,
+  473,
+  "デモ時刻の引数を受け取り、一定の速度と拡散係数を辞書で返します。",
+  "(self, stamp)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L470-L473"
+ ],
+ [
+  "plume.transient_case",
+  "module",
+  "transient_case",
+  1,
+  103,
+  "ケース番号、入力ディレクトリ、河口 Fr のピークと出典、設定を受け取るケース単位の実行処理を提供します。",
+  "",
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient_case.py#L1-L103"
+ ],
+ [
+  "plume.transient_case.run_transient_case",
+  "function",
+  "transient_case",
+  15,
+  16,
+  "ケース番号、ディレクトリ、河口 Fr のピークと出典、キーワード設定をまとめた options を受け取ります。",
+  "(number, case_dir, peak_values, peak_source, options)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient_case.py#L15-L16"
+ ],
+ [
+  "plume.transient_case._transient_case",
+  "function",
+  "transient_case",
+  19,
+  103,
+  "デモまたは固定基準格子のケースから選択時刻の S と DIFFT を処理し、必要に応じて河口位置、層 Fr、境界輸送も使います。",
+  "(number, case_dir, peak_values, peak_source, *, COORDINATE_BINS, DEMO, DIFFT_POSITION, EVENT_SECONDS, EXCHANGE_FACE_SIDES, INCLUDE_LAYER_FROUDE, MAKE_MOVING_COORDINATES, MAKE_PULSE_SUMMARY, MAX_GAP_SECONDS, MOUTH_Y, PULSE_WINDOW_WIDTHS, RIVER_SALINITY, SALINITY_CUTS, S_REF, TARGET, TIME_SELECTION, X_INDEX)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient_case.py#L19-L103"
  ],
  [
   "plume.vertical_flux",
@@ -2609,7 +7346,8 @@ const plumeSourceRows = [
   29,
   "鉛直方向に並ぶセル間で、拡散によって塩分がどれだけ移るかを求めます。セルは格子で区切った計算上の小さな区画です。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_flux.py#L1-L29"
  ],
  [
   "plume.vertical_flux.vertical_diffusive_flux",
@@ -2619,56 +7357,106 @@ const plumeSourceRows = [
   29,
   "断面の塩分 S_cross、拡散係数 K_cross、海水の位置 wet、セル中心と計算位置の高さを受け取ります。上向きを正とする塩分の移動率をセルの間ごとに返し、上下が海水でない箇所や無効な係数には NaN を入れます。入力の形は演算で揃えられる必要があります。",
   "(S_cross, K_cross, wet, z_center, z_grad)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_flux.py#L6-L29"
  ],
  [
   "plume.vertical_mixing",
   "module",
   "vertical_mixing",
   1,
-  103,
-  "上下の塩分差と拡散係数から、鉛直混合の強さを計算します。区画別の集計や、各時刻の値をつないだ積分にも使えます。",
+  149,
+  "基準鉛直格子で塩分勾配と鉛直拡散係数を組み合わせ、塩分分散の散逸率を計算します。",
   "",
-  ""
+  "",
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L1-L149"
+ ],
+ [
+  "plume.vertical_mixing.require_zero_background_diffusion",
+  "function",
+  "vertical_mixing",
+  8,
+  11,
+  "モデルの背景鉛直拡散係数を受け取ります。",
+  "(diff_v)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L8-L11"
+ ],
+ [
+  "plume.vertical_mixing.diffusivity_on_spans",
+  "function",
+  "vertical_mixing",
+  14,
+  24,
+  "鉛直拡散係数 DIFFT の (z, y, x) 配列を受け取り、負値と非有限値を NaN に置き換えます。",
+  "(diffusivity, *, position='center')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L14-L24"
+ ],
+ [
+  "plume.vertical_mixing._gradient_spans",
+  "function",
+  "vertical_mixing",
+  27,
+  36,
+  "塩分と湿潤マスクの3次元配列および鉛直層境界を受け取ります。",
+  "(salt, wet, z_edges)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L27-L36"
  ],
  [
   "plume.vertical_mixing.vertical_dissipation",
   "function",
   "vertical_mixing",
-  8,
-  24,
-  "塩分、拡散係数、海水の場所、高さの境目を受け取ります。上下のセル中心間で混合の指標 χ を計算し、中心の高さと上下の平均塩分も返します。配列の形の不一致、または境目が有限な昇順でなければ ValueError です。",
-  "(salt, diffusivity, wet, z_edges)",
-  null
+  39,
+  48,
+  "塩分、鉛直拡散係数、湿潤マスク、鉛直層境界を受け取ります。",
+  "(salt, diffusivity, wet, z_edges, *, diffusivity_position='center')",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L39-L48"
+ ],
+ [
+  "plume.vertical_mixing.dissipation_from_flux",
+  "function",
+  "vertical_mixing",
+  51,
+  57,
+  "塩分、上向きを正とする瞬時の鉛直拡散塩分フラックス、湿潤マスク、鉛直層境界を受け取ります。",
+  "(salt, flux, wet, z_edges)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L51-L57"
  ],
  [
   "plume.vertical_mixing.mixing_snapshot",
   "function",
   "vertical_mixing",
-  27,
-  74,
-  "1時刻の塩分、拡散係数、海水の位置、格子と区分の設定を受け取ります。混合の指標に各範囲の体積を掛け、全体、層の内外、塩分帯などに分けて辞書に返します。面積が0以下、塩分の境目が昇順でない、区分の形が合わない場合などは ValueError です。",
-  "(salt, diffusivity, wet, z_edges, area, salinity_cuts, *, target=32.0, depth_m=None, distance_zones=None, n_zones=None)",
-  null
+  60,
+  119,
+  "1時刻の塩分、鉛直拡散係数、湿潤範囲、層境界、セル面積、塩分閾値を受け取ります。",
+  "(salt, diffusivity, wet, z_edges, area, salinity_cuts, *, target=32.0, depth_m=None, distance_zones=None, n_zones=None, diffusivity_position='center', diffusive_flux=None, zone_masks=None)",
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L60-L119"
  ],
  [
   "plume.vertical_mixing.cumulative_mixing",
   "function",
   "vertical_mixing",
-  77,
-  91,
-  "時刻ごとの結果の行と、つないでよい最大の秒数を受け取ります。隣の時刻との平均に間隔を掛けて足し、最初の時刻からの積分を各行に返します。時刻が増加していないか、最大間隔が有限な正の値でないと ValueError です。空の行は先頭を読めず IndexError です。",
+  122,
+  137,
+  "時刻順の混合診断行と許容する最大時刻間隔を受け取り、混合率の時系列を最初の時刻から台形則で積分します。",
   "(rows, max_gap_seconds)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L122-L137"
  ],
  [
   "plume.vertical_mixing.salinity_tendencies",
   "function",
   "vertical_mixing",
-  94,
-  103,
+  140,
+  149,
   "平均塩分、体積、外部からの水・塩分、交換と拡散の値を受け取ります。交換、拡散、水平方向の寄与をそれぞれ体積で割って辞書にし、合計も返します。体積が有限な正の値でなければ、各結果を NaN にします。",
   "(mean, volume, external_water, external_salt, exchange, diffusion, *, target=32.0)",
-  null
+  null,
+  "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/vertical_mixing.py#L140-L149"
  ]
 ];

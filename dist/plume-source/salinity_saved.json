@@ -1,0 +1,281 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.salinity_saved": {
+      "name": "plume.salinity_saved",
+      "kind": "module",
+      "start": 1,
+      "end": 83,
+      "file": "analysis/src/plume/salinity_saved.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L1-L83",
+      "code": "\"\"\"Saved inputs for the salt budget's slow calculation and quick plotting cells.\"\"\"\n\nimport json\nfrom pathlib import Path\n\nfrom .budget_csv import read_budget_rows\nfrom .budget_runs import budget_explicit_cases, find_budget_bundle\nfrom .fr_paths import comparison_case_tag, resolve_case_selection, resolve_fr_dir, select_figure_cases, typed_result_path\nfrom .intermediate import describe_run\n\n\nANALYSIS = \"salinity_budget_analysis\"\n\n\ndef salt_descriptor(settings, dataset, stamps, transport_directory, events):\n    inputs = []\n    if dataset is not None:\n        import f90nml\n\n        cfg = dataset.config\n        inputs.extend((cfg.runinfo_path, cfg.topomask_path, cfg.metric_z_path))\n        groups = f90nml.read(cfg.runinfo_path).get(\"input\", [])\n        for group in groups if isinstance(groups, list) else [groups]:\n            name = group.get(\"varname\", \"\").upper()\n            filename = group.get(\"filename\")\n            boundary = name == \"S_SOUTH\" or settings[\"LAYER_RAW_TRANSPORT\"] and name in (\"S_EAST\", \"S_WEST\", \"S_NORTH\")\n            if boundary and isinstance(filename, str) and not filename.startswith(\"$\"):\n                boundary_path = cfg.input_dir / filename\n                if boundary_path.is_file():\n                    inputs.append(boundary_path)\n        variables = (\"S\", \"U\", \"V\", \"W\", \"DIFFT\") if settings[\"LAYER_RAW_TRANSPORT\"] else (\"S\",)\n        inputs.extend(dataset.field_path(variable, stamp) for stamp in stamps for variable in variables)\n        if transport_directory is not None:\n            for stamp in stamps:\n                path = Path(transport_directory) / f\"transport.{stamp}.npz\"\n                if path.is_file():\n                    inputs.append(path)\n    descriptor = describe_run(ANALYSIS, settings, inputs=inputs, stamps=stamps)\n    descriptor[\"resolved_events\"] = {key: list(times) for key, times in events.items()}\n    return descriptor\n\n\ndef salt_case_record(output, number):\n    return json.loads(typed_result_path(output / \"settings.json\", number).read_text(encoding=\"utf-8\"))\n\n\ndef salt_case_tables(output, number, label):\n    return (read_budget_rows(typed_result_path(output / f\"{label}_history.csv\", number)),\n            read_budget_rows(typed_result_path(output / \"events.csv\", number)))\n\n\ndef saved_salt_cases(settings, *, manifest_name=\"manifest\"):\n    explicit = settings[\"SAVE_DIR\"]\n    if explicit is not None:\n        root = Path(explicit).expanduser().resolve()\n        if settings[\"DEMO\"]:\n            return root, {1: root, 2: root}\n        return root, budget_explicit_cases(root, ANALYSIS, settings, manifest_name=manifest_name)\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"], saved=True)\n    return root, resolve_case_selection(root, settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"], saved=True)\n\n\ndef load_salt_plots(settings):\n    \"\"\"Resolve the case and series CSVs required by each salt figure.\"\"\"\n    root, roots = saved_salt_cases(settings)\n    histories, summary, outputs, numbers = {}, [], {}, {}\n    for number, path in roots.items():\n        output = find_budget_bundle(path, ANALYSIS, number, settings)\n        record = salt_case_record(output, number)\n        label, = record[\"cases\"]\n        history, rows = salt_case_tables(output, number, label)\n        histories[label] = history\n        summary.extend(rows)\n        outputs[label] = output\n        numbers[label] = number\n    tag = comparison_case_tag(tuple(roots))\n    destination = next(iter(outputs.values())) if len(roots) == 1 else find_budget_bundle(root, ANALYSIS, tag, settings)\n    if len(roots) > 1:\n        record = salt_case_record(destination, tag)\n        summary = read_budget_rows(typed_result_path(destination / \"events.csv\", tag))\n    selected = select_figure_cases(numbers, settings[\"FIGURE_CASES\"], representative=next(iter(histories), None))\n    return (histories, summary, record[\"events_seconds_from_run_start\"], record[\"plume_enabled\"],\n            selected, outputs, numbers, destination, tag)\n",
+      "docstring": "Saved inputs for the salt budget's slow calculation and quick plotting cells.",
+      "imports": [
+        [
+          3,
+          "import json"
+        ],
+        [
+          4,
+          "from pathlib import Path"
+        ],
+        [
+          6,
+          "from .budget_csv import read_budget_rows"
+        ],
+        [
+          7,
+          "from .budget_runs import budget_explicit_cases, find_budget_bundle"
+        ],
+        [
+          8,
+          "from .fr_paths import comparison_case_tag, resolve_case_selection, resolve_fr_dir, select_figure_cases, typed_result_path"
+        ],
+        [
+          9,
+          "from .intermediate import describe_run"
+        ]
+      ],
+      "constants": [
+        [
+          12,
+          "ANALYSIS = \"salinity_budget_analysis\""
+        ]
+      ],
+      "members": [
+        "plume.salinity_saved.salt_descriptor",
+        "plume.salinity_saved.salt_case_record",
+        "plume.salinity_saved.salt_case_tables",
+        "plume.salinity_saved.saved_salt_cases",
+        "plume.salinity_saved.load_salt_plots"
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支計算の入力を記述し、保存済みのケース単位とシリーズ単位の表を描画に渡します。",
+          "データセットがある場合は計算設定に合う生データを指紋に含め、描画では設定に対応する保存先から時系列とイベント集計を読み込みます。"
+        ],
+        "translation": "塩分収支の時間を要する計算セルと、短時間で描画するセルで使う保存済みの入力を扱います。"
+      }
+    },
+    "plume.salinity_saved.salt_descriptor": {
+      "name": "plume.salinity_saved.salt_descriptor",
+      "kind": "function",
+      "start": 15,
+      "end": 40,
+      "code": "def salt_descriptor(settings, dataset, stamps, transport_directory, events):\n    inputs = []\n    if dataset is not None:\n        import f90nml\n\n        cfg = dataset.config\n        inputs.extend((cfg.runinfo_path, cfg.topomask_path, cfg.metric_z_path))\n        groups = f90nml.read(cfg.runinfo_path).get(\"input\", [])\n        for group in groups if isinstance(groups, list) else [groups]:\n            name = group.get(\"varname\", \"\").upper()\n            filename = group.get(\"filename\")\n            boundary = name == \"S_SOUTH\" or settings[\"LAYER_RAW_TRANSPORT\"] and name in (\"S_EAST\", \"S_WEST\", \"S_NORTH\")\n            if boundary and isinstance(filename, str) and not filename.startswith(\"$\"):\n                boundary_path = cfg.input_dir / filename\n                if boundary_path.is_file():\n                    inputs.append(boundary_path)\n        variables = (\"S\", \"U\", \"V\", \"W\", \"DIFFT\") if settings[\"LAYER_RAW_TRANSPORT\"] else (\"S\",)\n        inputs.extend(dataset.field_path(variable, stamp) for stamp in stamps for variable in variables)\n        if transport_directory is not None:\n            for stamp in stamps:\n                path = Path(transport_directory) / f\"transport.{stamp}.npz\"\n                if path.is_file():\n                    inputs.append(path)\n    descriptor = describe_run(ANALYSIS, settings, inputs=inputs, stamps=stamps)\n    descriptor[\"resolved_events\"] = {key: list(times) for key, times in events.items()}\n    return descriptor",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L15-L40",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, dataset, stamps, transport_directory, events)",
+      "returns": null,
+      "hash": "35c729f61e623afd66209495e100498e25dc9261af3c1fdfc80174c273f5a2d7",
+      "calls": [
+        "plume.intermediate.describe_run"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支の設定、任意のデータセット、タイムスタンプ、輸送ディレクトリ、イベントを受け取ります。",
+          "対象の格子・境界・場・補助輸送ファイルの指紋を計算記述子に含め、確定したイベント時刻を加えて返します。"
+        ],
+        "sections": [
+          [
+            15,
+            30,
+            "実データがあれば RUNINFO と格子ファイルを追加し、RUNINFO に記載された境界塩分のうち計算に使う実在ファイルを選びます。"
+          ],
+          [
+            31,
+            40,
+            "設定に応じて塩分のみ、または流速・拡散係数を加えた場と補助輸送ファイルを列挙し、指紋とイベント時刻を記述子にまとめます。"
+          ]
+        ]
+      }
+    },
+    "plume.salinity_saved.salt_case_record": {
+      "name": "plume.salinity_saved.salt_case_record",
+      "kind": "function",
+      "start": 43,
+      "end": 44,
+      "code": "def salt_case_record(output, number):\n    return json.loads(typed_result_path(output / \"settings.json\", number).read_text(encoding=\"utf-8\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L43-L44",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(output, number)",
+      "returns": null,
+      "hash": "62a9af2dfa8586a44380510c670e2b02480381ba31690c3f4f84b01d1534873c",
+      "calls": [
+        "plume.fr_paths.typed_result_path"
+      ],
+      "calledBy": [
+        "plume.salinity_saved.load_salt_plots"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダとケース番号または比較タグを受け取ります。",
+          "型付きの settings.json を UTF-8 で開き、JSON の設定レコードを返します。"
+        ],
+        "sections": [
+          [
+            43,
+            44,
+            "出力フォルダ内の settings.json をケース番号に対応するファイル名に変換して読み込みます。"
+          ]
+        ]
+      }
+    },
+    "plume.salinity_saved.salt_case_tables": {
+      "name": "plume.salinity_saved.salt_case_tables",
+      "kind": "function",
+      "start": 47,
+      "end": 49,
+      "code": "def salt_case_tables(output, number, label):\n    return (read_budget_rows(typed_result_path(output / f\"{label}_history.csv\", number)),\n            read_budget_rows(typed_result_path(output / \"events.csv\", number)))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L47-L49",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(output, number, label)",
+      "returns": null,
+      "hash": "e2938937bc08e051dd195bf0d23f0f336ce11055c8de1b934585d418c47736c1",
+      "calls": [
+        "plume.budget_csv.read_budget_rows",
+        "plume.fr_paths.typed_result_path"
+      ],
+      "calledBy": [
+        "plume.salinity_saved.load_salt_plots"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 9,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダ、ケース番号、ケースラベルを指定します。",
+          "ケース固有の履歴 CSV と events.csv から読み込んだ二つの行リストを返します。"
+        ],
+        "sections": [
+          [
+            47,
+            49,
+            "ケースラベルから履歴ファイルの名前を作り、型付きの履歴 CSV と同じケースのイベント表を順に読み込みます。"
+          ]
+        ]
+      }
+    },
+    "plume.salinity_saved.saved_salt_cases": {
+      "name": "plume.salinity_saved.saved_salt_cases",
+      "kind": "function",
+      "start": 52,
+      "end": 60,
+      "code": "def saved_salt_cases(settings, *, manifest_name=\"manifest\"):\n    explicit = settings[\"SAVE_DIR\"]\n    if explicit is not None:\n        root = Path(explicit).expanduser().resolve()\n        if settings[\"DEMO\"]:\n            return root, {1: root, 2: root}\n        return root, budget_explicit_cases(root, ANALYSIS, settings, manifest_name=manifest_name)\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"], saved=True)\n    return root, resolve_case_selection(root, settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"], saved=True)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L52-L60",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, *, manifest_name='manifest')",
+      "returns": null,
+      "hash": "ca637aa6f05b8eb3bec0ad66d1e7932b1dbe748471fe37748a0ef0f5d627ff26",
+      "calls": [
+        "plume.budget_runs.budget_explicit_cases",
+        "plume.fr_paths.resolve_case_selection",
+        "plume.fr_paths.resolve_fr_dir"
+      ],
+      "calledBy": [
+        "plume.salinity_saved.load_salt_plots"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 19,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支の設定と任意のマニフェスト名から、保存結果のルートとケース別のディレクトリを返します。",
+          "明示した保存先があるデモではケース 1・2 を同じルートに対応付け、実データではマニフェストまたは保存済みシリーズから対象ケースを解決します。"
+        ],
+        "sections": [
+          [
+            52,
+            58,
+            "SAVE_DIR を指定した場合は絶対パスを求め、デモなら二つの既定ケースを、実データならマニフェストから特定したケースを返します。"
+          ],
+          [
+            59,
+            60,
+            "保存先の指定がなければ FR_DIR と SERIES からシリーズを解決し、保存結果に対するケース選択を適用します。"
+          ]
+        ]
+      }
+    },
+    "plume.salinity_saved.load_salt_plots": {
+      "name": "plume.salinity_saved.load_salt_plots",
+      "kind": "function",
+      "start": 63,
+      "end": 83,
+      "code": "def load_salt_plots(settings):\n    \"\"\"Resolve the case and series CSVs required by each salt figure.\"\"\"\n    root, roots = saved_salt_cases(settings)\n    histories, summary, outputs, numbers = {}, [], {}, {}\n    for number, path in roots.items():\n        output = find_budget_bundle(path, ANALYSIS, number, settings)\n        record = salt_case_record(output, number)\n        label, = record[\"cases\"]\n        history, rows = salt_case_tables(output, number, label)\n        histories[label] = history\n        summary.extend(rows)\n        outputs[label] = output\n        numbers[label] = number\n    tag = comparison_case_tag(tuple(roots))\n    destination = next(iter(outputs.values())) if len(roots) == 1 else find_budget_bundle(root, ANALYSIS, tag, settings)\n    if len(roots) > 1:\n        record = salt_case_record(destination, tag)\n        summary = read_budget_rows(typed_result_path(destination / \"events.csv\", tag))\n    selected = select_figure_cases(numbers, settings[\"FIGURE_CASES\"], representative=next(iter(histories), None))\n    return (histories, summary, record[\"events_seconds_from_run_start\"], record[\"plume_enabled\"],\n            selected, outputs, numbers, destination, tag)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L63-L83",
+      "docstring": "Resolve the case and series CSVs required by each salt figure.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings)",
+      "returns": null,
+      "hash": "1ef66f61d514c8ccca8d6b60067f9089d89ba1372a2670221c1906e40bed43e8",
+      "calls": [
+        "plume.budget_csv.read_budget_rows",
+        "plume.budget_runs.find_budget_bundle",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.select_figure_cases",
+        "plume.fr_paths.typed_result_path",
+        "plume.salinity_saved.salt_case_record",
+        "plume.salinity_saved.salt_case_tables",
+        "plume.salinity_saved.saved_salt_cases"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 3,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支の設定を受け取り、ケース別の保存履歴とイベント行、複数ケースなら比較用イベント表を読み込みます。",
+          "履歴、集計、イベント秒数、プルーム解析の有効状態、描画対象、ケース番号と保存先、比較タグをタプルで返します。"
+        ],
+        "translation": "各塩分収支図に必要となるケース別・シリーズ別の CSV を特定します。",
+        "sections": [
+          [
+            63,
+            75,
+            "対象ケースごとに設定に合う保存フォルダとラベルを取得し、履歴とイベント行を読み込んでケース情報を収集します。"
+          ],
+          [
+            76,
+            83,
+            "比較タグと描画先を決め、複数ケースならシリーズ版のイベント表を使用します。図に使うケースを指定に従って選び、描画入力を返します。"
+          ]
+        ]
+      }
+    }
+  }
+}

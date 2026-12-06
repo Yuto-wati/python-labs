@@ -1,45 +1,49 @@
 {
-  "revision": "39760e6d932759417e0f27ddb0d66d549497f62f",
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
   "entries": {
     "plume.transient": {
       "name": "plume.transient",
       "kind": "module",
       "start": 1,
-      "end": 337,
-      "file": "experiments/Fr/analysis/src/plume/transient.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L1-L337",
-      "code": "\"\"\"Compact Hovmöller and pulse-response summaries on KINACO reference grids.\"\"\"\n\nimport numpy as np\n\nfrom .freshwater_storage import freshwater_storage\nfrom .salinity_budget import time_integral\nfrom .salinity_interface import LayerColumn, _sample_at_base, interface_exchange, plume_base\nfrom .vertical_mixing import vertical_dissipation\n\n\nFIELDS = {\"thickness\": \"Layer thickness [m]\", \"salinity\": \"Layer salinity [psu]\",\n          \"chi\": \"Column dissipation [psu² m/s]\", \"exchange\": \"Exchange [m/s]\",\n          \"froude\": \"Layer Fr\"}\nSCALES = {\"area\": \"Layer area [m²]\", \"front\": \"Offshore reach [m]\",\n          \"thickness\": \"Mean layer thickness [m]\", \"supercritical\": \"Fr > 1 area [m²]\",\n          \"mixing\": \"Integrated dissipation [psu² m³/s]\", \"exchange\": \"Net exchange [m³/s]\"}\n\n\ndef pulse_scale(seconds, speed):\n    \"\"\"Peak and interpolated half-amplitude width above the first sample.\"\"\"\n    seconds, speed = np.asarray(seconds, dtype=float), np.asarray(speed, dtype=float)\n    if (speed.shape != seconds.shape or speed.ndim != 1 or len(speed) < 3\n            or not np.isfinite(speed).all() or not np.isfinite(seconds).all()\n            or not np.all(np.diff(seconds) > 0)):\n        raise ValueError(\"A pulse needs three or more increasing finite forcing samples\")\n    peak = int(np.argmax(speed))\n    level = speed[0] + .5*(speed[peak]-speed[0])\n    if speed[peak] <= speed[0]:\n        raise ValueError(\"No pulse above the initial velocity\")\n    left = np.flatnonzero(speed[:peak] <= level)\n    right = np.flatnonzero(speed[peak+1:] <= level)\n    if not left.size or not right.size:\n        raise ValueError(\"The forcing window must bracket both half-amplitude crossings\")\n    a, b = left[-1], peak+right[0]\n    def crossing(i):\n        return seconds[i] + (seconds[i+1]-seconds[i])*(level-speed[i])/(speed[i+1]-speed[i])\n    return float(seconds[peak]), float(crossing(b)-crossing(a))\n\n\ndef forcing_scale(dataset, wet_mouth):\n    \"\"\"Use the maximum signed northward V_SOUTH over active river cells.\"\"\"\n    import f90nml\n\n    from .fr_forcing import south_velocity\n\n    cfg = dataset.config\n    times, speeds = [], []\n    for seconds, velocity in south_velocity(cfg, f90nml.read(cfg.runinfo_path)):\n        times.append(seconds)\n        values = velocity[wet_mouth]\n        speeds.append(np.max(values) if np.isfinite(values).all() else np.nan)\n    return pulse_scale(times, speeds)\n\n\ndef front_distance(surface, wet, x, y, target):\n    \"\"\"Signed shortest planar distance to linearly interpolated contour segments.\"\"\"\n    from contourpy import contour_generator\n\n    if min(surface.shape) < 2:\n        raise ValueError(\"A surface front needs two or more cells on each horizontal axis\")\n    domain = np.ma.array(surface, mask=~wet | ~np.isfinite(surface))\n    segments = contour_generator(x=x, y=y, z=domain, corner_mask=False).lines(target)\n    lengths = [len(line) for line in segments]\n    distance = np.full(surface.shape, np.nan)\n    if not any(n >= 2 for n in lengths):\n        return distance\n    start = np.concatenate([line[:-1] for line in segments if len(line) >= 2])\n    end = np.concatenate([line[1:] for line in segments if len(line) >= 2])\n    vector = end-start\n    size = np.sum(vector**2, axis=1)\n    yy, xx = np.nonzero(wet & np.isfinite(surface))\n    for index in range(0, len(yy), 128):\n        a = yy[index:index+128]\n        b = xx[index:index+128]\n        points = np.column_stack((x[b], y[a]))\n        delta = points[:, None, :] - start[None, :, :]\n        projection = np.divide(np.sum(delta*vector, axis=2), size, out=np.zeros(delta.shape[:2]), where=size>0)\n        residual = delta-np.clip(projection, 0, 1)[..., None]*vector\n        nearest = np.sqrt(np.min(np.sum(residual**2, axis=2), axis=1))\n        distance[a, b] = np.where(surface[a, b] < target, -nearest, nearest)\n    return distance\n\n\ndef binned_mean(values, coordinate, edges, active):\n    \"\"\"Mean over finite active columns in half-open coordinate bins.\"\"\"\n    edges = np.asarray(edges)\n    if edges.ndim != 1 or len(edges) < 2 or not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):\n        raise ValueError(\"Binning edges must be finite and strictly increasing\")\n    used = active & np.isfinite(values) & np.isfinite(coordinate)\n    index = np.searchsorted(edges, coordinate[used], side=\"right\")-1\n    valid = (index >= 0) & (index < len(edges)-1)\n    n = len(edges)-1\n    count = np.bincount(index[valid], minlength=n)\n    total = np.bincount(index[valid], weights=values[used][valid], minlength=n)\n    return np.divide(total, count, out=np.full(n, np.nan), where=count > 0)\n\n\ndef _sum_on_grid(array, mask):\n    values = array[mask]\n    return float(np.sum(values)) if np.isfinite(values).all() else np.nan\n\n\ndef _sample_diffusive_flux(salt, diffusivity, wet, centers, base, state):\n    if len(centers) < 2:\n        return np.where(state == LayerColumn.BED, 0.0, np.nan)\n    kz = .5*(diffusivity[:-1] + diffusivity[1:])\n    diff = -kz*np.diff(salt, axis=0)/np.diff(centers)[:, None, None]\n    valid = wet[:-1] & wet[1:] & (diffusivity[:-1] >= 0) & (diffusivity[1:] >= 0)\n    fz = np.where(valid, diff, np.nan)\n    midpoint = .5*(centers[:-1]+centers[1:])\n    dry = np.concatenate((np.zeros_like(wet[:1], dtype=int), np.cumsum(~wet, axis=0)))\n    value = _sample_at_base(fz, midpoint, base, centers, dry)\n    value[state == LayerColumn.BED] = 0.0\n    return value\n\n\ndef _layer_average(salt, wet, z_edges, base):\n    width = np.diff(z_edges)[:, None, None]\n    w = np.where(wet, np.clip(z_edges[1:, None, None]-base, 0, width), 0)\n    h = -base\n    total = np.sum(np.where(w>0, salt*w, 0.0), axis=0)\n    return np.divide(total, h, out=np.full(h.shape, np.nan), where=np.isfinite(h) & (h>0))\n\n\ndef summarize_case(dataset, stamps, *, x_index, target, s_ref, cuts, mouth_xy=None,\n                   coordinate_bins=None, layer_at=None, exchange_transport=None, max_gap_seconds=None):\n    \"\"\"Stream selected fields, returning time-by-coordinate arrays for G1–G4.\"\"\"\n    stamps = tuple(stamps)\n    if not stamps:\n        raise ValueError(\"Select at least one timestamp\")\n    cfg = dataset.config\n    _, ny, nx = cfg.shape_zyx\n    if not 0 <= x_index < nx:\n        raise ValueError(\"Section X_INDEX is outside the model grid\")\n    if coordinate_bins is not None and mouth_xy is None:\n        raise ValueError(\"Detect the river mouth before making moving-coordinate summaries\")\n    seconds = np.asarray([dataset._elapsed_seconds(stamp) for stamp in stamps], dtype=float)\n    if np.any(np.diff(seconds) <= 0):\n        raise ValueError(\"Summary timestamps must increase\")\n    x = (np.arange(nx)+.5)*cfg.delta_x\n    y = (np.arange(ny)+.5)*cfg.delta_y\n    z = dataset.z_interfaces\n    area = cfg.delta_x*cfg.delta_y\n    output = {\"seconds\": seconds, \"stamps\": np.asarray(stamps), \"y_m\": y,\n              \"salinity_cuts_psu\": np.asarray(cuts), \"x_index\": np.array(x_index)}\n    if coordinate_bins is not None:\n        for key, bins in coordinate_bins.items():\n            output[f\"edges_{key}\"] = np.asarray(bins)\n    saved = {}\n    base_cache = {}\n    for i, stamp in enumerate(stamps):\n        salt, wet = dataset.read_salinity(stamp)\n        diffusivity = dataset.read_field(\"DIFFT\", stamp)\n        base, state = plume_base(salt, wet, z, target, classify=True)\n        active = (state == LayerColumn.BED) | (state == LayerColumn.INTERFACE)\n        chi, centers, gradient_salt = vertical_dissipation(salt, diffusivity, wet, z)\n        wet_spans = wet[:-1] & wet[1:]\n        chi_column = np.sum(np.where(wet_spans, np.diff(centers)[:, None, None]*chi, 0.), axis=0)\n        diffusive_flux = _sample_diffusive_flux(salt, diffusivity, wet, centers, base, state)\n        bands = np.searchsorted(cuts, gradient_salt, side=\"right\")\n        fw = freshwater_storage(salt, wet, area*np.diff(z)[:, None, None], s_ref,\n                                z_edges=z, salinity_edges=cuts)\n        if np.any(wet_spans & ~np.isfinite(gradient_salt)):\n            band_chi = np.full(len(cuts)+1, np.nan)\n        else:\n            volume = np.diff(centers)[:, None, None]*area\n            band_chi = np.array([_sum_on_grid(chi*volume, wet_spans & (bands==j))\n                                 for j in range(len(cuts)+1)])\n        fields = {\"thickness\": -base, \"salinity\": _layer_average(salt, wet, z, base),\n                  \"chi\": chi_column, \"exchange\": np.full(base.shape, np.nan),\n                  \"froude\": np.full(base.shape, np.nan)}\n        if layer_at is not None:\n            snapshot = layer_at(stamp)\n            if not np.allclose(snapshot[\"b_m\"], base, equal_nan=True) or snapshot[\"froude\"].shape != base.shape:\n                raise ValueError(\"Layer Fr must use the same grid and salinity threshold\")\n            fields[\"froude\"] = snapshot[\"froude\"]\n\n        if exchange_transport is not None and len(stamps) >= 2:\n            width = min(3, len(stamps))\n            first = max(0, min(i-1, len(stamps)-width))\n            indices = range(first, first+width)\n            base_cache = {key: value for key, value in base_cache.items() if key in indices}\n            base_cache[i] = base\n            for j in indices:\n                if j not in base_cache:\n                    sj, wj = dataset.read_salinity(stamps[j])\n                    base_cache[j], _ = plume_base(sj, wj, z, target, classify=True)\n                    del sj, wj\n            if max_gap_seconds is not None and np.any(np.diff(seconds[indices]) > max_gap_seconds):\n                fields[\"exchange\"] = np.where((state==LayerColumn.EMPTY) | (state==LayerColumn.BED), 0., np.nan)\n            else:\n                transport = exchange_transport(stamp)\n                from .salinity_budget import _vertical_flux\n                fz, fz_z = _vertical_flux(transport, salt, wet, centers)\n                fields[\"exchange\"] = interface_exchange(\n                    [base_cache[j] for j in indices], seconds[indices], i-first,\n                    transport[\"u\"], transport[\"v\"], transport[\"w\"], fz, centers, fz_z, wet,\n                    cfg.delta_x, cfg.delta_y, state=state,\n                )[\"exchange\"]\n\n        values = {\"section_b_m\": base[:, x_index], \"section_fz_psu_m_s\": diffusive_flux[:, x_index],\n                  \"band_freshwater_m3\": [band.freshwater_m3 for band in fw.salinity_bands],\n                  \"band_mixing\": band_chi}\n        domain = np.ones(base.shape, dtype=bool) if mouth_xy is None else np.broadcast_to(y[:, None]>=mouth_xy[1], base.shape)\n        plume = active & domain\n        unknown = (state == LayerColumn.UNDEFINED) & domain\n        exchange_valid = plume & np.isfinite(fields[\"exchange\"])\n        values.update(\n            scale_area=float(plume.sum()*area),\n            scale_front=float(np.max(np.broadcast_to(y[:, None], base.shape)[plume])-mouth_xy[1])\n                if plume.any() and mouth_xy is not None else np.nan,\n            scale_thickness=float(fields[\"thickness\"][plume].mean()) if plume.any() and not unknown.any() else np.nan,\n            scale_supercritical=float(np.count_nonzero((fields[\"froude\"]>1) & plume)*area)\n                if layer_at is not None else np.nan,\n            scale_mixing=_sum_on_grid(chi_column, wet[-1] & domain)*area,\n            scale_exchange=_sum_on_grid(fields[\"exchange\"], exchange_valid)*area\n                if exchange_valid.any() else np.nan,\n            scale_exchange_coverage=float(exchange_valid.sum()/plume.sum()) if plume.any() else np.nan,\n        )\n        if coordinate_bins is not None:\n            coordinates = {\"front\": front_distance(salt[-1], wet[-1], x, y, target),\n                           \"salinity\": fields[\"salinity\"],\n                           \"mouth\": np.hypot(x[None, :]-mouth_xy[0], y[:, None]-mouth_xy[1])}\n            for name, coordinate in coordinates.items():\n                for field, value in fields.items():\n                    values[f\"binned_{name}_{field}\"] = binned_mean(value, coordinate, coordinate_bins[name], plume)\n        for key, value in values.items():\n            saved.setdefault(key, []).append(value)\n    return {**output, **{key: np.asarray(values) for key, values in saved.items()}}\n\n\ndef _heatmap(figure, axis, t, coordinates, field, label, **colors):\n    mesh = axis.pcolormesh(t, coordinates, field.T, shading=\"nearest\", **colors)\n    figure.colorbar(mesh, ax=axis, label=label)\n    axis.set_xlabel(\"Elapsed time [h]\")\n\n\ndef summary_figures(data, phase=None):\n    \"\"\"Return compact case figures G1–G4 with time on the horizontal axis.\"\"\"\n    import matplotlib.pyplot as plt\n\n    hours = data[\"seconds\"]/3600\n    figures = {}\n    if \"edges_front\" in data:\n        fig, axes = plt.subplots(len(FIELDS), 3, figsize=(16, 13), layout=\"constrained\")\n        for column, (coord, label) in enumerate(((\"front\", \"Distance to front [m]\"),\n                                                  (\"salinity\", \"Layer salinity [psu]\"),\n                                                  (\"mouth\", \"Distance to mouth [m]\"))):\n            edges = data[f\"edges_{coord}\"]\n            centers = (edges[1:]+edges[:-1])*.5\n            froude = data[f\"binned_{coord}_froude\"]\n            finite_fr = froude[np.isfinite(froude)]\n            for row, (field, unit) in enumerate(FIELDS.items()):\n                samples = np.concatenate([data[f\"binned_{key}_{field}\"].ravel()\n                                          for key in (\"front\", \"salinity\", \"mouth\")])\n                finite = samples[np.isfinite(samples)]\n                scale = {} if not finite.size else {\"vmin\": finite.min(), \"vmax\": finite.max()}\n                ax = axes[row, column]\n                _heatmap(fig, ax, hours, centers, data[f\"binned_{coord}_{field}\"], unit, **scale)\n                ax.set_ylabel(label)\n                if min(froude.shape) >= 2 and finite_fr.size and finite_fr.min() < 1 < finite_fr.max():\n                    ax.contour(hours, centers, froude.T, levels=[1], colors=\"white\", linewidths=1)\n        figures[\"G1_moving_coordinate\"] = fig\n\n    fig, axes = plt.subplots(2, 1, figsize=(9, 7), layout=\"constrained\")\n    for axis, key, unit in ((axes[0], \"section_b_m\", \"Base z [m]\"),\n                             (axes[1], \"section_fz_psu_m_s\", \"Upward F_z [psu m/s]\")):\n        _heatmap(fig, axis, hours, data[\"y_m\"], data[key], unit)\n        axis.set_ylabel(\"Cross-shore y [m]\")\n    fig.suptitle(f\"x index {data['x_index'].item()}\")\n    figures[\"G2_cross_section\"] = fig\n\n    edges = np.r_[-np.inf, data[\"salinity_cuts_psu\"], np.inf]\n    bands = np.arange(len(edges)-1)\n    fig, axes = plt.subplots(2, 1, figsize=(9, 7), layout=\"constrained\")\n    for axis, key, unit in ((axes[0], \"band_freshwater_m3\", \"Freshwater [m³]\"),\n                             (axes[1], \"band_mixing\", \"Mixing [psu² m³/s]\")):\n        _heatmap(fig, axis, hours, bands, data[key], unit)\n        axis.set_yticks(bands, [f\"{lo:g}–{hi:g}\" for lo, hi in zip(edges, edges[1:])])\n        axis.set_ylabel(\"Salinity band [psu]\")\n    figures[\"G3_salinity_bands\"] = fig\n\n    if phase is not None:\n        peak, width = phase\n        ntime = (data[\"seconds\"]-peak)/width\n        fig, axes = plt.subplots(3, 2, figsize=(10, 8), layout=\"constrained\")\n        for axis, (key, unit) in zip(axes.flat, SCALES.items()):\n            axis.plot(ntime, data[f\"scale_{key}\"])\n            axis.axvline(0, color=\"grey\", linewidth=.5)\n            axis.set(xlabel=\"(Time − peak) / pulse width\", ylabel=unit)\n        figures[\"G4_scales\"] = fig\n    return figures\n\n\ndef pulse_metrics(data, phase, max_gap_seconds, event=None):\n    \"\"\"Peak, lag from the forcing peak, and signed time integral per scale.\"\"\"\n    seconds = data[\"seconds\"]\n    if event is not None:\n        start, end = event\n        if start >= end or not np.isin([start, end], seconds).all():\n            raise ValueError(\"Event endpoints must be distinct selected output times\")\n        used = (seconds>=start) & (seconds<=end)\n    else:\n        used = np.ones(seconds.shape, dtype=bool)\n    times = seconds[used]\n    peaks, lags, integrals = [], [], []\n    for key in SCALES:\n        values = data[f\"scale_{key}\"][used]\n        valid = np.flatnonzero(np.isfinite(values))\n        if not valid.size:\n            peaks.append(np.nan)\n            lags.append(np.nan)\n        else:\n            i = valid[np.argmax(values[valid])]\n            peaks.append(values[i])\n            lags.append((times[i]-phase[0])/3600)\n        integral = time_integral(times, values, max_gap_seconds)[0] if len(times) > 1 else np.nan\n        integrals.append(integral)\n    return np.array([peaks, lags, integrals])\n\n\ndef comparison_figures(case_ids, mouth_fr, metrics):\n    \"\"\"Three G5 figures, each showing a set of scales against peak mouth Fr.\"\"\"\n    import matplotlib.pyplot as plt\n\n    figures = {}\n    for index, (quantity, label) in enumerate(((\"peak\", \"\"), (\"lag\", \"Lag [h]\"),\n                                              (\"integral\", \"Integral (rate/value × s)\"))):\n        fig, axes = plt.subplots(3, 2, figsize=(11, 8), layout=\"constrained\")\n        for column, (axis, (key, unit)) in enumerate(zip(axes.flat, SCALES.items())):\n            axis.scatter(mouth_fr, metrics[:, index, column])\n            for fr, value, case_id in zip(mouth_fr, metrics[:, index, column], case_ids):\n                if np.isfinite(fr) and np.isfinite(value):\n                    axis.annotate(str(case_id), (fr, value), xytext=(4, 4), textcoords=\"offset points\")\n            axis.set(xlabel=\"Peak mouth Fr\", ylabel=label or unit, title=key)\n        figures[f\"G5_{quantity}\"] = fig\n    return figures\n",
+      "end": 473,
+      "file": "analysis/src/plume/transient.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L1-L473",
+      "code": "\"\"\"Compact Hovmöller and pulse-response summaries on KINACO reference grids.\"\"\"\n\nfrom numbers import Real\n\nimport numpy as np\n\nfrom .freshwater_storage import freshwater_storage\nfrom .salinity_interface import LayerColumn, _sample_at_base, interface_exchange, plume_base\nfrom .vertical_mixing import diffusivity_on_spans, require_zero_background_diffusion, vertical_dissipation\nfrom .plot_labels import axis_label, salinity_band_label, symbol\n\nFIELDS = {\"thickness\": \"layer_h\", \"salinity\": \"plume_mean_salinity\", \"chi\": \"column_chi\",\n          \"exchange\": \"exchange\", \"froude\": \"layer_fr\"}\nSCALES = {\"area\": \"layer_area\", \"front\": \"front\", \"thickness\": \"layer_mean_h\",\n          \"supercritical\": \"supercritical\", \"mixing\": \"mixing\", \"exchange\": \"exchange_integral\"}\n\n\ndef pulse_scale(seconds, speed):\n    \"\"\"Peak and interpolated half-amplitude width above the first sample.\"\"\"\n    seconds, speed = np.asarray(seconds, dtype=float), np.asarray(speed, dtype=float)\n    if (speed.shape != seconds.shape or speed.ndim != 1 or len(speed) < 3\n            or not np.isfinite(speed).all() or not np.isfinite(seconds).all()\n            or not np.all(np.diff(seconds) > 0)):\n        raise ValueError(\"A pulse needs three or more increasing finite forcing samples\")\n    peak = int(np.argmax(speed))\n    level = speed[0] + .5*(speed[peak]-speed[0])\n    if speed[peak] <= speed[0]:\n        raise ValueError(\"No pulse above the initial velocity\")\n    left = np.flatnonzero(speed[:peak] <= level)\n    right = np.flatnonzero(speed[peak+1:] <= level)\n    if not left.size or not right.size:\n        raise ValueError(\"The forcing window must bracket both half-amplitude crossings\")\n    a, b = left[-1], peak+right[0]\n    def crossing(i):\n        return seconds[i] + (seconds[i+1]-seconds[i])*(level-speed[i])/(speed[i+1]-speed[i])\n    return float(seconds[peak]), float(crossing(b)-crossing(a))\n\n\ndef forcing_scale(dataset, wet_mouth):\n    \"\"\"Use the maximum signed northward V_SOUTH over active river cells.\"\"\"\n    import f90nml\n\n    from .fr_forcing import south_velocity\n\n    cfg = dataset.config\n    times, speeds = [], []\n    for seconds, velocity in south_velocity(cfg, f90nml.read(cfg.runinfo_path)):\n        times.append(seconds)\n        values = velocity[wet_mouth]\n        speeds.append(np.max(values) if np.isfinite(values).all() else np.nan)\n    return pulse_scale(times, speeds)\n\n\ndef front_distance(surface, wet, x, y, target):\n    \"\"\"Signed shortest planar distance to linearly interpolated contour segments.\"\"\"\n    from contourpy import contour_generator\n\n    if min(surface.shape) < 2:\n        raise ValueError(\"A surface front needs two or more cells on each horizontal axis\")\n    domain = np.ma.array(surface, mask=~wet | ~np.isfinite(surface))\n    segments = contour_generator(x=x, y=y, z=domain, corner_mask=False).lines(target)\n    lengths = [len(line) for line in segments]\n    distance = np.full(surface.shape, np.nan)\n    if not any(n >= 2 for n in lengths):\n        return distance\n    start = np.concatenate([line[:-1] for line in segments if len(line) >= 2])\n    end = np.concatenate([line[1:] for line in segments if len(line) >= 2])\n    vector = end-start\n    size = np.sum(vector**2, axis=1)\n    yy, xx = np.nonzero(wet & np.isfinite(surface))\n    for index in range(0, len(yy), 128):\n        a = yy[index:index+128]\n        b = xx[index:index+128]\n        points = np.column_stack((x[b], y[a]))\n        delta = points[:, None, :] - start[None, :, :]\n        projection = np.divide(np.sum(delta*vector, axis=2), size, out=np.zeros(delta.shape[:2]), where=size>0)\n        residual = delta-np.clip(projection, 0, 1)[..., None]*vector\n        nearest = np.sqrt(np.min(np.sum(residual**2, axis=2), axis=1))\n        distance[a, b] = np.where(surface[a, b] < target, -nearest, nearest)\n    return distance\n\n\ndef binned_mean(values, coordinate, edges, active):\n    \"\"\"Mean over finite active columns in half-open coordinate bins.\"\"\"\n    edges = np.asarray(edges)\n    if edges.ndim != 1 or len(edges) < 2 or not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):\n        raise ValueError(\"Binning edges must be finite and strictly increasing\")\n    used = active & np.isfinite(values) & np.isfinite(coordinate)\n    index = np.searchsorted(edges, coordinate[used], side=\"right\")-1\n    valid = (index >= 0) & (index < len(edges)-1)\n    n = len(edges)-1\n    count = np.bincount(index[valid], minlength=n)\n    total = np.bincount(index[valid], weights=values[used][valid], minlength=n)\n    return np.divide(total, count, out=np.full(n, np.nan), where=count > 0)\n\n\ndef _sum_on_grid(array, mask):\n    values = array[mask]\n    return float(np.sum(values)) if np.isfinite(values).all() else np.nan\n\n\ndef _sample_diffusive_flux(salt, diffusivity, wet, centers, flux_z, base, state, *, diffusivity_position):\n    if len(centers) < 2:\n        return np.where(state == LayerColumn.BED, 0.0, np.nan)\n    kz = diffusivity_on_spans(diffusivity, position=diffusivity_position)\n    diff = -kz*np.diff(salt, axis=0)/np.diff(centers)[:, None, None]\n    valid = wet[:-1] & wet[1:]\n    fz = np.where(valid, diff, np.nan)\n    dry = np.concatenate((np.zeros_like(wet[:1], dtype=int), np.cumsum(~wet, axis=0)))\n    value = _sample_at_base(fz, flux_z, base, centers, dry)\n    value[state == LayerColumn.BED] = 0.0\n    return value\n\n\ndef _layer_average(salt, wet, z_edges, base):\n    width = np.diff(z_edges)[:, None, None]\n    w = np.where(wet, np.clip(z_edges[1:, None, None]-base, 0, width), 0)\n    h = -base\n    total = np.sum(np.where(w>0, salt*w, 0.0), axis=0)\n    return np.divide(total, h, out=np.full(h.shape, np.nan), where=np.isfinite(h) & (h>0))\n\n\ndef summarize_case(dataset, stamps, *, x_index, target, s_ref, cuts, mouth_xy=None,\n                   coordinate_bins=None, layer_at=None, exchange_transport=None, max_gap_seconds=None,\n                   diffusivity_position=\"center\", reuse_exchange_salinity=False):\n    \"\"\"Stream selected fields, returning time-by-coordinate arrays for G1–G4.\n\n    Set reuse_exchange_salinity for exchange callbacks that accept the current\n    full-grid salinity through their salinity keyword.\n    \"\"\"\n    stamps = tuple(stamps)\n    if not stamps:\n        raise ValueError(\"Select at least one timestamp\")\n    cfg = dataset.config\n    require_zero_background_diffusion(getattr(cfg, \"vertical_diffusivity\", None))\n    _, ny, nx = cfg.shape_zyx\n    if not 0 <= x_index < nx:\n        raise ValueError(\"Section X_INDEX is outside the model grid\")\n    if coordinate_bins is not None and mouth_xy is None:\n        raise ValueError(\"Detect the river mouth before making moving-coordinate summaries\")\n    seconds = np.asarray([dataset._elapsed_seconds(stamp) for stamp in stamps], dtype=float)\n    if np.any(np.diff(seconds) <= 0):\n        raise ValueError(\"Summary timestamps must increase\")\n    x = (np.arange(nx)+.5)*cfg.delta_x\n    y = (np.arange(ny)+.5)*cfg.delta_y\n    z = dataset.z_interfaces\n    area = cfg.delta_x*cfg.delta_y\n    output = {\"seconds\": seconds, \"stamps\": np.asarray(stamps), \"y_m\": y,\n              \"salinity_cuts_psu\": np.asarray(cuts), \"x_index\": np.array(x_index)}\n    if coordinate_bins is not None:\n        for key, bins in coordinate_bins.items():\n            output[f\"edges_{key}\"] = np.asarray(bins)\n    saved = {}\n    cache = {}\n    width = min(3, len(stamps)) if exchange_transport is not None else 1\n\n    def salinity_at(index):\n        if index not in cache:\n            salt, wet = dataset.read_salinity(stamps[index])\n            cache[index] = salt, wet, plume_base(salt, wet, z, target, classify=True)\n        return cache[index]\n\n    for i, stamp in enumerate(stamps):\n        first = max(0, min(i-1, len(stamps)-width)) if width > 1 else i\n        indices = range(first, first+width)\n        cache = {index: frame for index, frame in cache.items() if index in indices}\n        salt, wet, (base, state) = salinity_at(i)\n        diffusivity = dataset.read_field(\"DIFFT\", stamp)\n        active = (state == LayerColumn.BED) | (state == LayerColumn.INTERFACE)\n        chi, centers, gradient_salt = vertical_dissipation(\n            salt, diffusivity, wet, z, diffusivity_position=diffusivity_position,\n        )\n        wet_spans = wet[:-1] & wet[1:]\n        chi_column = np.sum(np.where(wet_spans, np.diff(centers)[:, None, None]*chi, 0.), axis=0)\n        flux_z = z[1:-1] if diffusivity_position == \"w_upper\" else .5*(centers[:-1]+centers[1:])\n        diffusive_flux = _sample_diffusive_flux(\n            salt, diffusivity, wet, centers, flux_z, base, state,\n            diffusivity_position=diffusivity_position,\n        )\n        bands = np.searchsorted(cuts, gradient_salt, side=\"right\")\n        fw = freshwater_storage(salt, wet, area*np.diff(z)[:, None, None], s_ref,\n                                z_edges=z, salinity_edges=cuts)\n        if np.any(wet_spans & ~np.isfinite(gradient_salt)):\n            band_chi = np.full(len(cuts)+1, np.nan)\n        else:\n            volume = np.diff(centers)[:, None, None]*area\n            band_chi = np.array([_sum_on_grid(chi*volume, wet_spans & (bands==j))\n                                 for j in range(len(cuts)+1)])\n        fields = {\"thickness\": -base, \"salinity\": _layer_average(salt, wet, z, base),\n                  \"chi\": chi_column, \"exchange\": np.full(base.shape, np.nan),\n                  \"froude\": np.full(base.shape, np.nan)}\n        if layer_at is not None:\n            snapshot = layer_at(stamp)\n            if not np.allclose(snapshot[\"b_m\"], base, equal_nan=True) or snapshot[\"froude\"].shape != base.shape:\n                raise ValueError(\"Layer Fr must use the same grid and salinity threshold\")\n            fields[\"froude\"] = snapshot[\"froude\"]\n\n        if width > 1:\n            bases = [salinity_at(j)[2][0] for j in indices]\n            if max_gap_seconds is not None and np.any(np.diff(seconds[indices]) > max_gap_seconds):\n                fields[\"exchange\"] = np.where((state==LayerColumn.EMPTY) | (state==LayerColumn.BED), 0., np.nan)\n            else:\n                transport = (exchange_transport(stamp, salinity=salt)\n                             if reuse_exchange_salinity else exchange_transport(stamp))\n                from .salinity_budget import _vertical_flux\n                fz, fz_z = _vertical_flux(transport, salt, wet, centers)\n                fields[\"exchange\"] = interface_exchange(\n                    bases, seconds[indices], i-first,\n                    transport[\"u\"], transport[\"v\"], transport[\"w\"], fz, centers, fz_z, wet,\n                    cfg.delta_x, cfg.delta_y, state=state,\n                )[\"exchange\"]\n\n        values = {\"section_b_m\": base[:, x_index], \"section_fz_psu_m_s\": diffusive_flux[:, x_index],\n                  \"band_freshwater_m3\": [band.freshwater_m3 for band in fw.salinity_bands],\n                  \"band_mixing\": band_chi}\n        domain = np.ones(base.shape, dtype=bool) if mouth_xy is None else np.broadcast_to(y[:, None]>=mouth_xy[1], base.shape)\n        plume = active & domain\n        unknown = (state == LayerColumn.UNDEFINED) & domain\n        exchange_valid = plume & np.isfinite(fields[\"exchange\"])\n        wet_domain = wet[-1] & domain\n        values.update(\n            layer_empty=bool(wet_domain.any() and np.all(state[wet_domain] == LayerColumn.EMPTY)),\n            scale_area=float(plume.sum()*area),\n            scale_front=float(np.max(np.broadcast_to(y[:, None], base.shape)[plume])-mouth_xy[1])\n                if plume.any() and mouth_xy is not None else np.nan,\n            scale_thickness=float(fields[\"thickness\"][plume].mean()) if plume.any() and not unknown.any() else np.nan,\n            scale_supercritical=float(np.count_nonzero((fields[\"froude\"]>1) & plume)*area)\n                if layer_at is not None else np.nan,\n            scale_mixing=_sum_on_grid(chi_column, wet[-1] & domain)*area,\n            scale_exchange=_sum_on_grid(fields[\"exchange\"], exchange_valid)*area\n                if exchange_valid.any() else np.nan,\n            scale_exchange_coverage=float(exchange_valid.sum()/plume.sum()) if plume.any() else np.nan,\n        )\n        if coordinate_bins is not None:\n            coordinates = {\"front\": front_distance(salt[-1], wet[-1], x, y, target),\n                           \"salinity\": fields[\"salinity\"],\n                           \"mouth\": np.hypot(x[None, :]-mouth_xy[0], y[:, None]-mouth_xy[1])}\n            for name, coordinate in coordinates.items():\n                for field, value in fields.items():\n                    values[f\"binned_{name}_{field}\"] = binned_mean(value, coordinate, coordinate_bins[name], plume)\n        for key, value in values.items():\n            saved.setdefault(key, []).append(value)\n    return {**output, **{key: np.asarray(values) for key, values in saved.items()}}\n\n\ndef moving_coordinate_limits(values, label):\n    \"\"\"Use a common robust range and extend markers across one row of G1.\"\"\"\n    finite = values[np.isfinite(values)]\n    if not finite.size or not np.any(finite):\n        print(f\"{label}: 有限の非ゼロ値がないため、色の範囲を 0〜1 にします。\")\n        return {\"vmin\": 0., \"vmax\": 1.}, \"neither\"\n    low, high = np.percentile(finite, [2, 98])\n    if low == high:\n        # Retain a readable scale if most points share a single value.\n        margin = abs(float(low)) * .05 or 1e-12\n        low, high = low - margin, high + margin\n    below, above = np.any(finite < low), np.any(finite > high)\n    extend = \"both\" if below and above else \"min\" if below else \"max\" if above else \"neither\"\n    return {\"vmin\": low, \"vmax\": high}, extend\n\n\ndef _heatmap(figure, axis, t, coordinates, field, label, *, extend=\"neither\", **colors):\n    mesh = axis.pcolormesh(t, coordinates, field.T, shading=\"nearest\", **colors)\n    figure.colorbar(mesh, ax=axis, label=label, format=\"%.3g\", extend=extend)\n    axis.set_xlabel(axis_label(\"time\"))\n\n\ndef summary_figures(data, phase=None, *, event=None):\n    \"\"\"Return compact case figures G1–G4 with time on the horizontal axis.\"\"\"\n    import matplotlib.pyplot as plt\n\n    hours = data[\"seconds\"]/3600\n    figures = {}\n    if \"edges_front\" in data:\n        fig, axes = plt.subplots(len(FIELDS), 3, figsize=(16, 13), layout=\"constrained\")\n        coordinates = {\"front\": \"front_distance\", \"salinity\": \"plume_mean_salinity\", \"mouth\": \"mouth_distance\"}\n        for row, (field, unit) in enumerate(FIELDS.items()):\n            shown = tuple(key for key in coordinates if not (key == \"salinity\" and field == \"salinity\"))\n            values = np.concatenate([data[f\"binned_{key}_{field}\"].ravel() for key in shown])\n            scale, extend = moving_coordinate_limits(values, symbol(unit))\n            for column, (coord, label) in enumerate(coordinates.items()):\n                ax = axes[row, column]\n                if coord not in shown:\n                    fig.delaxes(ax)\n                    continue\n                edges = data[f\"edges_{coord}\"]\n                centers = (edges[1:] + edges[:-1]) * .5\n                froude = data[f\"binned_{coord}_froude\"]\n                finite_fr = froude[np.isfinite(froude)]\n                _heatmap(fig, ax, hours, centers, data[f\"binned_{coord}_{field}\"],\n                         axis_label(unit, compact=True), extend=extend, **scale)\n                ax.set_ylabel(axis_label(label, compact=True))\n                if min(froude.shape) >= 2 and finite_fr.size and finite_fr.min() < 1 < finite_fr.max():\n                    ax.contour(hours, centers, froude.T, levels=[1], colors=\"white\", linewidths=1)\n        figures[\"G1_moving_coordinate\"] = fig\n\n    fig, axes = plt.subplots(2, 1, figsize=(9, 7), layout=\"constrained\")\n    for axis, key, unit in ((axes[0], \"section_b_m\", axis_label(\"base\")),\n                             (axes[1], \"section_fz_psu_m_s\", axis_label(\"F_z\"))):\n        _heatmap(fig, axis, hours, data[\"y_m\"], data[key], unit)\n        axis.set_ylabel(axis_label(\"y\"))\n    fig.suptitle(f\"x index {data['x_index'].item()}\")\n    figures[\"G2_cross_section\"] = fig\n\n    edges = np.r_[-np.inf, data[\"salinity_cuts_psu\"], np.inf]\n    bands = np.arange(len(edges)-1)\n    fig, axes = plt.subplots(2, 1, figsize=(9, 7), layout=\"constrained\")\n    for axis, key, unit in ((axes[0], \"band_freshwater_m3\", axis_label(\"freshwater_volume\")),\n                             (axes[1], \"band_mixing\", axis_label(\"mixing_band\"))):\n        _heatmap(fig, axis, hours, bands, data[key], unit)\n        axis.set_yticks(bands, [salinity_band_label(lo, hi) for lo, hi in zip(edges, edges[1:])])\n        axis.set_ylabel(axis_label(\"salinity_band\"))\n    figures[\"G3_salinity_bands\"] = fig\n\n    if phase is not None:\n        peak, width = phase\n        ntime = (data[\"seconds\"]-peak)/width\n        fig, axes = plt.subplots(3, 2, figsize=(10, 8), layout=\"constrained\")\n        for axis, (key, unit) in zip(axes.flat, SCALES.items()):\n            axis.plot(ntime, data[f\"scale_{key}\"])\n            if event is not None:\n                start, end = (np.asarray(event) - peak) / width\n                axis.axvspan(start, end, color=\"#608db3\", alpha=.17, zorder=0)\n            axis.axvline(0, color=\"grey\", linewidth=.5)\n            axis.set(xlabel=axis_label(\"phase\"), ylabel=axis_label(unit))\n        if event is not None:\n            fig.suptitle(event_label(event))\n        figures[\"G4_scales\"] = fig\n    return figures\n\n\ndef validate_event_settings(event, widths):\n    \"\"\"Check settings before opening result arrays.\"\"\"\n    def numeric_pair(values):\n        return (isinstance(values, (tuple, list)) and len(values) == 2\n                and all(isinstance(value, Real) and not isinstance(value, (bool, np.bool_)) and np.isfinite(value) for value in values))\n\n    if not numeric_pair(widths) or min(widths) < 0 or sum(widths) <= 0:\n        raise ValueError(\"PULSE_WINDOW_WIDTHS は、前後の幅を合計が正になる非負の数の組で指定してください。\")\n    if event is None or isinstance(event, str) and event == \"all\":\n        return\n    if not numeric_pair(event) or not 0 <= event[0] < event[1]:\n        raise ValueError('EVENT_SECONDS は None、\"all\"、または昇順の (開始秒, 終了秒) を指定してください。')\n\n\ndef event_window(seconds, phase, event=None, widths=(2., 4.)):\n    \"\"\"Round a validated interval inward to available model outputs.\"\"\"\n    validate_event_settings(event, widths)\n    if len(seconds) < 2:\n        raise ValueError(\"パルス期間には選択した出力が少なくとも2時刻必要です。\")\n    if event == \"all\":\n        return float(seconds[0]), float(seconds[-1])\n    start, end = event if event is not None else (phase[0] - widths[0] * phase[1], phase[0] + widths[1] * phase[1])\n    if start < seconds[0] or end > seconds[-1]:\n        raise ValueError(\n            f\"パルス期間 {start:g}–{end:g} 秒が選択範囲 {seconds[0]:g}–{seconds[-1]:g} 秒の外です。\"\n            \" TIME_SELECTION、PULSE_WINDOW_WIDTHS、EVENT_SECONDS を確認してください。\"\n        )\n    selected = seconds[(seconds >= start) & (seconds <= end)]\n    if selected.size < 2:\n        raise ValueError(\"パルス期間内の出力が2時刻未満です。期間または TIME_SELECTION を広げてください。\")\n    return float(selected[0]), float(selected[-1])\n\n\ndef event_label(event):\n    start, end = event\n    return f\"{start / 3600:.3f}–{end / 3600:.3f} h ({start:g}–{end:g} s)\"\n\n\ndef pulse_metrics(data, phase, max_gap_seconds, event=None, *, widths=(2., 4.), return_coverage=False):\n    \"\"\"Calculate event metrics and optionally the integration duration fraction.\"\"\"\n    metrics = np.full((3, len(SCALES)), np.nan)\n    coverage = np.zeros(len(SCALES))\n    if phase is None:\n        return (metrics, coverage) if return_coverage else metrics\n    seconds = data[\"seconds\"]\n    start, end = event_window(seconds, phase, event, widths)\n    used = (seconds >= start) & (seconds <= end)\n    times = seconds[used]\n    dt = np.diff(times)\n    if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"MAX_GAP_SECONDS は正の秒数を指定してください。\")\n    empty = data.get(\"layer_empty\", np.zeros(seconds.shape, dtype=bool))[used]\n    for column, key in enumerate(SCALES):\n        if empty.all():\n            print(f\"{key}: 期間内に上層がありません。\")\n            continue\n        values = data[f\"scale_{key}\"][used].copy()\n        omit_empty = key in (\"front\", \"thickness\")\n        valid = np.flatnonzero(np.isfinite(values) & ~empty)\n        if valid.size:\n            index = valid[np.argmax(values[valid])]\n            metrics[:2, column] = values[index], (times[index]-phase[0])/3600\n        values[empty] = np.nan if omit_empty else 0.\n        finite = np.isfinite(values)\n        valid_pairs = finite[:-1] & finite[1:] & (dt <= max_gap_seconds)\n        coverage[column] = dt[valid_pairs].sum() / dt.sum()\n        required = ~(empty[:-1] | empty[1:]) if omit_empty else np.ones(dt.shape, dtype=bool)\n        if valid_pairs.any() and np.all(valid_pairs | ~required) and np.all(finite | empty):\n            metrics[2, column] = np.dot(dt[valid_pairs], (values[:-1][valid_pairs] + values[1:][valid_pairs]) * .5)\n        else:\n            print(f\"{key}: 有効な時間区間不足、欠測、または出力間隔超過のため積算は欠測です。\")\n    return (metrics, coverage) if return_coverage else metrics\n\n\ndef comparison_figures(case_ids, mouth_fr, metrics, *, windows=None, series=None):\n    \"\"\"Three G5 figures, each showing a set of scales against peak mouth Fr.\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import plot_peak_series\n\n    figures = {}\n    for index, quantity in enumerate((\"peak\", \"lag\", \"integral\")):\n        fig, axes = plt.subplots(3, 2, figsize=(11, 8), layout=\"constrained\")\n        for column, (axis, (key, unit)) in enumerate(zip(axes.flat, SCALES.items())):\n            values = metrics[:, index, column]\n            if series == \"Fr_2\":\n                plot_peak_series(axis, list(zip(case_ids, mouth_fr, values)))\n            else:\n                axis.scatter(mouth_fr, values)\n                for fr, value, case_id in zip(mouth_fr, values, case_ids):\n                    if np.isfinite(fr) and np.isfinite(value):\n                        axis.annotate(str(case_id), (fr, value), xytext=(4, 4), textcoords=\"offset points\")\n            axis.set(xlabel=axis_label(\"peak_mouth_fr\"), ylabel=(\n                         axis_label(unit) if quantity == \"peak\" else\n                         axis_label(\"lag\") if quantity == \"lag\" else\n                         axis_label(f\"integral_{key}\")\n                     ), title=symbol(unit))\n        if windows:\n            grouped = {}\n            for case, window in zip(case_ids, windows):\n                grouped.setdefault(window, []).append(str(case))\n            labels = [f\"{', '.join(cases)}: {event_label(window)}\" for window, cases in grouped.items()]\n            lines = [\"   |   \".join(labels[i:i+2]) for i in range(0, len(labels), 2)]\n            fig.suptitle(\"Event period by case\\n\" + \"\\n\".join(lines), fontsize=9)\n        figures[f\"G5_{quantity}\"] = fig\n    return figures\n\n\nclass DemoTransientCase:\n    \"\"\"Small deterministic salinity field with a growing and receding plume.\"\"\"\n    from types import SimpleNamespace\n\n    config = SimpleNamespace(shape_zyx=(4, 6, 8), delta_x=100., delta_y=100.,\n                             start_stamp=\"0000000_000000\", output_interval_seconds=600.)\n    z_interfaces = np.linspace(-4., 0., 5)\n    stamps = tuple(str(i) for i in range(25))\n\n    @staticmethod\n    def _elapsed_seconds(stamp):\n        return int(stamp)*600.\n\n    def read_salinity(self, stamp):\n        hour = self._elapsed_seconds(stamp)/3600.\n        x = np.arange(8)[None, None, :]\n        y = np.arange(6)[None, :, None]\n        depths = -(self.z_interfaces[:-1]+self.z_interfaces[1:])[:, None, None]/2\n        strength = 7*np.exp(-((hour-1.9)/.8)**2)\n        salt = 34+x*.2+y*.25+depths*1.4-strength\n        return salt, np.ones(salt.shape, dtype=bool)\n\n    def read_field(self, variable, stamp):\n        return np.broadcast_to(.002, self.config.shape_zyx)\n\n    def layer_at(self, stamp, target):\n        salt, wet = self.read_salinity(stamp)\n        return {\"b_m\": plume_base(salt, wet, self.z_interfaces, target, classify=True)[0],\n                \"froude\": np.broadcast_to(np.linspace(.8, 1.4, 8), salt.shape[1:])}\n\n    def transport(self, stamp):\n        shape = self.config.shape_zyx\n        return dict(u=np.zeros(shape), v=np.zeros(shape), w=np.full(shape, .001),\n                    kz=np.full((shape[0]-1, *shape[1:]), .002))\n",
       "docstring": "Compact Hovmöller and pulse-response summaries on KINACO reference grids.",
       "imports": [
         [
           3,
-          "import numpy as np"
+          "from numbers import Real"
         ],
         [
           5,
-          "from .freshwater_storage import freshwater_storage"
-        ],
-        [
-          6,
-          "from .salinity_budget import time_integral"
+          "import numpy as np"
         ],
         [
           7,
-          "from .salinity_interface import LayerColumn, _sample_at_base, interface_exchange, plume_base"
+          "from .freshwater_storage import freshwater_storage"
         ],
         [
           8,
-          "from .vertical_mixing import vertical_dissipation"
+          "from .salinity_interface import LayerColumn, _sample_at_base, interface_exchange, plume_base"
+        ],
+        [
+          9,
+          "from .vertical_mixing import diffusivity_on_spans, require_zero_background_diffusion, vertical_dissipation"
+        ],
+        [
+          10,
+          "from .plot_labels import axis_label, salinity_band_label, symbol"
         ]
       ],
       "constants": [
         [
-          11,
-          "FIELDS = {\"thickness\": \"Layer thickness [m]\", \"salinity\": \"Layer salinity [psu]\",\n          \"chi\": \"Column dissipation [psu² m/s]\", \"exchange\": \"Exchange [m/s]\",\n          \"froude\": \"Layer Fr\"}"
+          12,
+          "FIELDS = {\"thickness\": \"layer_h\", \"salinity\": \"plume_mean_salinity\", \"chi\": \"column_chi\",\n          \"exchange\": \"exchange\", \"froude\": \"layer_fr\"}"
         ],
         [
           14,
-          "SCALES = {\"area\": \"Layer area [m²]\", \"front\": \"Offshore reach [m]\",\n          \"thickness\": \"Mean layer thickness [m]\", \"supercritical\": \"Fr > 1 area [m²]\",\n          \"mixing\": \"Integrated dissipation [psu² m³/s]\", \"exchange\": \"Net exchange [m³/s]\"}"
+          "SCALES = {\"area\": \"layer_area\", \"front\": \"front\", \"thickness\": \"layer_mean_h\",\n          \"supercritical\": \"supercritical\", \"mixing\": \"mixing\", \"exchange\": \"exchange_integral\"}"
         ]
       ],
       "members": [
@@ -51,26 +55,31 @@
         "plume.transient._sample_diffusive_flux",
         "plume.transient._layer_average",
         "plume.transient.summarize_case",
+        "plume.transient.moving_coordinate_limits",
         "plume.transient._heatmap",
         "plume.transient.summary_figures",
+        "plume.transient.validate_event_settings",
+        "plume.transient.event_window",
+        "plume.transient.event_label",
         "plume.transient.pulse_metrics",
-        "plume.transient.comparison_figures"
+        "plume.transient.comparison_figures",
+        "plume.transient.DemoTransientCase"
       ],
       "notes": {
         "summary": [
-          "KINACO の固定参照格子で出力時刻ごとの塩分場などを読み、プルームの層、混合、交換と Fr の応答を要約するモジュールです。",
-          "時刻と座標で整理した集計配列からケース別の G1〜G4 図を作り、強制流速パルスに対するピーク・遅れ・積分をケース間で比較する G5 図も作ります。"
+          "固定基準格子上の複数時刻から、断面、塩分帯、移動座標と上層応答の指標を作ります。",
+          "単一ケースの時間変化を G1〜G4 として描き、パルス応答を河口 Fr のピークで比較した G5 を作ります。"
         ],
-        "translation": "KINACO の参照格子上で作る、簡潔なホフメラー図とパルス応答の要約。"
+        "translation": "KINACO の基準格子上で、コンパクトなホフメラー図とパルス応答の要約を作ります。"
       }
     },
     "plume.transient.pulse_scale": {
       "name": "plume.transient.pulse_scale",
       "kind": "function",
-      "start": 19,
-      "end": 37,
+      "start": 18,
+      "end": 36,
       "code": "def pulse_scale(seconds, speed):\n    \"\"\"Peak and interpolated half-amplitude width above the first sample.\"\"\"\n    seconds, speed = np.asarray(seconds, dtype=float), np.asarray(speed, dtype=float)\n    if (speed.shape != seconds.shape or speed.ndim != 1 or len(speed) < 3\n            or not np.isfinite(speed).all() or not np.isfinite(seconds).all()\n            or not np.all(np.diff(seconds) > 0)):\n        raise ValueError(\"A pulse needs three or more increasing finite forcing samples\")\n    peak = int(np.argmax(speed))\n    level = speed[0] + .5*(speed[peak]-speed[0])\n    if speed[peak] <= speed[0]:\n        raise ValueError(\"No pulse above the initial velocity\")\n    left = np.flatnonzero(speed[:peak] <= level)\n    right = np.flatnonzero(speed[peak+1:] <= level)\n    if not left.size or not right.size:\n        raise ValueError(\"The forcing window must bracket both half-amplitude crossings\")\n    a, b = left[-1], peak+right[0]\n    def crossing(i):\n        return seconds[i] + (seconds[i+1]-seconds[i])*(level-speed[i])/(speed[i+1]-speed[i])\n    return float(seconds[peak]), float(crossing(b)-crossing(a))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L19-L37",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L18-L36",
       "docstring": "Peak and interpolated half-amplitude width above the first sample.",
       "decorators": [],
       "internal": false,
@@ -78,6 +87,7 @@
       "returns": null,
       "hash": "05f775da1a441043510e48be7720cb68711403ce53c1da58363b2a8213f3a32a",
       "calledBy": [
+        "plume.froude.load_mouth_fr_pulse",
         "plume.transient.forcing_scale"
       ],
       "notes": {
@@ -92,10 +102,10 @@
     "plume.transient.forcing_scale": {
       "name": "plume.transient.forcing_scale",
       "kind": "function",
-      "start": 40,
-      "end": 52,
+      "start": 39,
+      "end": 51,
       "code": "def forcing_scale(dataset, wet_mouth):\n    \"\"\"Use the maximum signed northward V_SOUTH over active river cells.\"\"\"\n    import f90nml\n\n    from .fr_forcing import south_velocity\n\n    cfg = dataset.config\n    times, speeds = [], []\n    for seconds, velocity in south_velocity(cfg, f90nml.read(cfg.runinfo_path)):\n        times.append(seconds)\n        values = velocity[wet_mouth]\n        speeds.append(np.max(values) if np.isfinite(values).all() else np.nan)\n    return pulse_scale(times, speeds)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L40-L52",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L39-L51",
       "docstring": "Use the maximum signed northward V_SOUTH over active river cells.",
       "decorators": [],
       "internal": false,
@@ -106,12 +116,8 @@
         "plume.fr_forcing.south_velocity",
         "plume.transient.pulse_scale"
       ],
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
-        }
+      "calledBy": [
+        "plume.transient_case._transient_case"
       ],
       "notes": {
         "summary": [
@@ -122,13 +128,13 @@
         "translation": "有効な河川セルの北向き V_SOUTH の符号付き最大値を使います。",
         "sections": [
           [
-            42,
-            48,
+            41,
+            47,
             "dataset.config の runinfo_path を f90nml で読み、south_velocity から各強制時刻の seconds と南境界流速 velocity を取得します。"
           ],
           [
-            49,
-            52,
+            48,
+            51,
             "wet_mouth 内の流速がすべて有限なら符号付き最大値を speeds に加え、そうでなければ NaN を加えます。times と speeds からピーク時刻と幅を求めます。"
           ]
         ]
@@ -137,10 +143,10 @@
     "plume.transient.front_distance": {
       "name": "plume.transient.front_distance",
       "kind": "function",
-      "start": 55,
-      "end": 81,
+      "start": 54,
+      "end": 80,
       "code": "def front_distance(surface, wet, x, y, target):\n    \"\"\"Signed shortest planar distance to linearly interpolated contour segments.\"\"\"\n    from contourpy import contour_generator\n\n    if min(surface.shape) < 2:\n        raise ValueError(\"A surface front needs two or more cells on each horizontal axis\")\n    domain = np.ma.array(surface, mask=~wet | ~np.isfinite(surface))\n    segments = contour_generator(x=x, y=y, z=domain, corner_mask=False).lines(target)\n    lengths = [len(line) for line in segments]\n    distance = np.full(surface.shape, np.nan)\n    if not any(n >= 2 for n in lengths):\n        return distance\n    start = np.concatenate([line[:-1] for line in segments if len(line) >= 2])\n    end = np.concatenate([line[1:] for line in segments if len(line) >= 2])\n    vector = end-start\n    size = np.sum(vector**2, axis=1)\n    yy, xx = np.nonzero(wet & np.isfinite(surface))\n    for index in range(0, len(yy), 128):\n        a = yy[index:index+128]\n        b = xx[index:index+128]\n        points = np.column_stack((x[b], y[a]))\n        delta = points[:, None, :] - start[None, :, :]\n        projection = np.divide(np.sum(delta*vector, axis=2), size, out=np.zeros(delta.shape[:2]), where=size>0)\n        residual = delta-np.clip(projection, 0, 1)[..., None]*vector\n        nearest = np.sqrt(np.min(np.sum(residual**2, axis=2), axis=1))\n        distance[a, b] = np.where(surface[a, b] < target, -nearest, nearest)\n    return distance",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L55-L81",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L54-L80",
       "docstring": "Signed shortest planar distance to linearly interpolated contour segments.",
       "decorators": [],
       "internal": false,
@@ -162,10 +168,10 @@
     "plume.transient.binned_mean": {
       "name": "plume.transient.binned_mean",
       "kind": "function",
-      "start": 84,
-      "end": 95,
+      "start": 83,
+      "end": 94,
       "code": "def binned_mean(values, coordinate, edges, active):\n    \"\"\"Mean over finite active columns in half-open coordinate bins.\"\"\"\n    edges = np.asarray(edges)\n    if edges.ndim != 1 or len(edges) < 2 or not np.isfinite(edges).all() or np.any(np.diff(edges) <= 0):\n        raise ValueError(\"Binning edges must be finite and strictly increasing\")\n    used = active & np.isfinite(values) & np.isfinite(coordinate)\n    index = np.searchsorted(edges, coordinate[used], side=\"right\")-1\n    valid = (index >= 0) & (index < len(edges)-1)\n    n = len(edges)-1\n    count = np.bincount(index[valid], minlength=n)\n    total = np.bincount(index[valid], weights=values[used][valid], minlength=n)\n    return np.divide(total, count, out=np.full(n, np.nan), where=count > 0)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L84-L95",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L83-L94",
       "docstring": "Mean over finite active columns in half-open coordinate bins.",
       "decorators": [],
       "internal": false,
@@ -186,10 +192,10 @@
     "plume.transient._sum_on_grid": {
       "name": "plume.transient._sum_on_grid",
       "kind": "function",
-      "start": 98,
-      "end": 100,
+      "start": 97,
+      "end": 99,
       "code": "def _sum_on_grid(array, mask):\n    values = array[mask]\n    return float(np.sum(values)) if np.isfinite(values).all() else np.nan",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L98-L100",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L97-L99",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -209,37 +215,37 @@
     "plume.transient._sample_diffusive_flux": {
       "name": "plume.transient._sample_diffusive_flux",
       "kind": "function",
-      "start": 103,
-      "end": 114,
-      "code": "def _sample_diffusive_flux(salt, diffusivity, wet, centers, base, state):\n    if len(centers) < 2:\n        return np.where(state == LayerColumn.BED, 0.0, np.nan)\n    kz = .5*(diffusivity[:-1] + diffusivity[1:])\n    diff = -kz*np.diff(salt, axis=0)/np.diff(centers)[:, None, None]\n    valid = wet[:-1] & wet[1:] & (diffusivity[:-1] >= 0) & (diffusivity[1:] >= 0)\n    fz = np.where(valid, diff, np.nan)\n    midpoint = .5*(centers[:-1]+centers[1:])\n    dry = np.concatenate((np.zeros_like(wet[:1], dtype=int), np.cumsum(~wet, axis=0)))\n    value = _sample_at_base(fz, midpoint, base, centers, dry)\n    value[state == LayerColumn.BED] = 0.0\n    return value",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L103-L114",
+      "start": 102,
+      "end": 112,
+      "code": "def _sample_diffusive_flux(salt, diffusivity, wet, centers, flux_z, base, state, *, diffusivity_position):\n    if len(centers) < 2:\n        return np.where(state == LayerColumn.BED, 0.0, np.nan)\n    kz = diffusivity_on_spans(diffusivity, position=diffusivity_position)\n    diff = -kz*np.diff(salt, axis=0)/np.diff(centers)[:, None, None]\n    valid = wet[:-1] & wet[1:]\n    fz = np.where(valid, diff, np.nan)\n    dry = np.concatenate((np.zeros_like(wet[:1], dtype=int), np.cumsum(~wet, axis=0)))\n    value = _sample_at_base(fz, flux_z, base, centers, dry)\n    value[state == LayerColumn.BED] = 0.0\n    return value",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L102-L112",
       "docstring": null,
       "decorators": [],
       "internal": true,
-      "signature": "(salt, diffusivity, wet, centers, base, state)",
+      "signature": "(salt, diffusivity, wet, centers, flux_z, base, state, *, diffusivity_position)",
       "returns": null,
-      "hash": "7e9c4e0886c63100bafa94a6e68e7e818adfe5079c637a33db5611eafb38657e",
+      "hash": "07a20e5a94899b7352b25d3537f73536b4e14535ab4a1bf4427238438723e379",
       "calls": [
-        "plume.salinity_interface._sample_at_base"
+        "plume.salinity_interface._sample_at_base",
+        "plume.vertical_mixing.diffusivity_on_spans"
       ],
       "calledBy": [
         "plume.transient.summarize_case"
       ],
       "notes": {
         "summary": [
-          "隣接する湿潤層について salt の鉛直差分に、非負の diffusivity の両層平均を負符号付きで掛けて上向きの拡散フラックスを求めます。",
-          "層中心間で求めたフラックスを、乾燥層の位置を考慮して base でサンプリングし、海底までプルーム層がある BED 列を0とした水平配列を返します。",
-          "centers が2点未満なら、BED 列を0、その他を NaN とします。"
+          "塩分、拡散係数、固定水域マスク、鉛直位置、プルーム基底とその分類を受け取ります。",
+          "隣り合う水域中心間で −Kz ∂S/∂z を求めて基底で評価し、海底に達する列は 0 にします。鉛直中心が二つ未満の場合は海底の列以外を NaN にします。"
         ]
       }
     },
     "plume.transient._layer_average": {
       "name": "plume.transient._layer_average",
       "kind": "function",
-      "start": 117,
-      "end": 122,
+      "start": 115,
+      "end": 120,
       "code": "def _layer_average(salt, wet, z_edges, base):\n    width = np.diff(z_edges)[:, None, None]\n    w = np.where(wet, np.clip(z_edges[1:, None, None]-base, 0, width), 0)\n    h = -base\n    total = np.sum(np.where(w>0, salt*w, 0.0), axis=0)\n    return np.divide(total, h, out=np.full(h.shape, np.nan), where=np.isfinite(h) & (h>0))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L117-L122",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L115-L120",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -259,16 +265,16 @@
     "plume.transient.summarize_case": {
       "name": "plume.transient.summarize_case",
       "kind": "function",
-      "start": 125,
-      "end": 229,
-      "code": "def summarize_case(dataset, stamps, *, x_index, target, s_ref, cuts, mouth_xy=None,\n                   coordinate_bins=None, layer_at=None, exchange_transport=None, max_gap_seconds=None):\n    \"\"\"Stream selected fields, returning time-by-coordinate arrays for G1–G4.\"\"\"\n    stamps = tuple(stamps)\n    if not stamps:\n        raise ValueError(\"Select at least one timestamp\")\n    cfg = dataset.config\n    _, ny, nx = cfg.shape_zyx\n    if not 0 <= x_index < nx:\n        raise ValueError(\"Section X_INDEX is outside the model grid\")\n    if coordinate_bins is not None and mouth_xy is None:\n        raise ValueError(\"Detect the river mouth before making moving-coordinate summaries\")\n    seconds = np.asarray([dataset._elapsed_seconds(stamp) for stamp in stamps], dtype=float)\n    if np.any(np.diff(seconds) <= 0):\n        raise ValueError(\"Summary timestamps must increase\")\n    x = (np.arange(nx)+.5)*cfg.delta_x\n    y = (np.arange(ny)+.5)*cfg.delta_y\n    z = dataset.z_interfaces\n    area = cfg.delta_x*cfg.delta_y\n    output = {\"seconds\": seconds, \"stamps\": np.asarray(stamps), \"y_m\": y,\n              \"salinity_cuts_psu\": np.asarray(cuts), \"x_index\": np.array(x_index)}\n    if coordinate_bins is not None:\n        for key, bins in coordinate_bins.items():\n            output[f\"edges_{key}\"] = np.asarray(bins)\n    saved = {}\n    base_cache = {}\n    for i, stamp in enumerate(stamps):\n        salt, wet = dataset.read_salinity(stamp)\n        diffusivity = dataset.read_field(\"DIFFT\", stamp)\n        base, state = plume_base(salt, wet, z, target, classify=True)\n        active = (state == LayerColumn.BED) | (state == LayerColumn.INTERFACE)\n        chi, centers, gradient_salt = vertical_dissipation(salt, diffusivity, wet, z)\n        wet_spans = wet[:-1] & wet[1:]\n        chi_column = np.sum(np.where(wet_spans, np.diff(centers)[:, None, None]*chi, 0.), axis=0)\n        diffusive_flux = _sample_diffusive_flux(salt, diffusivity, wet, centers, base, state)\n        bands = np.searchsorted(cuts, gradient_salt, side=\"right\")\n        fw = freshwater_storage(salt, wet, area*np.diff(z)[:, None, None], s_ref,\n                                z_edges=z, salinity_edges=cuts)\n        if np.any(wet_spans & ~np.isfinite(gradient_salt)):\n            band_chi = np.full(len(cuts)+1, np.nan)\n        else:\n            volume = np.diff(centers)[:, None, None]*area\n            band_chi = np.array([_sum_on_grid(chi*volume, wet_spans & (bands==j))\n                                 for j in range(len(cuts)+1)])\n        fields = {\"thickness\": -base, \"salinity\": _layer_average(salt, wet, z, base),\n                  \"chi\": chi_column, \"exchange\": np.full(base.shape, np.nan),\n                  \"froude\": np.full(base.shape, np.nan)}\n        if layer_at is not None:\n            snapshot = layer_at(stamp)\n            if not np.allclose(snapshot[\"b_m\"], base, equal_nan=True) or snapshot[\"froude\"].shape != base.shape:\n                raise ValueError(\"Layer Fr must use the same grid and salinity threshold\")\n            fields[\"froude\"] = snapshot[\"froude\"]\n\n        if exchange_transport is not None and len(stamps) >= 2:\n            width = min(3, len(stamps))\n            first = max(0, min(i-1, len(stamps)-width))\n            indices = range(first, first+width)\n            base_cache = {key: value for key, value in base_cache.items() if key in indices}\n            base_cache[i] = base\n            for j in indices:\n                if j not in base_cache:\n                    sj, wj = dataset.read_salinity(stamps[j])\n                    base_cache[j], _ = plume_base(sj, wj, z, target, classify=True)\n                    del sj, wj\n            if max_gap_seconds is not None and np.any(np.diff(seconds[indices]) > max_gap_seconds):\n                fields[\"exchange\"] = np.where((state==LayerColumn.EMPTY) | (state==LayerColumn.BED), 0., np.nan)\n            else:\n                transport = exchange_transport(stamp)\n                from .salinity_budget import _vertical_flux\n                fz, fz_z = _vertical_flux(transport, salt, wet, centers)\n                fields[\"exchange\"] = interface_exchange(\n                    [base_cache[j] for j in indices], seconds[indices], i-first,\n                    transport[\"u\"], transport[\"v\"], transport[\"w\"], fz, centers, fz_z, wet,\n                    cfg.delta_x, cfg.delta_y, state=state,\n                )[\"exchange\"]\n\n        values = {\"section_b_m\": base[:, x_index], \"section_fz_psu_m_s\": diffusive_flux[:, x_index],\n                  \"band_freshwater_m3\": [band.freshwater_m3 for band in fw.salinity_bands],\n                  \"band_mixing\": band_chi}\n        domain = np.ones(base.shape, dtype=bool) if mouth_xy is None else np.broadcast_to(y[:, None]>=mouth_xy[1], base.shape)\n        plume = active & domain\n        unknown = (state == LayerColumn.UNDEFINED) & domain\n        exchange_valid = plume & np.isfinite(fields[\"exchange\"])\n        values.update(\n            scale_area=float(plume.sum()*area),\n            scale_front=float(np.max(np.broadcast_to(y[:, None], base.shape)[plume])-mouth_xy[1])\n                if plume.any() and mouth_xy is not None else np.nan,\n            scale_thickness=float(fields[\"thickness\"][plume].mean()) if plume.any() and not unknown.any() else np.nan,\n            scale_supercritical=float(np.count_nonzero((fields[\"froude\"]>1) & plume)*area)\n                if layer_at is not None else np.nan,\n            scale_mixing=_sum_on_grid(chi_column, wet[-1] & domain)*area,\n            scale_exchange=_sum_on_grid(fields[\"exchange\"], exchange_valid)*area\n                if exchange_valid.any() else np.nan,\n            scale_exchange_coverage=float(exchange_valid.sum()/plume.sum()) if plume.any() else np.nan,\n        )\n        if coordinate_bins is not None:\n            coordinates = {\"front\": front_distance(salt[-1], wet[-1], x, y, target),\n                           \"salinity\": fields[\"salinity\"],\n                           \"mouth\": np.hypot(x[None, :]-mouth_xy[0], y[:, None]-mouth_xy[1])}\n            for name, coordinate in coordinates.items():\n                for field, value in fields.items():\n                    values[f\"binned_{name}_{field}\"] = binned_mean(value, coordinate, coordinate_bins[name], plume)\n        for key, value in values.items():\n            saved.setdefault(key, []).append(value)\n    return {**output, **{key: np.asarray(values) for key, values in saved.items()}}",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L125-L229",
-      "docstring": "Stream selected fields, returning time-by-coordinate arrays for G1–G4.",
+      "start": 123,
+      "end": 243,
+      "code": "def summarize_case(dataset, stamps, *, x_index, target, s_ref, cuts, mouth_xy=None,\n                   coordinate_bins=None, layer_at=None, exchange_transport=None, max_gap_seconds=None,\n                   diffusivity_position=\"center\", reuse_exchange_salinity=False):\n    \"\"\"Stream selected fields, returning time-by-coordinate arrays for G1–G4.\n\n    Set reuse_exchange_salinity for exchange callbacks that accept the current\n    full-grid salinity through their salinity keyword.\n    \"\"\"\n    stamps = tuple(stamps)\n    if not stamps:\n        raise ValueError(\"Select at least one timestamp\")\n    cfg = dataset.config\n    require_zero_background_diffusion(getattr(cfg, \"vertical_diffusivity\", None))\n    _, ny, nx = cfg.shape_zyx\n    if not 0 <= x_index < nx:\n        raise ValueError(\"Section X_INDEX is outside the model grid\")\n    if coordinate_bins is not None and mouth_xy is None:\n        raise ValueError(\"Detect the river mouth before making moving-coordinate summaries\")\n    seconds = np.asarray([dataset._elapsed_seconds(stamp) for stamp in stamps], dtype=float)\n    if np.any(np.diff(seconds) <= 0):\n        raise ValueError(\"Summary timestamps must increase\")\n    x = (np.arange(nx)+.5)*cfg.delta_x\n    y = (np.arange(ny)+.5)*cfg.delta_y\n    z = dataset.z_interfaces\n    area = cfg.delta_x*cfg.delta_y\n    output = {\"seconds\": seconds, \"stamps\": np.asarray(stamps), \"y_m\": y,\n              \"salinity_cuts_psu\": np.asarray(cuts), \"x_index\": np.array(x_index)}\n    if coordinate_bins is not None:\n        for key, bins in coordinate_bins.items():\n            output[f\"edges_{key}\"] = np.asarray(bins)\n    saved = {}\n    cache = {}\n    width = min(3, len(stamps)) if exchange_transport is not None else 1\n\n    def salinity_at(index):\n        if index not in cache:\n            salt, wet = dataset.read_salinity(stamps[index])\n            cache[index] = salt, wet, plume_base(salt, wet, z, target, classify=True)\n        return cache[index]\n\n    for i, stamp in enumerate(stamps):\n        first = max(0, min(i-1, len(stamps)-width)) if width > 1 else i\n        indices = range(first, first+width)\n        cache = {index: frame for index, frame in cache.items() if index in indices}\n        salt, wet, (base, state) = salinity_at(i)\n        diffusivity = dataset.read_field(\"DIFFT\", stamp)\n        active = (state == LayerColumn.BED) | (state == LayerColumn.INTERFACE)\n        chi, centers, gradient_salt = vertical_dissipation(\n            salt, diffusivity, wet, z, diffusivity_position=diffusivity_position,\n        )\n        wet_spans = wet[:-1] & wet[1:]\n        chi_column = np.sum(np.where(wet_spans, np.diff(centers)[:, None, None]*chi, 0.), axis=0)\n        flux_z = z[1:-1] if diffusivity_position == \"w_upper\" else .5*(centers[:-1]+centers[1:])\n        diffusive_flux = _sample_diffusive_flux(\n            salt, diffusivity, wet, centers, flux_z, base, state,\n            diffusivity_position=diffusivity_position,\n        )\n        bands = np.searchsorted(cuts, gradient_salt, side=\"right\")\n        fw = freshwater_storage(salt, wet, area*np.diff(z)[:, None, None], s_ref,\n                                z_edges=z, salinity_edges=cuts)\n        if np.any(wet_spans & ~np.isfinite(gradient_salt)):\n            band_chi = np.full(len(cuts)+1, np.nan)\n        else:\n            volume = np.diff(centers)[:, None, None]*area\n            band_chi = np.array([_sum_on_grid(chi*volume, wet_spans & (bands==j))\n                                 for j in range(len(cuts)+1)])\n        fields = {\"thickness\": -base, \"salinity\": _layer_average(salt, wet, z, base),\n                  \"chi\": chi_column, \"exchange\": np.full(base.shape, np.nan),\n                  \"froude\": np.full(base.shape, np.nan)}\n        if layer_at is not None:\n            snapshot = layer_at(stamp)\n            if not np.allclose(snapshot[\"b_m\"], base, equal_nan=True) or snapshot[\"froude\"].shape != base.shape:\n                raise ValueError(\"Layer Fr must use the same grid and salinity threshold\")\n            fields[\"froude\"] = snapshot[\"froude\"]\n\n        if width > 1:\n            bases = [salinity_at(j)[2][0] for j in indices]\n            if max_gap_seconds is not None and np.any(np.diff(seconds[indices]) > max_gap_seconds):\n                fields[\"exchange\"] = np.where((state==LayerColumn.EMPTY) | (state==LayerColumn.BED), 0., np.nan)\n            else:\n                transport = (exchange_transport(stamp, salinity=salt)\n                             if reuse_exchange_salinity else exchange_transport(stamp))\n                from .salinity_budget import _vertical_flux\n                fz, fz_z = _vertical_flux(transport, salt, wet, centers)\n                fields[\"exchange\"] = interface_exchange(\n                    bases, seconds[indices], i-first,\n                    transport[\"u\"], transport[\"v\"], transport[\"w\"], fz, centers, fz_z, wet,\n                    cfg.delta_x, cfg.delta_y, state=state,\n                )[\"exchange\"]\n\n        values = {\"section_b_m\": base[:, x_index], \"section_fz_psu_m_s\": diffusive_flux[:, x_index],\n                  \"band_freshwater_m3\": [band.freshwater_m3 for band in fw.salinity_bands],\n                  \"band_mixing\": band_chi}\n        domain = np.ones(base.shape, dtype=bool) if mouth_xy is None else np.broadcast_to(y[:, None]>=mouth_xy[1], base.shape)\n        plume = active & domain\n        unknown = (state == LayerColumn.UNDEFINED) & domain\n        exchange_valid = plume & np.isfinite(fields[\"exchange\"])\n        wet_domain = wet[-1] & domain\n        values.update(\n            layer_empty=bool(wet_domain.any() and np.all(state[wet_domain] == LayerColumn.EMPTY)),\n            scale_area=float(plume.sum()*area),\n            scale_front=float(np.max(np.broadcast_to(y[:, None], base.shape)[plume])-mouth_xy[1])\n                if plume.any() and mouth_xy is not None else np.nan,\n            scale_thickness=float(fields[\"thickness\"][plume].mean()) if plume.any() and not unknown.any() else np.nan,\n            scale_supercritical=float(np.count_nonzero((fields[\"froude\"]>1) & plume)*area)\n                if layer_at is not None else np.nan,\n            scale_mixing=_sum_on_grid(chi_column, wet[-1] & domain)*area,\n            scale_exchange=_sum_on_grid(fields[\"exchange\"], exchange_valid)*area\n                if exchange_valid.any() else np.nan,\n            scale_exchange_coverage=float(exchange_valid.sum()/plume.sum()) if plume.any() else np.nan,\n        )\n        if coordinate_bins is not None:\n            coordinates = {\"front\": front_distance(salt[-1], wet[-1], x, y, target),\n                           \"salinity\": fields[\"salinity\"],\n                           \"mouth\": np.hypot(x[None, :]-mouth_xy[0], y[:, None]-mouth_xy[1])}\n            for name, coordinate in coordinates.items():\n                for field, value in fields.items():\n                    values[f\"binned_{name}_{field}\"] = binned_mean(value, coordinate, coordinate_bins[name], plume)\n        for key, value in values.items():\n            saved.setdefault(key, []).append(value)\n    return {**output, **{key: np.asarray(values) for key, values in saved.items()}}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L123-L243",
+      "docstring": "Stream selected fields, returning time-by-coordinate arrays for G1–G4.\n\nSet reuse_exchange_salinity for exchange callbacks that accept the current\nfull-grid salinity through their salinity keyword.",
       "decorators": [],
       "internal": false,
-      "signature": "(dataset, stamps, *, x_index, target, s_ref, cuts, mouth_xy=None, coordinate_bins=None, layer_at=None, exchange_transport=None, max_gap_seconds=None)",
+      "signature": "(dataset, stamps, *, x_index, target, s_ref, cuts, mouth_xy=None, coordinate_bins=None, layer_at=None, exchange_transport=None, max_gap_seconds=None, diffusivity_position='center', reuse_exchange_salinity=False)",
       "returns": null,
-      "hash": "5030e2525b5397c9a7de4a8b6edeb1edba35f50100eaee592fedd779308b84e9",
+      "hash": "cfe4caacace4377165ac24a0d0f3c7cfbb119b984f189d10cfe6f6475c927f76",
       "calls": [
         "plume.freshwater_storage.freshwater_storage",
         "plume.salinity_budget._vertical_flux",
@@ -279,168 +285,313 @@
         "plume.transient._sum_on_grid",
         "plume.transient.binned_mean",
         "plume.transient.front_distance",
+        "plume.vertical_mixing.require_zero_background_diffusion",
         "plume.vertical_mixing.vertical_dissipation"
       ],
-      "notebooks": [
-        {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
-        }
+      "calledBy": [
+        "plume.transient_case._transient_case"
       ],
       "notes": {
         "summary": [
-          "dataset の stamps を順に処理し、塩分閾値 target のプルーム底面、固定 x_index 断面、cuts で分けた塩分帯の淡水量と混合、各時刻の応答指標を辞書の配列として返します。",
-          "mouth_xy と coordinate_bins を渡すと移動座標別の平均を追加し、layer_at と exchange_transport があれば層 Fr・界面交換を対応する時刻に組み込みます。",
-          "選択時刻が空または昇順でない場合、断面番号が範囲外の場合、座標ビン指定時に河口座標がない場合、層 Fr の格子や底面が一致しない場合は ValueError を送出します。"
+          "ケースのデータセット、時刻、固定 x、基底閾値、基準塩分と塩分帯を受け取ります。",
+          "塩分と DIFFT を順に読み、基底と拡散フラックス、帯別淡水量・散逸、面積や厚さを集計して時間を先頭軸とする辞書を返します。",
+          "任意の層 Fr や交換輸送、河口を使った移動座標も処理します。時刻の増加順、断面添字、河口位置、層 Fr の格子の条件が合わない場合は ValueError を出します。"
         ],
-        "translation": "選択した場を順に読み込み、G1〜G4 用の時刻×座標の配列を返します。",
+        "translation": "選んだ場を時刻ごとに読み込み、G1〜G4 用の時刻×座標配列を返します。\n\n交換量を求めるコールバックが、salinity キーワード引数で現在の全格子の塩分を受け取れる場合は reuse_exchange_salinity を有効にします。",
         "sections": [
           [
-            128,
-            150,
-            "stamps・x_index・mouth_xy の条件を確認し、経過秒 seconds が昇順であることを検証します。固定格子のセル中心座標と面積を計算し、時刻・塩分境界・座標ビンのメタデータを output に格納します。"
+            123,
+            161,
+            "入力と時刻が有効かを調べ、座標と出力辞書を準備します。基底の時間変化を求める場合に使う少数の塩分場だけを保持します。"
           ],
           [
-            151,
-            176,
-            "各時刻の S と DIFFT からプルーム底面 base と分類 state を求め、上下層間の塩分分散の散逸率 chi を鉛直積分します。cuts で淡水量と混合を区分し、layer_at があれば底面の一致を確認して Fr を取り込みます。"
+            163,
+            196,
+            "時刻別に基底、塩分散逸、基底での拡散、塩分帯別の淡水量と散逸を求め、任意の層 Fr の整合性を確認します。"
           ],
           [
-            178,
-            199,
-            "界面交換は、連続する最大3時刻の底面 base_cache と当該時刻の transport から計算します。間隔が max_gap_seconds を超えた場合は、EMPTY・BED の領域を0、他を NaN とします。"
+            198,
+            233,
+            "許容する出力間隔の範囲で基底交換を評価し、断面系列や河口沖側の面積、拡がり、厚さ、散逸と交換を集計します。"
           ],
           [
-            201,
-            219,
-            "指定 x の底面と拡散フラックスを断面として取り、mouth_xy があれば河口以北の plume を対象に面積・沖合到達距離・厚さ・Fr>1 の面積・混合・正味交換などを集計します。"
-          ],
-          [
-            220,
-            229,
-            "座標ビンを指定した場合は塩分前線への符号付き距離、層平均塩分、河口までの距離を求め、その座標ごとに各場の平均を計算します。各時刻の値を配列にまとめて output と結合します。"
+            234,
+            243,
+            "指定があれば前線距離、平均塩分、河口距離で平均をとり、各結果を時刻順の配列に変換します。"
           ]
         ]
       }
     },
-    "plume.transient._heatmap": {
-      "name": "plume.transient._heatmap",
+    "plume.transient.moving_coordinate_limits": {
+      "name": "plume.transient.moving_coordinate_limits",
       "kind": "function",
-      "start": 232,
-      "end": 235,
-      "code": "def _heatmap(figure, axis, t, coordinates, field, label, **colors):\n    mesh = axis.pcolormesh(t, coordinates, field.T, shading=\"nearest\", **colors)\n    figure.colorbar(mesh, ax=axis, label=label)\n    axis.set_xlabel(\"Elapsed time [h]\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L232-L235",
-      "docstring": null,
+      "start": 246,
+      "end": 259,
+      "code": "def moving_coordinate_limits(values, label):\n    \"\"\"Use a common robust range and extend markers across one row of G1.\"\"\"\n    finite = values[np.isfinite(values)]\n    if not finite.size or not np.any(finite):\n        print(f\"{label}: 有限の非ゼロ値がないため、色の範囲を 0〜1 にします。\")\n        return {\"vmin\": 0., \"vmax\": 1.}, \"neither\"\n    low, high = np.percentile(finite, [2, 98])\n    if low == high:\n        # Retain a readable scale if most points share a single value.\n        margin = abs(float(low)) * .05 or 1e-12\n        low, high = low - margin, high + margin\n    below, above = np.any(finite < low), np.any(finite > high)\n    extend = \"both\" if below and above else \"min\" if below else \"max\" if above else \"neither\"\n    return {\"vmin\": low, \"vmax\": high}, extend",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L246-L259",
+      "docstring": "Use a common robust range and extend markers across one row of G1.",
       "decorators": [],
-      "internal": true,
-      "signature": "(figure, axis, t, coordinates, field, label, **colors)",
+      "internal": false,
+      "signature": "(values, label)",
       "returns": null,
-      "hash": "00d263ac36ad182e1b82197112b414efddbc629be566355492eea645884e71ee",
+      "hash": "63f9c2a00dae75b54d6ccbe32cc5bae06223841c8d161d035bf8d978b71347ee",
       "calledBy": [
         "plume.transient.summary_figures"
       ],
       "notes": {
         "summary": [
-          "t と coordinates を座標軸にして、時刻が先頭軸の field を転置して pcolormesh で描画します。",
-          "colors を描画に渡し、label 付きのカラーバーと経過時間の軸ラベルを追加します。返り値はありません。"
+          "同じ物理量を示す複数の図の値をまとめて受け取り、有限値の 2・98 パーセンタイルを共通の色範囲に使います。",
+          "上下の範囲外表示の指定も返します。有限の非ゼロ値がなければ理由を表示して 0〜1 の範囲を使います。"
+        ],
+        "translation": "G1 の 1 行で外れ値に強い共通の表示範囲と、カラーバー両端の範囲外表示を使います。"
+      }
+    },
+    "plume.transient._heatmap": {
+      "name": "plume.transient._heatmap",
+      "kind": "function",
+      "start": 262,
+      "end": 265,
+      "code": "def _heatmap(figure, axis, t, coordinates, field, label, *, extend=\"neither\", **colors):\n    mesh = axis.pcolormesh(t, coordinates, field.T, shading=\"nearest\", **colors)\n    figure.colorbar(mesh, ax=axis, label=label, format=\"%.3g\", extend=extend)\n    axis.set_xlabel(axis_label(\"time\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L262-L265",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(figure, axis, t, coordinates, field, label, *, extend='neither', **colors)",
+      "returns": null,
+      "hash": "dcc8081eeab0b63cfcdc0bb69906790e851fba24ba0d9b54b8b2696c3294f0d9",
+      "calls": [
+        "plume.plot_labels.axis_label"
+      ],
+      "calledBy": [
+        "plume.transient.summary_figures"
+      ],
+      "notes": {
+        "summary": [
+          "図と軸、横の時刻、縦の座標、二次元の場、カラーバーラベルを受け取ります。",
+          "場を転置して pcolormesh で描き、色の範囲外表示と時刻の軸ラベルを付けます。"
         ]
       }
     },
     "plume.transient.summary_figures": {
       "name": "plume.transient.summary_figures",
       "kind": "function",
-      "start": 238,
-      "end": 292,
-      "code": "def summary_figures(data, phase=None):\n    \"\"\"Return compact case figures G1–G4 with time on the horizontal axis.\"\"\"\n    import matplotlib.pyplot as plt\n\n    hours = data[\"seconds\"]/3600\n    figures = {}\n    if \"edges_front\" in data:\n        fig, axes = plt.subplots(len(FIELDS), 3, figsize=(16, 13), layout=\"constrained\")\n        for column, (coord, label) in enumerate(((\"front\", \"Distance to front [m]\"),\n                                                  (\"salinity\", \"Layer salinity [psu]\"),\n                                                  (\"mouth\", \"Distance to mouth [m]\"))):\n            edges = data[f\"edges_{coord}\"]\n            centers = (edges[1:]+edges[:-1])*.5\n            froude = data[f\"binned_{coord}_froude\"]\n            finite_fr = froude[np.isfinite(froude)]\n            for row, (field, unit) in enumerate(FIELDS.items()):\n                samples = np.concatenate([data[f\"binned_{key}_{field}\"].ravel()\n                                          for key in (\"front\", \"salinity\", \"mouth\")])\n                finite = samples[np.isfinite(samples)]\n                scale = {} if not finite.size else {\"vmin\": finite.min(), \"vmax\": finite.max()}\n                ax = axes[row, column]\n                _heatmap(fig, ax, hours, centers, data[f\"binned_{coord}_{field}\"], unit, **scale)\n                ax.set_ylabel(label)\n                if min(froude.shape) >= 2 and finite_fr.size and finite_fr.min() < 1 < finite_fr.max():\n                    ax.contour(hours, centers, froude.T, levels=[1], colors=\"white\", linewidths=1)\n        figures[\"G1_moving_coordinate\"] = fig\n\n    fig, axes = plt.subplots(2, 1, figsize=(9, 7), layout=\"constrained\")\n    for axis, key, unit in ((axes[0], \"section_b_m\", \"Base z [m]\"),\n                             (axes[1], \"section_fz_psu_m_s\", \"Upward F_z [psu m/s]\")):\n        _heatmap(fig, axis, hours, data[\"y_m\"], data[key], unit)\n        axis.set_ylabel(\"Cross-shore y [m]\")\n    fig.suptitle(f\"x index {data['x_index'].item()}\")\n    figures[\"G2_cross_section\"] = fig\n\n    edges = np.r_[-np.inf, data[\"salinity_cuts_psu\"], np.inf]\n    bands = np.arange(len(edges)-1)\n    fig, axes = plt.subplots(2, 1, figsize=(9, 7), layout=\"constrained\")\n    for axis, key, unit in ((axes[0], \"band_freshwater_m3\", \"Freshwater [m³]\"),\n                             (axes[1], \"band_mixing\", \"Mixing [psu² m³/s]\")):\n        _heatmap(fig, axis, hours, bands, data[key], unit)\n        axis.set_yticks(bands, [f\"{lo:g}–{hi:g}\" for lo, hi in zip(edges, edges[1:])])\n        axis.set_ylabel(\"Salinity band [psu]\")\n    figures[\"G3_salinity_bands\"] = fig\n\n    if phase is not None:\n        peak, width = phase\n        ntime = (data[\"seconds\"]-peak)/width\n        fig, axes = plt.subplots(3, 2, figsize=(10, 8), layout=\"constrained\")\n        for axis, (key, unit) in zip(axes.flat, SCALES.items()):\n            axis.plot(ntime, data[f\"scale_{key}\"])\n            axis.axvline(0, color=\"grey\", linewidth=.5)\n            axis.set(xlabel=\"(Time − peak) / pulse width\", ylabel=unit)\n        figures[\"G4_scales\"] = fig\n    return figures",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L238-L292",
+      "start": 268,
+      "end": 329,
+      "code": "def summary_figures(data, phase=None, *, event=None):\n    \"\"\"Return compact case figures G1–G4 with time on the horizontal axis.\"\"\"\n    import matplotlib.pyplot as plt\n\n    hours = data[\"seconds\"]/3600\n    figures = {}\n    if \"edges_front\" in data:\n        fig, axes = plt.subplots(len(FIELDS), 3, figsize=(16, 13), layout=\"constrained\")\n        coordinates = {\"front\": \"front_distance\", \"salinity\": \"plume_mean_salinity\", \"mouth\": \"mouth_distance\"}\n        for row, (field, unit) in enumerate(FIELDS.items()):\n            shown = tuple(key for key in coordinates if not (key == \"salinity\" and field == \"salinity\"))\n            values = np.concatenate([data[f\"binned_{key}_{field}\"].ravel() for key in shown])\n            scale, extend = moving_coordinate_limits(values, symbol(unit))\n            for column, (coord, label) in enumerate(coordinates.items()):\n                ax = axes[row, column]\n                if coord not in shown:\n                    fig.delaxes(ax)\n                    continue\n                edges = data[f\"edges_{coord}\"]\n                centers = (edges[1:] + edges[:-1]) * .5\n                froude = data[f\"binned_{coord}_froude\"]\n                finite_fr = froude[np.isfinite(froude)]\n                _heatmap(fig, ax, hours, centers, data[f\"binned_{coord}_{field}\"],\n                         axis_label(unit, compact=True), extend=extend, **scale)\n                ax.set_ylabel(axis_label(label, compact=True))\n                if min(froude.shape) >= 2 and finite_fr.size and finite_fr.min() < 1 < finite_fr.max():\n                    ax.contour(hours, centers, froude.T, levels=[1], colors=\"white\", linewidths=1)\n        figures[\"G1_moving_coordinate\"] = fig\n\n    fig, axes = plt.subplots(2, 1, figsize=(9, 7), layout=\"constrained\")\n    for axis, key, unit in ((axes[0], \"section_b_m\", axis_label(\"base\")),\n                             (axes[1], \"section_fz_psu_m_s\", axis_label(\"F_z\"))):\n        _heatmap(fig, axis, hours, data[\"y_m\"], data[key], unit)\n        axis.set_ylabel(axis_label(\"y\"))\n    fig.suptitle(f\"x index {data['x_index'].item()}\")\n    figures[\"G2_cross_section\"] = fig\n\n    edges = np.r_[-np.inf, data[\"salinity_cuts_psu\"], np.inf]\n    bands = np.arange(len(edges)-1)\n    fig, axes = plt.subplots(2, 1, figsize=(9, 7), layout=\"constrained\")\n    for axis, key, unit in ((axes[0], \"band_freshwater_m3\", axis_label(\"freshwater_volume\")),\n                             (axes[1], \"band_mixing\", axis_label(\"mixing_band\"))):\n        _heatmap(fig, axis, hours, bands, data[key], unit)\n        axis.set_yticks(bands, [salinity_band_label(lo, hi) for lo, hi in zip(edges, edges[1:])])\n        axis.set_ylabel(axis_label(\"salinity_band\"))\n    figures[\"G3_salinity_bands\"] = fig\n\n    if phase is not None:\n        peak, width = phase\n        ntime = (data[\"seconds\"]-peak)/width\n        fig, axes = plt.subplots(3, 2, figsize=(10, 8), layout=\"constrained\")\n        for axis, (key, unit) in zip(axes.flat, SCALES.items()):\n            axis.plot(ntime, data[f\"scale_{key}\"])\n            if event is not None:\n                start, end = (np.asarray(event) - peak) / width\n                axis.axvspan(start, end, color=\"#608db3\", alpha=.17, zorder=0)\n            axis.axvline(0, color=\"grey\", linewidth=.5)\n            axis.set(xlabel=axis_label(\"phase\"), ylabel=axis_label(unit))\n        if event is not None:\n            fig.suptitle(event_label(event))\n        figures[\"G4_scales\"] = fig\n    return figures",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L268-L329",
       "docstring": "Return compact case figures G1–G4 with time on the horizontal axis.",
       "decorators": [],
       "internal": false,
-      "signature": "(data, phase=None)",
+      "signature": "(data, phase=None, *, event=None)",
       "returns": null,
-      "hash": "9f34f634cce9551512bef140e8877a118c3c71ce7d90789e946b296d78184cc2",
+      "hash": "5e9a6496db5b9ef7ebbb30f12b0a1626450cd497b4759612eeff516949d44f5a",
       "calls": [
-        "plume.transient._heatmap"
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.salinity_band_label",
+        "plume.plot_labels.symbol",
+        "plume.transient._heatmap",
+        "plume.transient.event_label",
+        "plume.transient.moving_coordinate_limits"
       ],
       "notebooks": [
         {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "file": "analysis/transient_response_analysis.ipynb",
           "cell": 7,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
         }
       ],
       "notes": {
         "summary": [
-          "summarize_case の data から、経過時間を横軸とする断面 G2 と塩分帯 G3 の図を作ります。",
-          "前線座標のビン境界がある場合は移動座標 G1 を追加し、phase にピークとパルス幅の組があれば無次元時間の6指標を描く G4 を追加します。",
-          "図名をキー、Matplotlib の Figure を値とする辞書を返します。"
+          "summarize_case の集計辞書を受け取り、x 固定断面の時間変化 G2 と塩分帯別 G3 の Figure を辞書で返します。",
+          "移動座標の集計があれば共通の色範囲を使う G1 を、パルスのピークと幅があれば位相で表示する G4 を追加します。",
+          "event を指定した G4 では対象期間を色帯で示します。"
         ],
-        "translation": "時刻を横軸とする簡潔なケース別の図 G1〜G4 を返します。",
+        "translation": "時刻を横軸とするケース別のコンパクトな図 G1〜G4 を返します。",
         "sections": [
           [
-            242,
-            263,
-            "seconds を時間に換算します。G1 では前線距離・層塩分・河口距離のビン中心を縦軸にして、同じ場には列間で同じ色範囲を使い、条件を満たす場合に Fr=1 の白い等値線を重ねます。"
+            268,
+            295,
+            "秒を時間に直し、移動座標別の各物理量を同じ行で共通の色範囲にします。条件を満たす図には Fr=1 の線を重ねます。"
           ],
           [
-            265,
-            281,
-            "G2 は y_m に沿う層底面と上向き拡散フラックス、G3 は salinity_cuts_psu で区切った帯別の淡水量と混合のヒートマップです。"
+            297,
+            313,
+            "基底高さと基底拡散の断面を G2、帯別の淡水量と混合散逸を G3 に描きます。"
           ],
           [
-            283,
-            292,
-            "phase があれば (seconds−peak)/width を横軸として SCALES の6指標を描き、ピーク位置0に縦線を入れます。作成した Figure を辞書で返します。"
+            315,
+            329,
+            "パルス位相がある場合は 6 指標を正規化時刻で描き、指定された期間を照らし合わせられる G4 を加えます。"
           ]
+        ]
+      }
+    },
+    "plume.transient.validate_event_settings": {
+      "name": "plume.transient.validate_event_settings",
+      "kind": "function",
+      "start": 332,
+      "end": 343,
+      "code": "def validate_event_settings(event, widths):\n    \"\"\"Check settings before opening result arrays.\"\"\"\n    def numeric_pair(values):\n        return (isinstance(values, (tuple, list)) and len(values) == 2\n                and all(isinstance(value, Real) and not isinstance(value, (bool, np.bool_)) and np.isfinite(value) for value in values))\n\n    if not numeric_pair(widths) or min(widths) < 0 or sum(widths) <= 0:\n        raise ValueError(\"PULSE_WINDOW_WIDTHS は、前後の幅を合計が正になる非負の数の組で指定してください。\")\n    if event is None or isinstance(event, str) and event == \"all\":\n        return\n    if not numeric_pair(event) or not 0 <= event[0] < event[1]:\n        raise ValueError('EVENT_SECONDS は None、\"all\"、または昇順の (開始秒, 終了秒) を指定してください。')",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L332-L343",
+      "docstring": "Check settings before opening result arrays.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(event, widths)",
+      "returns": null,
+      "hash": "1fe459c11d9ad0d47c945507d9a88a9dcd400991fdc4493222ddfed1393f6667",
+      "calledBy": [
+        "plume.analysis_preview._transient",
+        "plume.transient.event_window"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "パルス期間 event と、ピーク前後に取る幅 widths を受け取ります。",
+          "幅は有限な非負の 2 数の組で合計が正、期間は None、all、または非負の開始から終了へ増加する秒の組である必要があります。無効な場合は ValueError を出します。"
+        ],
+        "translation": "結果の配列を開く前に設定を確認します。",
+        "sections": [
+          [
+            332,
+            339,
+            "長さ 2 の実数の組であり、真偽値や非有限値を含まないことと、前後幅の条件を確認します。"
+          ],
+          [
+            340,
+            343,
+            "自動または全期間の指定を受け付け、秒で明示された期間では開始と終了の順を検査します。"
+          ]
+        ]
+      }
+    },
+    "plume.transient.event_window": {
+      "name": "plume.transient.event_window",
+      "kind": "function",
+      "start": 346,
+      "end": 362,
+      "code": "def event_window(seconds, phase, event=None, widths=(2., 4.)):\n    \"\"\"Round a validated interval inward to available model outputs.\"\"\"\n    validate_event_settings(event, widths)\n    if len(seconds) < 2:\n        raise ValueError(\"パルス期間には選択した出力が少なくとも2時刻必要です。\")\n    if event == \"all\":\n        return float(seconds[0]), float(seconds[-1])\n    start, end = event if event is not None else (phase[0] - widths[0] * phase[1], phase[0] + widths[1] * phase[1])\n    if start < seconds[0] or end > seconds[-1]:\n        raise ValueError(\n            f\"パルス期間 {start:g}–{end:g} 秒が選択範囲 {seconds[0]:g}–{seconds[-1]:g} 秒の外です。\"\n            \" TIME_SELECTION、PULSE_WINDOW_WIDTHS、EVENT_SECONDS を確認してください。\"\n        )\n    selected = seconds[(seconds >= start) & (seconds <= end)]\n    if selected.size < 2:\n        raise ValueError(\"パルス期間内の出力が2時刻未満です。期間または TIME_SELECTION を広げてください。\")\n    return float(selected[0]), float(selected[-1])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L346-L362",
+      "docstring": "Round a validated interval inward to available model outputs.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(seconds, phase, event=None, widths=(2.0, 4.0))",
+      "returns": null,
+      "hash": "d25dc3668728cbdf4614befdcbbba3a37e1117f6b97a55337a2e78a746d4ca29",
+      "calls": [
+        "plume.transient.validate_event_settings"
+      ],
+      "calledBy": [
+        "plume.transient.pulse_metrics",
+        "plume.transient_case._transient_case"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
+        },
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "出力時刻の秒配列、パルスのピークと幅、期間設定を受け取ります。",
+          "設定された期間内にある最初と最後のモデル出力時刻を秒で返し、all なら選択した時刻の両端を返します。",
+          "期間が時刻範囲からはみ出すか、期間内に 2 時刻以上なければ ValueError を出します。"
+        ],
+        "translation": "検査済みの区間を、その内側にある利用可能なモデル出力時刻に丸めます。",
+        "sections": [
+          [
+            346,
+            353,
+            "設定と時刻数を確認し、全期間の指定を処理します。それ以外は明示した秒区間かピーク前後の幅を使います。"
+          ],
+          [
+            354,
+            362,
+            "時刻全体の範囲を超えた指定を退け、期間内にある実際の出力時刻の最初と最後を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.transient.event_label": {
+      "name": "plume.transient.event_label",
+      "kind": "function",
+      "start": 365,
+      "end": 367,
+      "code": "def event_label(event):\n    start, end = event\n    return f\"{start / 3600:.3f}–{end / 3600:.3f} h ({start:g}–{end:g} s)\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L365-L367",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(event)",
+      "returns": null,
+      "hash": "3e1fcef05d8da8395b24c32b2f77c9bca10aa60f1251dbbbdb6274aec149ecb0",
+      "calledBy": [
+        "plume.transient.summary_figures",
+        "plume.transient.comparison_figures"
+      ],
+      "notes": {
+        "summary": [
+          "開始秒と終了秒の組 event を受け取ります。",
+          "時間に換算した小数点以下 3 桁の範囲に元の秒の範囲を添え、図注用の文字列を返します。"
         ]
       }
     },
     "plume.transient.pulse_metrics": {
       "name": "plume.transient.pulse_metrics",
       "kind": "function",
-      "start": 295,
-      "end": 319,
-      "code": "def pulse_metrics(data, phase, max_gap_seconds, event=None):\n    \"\"\"Peak, lag from the forcing peak, and signed time integral per scale.\"\"\"\n    seconds = data[\"seconds\"]\n    if event is not None:\n        start, end = event\n        if start >= end or not np.isin([start, end], seconds).all():\n            raise ValueError(\"Event endpoints must be distinct selected output times\")\n        used = (seconds>=start) & (seconds<=end)\n    else:\n        used = np.ones(seconds.shape, dtype=bool)\n    times = seconds[used]\n    peaks, lags, integrals = [], [], []\n    for key in SCALES:\n        values = data[f\"scale_{key}\"][used]\n        valid = np.flatnonzero(np.isfinite(values))\n        if not valid.size:\n            peaks.append(np.nan)\n            lags.append(np.nan)\n        else:\n            i = valid[np.argmax(values[valid])]\n            peaks.append(values[i])\n            lags.append((times[i]-phase[0])/3600)\n        integral = time_integral(times, values, max_gap_seconds)[0] if len(times) > 1 else np.nan\n        integrals.append(integral)\n    return np.array([peaks, lags, integrals])",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L295-L319",
-      "docstring": "Peak, lag from the forcing peak, and signed time integral per scale.",
+      "start": 370,
+      "end": 403,
+      "code": "def pulse_metrics(data, phase, max_gap_seconds, event=None, *, widths=(2., 4.), return_coverage=False):\n    \"\"\"Calculate event metrics and optionally the integration duration fraction.\"\"\"\n    metrics = np.full((3, len(SCALES)), np.nan)\n    coverage = np.zeros(len(SCALES))\n    if phase is None:\n        return (metrics, coverage) if return_coverage else metrics\n    seconds = data[\"seconds\"]\n    start, end = event_window(seconds, phase, event, widths)\n    used = (seconds >= start) & (seconds <= end)\n    times = seconds[used]\n    dt = np.diff(times)\n    if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n        raise ValueError(\"MAX_GAP_SECONDS は正の秒数を指定してください。\")\n    empty = data.get(\"layer_empty\", np.zeros(seconds.shape, dtype=bool))[used]\n    for column, key in enumerate(SCALES):\n        if empty.all():\n            print(f\"{key}: 期間内に上層がありません。\")\n            continue\n        values = data[f\"scale_{key}\"][used].copy()\n        omit_empty = key in (\"front\", \"thickness\")\n        valid = np.flatnonzero(np.isfinite(values) & ~empty)\n        if valid.size:\n            index = valid[np.argmax(values[valid])]\n            metrics[:2, column] = values[index], (times[index]-phase[0])/3600\n        values[empty] = np.nan if omit_empty else 0.\n        finite = np.isfinite(values)\n        valid_pairs = finite[:-1] & finite[1:] & (dt <= max_gap_seconds)\n        coverage[column] = dt[valid_pairs].sum() / dt.sum()\n        required = ~(empty[:-1] | empty[1:]) if omit_empty else np.ones(dt.shape, dtype=bool)\n        if valid_pairs.any() and np.all(valid_pairs | ~required) and np.all(finite | empty):\n            metrics[2, column] = np.dot(dt[valid_pairs], (values[:-1][valid_pairs] + values[1:][valid_pairs]) * .5)\n        else:\n            print(f\"{key}: 有効な時間区間不足、欠測、または出力間隔超過のため積算は欠測です。\")\n    return (metrics, coverage) if return_coverage else metrics",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L370-L403",
+      "docstring": "Calculate event metrics and optionally the integration duration fraction.",
       "decorators": [],
       "internal": false,
-      "signature": "(data, phase, max_gap_seconds, event=None)",
+      "signature": "(data, phase, max_gap_seconds, event=None, *, widths=(2.0, 4.0), return_coverage=False)",
       "returns": null,
-      "hash": "bf5a99907f08fdb6a9a172a4dc08a916a6520af3b81146cc18904e91ca2899e4",
+      "hash": "ae74e6a8a1ca4853f7716d28edde66524a567d940ab113834de64132d991bb11",
       "calls": [
-        "plume.salinity_budget.time_integral"
+        "plume.transient.event_window"
       ],
       "notebooks": [
         {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "file": "analysis/transient_response_analysis.ipynb",
           "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
         }
       ],
       "notes": {
         "summary": [
-          "data の各 scale_ 系列から、有限値の最大、強制ピーク時刻 phase[0] からの遅れ（時間）、符号付きの台形積分を求め、3行×6列の配列を返します。",
-          "event を渡すとその両端を含む区間を対象にし、端点が実際の出力時刻に一致して時系列順になっていなければ ValueError を送出します。",
-          "有限値がなければピークと遅れは NaN です。選択時刻が1点以下の場合や、積分に使う間隔が上限を超えるか端点値に欠測がある場合は、積分が NaN になります。"
+          "各指標の時系列とパルスのピーク・幅、許容する最大出力間隔を受け取ります。",
+          "期間内の指標ごとに最大値、河口ピークからの遅れ（h）、台形積分を返し、指定時は積分に使えた時間割合を添えます。",
+          "位相なしなら指標は NaN のままです。期間の設定や最大間隔が不正なら ValueError、欠測や使えない間隔がある場合は該当する積分を NaN にします。"
         ],
-        "translation": "指標ごとにピーク、強制ピークからの遅れ、符号を保った時間積分を求めます。",
+        "translation": "イベントの指標を計算し、指定に応じて積分に使った時間の割合も返します。",
         "sections": [
           [
-            297,
-            305,
-            "event を指定したときは start と end の両方が seconds に実在し、start が先かどうかを検証します。両端を含む時刻だけを使います。"
+            370,
+            383,
+            "返り値を NaN とゼロで初期化し、位相があれば選択期間の時刻と出力間隔を求めます。"
           ],
           [
-            306,
-            316,
-            "SCALES の順に有限値だけを取り出し、その最大値と発生時刻を拾います。(times[i]−phase[0])/3600 で遅れを時間単位にします。"
+            384,
+            394,
+            "有限で上層が存在する範囲の最大値と遅れを求めます。上層なしを距離・厚さでは欠損、他の指標では 0 とします。"
           ],
           [
-            317,
-            319,
-            "max_gap_seconds を使って時刻間を台形積分し、取得したピーク・遅れ・積分を行に並べて返します。"
+            395,
+            403,
+            "有限かつ時間差が許容内にある隣接時刻で被覆率を求め、必要な区間がそろった指標に台形積分を適用します。"
           ]
         ]
       }
@@ -448,41 +599,192 @@
     "plume.transient.comparison_figures": {
       "name": "plume.transient.comparison_figures",
       "kind": "function",
-      "start": 322,
-      "end": 337,
-      "code": "def comparison_figures(case_ids, mouth_fr, metrics):\n    \"\"\"Three G5 figures, each showing a set of scales against peak mouth Fr.\"\"\"\n    import matplotlib.pyplot as plt\n\n    figures = {}\n    for index, (quantity, label) in enumerate(((\"peak\", \"\"), (\"lag\", \"Lag [h]\"),\n                                              (\"integral\", \"Integral (rate/value × s)\"))):\n        fig, axes = plt.subplots(3, 2, figsize=(11, 8), layout=\"constrained\")\n        for column, (axis, (key, unit)) in enumerate(zip(axes.flat, SCALES.items())):\n            axis.scatter(mouth_fr, metrics[:, index, column])\n            for fr, value, case_id in zip(mouth_fr, metrics[:, index, column], case_ids):\n                if np.isfinite(fr) and np.isfinite(value):\n                    axis.annotate(str(case_id), (fr, value), xytext=(4, 4), textcoords=\"offset points\")\n            axis.set(xlabel=\"Peak mouth Fr\", ylabel=label or unit, title=key)\n        figures[f\"G5_{quantity}\"] = fig\n    return figures",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/src/plume/transient.py#L322-L337",
+      "start": 406,
+      "end": 437,
+      "code": "def comparison_figures(case_ids, mouth_fr, metrics, *, windows=None, series=None):\n    \"\"\"Three G5 figures, each showing a set of scales against peak mouth Fr.\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import plot_peak_series\n\n    figures = {}\n    for index, quantity in enumerate((\"peak\", \"lag\", \"integral\")):\n        fig, axes = plt.subplots(3, 2, figsize=(11, 8), layout=\"constrained\")\n        for column, (axis, (key, unit)) in enumerate(zip(axes.flat, SCALES.items())):\n            values = metrics[:, index, column]\n            if series == \"Fr_2\":\n                plot_peak_series(axis, list(zip(case_ids, mouth_fr, values)))\n            else:\n                axis.scatter(mouth_fr, values)\n                for fr, value, case_id in zip(mouth_fr, values, case_ids):\n                    if np.isfinite(fr) and np.isfinite(value):\n                        axis.annotate(str(case_id), (fr, value), xytext=(4, 4), textcoords=\"offset points\")\n            axis.set(xlabel=axis_label(\"peak_mouth_fr\"), ylabel=(\n                         axis_label(unit) if quantity == \"peak\" else\n                         axis_label(\"lag\") if quantity == \"lag\" else\n                         axis_label(f\"integral_{key}\")\n                     ), title=symbol(unit))\n        if windows:\n            grouped = {}\n            for case, window in zip(case_ids, windows):\n                grouped.setdefault(window, []).append(str(case))\n            labels = [f\"{', '.join(cases)}: {event_label(window)}\" for window, cases in grouped.items()]\n            lines = [\"   |   \".join(labels[i:i+2]) for i in range(0, len(labels), 2)]\n            fig.suptitle(\"Event period by case\\n\" + \"\\n\".join(lines), fontsize=9)\n        figures[f\"G5_{quantity}\"] = fig\n    return figures",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L406-L437",
       "docstring": "Three G5 figures, each showing a set of scales against peak mouth Fr.",
       "decorators": [],
       "internal": false,
-      "signature": "(case_ids, mouth_fr, metrics)",
+      "signature": "(case_ids, mouth_fr, metrics, *, windows=None, series=None)",
       "returns": null,
-      "hash": "416738ff6345479a20bebd2d435b136f9d6e3075203626eeda35319c30a559cb",
+      "hash": "7445d99df1928fe9564fbeae3660b1eb3f05d850d6c5b0eae8afadb6665ab321",
+      "calls": [
+        "plume.fr2_design.plot_peak_series",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.symbol",
+        "plume.transient.event_label"
+      ],
       "notebooks": [
         {
-          "file": "experiments/Fr/analysis/transient_response_analysis.ipynb",
+          "file": "analysis/transient_response_analysis.ipynb",
           "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/39760e6d932759417e0f27ddb0d66d549497f62f/experiments/Fr/analysis/transient_response_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
         }
       ],
       "notes": {
         "summary": [
-          "ケース ID の列 case_ids、各ケースの河口 Fr ピーク mouth_fr、ケース×統計量×指標の配列 metrics を受け取ります。",
-          "横軸を河口 Fr ピークとする散布図を各指標について描き、ピーク・遅れ・積分をそれぞれ6パネルの Figure にまとめた辞書を返します。",
-          "河口 Fr と応答値の両方が有限な点にはケース ID を添えます。"
+          "ケース番号、河口 Fr のピーク、ケース×統計種別×指標の配列を受け取ります。",
+          "ピーク、遅れ、積分について指標ごとの散布図を配置し、G5 の Figure を 3 枚返します。",
+          "Fr_2 では系列専用の描画を使います。イベント区間を渡すと図上部にケースごとの期間を表示します。"
         ],
-        "translation": "G5 の図3枚。それぞれの図に、河口 Fr のピークに対する各指標の値を示します。",
+        "translation": "河口 Fr のピークを横軸として、それぞれ一組の規模指標を表示する 3 枚の G5 図。",
         "sections": [
           [
-            326,
-            331,
-            "metrics の第2軸の index でピーク・遅れ・積分を選び、第3軸の column で SCALES の指標を選びます。横軸の mouth_fr と対応させて6パネルに散布図を描きます。"
+            406,
+            423,
+            "ピーク、遅れ、積分それぞれの Figure を作ります。Fr_2 は系列別の関数を使い、通常の散布図では有限の点にケース番号を添えます。"
           ],
           [
-            332,
-            337,
-            "fr と value が共に有限な点に case_id を注記し、G5_peak・G5_lag・G5_integral の各キーで Figure を返します。"
+            424,
+            437,
+            "指標と統計種別で軸ラベルを決め、必要なら期間が同じケースをまとめた見出しを付けます。"
           ]
+        ]
+      }
+    },
+    "plume.transient.DemoTransientCase": {
+      "name": "plume.transient.DemoTransientCase",
+      "kind": "class",
+      "start": 440,
+      "end": 473,
+      "code": "class DemoTransientCase:\n    \"\"\"Small deterministic salinity field with a growing and receding plume.\"\"\"\n    from types import SimpleNamespace\n\n    config = SimpleNamespace(shape_zyx=(4, 6, 8), delta_x=100., delta_y=100.,\n                             start_stamp=\"0000000_000000\", output_interval_seconds=600.)\n    z_interfaces = np.linspace(-4., 0., 5)\n    stamps = tuple(str(i) for i in range(25))\n\n    @staticmethod\n    def _elapsed_seconds(stamp):\n        return int(stamp)*600.\n\n    def read_salinity(self, stamp):\n        hour = self._elapsed_seconds(stamp)/3600.\n        x = np.arange(8)[None, None, :]\n        y = np.arange(6)[None, :, None]\n        depths = -(self.z_interfaces[:-1]+self.z_interfaces[1:])[:, None, None]/2\n        strength = 7*np.exp(-((hour-1.9)/.8)**2)\n        salt = 34+x*.2+y*.25+depths*1.4-strength\n        return salt, np.ones(salt.shape, dtype=bool)\n\n    def read_field(self, variable, stamp):\n        return np.broadcast_to(.002, self.config.shape_zyx)\n\n    def layer_at(self, stamp, target):\n        salt, wet = self.read_salinity(stamp)\n        return {\"b_m\": plume_base(salt, wet, self.z_interfaces, target, classify=True)[0],\n                \"froude\": np.broadcast_to(np.linspace(.8, 1.4, 8), salt.shape[1:])}\n\n    def transport(self, stamp):\n        shape = self.config.shape_zyx\n        return dict(u=np.zeros(shape), v=np.zeros(shape), w=np.full(shape, .001),\n                    kz=np.full((shape[0]-1, *shape[1:]), .002))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L440-L473",
+      "docstring": "Small deterministic salinity field with a growing and receding plume.",
+      "decorators": [],
+      "internal": false,
+      "bases": [],
+      "fields": [],
+      "members": [
+        "plume.transient.DemoTransientCase._elapsed_seconds",
+        "plume.transient.DemoTransientCase.read_salinity",
+        "plume.transient.DemoTransientCase.read_field",
+        "plume.transient.DemoTransientCase.layer_at",
+        "plume.transient.DemoTransientCase.transport"
+      ],
+      "calledBy": [
+        "plume.transient_case._transient_case"
+      ],
+      "notes": {
+        "summary": [
+          "4×6×8 の固定格子で、600 秒間隔の 25 時刻を持つ過渡応答のデモケースです。",
+          "時間と位置で変化する塩分と全水域マスク、一定の拡散係数、合成した層 Fr と輸送を提供します。"
+        ],
+        "translation": "プルームの拡大と後退を再現する、小規模で決定論的な塩分場。"
+      }
+    },
+    "plume.transient.DemoTransientCase._elapsed_seconds": {
+      "name": "plume.transient.DemoTransientCase._elapsed_seconds",
+      "kind": "method",
+      "start": 449,
+      "end": 451,
+      "code": "    @staticmethod\n    def _elapsed_seconds(stamp):\n        return int(stamp)*600.",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L449-L451",
+      "docstring": null,
+      "decorators": [
+        "staticmethod"
+      ],
+      "internal": true,
+      "signature": "(stamp)",
+      "returns": null,
+      "hash": "aadd0f004be8d5fe1aa48be2a1280bd9f850cca1ea3e11baebd7112055acc65f",
+      "calledBy": [
+        "plume.transient.DemoTransientCase.read_salinity"
+      ],
+      "notes": {
+        "summary": [
+          "デモ時刻の番号を表す stamp を整数に直します。",
+          "番号に 600 秒を掛けて経過秒を返します。整数に変換できない文字列では ValueError になります。"
+        ]
+      }
+    },
+    "plume.transient.DemoTransientCase.read_salinity": {
+      "name": "plume.transient.DemoTransientCase.read_salinity",
+      "kind": "method",
+      "start": 453,
+      "end": 460,
+      "code": "    def read_salinity(self, stamp):\n        hour = self._elapsed_seconds(stamp)/3600.\n        x = np.arange(8)[None, None, :]\n        y = np.arange(6)[None, :, None]\n        depths = -(self.z_interfaces[:-1]+self.z_interfaces[1:])[:, None, None]/2\n        strength = 7*np.exp(-((hour-1.9)/.8)**2)\n        salt = 34+x*.2+y*.25+depths*1.4-strength\n        return salt, np.ones(salt.shape, dtype=bool)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L453-L460",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, stamp)",
+      "returns": null,
+      "hash": "b51890e7546ddf1a75fecdec98a8b9e250fcb0deff5ff5558bfe047bf382e690",
+      "calls": [
+        "plume.transient.DemoTransientCase._elapsed_seconds"
+      ],
+      "calledBy": [
+        "plume.transient.DemoTransientCase.layer_at"
+      ],
+      "notes": {
+        "summary": [
+          "デモ時刻から経過時間を計算し、x、y、深さに依存する背景塩分から時間方向にガウス形で変化する淡水の影響を差し引きます。",
+          "得られた (z, y, x) の塩分と、全セルが水域の真偽値配列を返します。"
+        ]
+      }
+    },
+    "plume.transient.DemoTransientCase.read_field": {
+      "name": "plume.transient.DemoTransientCase.read_field",
+      "kind": "method",
+      "start": 462,
+      "end": 463,
+      "code": "    def read_field(self, variable, stamp):\n        return np.broadcast_to(.002, self.config.shape_zyx)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L462-L463",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, variable, stamp)",
+      "returns": null,
+      "hash": "7d91c4179ab3f6e4e3823056208cc990aa71a17dc8211ae23b67e7c6bd98b86e",
+      "notes": {
+        "summary": [
+          "変数名と時刻の引数を受け取るデモ用の場の読み取り口です。",
+          "指定によらず、値 0.002 をデモ格子の形状に広げた配列を返します。"
+        ]
+      }
+    },
+    "plume.transient.DemoTransientCase.layer_at": {
+      "name": "plume.transient.DemoTransientCase.layer_at",
+      "kind": "method",
+      "start": 465,
+      "end": 468,
+      "code": "    def layer_at(self, stamp, target):\n        salt, wet = self.read_salinity(stamp)\n        return {\"b_m\": plume_base(salt, wet, self.z_interfaces, target, classify=True)[0],\n                \"froude\": np.broadcast_to(np.linspace(.8, 1.4, 8), salt.shape[1:])}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L465-L468",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, stamp, target)",
+      "returns": null,
+      "hash": "816f315d4f8f4f0f5251cae323729d27ad67a0a2a4b0a4e57233a6566288931f",
+      "calls": [
+        "plume.salinity_interface.plume_base",
+        "plume.transient.DemoTransientCase.read_salinity"
+      ],
+      "notes": {
+        "summary": [
+          "デモ時刻と塩分閾値を受け取り、その時刻の塩分から基底高さ b_m を求めます。",
+          "x 方向に 0.8〜1.4 と変化する合成 Fr を同じ水平格子に広げて、基底とともに辞書で返します。"
+        ]
+      }
+    },
+    "plume.transient.DemoTransientCase.transport": {
+      "name": "plume.transient.DemoTransientCase.transport",
+      "kind": "method",
+      "start": 470,
+      "end": 473,
+      "code": "    def transport(self, stamp):\n        shape = self.config.shape_zyx\n        return dict(u=np.zeros(shape), v=np.zeros(shape), w=np.full(shape, .001),\n                    kz=np.full((shape[0]-1, *shape[1:]), .002))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/transient.py#L470-L473",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, stamp)",
+      "returns": null,
+      "hash": "57b856629c2fbca2d173a1b88efe571e2ea99a108ef790dcc9017dd5dc48cbf4",
+      "notes": {
+        "summary": [
+          "デモ時刻の引数を受け取り、一定の速度と拡散係数を辞書で返します。",
+          "u と v は 0、w は 0.001、隣接鉛直中心間の kz は 0.002 です。"
         ]
       }
     }

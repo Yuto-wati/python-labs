@@ -1,0 +1,198 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.freshwater_aux": {
+      "name": "plume.freshwater_aux",
+      "kind": "module",
+      "start": 1,
+      "end": 221,
+      "file": "analysis/src/plume/freshwater_aux.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L1-L221",
+      "code": "\"\"\"Produce the instantaneous, fixed-reference-grid inputs for freshwater transport.\"\"\"\n\nfrom datetime import datetime, timezone\nimport json\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\n\nimport numpy as np\n\nfrom .analysis_plan import case_layout, select_series_cases\nfrom .column_transport import ColumnRun, face_mask, face_transport\nfrom .salinity_budget_io import FixedReferenceCase, select_budget_events\nfrom .vertical_mixing import diffusivity_on_spans, require_zero_background_diffusion\n\n\nclass FreshwaterAux:\n    \"\"\"Export one case on the diagnostics' native faces, then crop the ROI.\"\"\"\n\n    def __init__(self, run, bounds, *, method=\"centered\", depth_m=None, verified_diffusivity=None):\n        cfg = run.config\n        nz, ny, nx = cfg.shape_zyx\n        x0, x1, y0, y1 = bounds\n        if not (0 <= x0 < x1 <= nx and 0 <= y0 < y1 <= ny):\n            raise ValueError(\"DOMAIN_M は格子内の空でない範囲を指定してください。\")\n        if method not in (\"centered\", \"upwind\"):\n            raise ValueError('AUX_FACE_METHOD は \"centered\" または \"upwind\" を指定してください。')\n        if depth_m is not None and (\n            type(depth_m) not in (int, float) or not np.isfinite(depth_m) or depth_m <= 0\n        ):\n            raise ValueError(\"DEPTH_M は正の有限値 [m] または None を指定してください。\")\n        self.run = run\n        self.method = method\n        self.core = np.s_[y0:y1, x0:x1]\n        self.cuts = (np.s_[:, y0:y1, x0:x1+1], np.s_[:, y0:y1+1, x0:x1])\n        z = run.dataset.z_interfaces\n        dz = np.diff(z)\n        self.areas = (dz[:, None, None]*cfg.delta_y, dz[:, None, None]*cfg.delta_x)\n        self.static = {\n            \"bounds\": np.asarray(bounds), \"sampling\": np.asarray(\"instantaneous\"),\n            \"geometry_basis\": np.asarray(\"reference\"),\n        }\n        fractions = None\n        self.vertical_face = None\n        self.diffusivity_position = verified_diffusivity\n        if depth_m is not None:\n            self.static[\"depth_m\"] = np.asarray(depth_m)\n            fractions = np.clip((z[1:] + depth_m) / dz, 0., 1.)\n            interior = np.flatnonzero(np.isclose(z[1:-1], -depth_m, rtol=0, atol=1e-8))\n            if interior.size:\n                self.vertical_face = int(interior[0]) + 1\n        if verified_diffusivity is not None:\n            if verified_diffusivity not in (\"center\", \"w_upper\"):\n                raise ValueError('DIFFT_POSITION は \"center\" または \"w_upper\" を指定してください。')\n            require_zero_background_diffusion(cfg.vertical_diffusivity)\n        for letter, axis, area, cut, boundary in zip(\"xy\", (2, 1), self.areas, self.cuts, run.boundaries):\n            mask = face_mask(run.wet, axis, open_lower=boundary[0], open_upper=boundary[1])[cut]\n            self.static[f\"wet_{letter}\"] = mask\n            self.static[f\"area_{letter}\"] = np.where(mask, area, 0.)\n            if fractions is not None:\n                self.static[f\"upper_fraction_{letter}\"] = np.where(mask, fractions[:, None, None], 0.)\n        if self.vertical_face is not None and (\"W\" in run.face_sides or verified_diffusivity is not None):\n            above = self.vertical_face\n            below = above - 1\n            wet = run.wet[(above, *self.core)] & run.wet[(below, *self.core)]\n            self.static[\"wet_z\"] = wet\n            self.static[\"area_z\"] = np.where(wet, cfg.delta_x*cfg.delta_y, 0.)\n\n    def required_variables(self):\n        \"\"\"Return fields needed at every selected salinity snapshot.\"\"\"\n        fields = [\"U\", \"V\"]\n        if self.vertical_face is not None:\n            if \"W\" in self.run.face_sides:\n                fields.append(\"W\")\n            if self.diffusivity_position is not None:\n                fields.append(\"DIFFT\")\n        return fields\n\n    def snapshot(self, stamp):\n        \"\"\"Return fields consumed by verified_face_fluxes, plus layer fractions.\"\"\"\n        run, dataset = self.run, self.run.dataset\n        salt, _ = dataset.read_salinity(stamp)\n        fields = dict(self.static)\n        for letter, var, axis, area, cut, boundary, outside in zip(\n            \"xy\", (\"U\", \"V\"), (2, 1), self.areas, self.cuts, run.boundaries, run.outside,\n        ):\n            water, advective_salt = face_transport(\n                salt, run.wet, dataset.read_field(var, stamp), area, axis, run.face_sides[var],\n                method=self.method, boundaries=boundary, outside=outside,\n                omitted=run.omitted_velocity(var, stamp),\n            )\n            fields[f\"water_transport_{letter}\"] = water[cut].copy()\n            fields[f\"salt_transport_{letter}\"] = advective_salt[cut].copy()\n\n        if \"wet_z\" in fields:\n            above = self.vertical_face\n            below = above - 1\n            z = dataset.z_interfaces\n            centers = (z[1:] + z[:-1]) * .5\n            s_below = np.asarray(salt[(below, *self.core)], dtype=float)\n            s_above = np.asarray(salt[(above, *self.core)], dtype=float)\n            mask = fields[\"wet_z\"]\n            if \"W\" in run.face_sides:\n                # An interior face k is stored in cell k (lower) or k-1 (upper).\n                index = above if run.face_sides[\"W\"] == \"lower\" else below\n                w = dataset.read_field(\"W\", stamp)[(index, *self.core)]\n                weight = (z[above] - centers[below]) / (centers[above] - centers[below])\n                fields[\"velocity_z\"] = np.where(mask, w, 0.)\n                fields[\"salinity_z\"] = np.where(mask, s_below + weight*(s_above - s_below), 0.)\n            if self.diffusivity_position is not None:\n                raw = dataset.read_field(\"DIFFT\", stamp)[(slice(below, above+1), *self.core)]\n                kz = diffusivity_on_spans(raw, position=self.diffusivity_position)[0]\n                fields[\"salt_diffusion_z\"] = np.where(\n                    mask, -kz*(s_above - s_below)/(centers[above] - centers[below]), 0.,\n                )\n        return fields\n\n\ndef export_cases(settings, *, output, method, diffusivity_verified, commit):\n    \"\"\"Write a new AUX_ROOT for the same cases, grid and times as the notebook.\"\"\"\n    if type(diffusivity_verified) is not bool:\n        raise ValueError(\"AUX_DIFFT_VERIFIED は True または False を指定してください。\")\n    if settings[\"DEMO\"]:\n        raise ValueError(\"補助入力は実出力を読みます。淡水輸送の設定で DEMO=False を指定してください。\")\n    if settings[\"GEOMETRY_BASIS\"] != \"reference\":\n        raise ValueError('この補助入力は GEOMETRY_BASIS=\"reference\" の固定格子用です。')\n    _, name, cases = select_series_cases(\n        settings[\"FR_DIR\"], settings[\"SERIES\"], settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"],\n        auto_control=settings[\"AUTO_CONTROL\"], control_dir=settings[\"CONTROL_DIR\"],\n    )\n    if Path(name).name != name or name in (\".\", \"..\"):\n        raise ValueError(\"SERIES にはフォルダ名だけを指定してください。\")\n    root = Path(output).expanduser().resolve()\n    if root.exists():\n        raise FileExistsError(f\"新しい出力フォルダを指定してください。既存フォルダ: {root}\")\n    datasets = {number: FixedReferenceCase.open(\n        path, model_version=settings[\"MODEL_VERSION\"], acknowledge_ssh_omission=settings[\"ACKNOWLEDGE_REFERENCE\"],\n    ) for number, path in cases.items()}\n    source_dirs = {path for case in datasets.values() for path in (\n        case.config.case_dir, case.config.input_dir, case.config.output_dir,\n    )}\n    if any(root.is_relative_to(path) for path in source_dirs):\n        raise ValueError(\"元データのフォルダ内に保存できません。別の出力フォルダを指定してください。\")\n    events, selections = select_budget_events(\n        {number: case.output_times() for number, case in datasets.items()},\n        settings[\"EVENTS\"], settings[\"TIME_SELECTION\"],\n    )\n    if not events:\n        raise ValueError(\"EVENTS={} は時刻一覧専用です。補助入力を作るには None または期間を指定してください。\")\n    use_mouth = settings[\"USE_MOUTH_LAYOUT\"]\n    if use_mouth is None:\n        use_mouth = name == \"Fr_1\"\n    boundary_root = settings[\"BOUNDARY_VELOCITY_ROOT\"]\n    method_position = settings[\"DIFFT_POSITION\"] if diffusivity_verified else None\n    if diffusivity_verified and method_position not in (\"center\", \"w_upper\"):\n        raise ValueError('AUX_DIFFT_VERIFIED=True の場合、DIFFT_POSITION は \"center\" または \"w_upper\" を指定してください。')\n    if not diffusivity_verified:\n        print(\"AUX_DIFFT_VERIFIED=False のため、鉛直拡散は保存しません。\")\n\n    def layout_for(case):\n        return case_layout(\n            case, use_mouth_layout=use_mouth, origin_m=settings[\"ORIGIN_M\"], mouth_y=settings[\"MOUTH_Y\"],\n            river_salinity=settings[\"RIVER_SALINITY\"], domain_m=settings[\"DOMAIN_M\"],\n            x_cuts_m=settings[\"X_CUTS_M\"], y_cuts_m=settings[\"Y_CUTS_M\"], river_x_m=settings[\"RIVER_X_M\"],\n            distance_cuts_m=settings[\"DISTANCE_CUTS_M\"], distance_zone_kinds=settings[\"DISTANCE_ZONE_KINDS\"],\n        )\n\n    def prepare_case(number, case):\n        layout = layouts[number]\n        run = ColumnRun(\n            case, settings[\"FACE_SIDES\"], mouth_y=settings[\"MOUTH_Y\"], river_salinity=settings[\"RIVER_SALINITY\"],\n            boundary_velocity_dir=None if boundary_root is None else Path(boundary_root).expanduser() /\n            (\"const\" if number == 0 else str(number)),\n        )\n        x0, _, y0, _ = layout.bounds\n        if layout.river is not None and (\n            y0 != run.mouth.y or layout.river != slice(run.mouth.x.start-x0, run.mouth.x.stop-x0)\n        ):\n            raise ValueError(\"RIVER_X_M と DOMAIN_M を RUNINFO・TOPOMASK が示す河口の面と幅にそろえてください。\")\n        if layout.river is None:\n            print(f\"{name}-{number}: 淡水輸送で南面を河口流入と区別するには USE_MOUTH_LAYOUT=True または RIVER_X_M を指定してください。\")\n        writer = FreshwaterAux(run, layout.bounds, method=method, depth_m=settings[\"DEPTH_M\"],\n                               verified_diffusivity=method_position)\n        if writer.vertical_face is None:\n            print(f\"{name}-{number}: DEPTH_M が未指定か内部の鉛直面と一致しないため、鉛直輸送は保存しません。\")\n        elif \"W\" not in run.face_sides:\n            print(f\"{name}-{number}: FACE_SIDES に W の指定がないため、鉛直移流は保存しません。\")\n        required = writer.required_variables()\n        for entry in selections[number]:\n            for variable in required:\n                if not case.field_path(variable, entry.stamp).is_file():\n                    raise FileNotFoundError(f\"{name}-{number}: 時刻 {entry.stamp} の瞬間 {variable} 出力がありません。\")\n        return writer\n\n    layouts = {number: layout_for(case).layout for number, case in datasets.items()}\n    provenance = json.dumps({\n        \"created_utc\": datetime.now(timezone.utc).isoformat(), \"git_commit\": commit,\n        \"source_output_dirs\": {n: str(case.config.output_dir) for n, case in datasets.items()},\n        \"face_sides\": settings[\"FACE_SIDES\"], \"face_salinity_method\": method,\n        \"geometry\": \"fixed reference (SSH omitted)\", \"model_version\": settings[\"MODEL_VERSION\"],\n        \"boundary_velocity_root\": boundary_root, \"verified_diffusivity_position\": method_position,\n        \"bounds\": {number: layout.bounds for number, layout in layouts.items()},\n        \"depth_m\": settings[\"DEPTH_M\"],\n    }, ensure_ascii=False)\n    root.parent.mkdir(parents=True, exist_ok=True)\n    with TemporaryDirectory(dir=root.parent, prefix=\".freshwater-aux-\") as scratch:\n        staged = Path(scratch) / \"output\"\n        staged.mkdir()\n        for number, case in datasets.items():\n            writer = prepare_case(number, case)\n            case_output = staged / f\"{name}-{number}\"\n            case_output.mkdir()\n            for entry in selections[number]:\n                fields = writer.snapshot(entry.stamp)\n                np.savez_compressed(case_output / f\"freshwater.{entry.stamp}.npz\", **fields, provenance=provenance)\n            del writer, fields\n            print(f\"{name}-{number}: {len(selections[number])} 時刻を作成しました。\")\n        (staged / \"AUX_PROVENANCE.txt\").write_text(provenance + \"\\n\", encoding=\"utf-8\")\n        if root.exists():\n            raise FileExistsError(f\"新しい出力フォルダを指定してください。既存フォルダ: {root}\")\n        staged.rename(root)\n    return provenance\n",
+      "docstring": "Produce the instantaneous, fixed-reference-grid inputs for freshwater transport.",
+      "imports": [
+        [
+          3,
+          "from datetime import datetime, timezone"
+        ],
+        [
+          4,
+          "import json"
+        ],
+        [
+          5,
+          "from pathlib import Path"
+        ],
+        [
+          6,
+          "from tempfile import TemporaryDirectory"
+        ],
+        [
+          8,
+          "import numpy as np"
+        ],
+        [
+          10,
+          "from .analysis_plan import case_layout, select_series_cases"
+        ],
+        [
+          11,
+          "from .column_transport import ColumnRun, face_mask, face_transport"
+        ],
+        [
+          12,
+          "from .salinity_budget_io import FixedReferenceCase, select_budget_events"
+        ],
+        [
+          13,
+          "from .vertical_mixing import diffusivity_on_spans, require_zero_background_diffusion"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.freshwater_aux.FreshwaterAux",
+        "plume.freshwater_aux.export_cases"
+      ],
+      "notes": {
+        "summary": [
+          "固定基準格子上の瞬時の塩分と速度から、淡水輸送診断が読む補助入力を作ります。",
+          "設定した領域の水平面輸送と、深度面が確認できる場合の鉛直輸送を切り出し、時刻別NPZと出所情報として保存します。"
+        ],
+        "translation": "淡水輸送のために、固定基準格子上の瞬時入力を生成します。"
+      }
+    },
+    "plume.freshwater_aux.FreshwaterAux": {
+      "name": "plume.freshwater_aux.FreshwaterAux",
+      "kind": "class",
+      "start": 16,
+      "end": 115,
+      "code": "class FreshwaterAux:\n    \"\"\"Export one case on the diagnostics' native faces, then crop the ROI.\"\"\"\n\n    def __init__(self, run, bounds, *, method=\"centered\", depth_m=None, verified_diffusivity=None):\n        cfg = run.config\n        nz, ny, nx = cfg.shape_zyx\n        x0, x1, y0, y1 = bounds\n        if not (0 <= x0 < x1 <= nx and 0 <= y0 < y1 <= ny):\n            raise ValueError(\"DOMAIN_M は格子内の空でない範囲を指定してください。\")\n        if method not in (\"centered\", \"upwind\"):\n            raise ValueError('AUX_FACE_METHOD は \"centered\" または \"upwind\" を指定してください。')\n        if depth_m is not None and (\n            type(depth_m) not in (int, float) or not np.isfinite(depth_m) or depth_m <= 0\n        ):\n            raise ValueError(\"DEPTH_M は正の有限値 [m] または None を指定してください。\")\n        self.run = run\n        self.method = method\n        self.core = np.s_[y0:y1, x0:x1]\n        self.cuts = (np.s_[:, y0:y1, x0:x1+1], np.s_[:, y0:y1+1, x0:x1])\n        z = run.dataset.z_interfaces\n        dz = np.diff(z)\n        self.areas = (dz[:, None, None]*cfg.delta_y, dz[:, None, None]*cfg.delta_x)\n        self.static = {\n            \"bounds\": np.asarray(bounds), \"sampling\": np.asarray(\"instantaneous\"),\n            \"geometry_basis\": np.asarray(\"reference\"),\n        }\n        fractions = None\n        self.vertical_face = None\n        self.diffusivity_position = verified_diffusivity\n        if depth_m is not None:\n            self.static[\"depth_m\"] = np.asarray(depth_m)\n            fractions = np.clip((z[1:] + depth_m) / dz, 0., 1.)\n            interior = np.flatnonzero(np.isclose(z[1:-1], -depth_m, rtol=0, atol=1e-8))\n            if interior.size:\n                self.vertical_face = int(interior[0]) + 1\n        if verified_diffusivity is not None:\n            if verified_diffusivity not in (\"center\", \"w_upper\"):\n                raise ValueError('DIFFT_POSITION は \"center\" または \"w_upper\" を指定してください。')\n            require_zero_background_diffusion(cfg.vertical_diffusivity)\n        for letter, axis, area, cut, boundary in zip(\"xy\", (2, 1), self.areas, self.cuts, run.boundaries):\n            mask = face_mask(run.wet, axis, open_lower=boundary[0], open_upper=boundary[1])[cut]\n            self.static[f\"wet_{letter}\"] = mask\n            self.static[f\"area_{letter}\"] = np.where(mask, area, 0.)\n            if fractions is not None:\n                self.static[f\"upper_fraction_{letter}\"] = np.where(mask, fractions[:, None, None], 0.)\n        if self.vertical_face is not None and (\"W\" in run.face_sides or verified_diffusivity is not None):\n            above = self.vertical_face\n            below = above - 1\n            wet = run.wet[(above, *self.core)] & run.wet[(below, *self.core)]\n            self.static[\"wet_z\"] = wet\n            self.static[\"area_z\"] = np.where(wet, cfg.delta_x*cfg.delta_y, 0.)\n\n    def required_variables(self):\n        \"\"\"Return fields needed at every selected salinity snapshot.\"\"\"\n        fields = [\"U\", \"V\"]\n        if self.vertical_face is not None:\n            if \"W\" in self.run.face_sides:\n                fields.append(\"W\")\n            if self.diffusivity_position is not None:\n                fields.append(\"DIFFT\")\n        return fields\n\n    def snapshot(self, stamp):\n        \"\"\"Return fields consumed by verified_face_fluxes, plus layer fractions.\"\"\"\n        run, dataset = self.run, self.run.dataset\n        salt, _ = dataset.read_salinity(stamp)\n        fields = dict(self.static)\n        for letter, var, axis, area, cut, boundary, outside in zip(\n            \"xy\", (\"U\", \"V\"), (2, 1), self.areas, self.cuts, run.boundaries, run.outside,\n        ):\n            water, advective_salt = face_transport(\n                salt, run.wet, dataset.read_field(var, stamp), area, axis, run.face_sides[var],\n                method=self.method, boundaries=boundary, outside=outside,\n                omitted=run.omitted_velocity(var, stamp),\n            )\n            fields[f\"water_transport_{letter}\"] = water[cut].copy()\n            fields[f\"salt_transport_{letter}\"] = advective_salt[cut].copy()\n\n        if \"wet_z\" in fields:\n            above = self.vertical_face\n            below = above - 1\n            z = dataset.z_interfaces\n            centers = (z[1:] + z[:-1]) * .5\n            s_below = np.asarray(salt[(below, *self.core)], dtype=float)\n            s_above = np.asarray(salt[(above, *self.core)], dtype=float)\n            mask = fields[\"wet_z\"]\n            if \"W\" in run.face_sides:\n                # An interior face k is stored in cell k (lower) or k-1 (upper).\n                index = above if run.face_sides[\"W\"] == \"lower\" else below\n                w = dataset.read_field(\"W\", stamp)[(index, *self.core)]\n                weight = (z[above] - centers[below]) / (centers[above] - centers[below])\n                fields[\"velocity_z\"] = np.where(mask, w, 0.)\n                fields[\"salinity_z\"] = np.where(mask, s_below + weight*(s_above - s_below), 0.)\n            if self.diffusivity_position is not None:\n                raw = dataset.read_field(\"DIFFT\", stamp)[(slice(below, above+1), *self.core)]\n                kz = diffusivity_on_spans(raw, position=self.diffusivity_position)[0]\n                fields[\"salt_diffusion_z\"] = np.where(\n                    mask, -kz*(s_above - s_below)/(centers[above] - centers[below]), 0.,\n                )\n        return fields",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L16-L115",
+      "docstring": "Export one case on the diagnostics' native faces, then crop the ROI.",
+      "decorators": [],
+      "internal": false,
+      "bases": [],
+      "fields": [],
+      "members": [
+        "plume.freshwater_aux.FreshwaterAux.__init__",
+        "plume.freshwater_aux.FreshwaterAux.required_variables",
+        "plume.freshwater_aux.FreshwaterAux.snapshot"
+      ],
+      "calledBy": [
+        "plume.freshwater_aux.export_cases"
+      ],
+      "notes": {
+        "summary": [
+          "1ケースの速度・塩分から、診断に必要な面輸送とマスクを領域に切り出します。",
+          "固定深度が格子の内部面に一致するときは、設定に応じて鉛直速度、面塩分、DIFFT による鉛直拡散も扱います。"
+        ],
+        "translation": "各診断量が定義される格子面で1ケース分の値を出力してから、対象領域を切り出します。"
+      }
+    },
+    "plume.freshwater_aux.FreshwaterAux.__init__": {
+      "name": "plume.freshwater_aux.FreshwaterAux.__init__",
+      "kind": "method",
+      "start": 19,
+      "end": 66,
+      "code": "    def __init__(self, run, bounds, *, method=\"centered\", depth_m=None, verified_diffusivity=None):\n        cfg = run.config\n        nz, ny, nx = cfg.shape_zyx\n        x0, x1, y0, y1 = bounds\n        if not (0 <= x0 < x1 <= nx and 0 <= y0 < y1 <= ny):\n            raise ValueError(\"DOMAIN_M は格子内の空でない範囲を指定してください。\")\n        if method not in (\"centered\", \"upwind\"):\n            raise ValueError('AUX_FACE_METHOD は \"centered\" または \"upwind\" を指定してください。')\n        if depth_m is not None and (\n            type(depth_m) not in (int, float) or not np.isfinite(depth_m) or depth_m <= 0\n        ):\n            raise ValueError(\"DEPTH_M は正の有限値 [m] または None を指定してください。\")\n        self.run = run\n        self.method = method\n        self.core = np.s_[y0:y1, x0:x1]\n        self.cuts = (np.s_[:, y0:y1, x0:x1+1], np.s_[:, y0:y1+1, x0:x1])\n        z = run.dataset.z_interfaces\n        dz = np.diff(z)\n        self.areas = (dz[:, None, None]*cfg.delta_y, dz[:, None, None]*cfg.delta_x)\n        self.static = {\n            \"bounds\": np.asarray(bounds), \"sampling\": np.asarray(\"instantaneous\"),\n            \"geometry_basis\": np.asarray(\"reference\"),\n        }\n        fractions = None\n        self.vertical_face = None\n        self.diffusivity_position = verified_diffusivity\n        if depth_m is not None:\n            self.static[\"depth_m\"] = np.asarray(depth_m)\n            fractions = np.clip((z[1:] + depth_m) / dz, 0., 1.)\n            interior = np.flatnonzero(np.isclose(z[1:-1], -depth_m, rtol=0, atol=1e-8))\n            if interior.size:\n                self.vertical_face = int(interior[0]) + 1\n        if verified_diffusivity is not None:\n            if verified_diffusivity not in (\"center\", \"w_upper\"):\n                raise ValueError('DIFFT_POSITION は \"center\" または \"w_upper\" を指定してください。')\n            require_zero_background_diffusion(cfg.vertical_diffusivity)\n        for letter, axis, area, cut, boundary in zip(\"xy\", (2, 1), self.areas, self.cuts, run.boundaries):\n            mask = face_mask(run.wet, axis, open_lower=boundary[0], open_upper=boundary[1])[cut]\n            self.static[f\"wet_{letter}\"] = mask\n            self.static[f\"area_{letter}\"] = np.where(mask, area, 0.)\n            if fractions is not None:\n                self.static[f\"upper_fraction_{letter}\"] = np.where(mask, fractions[:, None, None], 0.)\n        if self.vertical_face is not None and (\"W\" in run.face_sides or verified_diffusivity is not None):\n            above = self.vertical_face\n            below = above - 1\n            wet = run.wet[(above, *self.core)] & run.wet[(below, *self.core)]\n            self.static[\"wet_z\"] = wet\n            self.static[\"area_z\"] = np.where(wet, cfg.delta_x*cfg.delta_y, 0.)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L19-L66",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, run, bounds, *, method='centered', depth_m=None, verified_diffusivity=None)",
+      "returns": null,
+      "hash": "105d885c90257d999c37063de462c234bd54ca6cdbcb11e7170b30f76c98dc2e",
+      "calls": [
+        "plume.column_transport.face_mask",
+        "plume.vertical_mixing.require_zero_background_diffusion"
+      ],
+      "notes": {
+        "summary": [
+          "全水柱診断、領域範囲、中心法または上流法、任意の固定深度と検証済みの DIFFT 配置を受け取ります。",
+          "面積・湿潤マスク・深度より上の割合を事前に計算し、深度が内部鉛直面に一致するときはその面を保持します。",
+          "領域・深度・手法・配置が不正な場合や拡散計算で背景拡散が非ゼロの場合は ValueError を送出します。"
+        ]
+      }
+    },
+    "plume.freshwater_aux.FreshwaterAux.required_variables": {
+      "name": "plume.freshwater_aux.FreshwaterAux.required_variables",
+      "kind": "method",
+      "start": 68,
+      "end": 76,
+      "code": "    def required_variables(self):\n        \"\"\"Return fields needed at every selected salinity snapshot.\"\"\"\n        fields = [\"U\", \"V\"]\n        if self.vertical_face is not None:\n            if \"W\" in self.run.face_sides:\n                fields.append(\"W\")\n            if self.diffusivity_position is not None:\n                fields.append(\"DIFFT\")\n        return fields",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L68-L76",
+      "docstring": "Return fields needed at every selected salinity snapshot.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "7a72438d1b8c7e0b8b63c13b6ed67eba308393a8e1599d1b323159dae99c4752",
+      "calledBy": [
+        "plume.freshwater_aux.export_cases"
+      ],
+      "notes": {
+        "summary": [
+          "選択した塩分時刻すべてで必要な瞬時出力の変数名をリストで返します。",
+          "U・V は常に必要で、対象深度が内部面に一致し各設定が有効なときに W と DIFFT を加えます。"
+        ],
+        "translation": "選択したすべての塩分スナップショットに必要な場を返します。"
+      }
+    },
+    "plume.freshwater_aux.FreshwaterAux.snapshot": {
+      "name": "plume.freshwater_aux.FreshwaterAux.snapshot",
+      "kind": "method",
+      "start": 78,
+      "end": 115,
+      "code": "    def snapshot(self, stamp):\n        \"\"\"Return fields consumed by verified_face_fluxes, plus layer fractions.\"\"\"\n        run, dataset = self.run, self.run.dataset\n        salt, _ = dataset.read_salinity(stamp)\n        fields = dict(self.static)\n        for letter, var, axis, area, cut, boundary, outside in zip(\n            \"xy\", (\"U\", \"V\"), (2, 1), self.areas, self.cuts, run.boundaries, run.outside,\n        ):\n            water, advective_salt = face_transport(\n                salt, run.wet, dataset.read_field(var, stamp), area, axis, run.face_sides[var],\n                method=self.method, boundaries=boundary, outside=outside,\n                omitted=run.omitted_velocity(var, stamp),\n            )\n            fields[f\"water_transport_{letter}\"] = water[cut].copy()\n            fields[f\"salt_transport_{letter}\"] = advective_salt[cut].copy()\n\n        if \"wet_z\" in fields:\n            above = self.vertical_face\n            below = above - 1\n            z = dataset.z_interfaces\n            centers = (z[1:] + z[:-1]) * .5\n            s_below = np.asarray(salt[(below, *self.core)], dtype=float)\n            s_above = np.asarray(salt[(above, *self.core)], dtype=float)\n            mask = fields[\"wet_z\"]\n            if \"W\" in run.face_sides:\n                # An interior face k is stored in cell k (lower) or k-1 (upper).\n                index = above if run.face_sides[\"W\"] == \"lower\" else below\n                w = dataset.read_field(\"W\", stamp)[(index, *self.core)]\n                weight = (z[above] - centers[below]) / (centers[above] - centers[below])\n                fields[\"velocity_z\"] = np.where(mask, w, 0.)\n                fields[\"salinity_z\"] = np.where(mask, s_below + weight*(s_above - s_below), 0.)\n            if self.diffusivity_position is not None:\n                raw = dataset.read_field(\"DIFFT\", stamp)[(slice(below, above+1), *self.core)]\n                kz = diffusivity_on_spans(raw, position=self.diffusivity_position)[0]\n                fields[\"salt_diffusion_z\"] = np.where(\n                    mask, -kz*(s_above - s_below)/(centers[above] - centers[below]), 0.,\n                )\n        return fields",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L78-L115",
+      "docstring": "Return fields consumed by verified_face_fluxes, plus layer fractions.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, stamp)",
+      "returns": null,
+      "hash": "5accaa21b24cc5ab439fb15898958e8683f69877a3b7595aaca1fc5b2a313afa",
+      "calls": [
+        "plume.column_transport.face_transport",
+        "plume.vertical_mixing.diffusivity_on_spans"
+      ],
+      "notes": {
+        "summary": [
+          "時刻を受け取り、領域内の x・y 面の水輸送と移流塩輸送を辞書に格納します。",
+          "内部の深度面が設定されていれば、利用できる W から得た鉛直速度と内挿塩分、検証済みの DIFFT から得た拡散塩フラックスを加えます。"
+        ],
+        "translation": "verified_face_fluxes が使用する場と、層の占める割合を返します。"
+      }
+    },
+    "plume.freshwater_aux.export_cases": {
+      "name": "plume.freshwater_aux.export_cases",
+      "kind": "function",
+      "start": 118,
+      "end": 221,
+      "code": "def export_cases(settings, *, output, method, diffusivity_verified, commit):\n    \"\"\"Write a new AUX_ROOT for the same cases, grid and times as the notebook.\"\"\"\n    if type(diffusivity_verified) is not bool:\n        raise ValueError(\"AUX_DIFFT_VERIFIED は True または False を指定してください。\")\n    if settings[\"DEMO\"]:\n        raise ValueError(\"補助入力は実出力を読みます。淡水輸送の設定で DEMO=False を指定してください。\")\n    if settings[\"GEOMETRY_BASIS\"] != \"reference\":\n        raise ValueError('この補助入力は GEOMETRY_BASIS=\"reference\" の固定格子用です。')\n    _, name, cases = select_series_cases(\n        settings[\"FR_DIR\"], settings[\"SERIES\"], settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"],\n        auto_control=settings[\"AUTO_CONTROL\"], control_dir=settings[\"CONTROL_DIR\"],\n    )\n    if Path(name).name != name or name in (\".\", \"..\"):\n        raise ValueError(\"SERIES にはフォルダ名だけを指定してください。\")\n    root = Path(output).expanduser().resolve()\n    if root.exists():\n        raise FileExistsError(f\"新しい出力フォルダを指定してください。既存フォルダ: {root}\")\n    datasets = {number: FixedReferenceCase.open(\n        path, model_version=settings[\"MODEL_VERSION\"], acknowledge_ssh_omission=settings[\"ACKNOWLEDGE_REFERENCE\"],\n    ) for number, path in cases.items()}\n    source_dirs = {path for case in datasets.values() for path in (\n        case.config.case_dir, case.config.input_dir, case.config.output_dir,\n    )}\n    if any(root.is_relative_to(path) for path in source_dirs):\n        raise ValueError(\"元データのフォルダ内に保存できません。別の出力フォルダを指定してください。\")\n    events, selections = select_budget_events(\n        {number: case.output_times() for number, case in datasets.items()},\n        settings[\"EVENTS\"], settings[\"TIME_SELECTION\"],\n    )\n    if not events:\n        raise ValueError(\"EVENTS={} は時刻一覧専用です。補助入力を作るには None または期間を指定してください。\")\n    use_mouth = settings[\"USE_MOUTH_LAYOUT\"]\n    if use_mouth is None:\n        use_mouth = name == \"Fr_1\"\n    boundary_root = settings[\"BOUNDARY_VELOCITY_ROOT\"]\n    method_position = settings[\"DIFFT_POSITION\"] if diffusivity_verified else None\n    if diffusivity_verified and method_position not in (\"center\", \"w_upper\"):\n        raise ValueError('AUX_DIFFT_VERIFIED=True の場合、DIFFT_POSITION は \"center\" または \"w_upper\" を指定してください。')\n    if not diffusivity_verified:\n        print(\"AUX_DIFFT_VERIFIED=False のため、鉛直拡散は保存しません。\")\n\n    def layout_for(case):\n        return case_layout(\n            case, use_mouth_layout=use_mouth, origin_m=settings[\"ORIGIN_M\"], mouth_y=settings[\"MOUTH_Y\"],\n            river_salinity=settings[\"RIVER_SALINITY\"], domain_m=settings[\"DOMAIN_M\"],\n            x_cuts_m=settings[\"X_CUTS_M\"], y_cuts_m=settings[\"Y_CUTS_M\"], river_x_m=settings[\"RIVER_X_M\"],\n            distance_cuts_m=settings[\"DISTANCE_CUTS_M\"], distance_zone_kinds=settings[\"DISTANCE_ZONE_KINDS\"],\n        )\n\n    def prepare_case(number, case):\n        layout = layouts[number]\n        run = ColumnRun(\n            case, settings[\"FACE_SIDES\"], mouth_y=settings[\"MOUTH_Y\"], river_salinity=settings[\"RIVER_SALINITY\"],\n            boundary_velocity_dir=None if boundary_root is None else Path(boundary_root).expanduser() /\n            (\"const\" if number == 0 else str(number)),\n        )\n        x0, _, y0, _ = layout.bounds\n        if layout.river is not None and (\n            y0 != run.mouth.y or layout.river != slice(run.mouth.x.start-x0, run.mouth.x.stop-x0)\n        ):\n            raise ValueError(\"RIVER_X_M と DOMAIN_M を RUNINFO・TOPOMASK が示す河口の面と幅にそろえてください。\")\n        if layout.river is None:\n            print(f\"{name}-{number}: 淡水輸送で南面を河口流入と区別するには USE_MOUTH_LAYOUT=True または RIVER_X_M を指定してください。\")\n        writer = FreshwaterAux(run, layout.bounds, method=method, depth_m=settings[\"DEPTH_M\"],\n                               verified_diffusivity=method_position)\n        if writer.vertical_face is None:\n            print(f\"{name}-{number}: DEPTH_M が未指定か内部の鉛直面と一致しないため、鉛直輸送は保存しません。\")\n        elif \"W\" not in run.face_sides:\n            print(f\"{name}-{number}: FACE_SIDES に W の指定がないため、鉛直移流は保存しません。\")\n        required = writer.required_variables()\n        for entry in selections[number]:\n            for variable in required:\n                if not case.field_path(variable, entry.stamp).is_file():\n                    raise FileNotFoundError(f\"{name}-{number}: 時刻 {entry.stamp} の瞬間 {variable} 出力がありません。\")\n        return writer\n\n    layouts = {number: layout_for(case).layout for number, case in datasets.items()}\n    provenance = json.dumps({\n        \"created_utc\": datetime.now(timezone.utc).isoformat(), \"git_commit\": commit,\n        \"source_output_dirs\": {n: str(case.config.output_dir) for n, case in datasets.items()},\n        \"face_sides\": settings[\"FACE_SIDES\"], \"face_salinity_method\": method,\n        \"geometry\": \"fixed reference (SSH omitted)\", \"model_version\": settings[\"MODEL_VERSION\"],\n        \"boundary_velocity_root\": boundary_root, \"verified_diffusivity_position\": method_position,\n        \"bounds\": {number: layout.bounds for number, layout in layouts.items()},\n        \"depth_m\": settings[\"DEPTH_M\"],\n    }, ensure_ascii=False)\n    root.parent.mkdir(parents=True, exist_ok=True)\n    with TemporaryDirectory(dir=root.parent, prefix=\".freshwater-aux-\") as scratch:\n        staged = Path(scratch) / \"output\"\n        staged.mkdir()\n        for number, case in datasets.items():\n            writer = prepare_case(number, case)\n            case_output = staged / f\"{name}-{number}\"\n            case_output.mkdir()\n            for entry in selections[number]:\n                fields = writer.snapshot(entry.stamp)\n                np.savez_compressed(case_output / f\"freshwater.{entry.stamp}.npz\", **fields, provenance=provenance)\n            del writer, fields\n            print(f\"{name}-{number}: {len(selections[number])} 時刻を作成しました。\")\n        (staged / \"AUX_PROVENANCE.txt\").write_text(provenance + \"\\n\", encoding=\"utf-8\")\n        if root.exists():\n            raise FileExistsError(f\"新しい出力フォルダを指定してください。既存フォルダ: {root}\")\n        staged.rename(root)\n    return provenance",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/freshwater_aux.py#L118-L221",
+      "docstring": "Write a new AUX_ROOT for the same cases, grid and times as the notebook.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, *, output, method, diffusivity_verified, commit)",
+      "returns": null,
+      "hash": "16547f6d2841c44c397b5436b6f31c0629e73cc85b16f30cf83996e76e87cfed",
+      "calls": [
+        "plume.analysis_plan.case_layout",
+        "plume.analysis_plan.select_series_cases",
+        "plume.column_transport.ColumnRun",
+        "plume.freshwater_aux.FreshwaterAux",
+        "plume.freshwater_aux.FreshwaterAux.required_variables",
+        "plume.salinity_budget_io.FixedReferenceCase.open",
+        "plume.salinity_budget_io.select_budget_events"
+      ],
+      "notes": {
+        "summary": [
+          "シリーズや対象時刻の設定、出力ルート、再構成方法、DIFFT 検証フラグ、コミット情報を受け取ります。",
+          "既存ルートや元データ配下への保存、デモ、固定基準格子以外を拒否し、選択された瞬時出力が不足すれば FileNotFoundError を送出します。",
+          "各ケース・時刻の圧縮NPZと出所ファイルを一時領域から新しい出力ルートへ移し、出所のJSON文字列を返します。"
+        ],
+        "translation": "ノートブックと同じケース、格子、時刻のために、新しい AUX_ROOT を書き出します。"
+      }
+    }
+  }
+}

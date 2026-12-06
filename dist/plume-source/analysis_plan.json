@@ -1,0 +1,1133 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.analysis_plan": {
+      "name": "plume.analysis_plan",
+      "kind": "module",
+      "start": 1,
+      "end": 810,
+      "file": "analysis/src/plume/analysis_plan.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L1-L810",
+      "code": "\"\"\"Show what the freshwater-transport settings will calculate, before any heavy step.\n\nThe functions here are the same ones that the freshwater-transport notebook\nuses to choose cases and its horizontal layout, so a preview and a calculation\nwith the same settings share one region, set of cuts, mouth and distance zones.\nThe preview reads RUNINFO, TOPOMASK, METRIC_Z, S_SOUTH and output file names\nonly. It does not open S, U, V or other time-series fields.\n\"\"\"\n\nimport warnings\nfrom dataclasses import dataclass, field\nfrom pathlib import Path\n\nimport numpy as np\n\nfrom .analysis_settings import (\n    DEFAULT_SETTINGS_PATH, SETTING_NAMES, hidden_common_settings, load_analysis_settings,\n)\nfrom .fr_forcing import (\n    check_depth_face, compare_control_forcing, configured_mouth, fr1_mouth_layout, mouth_inflow_series,\n)\nfrom .fr_paths import resolve_case_selection, resolve_control_dir, resolve_fr_dir\nfrom .freshwater_transport import Layout, physical_layout\nfrom .mouth_distance import distance_masks\nfrom .plot_labels import axis_label, symbol\nfrom .salinity_budget import Region\nfrom .salinity_budget_io import FixedReferenceCase, select_budget_events\n\n\n_FRESHWATER_NOTEBOOK = \"freshwater_transport_analysis\"\n\n\ndef _with_defaults(settings):\n    if set(SETTING_NAMES[_FRESHWATER_NOTEBOOK]).issubset(settings):\n        return dict(settings)\n    defaults = load_analysis_settings(_FRESHWATER_NOTEBOOK, show=False)  # same files as the notebook\n    return {**defaults, **settings}\n\n\n# Names used by earlier versions of the notebook and their current replacement.\nLEGACY_SETTINGS = {\n    \"OFFSHORE_DISTANCES_M\": \"DISTANCE_CUTS_M\",\n    \"MIXING_DISTANCE_CUTS_M\": \"DISTANCE_CUTS_M\",\n}\n\nTUPLE_SETTINGS = (\"X_CUTS_M\", \"Y_CUTS_M\", \"SALINITY_EDGES\", \"DISTANCE_CUTS_M\",\n                  \"DISTANCE_ZONE_KINDS\", \"ORIGIN_M\")\n\n\n# ---------------------------------------------------------------------------\n# Shared with the notebook's preparation cell\n\n\ndef select_series_cases(fr_dir, series, case_number, case_numbers, *, auto_control=None,\n                        control_dir=None, saved=False):\n    \"\"\"Return (series_dir, series_name, {case number: path}) as the notebook selects them.\n\n    For Fr_1 with auto_control None, the in-series const case is added as case 0.\n    \"\"\"\n    series_dir = resolve_fr_dir(fr_dir, series=series, saved=saved)\n    series_name = series_dir.name if series_dir.name in (\"Fr\", \"Fr_1\") else (series or series_dir.name)\n    control = Path(control_dir).expanduser().resolve() if control_dir is not None else None\n    automatic = series_name == \"Fr_1\" if auto_control is None else auto_control\n    if (control is None and automatic and series_name == \"Fr_1\"\n            and ((series_dir / \"const\" / \"RUNINFO\").is_file()\n                 or (saved and (series_dir / \"const\" / \"analysis_results\").is_dir()))):\n        control = resolve_control_dir(series_dir)\n    selected = resolve_case_selection(series_dir, case_number, case_numbers, control_dir=control, saved=saved)\n    if control is not None:\n        selected[0] = control\n    selected = dict(sorted(selected.items()))\n    if len({path.resolve() for path in selected.values()}) != len(selected):\n        raise ValueError(\"定常対照と番号付きケースに同じ実データを指定しています\")\n    return series_dir, series_name, selected\n\n\n@dataclass(frozen=True)\nclass CaseLayout:\n    \"\"\"Horizontal analysis layout of one case and the masks derived from it.\"\"\"\n\n    layout: Layout\n    mouth: object  # column_transport.Mouth or None\n    mouth_xy: tuple | None  # meters from the southwest face of the selected region\n    wet: np.ndarray  # (z, y, x) inside layout.bounds\n    zones: dict  # distance masks keyed \"offshore_0\", \"radial_1\", ...\n\n\ndef case_layout(case, *, use_mouth_layout, origin_m, mouth_y, river_salinity, domain_m,\n                x_cuts_m, y_cuts_m, river_x_m, distance_cuts_m, distance_zone_kinds):\n    \"\"\"Choose the region, cuts, mouth and distance zones exactly as the analysis does.\"\"\"\n    cfg = case.config\n    mouth = None\n    if use_mouth_layout or (distance_cuts_m and distance_zone_kinds):\n        mouth = configured_mouth(case, mouth_y=mouth_y, river_salinity=river_salinity)\n    if use_mouth_layout:\n        layout = fr1_mouth_layout(\n            case, origin_m=origin_m, mouth_y=mouth_y, river_salinity=river_salinity,\n            bounds_m=domain_m, x_cuts_m=x_cuts_m, y_cuts_m=y_cuts_m,\n            offshore_distances_m=distance_cuts_m, river_x_m=river_x_m, mouth=mouth,\n        )\n    else:\n        layout = physical_layout(\n            cfg.shape_zyx[1:], cfg.delta_x, cfg.delta_y, origin_m=origin_m, bounds_m=domain_m,\n            x_cuts_m=x_cuts_m, y_cuts_m=y_cuts_m, river_x_m=river_x_m,\n        )\n    x0, x1, y0, y1 = layout.bounds\n    wet = case.read_wet_mask(x_slice=slice(x0, x1), y_slice=slice(y0, y1))\n    mouth_xy = mouth.local_xy(x0, y0, cfg.delta_x, cfg.delta_y) if mouth is not None else None\n    zones = distance_masks(wet.shape[1:], cfg.delta_x, cfg.delta_y, mouth_xy,\n                           distance_cuts_m, distance_zone_kinds)\n    return CaseLayout(layout, mouth, mouth_xy, wet, zones)\n\n\ndef default_column_region(shape_yx, mouth_y):\n    \"\"\"Region of the full-column budget when COLUMN_REGION is None (as in ColumnRun).\"\"\"\n    ny, nx = shape_yx\n    return Region(0, nx, mouth_y, ny)\n\n\n# ---------------------------------------------------------------------------\n# Static checks\n\n\n@dataclass(frozen=True)\nclass Finding:\n    level: str  # \"error\" stops the notebook, \"warning\" changes the meaning, \"note\" is advice\n    setting: str\n    message: str  # what is wrong and why, in plain Japanese\n    fix: str = \"\"  # which line to change in analysis/config/analysis_settings.py, ready to paste\n\n\nLEVEL_LABELS = {\n    \"error\": \"🛑 このままでは本計算が止まります\",\n    \"warning\": \"⚠️ 結果の意味が変わります。確かめてください\",\n    \"note\": \"ℹ️ 参考\",\n}\n\nSETTINGS_FILE = \"analysis/config/analysis_settings.py\"\n\n\ndef _km(meters):\n    return f\"{float(meters) / 1000:g} km\"\n\n\ndef _h(seconds):\n    return f\"{float(seconds) / 3600:.3g} h\"\n\n\ndef _explain(error, table):\n    \"\"\"Plain Japanese for a known error message, else the message itself.\"\"\"\n    text = str(error)\n    for key, plain in table.items():\n        if key in text:\n            return plain(text) if callable(plain) else plain\n    return f\"詳しい内容：{text}\"\n\n\ndef settings_file_findings(notebook=_FRESHWATER_NOTEBOOK, *, path=None, overrides=None):\n    \"\"\"Report COMMON values that this notebook's own section silently replaces.\"\"\"\n    found = []\n    try:\n        path, hidden = hidden_common_settings(notebook, path=path, overrides=overrides)\n    except Exception:  # noqa: BLE001  (the notebook's own load already reports file errors)\n        return found\n    for name, common, own in hidden:\n        found.append(Finding(\"warning\", name, (\n            f\"`{name}` を共通の節（COMMON、{common.line}行目）で `{common.expression}` にしていますが、\"\n            f\"{notebook} の節（{own.line}行目）にも `{name}={own.expression}` があり、こちらが優先されます。\"\n            \"そのため共通の節に書いた値はこの解析では使われていません\"),\n            f\"{(own.file or path).name} の {own.line}行目を `{name}={common.expression},` に書き換えてください\"\n            \"（共通の節の行はそのままでも消してもかまいません）\"))\n    return found\n\n\ndef check_settings(settings):\n    \"\"\"Check values that the notebook would reject or that easily mislead.\"\"\"\n    s = _with_defaults(settings)\n    found = []\n    for old, new in LEGACY_SETTINGS.items():\n        if old in settings:\n            found.append(Finding(\"warning\", old, (\n                f\"`{old}` は古い名前で、今の解析では読まれません。書いた値は使われていません\"),\n                f\"同じ値を `{new}=...` という名前で書いてください\"))\n    for name in TUPLE_SETTINGS:\n        if s[name] is None:\n            stops = name == \"X_CUTS_M\" or (name == \"Y_CUTS_M\" and s[\"USE_MOUTH_LAYOUT\"] is False)\n            found.append(Finding(\"error\" if stops else \"warning\", name, (\n                f\"`{name}=None` になっています。この設定は値の並び（タプル）なので、None は使えません\"\n                + (\"。このままだと本計算の準備セルがエラー（TypeError）で止まります\" if stops else \"\")),\n                f\"何も指定しないときは `{name}=(),` と書いてください（空の丸かっこ）\"))\n    if s[\"COLUMN_MODE\"] not in (None, \"diagnose\", \"budget\"):\n        found.append(Finding(\"error\", \"COLUMN_MODE\", f\"`COLUMN_MODE={s['COLUMN_MODE']!r}` は使えない値です\", (\n            '`COLUMN_MODE=None,`（全水柱収支を計算しない）、`COLUMN_MODE=\"diagnose\",`（U・V の面の向きを調べる）、'\n            '`COLUMN_MODE=\"budget\",`（全水柱収支を計算する）のどれかにしてください')))\n    if s[\"COLUMN_MODE\"] == \"budget\":\n        sides = s[\"FACE_SIDES\"] or {}\n        if not {\"U\", \"V\"} <= set(sides) or any(v not in (\"lower\", \"upper\") for v in sides.values()):\n            found.append(Finding(\"error\", \"FACE_SIDES\", (\n                \"全水柱収支（COLUMN_MODE=\\\"budget\\\"）では、U と V の値が格子のどちら側の面のものかが必要ですが、\"\n                f\"`FACE_SIDES={sides!r}` では足りないか、値が違います\"), (\n                'まず `COLUMN_MODE=\"diagnose\",` で一度実行して向きを調べ、その結果を '\n                '`FACE_SIDES={\"U\": \"upper\", \"V\": \"upper\"},` の形で書いてください（値は \"lower\" か \"upper\"）')))\n        else:\n            found.append(Finding(\"note\", \"FACE_SIDES\", (\n                \"全水柱収支は、箱の側面を出入りする水の量を U・V から計算します。\"\n                f\"そのとき U・V の値を格子のどちら側の面の値とみなすかを `FACE_SIDES={sides!r}` で決めています\"\n                \"（\\\"upper\\\" は東側・北側の面、\\\"lower\\\" は西側・南側の面）。\"\n                \"この向きが合っているかどうかは、このプレビューでは調べられません\"), (\n                \"まだ確かめていなければ、淡水輸送の Notebook を一度 `COLUMN_MODE=\\\"diagnose\\\",` で実行し、\"\n                \"表の nonzero_closed_faces が 0 になる側（lower か upper）を U・V それぞれ `FACE_SIDES` に書いてから、\"\n                \"`COLUMN_MODE=\\\"budget\\\",` に戻してください。確かめ済みなら、このままでかまいません\")))\n    if s[\"DO_VERTICAL_MIXING\"]:\n        found.append(Finding(\"note\", \"DO_VERTICAL_MIXING\", (\n            f\"鉛直混合 χ は、DIFFT（鉛直拡散係数）を `{s['DIFFT_POSITION']!r}` の位置の値として計算します。\"\n            \"モデルが DIFFT を別の位置に出力していると、χ がずれます\"),\n            \"モデルの出力で DIFFT がどこの値か確かめ、違っていれば `DIFFT_POSITION` を直してください\"))\n    if s[\"SURFACE_MODE\"] not in (\"zero\", \"unknown\", \"provided\"):\n        found.append(Finding(\"error\", \"SURFACE_MODE\", f\"`SURFACE_MODE={s['SURFACE_MODE']!r}` は使えない値です\", (\n            '`SURFACE_MODE=\"unknown\",`（海面の出入りは不明として欠測にする）、`\"zero\"`（0 とみなす）、'\n            '`\"provided\"`（与える）のどれかにしてください')))\n    if s[\"AUX_ROOT\"] is not None and not str(s[\"AUX_PROVENANCE\"]).strip():\n        found.append(Finding(\"error\", \"AUX_PROVENANCE\", (\n            \"補助ファイル（AUX_ROOT）を使うときは、そのファイルをどう作ったかの記録が必要ですが、空になっています\"),\n            '`AUX_PROVENANCE=\"（作ったスクリプトや日付など）\",` を書いてください'))\n    if s[\"GEOMETRY_BASIS\"] == \"verified\" and s[\"AUX_ROOT\"] is None:\n        found.append(Finding(\"error\", \"GEOMETRY_BASIS\", (\n            '`GEOMETRY_BASIS=\"verified\"` は補助ファイルの体積を使う設定ですが、`AUX_ROOT=None` で補助ファイルがありません'),\n            '`GEOMETRY_BASIS=\"reference\",` に戻すか、`AUX_ROOT` に補助ファイルのフォルダを書いてください'))\n    if not (isinstance(s[\"SENSITIVITY_STRIDE\"], int) and s[\"SENSITIVITY_STRIDE\"] >= 1):\n        found.append(Finding(\"error\", \"SENSITIVITY_STRIDE\", (\n            f\"`SENSITIVITY_STRIDE={s['SENSITIVITY_STRIDE']!r}` は使えません。何時刻おきに間引くかなので、1 以上の整数です\"),\n            \"`SENSITIVITY_STRIDE=2,` のように書いてください\"))\n    edges = s[\"SALINITY_EDGES\"]\n    if edges is not None and np.any(np.diff(np.asarray(edges, dtype=float)) <= 0):\n        fixed = tuple(sorted(set(float(v) for v in edges)))\n        found.append(Finding(\"error\", \"SALINITY_EDGES\", (\n            f\"`SALINITY_EDGES={tuple(edges)!r}` は小さい順に並んでいないか、同じ値が入っています\"),\n            f\"`SALINITY_EDGES={fixed!r},` のように、小さい順で重ならないように書いてください\"))\n    return found\n\n\n# ---------------------------------------------------------------------------\n# What is calculated\n\n\ndef term_status(settings, *, has_control, river_detected):\n    \"\"\"Rows (term, status, reason) for the freshwater notebook with these settings.\n\n    status is \"計算\", \"NaN\" (column present but missing), \"なし\" (not run).\n    \"\"\"\n    s = _with_defaults(settings)\n    aux = s[\"AUX_ROOT\"] is not None\n    depth = s[\"DEPTH_M\"] is not None\n    surface = {\"zero\": \"0 とみなす\", \"provided\": \"AUX の surface_source\", \"unknown\": None}.get(s[\"SURFACE_MODE\"])\n    residual_ok = aux and surface is not None\n    zones = bool(s[\"DISTANCE_CUTS_M\"]) and bool(s[\"DISTANCE_ZONE_KINDS\"])\n    rows = [\n        (\"淡水量 V_fw（全体）\", \"計算\", \"S と固定基準格子から\"),\n        (\"塩分帯ごとの淡水量\", \"計算\", f\"SALINITY_EDGES={tuple(s['SALINITY_EDGES'])}\"),\n        (\"x・y 区画ごとの淡水量と淡水厚さの地図\", \"計算\", \"解析範囲と区切り線（地図を参照）\"),\n        (\"上層・下層の淡水量\", \"計算\" if depth else \"なし\",\n         f\"z=−{s['DEPTH_M']:g} m で分割\" if depth else \"DEPTH_M=None\"),\n        (\"河口からの距離帯の淡水量\", \"計算\" if zones else \"なし\",\n         f\"{', '.join(s['DISTANCE_ZONE_KINDS'])}、区切り {tuple(s['DISTANCE_CUTS_M'])} m\" if zones\n         else \"DISTANCE_CUTS_M か DISTANCE_ZONE_KINDS が空\"),\n        (\"外周の面輸送（西・東・北・南の河口以外）\", \"計算\" if aux else \"NaN\",\n         \"AUX_ROOT の面流量から\" if aux else \"AUX_ROOT=None（全水柱収支セルで見る）\"),\n        (\"河口流入 river_in\", \"計算\" if aux and river_detected else \"NaN\",\n         \"AUX_ROOT=None\" if not aux else (\"河口の x 範囲あり\" if river_detected else \"河口を検出していない\")),\n        (\"区画・2 m 面を横切る輸送\", \"計算\" if aux else \"NaN\", \"AUX_ROOT の面流量が必要\"),\n        (\"海面からの淡水供給\", \"計算\" if surface else \"NaN\",\n         surface or \"SURFACE_MODE=\\\"unknown\\\"\"),\n        (\"累積収支の残差\", \"計算\" if residual_ok else \"NaN\",\n         \"面輸送と海面項がそろう\" if residual_ok else \"面輸送か海面項が NaN\"),\n        (\"間引き感度（thinned_residual）\",\n         \"計算\" if residual_ok and s[\"SENSITIVITY_STRIDE\"] > 1 else \"なし\",\n         f\"SENSITIVITY_STRIDE={s['SENSITIVITY_STRIDE']}\" + (\"\" if residual_ok else \"、残差が NaN なので省略\")),\n        (\"定常対照との差 delta_*\", \"計算\" if has_control else \"なし\",\n         \"対照（ケース0）あり\" if has_control else \"対照がない（CASE_NUMBERS に 0、または Fr_1 の自動対照）\"),\n        (\"配分比 fraction_*\",\n         \"計算\" if has_control and aux and river_detected and s[\"MIN_EXTRA_INFLOW_M3\"] is not None else \"なし\",\n         \"MIN_EXTRA_INFLOW_M3=None\" if s[\"MIN_EXTRA_INFLOW_M3\"] is None else \"対照・面輸送・河口が必要\"),\n        (\"鉛直混合 χ\", \"計算\" if s[\"DO_VERTICAL_MIXING\"] else \"なし\",\n         f\"DIFFT_POSITION={s['DIFFT_POSITION']!r}、上層の境 {s['MIXING_TARGET']:g} psu\"\n         if s[\"DO_VERTICAL_MIXING\"] else \"DO_VERTICAL_MIXING=False\"),\n        (\"全水柱の水・塩・淡水収支\",\n         {\"budget\": \"計算\", \"diagnose\": \"なし\"}.get(s[\"COLUMN_MODE\"], \"なし\"),\n         {\"budget\": \"U・V と S から、収支の箱（地図の破線）で\", \"diagnose\": \"面の向きの確認だけ\"}\n         .get(s[\"COLUMN_MODE\"], \"COLUMN_MODE=None\")),\n    ]\n    return rows\n\n\n# ---------------------------------------------------------------------------\n# Plan\n\n\n@dataclass\nclass FreshwaterPlan:\n    settings: dict\n    findings: list = field(default_factory=list)\n    series_name: str | None = None\n    cases: dict = field(default_factory=dict)  # number -> path\n    case: FixedReferenceCase | None = None\n    full_wet: np.ndarray | None = None\n    region: CaseLayout | None = None\n    column_region: Region | None = None\n    output_times: tuple = ()\n    events: dict = field(default_factory=dict)\n    selected_times: tuple = ()\n    inflow: tuple | None = None  # (seconds, mean river-mouth V)\n    terms: list = field(default_factory=list)\n\n\ndef _add(plan, level, setting, error, fix=\"\"):\n    message = str(error) if not isinstance(error, str) else error\n    plan.findings.append(Finding(level, setting, message, fix))\n\n\ndef freshwater_plan(settings, *, read_inflow=True):\n    \"\"\"Build the preview for one settings dict. Problems become findings, not exceptions.\"\"\"\n    s = _with_defaults(settings)\n    plan = FreshwaterPlan(settings=s, findings=check_settings(settings))\n    if s[\"DEMO\"]:\n        _add(plan, \"note\", \"DEMO\", \"`DEMO=True` なので合成データだけを使います。実データの範囲は表示しません\",\n             \"実データを見るときは `DEMO=False,` にしてください\")\n        return plan\n    try:\n        _, plan.series_name, plan.cases = select_series_cases(\n            s[\"FR_DIR\"], s[\"SERIES\"], s[\"CASE_NUMBER\"], s[\"CASE_NUMBERS\"],\n            auto_control=s[\"AUTO_CONTROL\"], control_dir=s[\"CONTROL_DIR\"])\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"error\", \"SERIES / FR_DIR / CASE_NUMBERS\",\n             f\"解析するケースのフォルダが見つからないか、選び方が合いません。{_explain(error, {})}\",\n             \"`FR_DIR`（実験フォルダ）、`SERIES`（Fr_1 など）、`CASE_NUMBER` または `CASE_NUMBERS` を確かめてください\")\n        return plan\n    number = next((n for n in plan.cases if n != 0), next(iter(plan.cases)))\n    try:\n        plan.case = FixedReferenceCase.open(plan.cases[number], model_version=s[\"MODEL_VERSION\"] or \"unknown\",\n                                            acknowledge_ssh_omission=True)\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"error\", \"ケース\", f\"ケースのフォルダ {plan.cases[number]} を開けません。{_explain(error, {})}\",\n             \"フォルダに RUNINFO・TOPOMASK・出力があるか確かめてください\")\n        return plan\n    cfg = plan.case.config\n    plan.full_wet = plan.case.read_wet_mask()\n    _control_check(plan, s, number)\n    use_mouth = plan.series_name == \"Fr_1\" if s[\"USE_MOUTH_LAYOUT\"] is None else s[\"USE_MOUTH_LAYOUT\"]\n    try:\n        plan.region = case_layout(\n            plan.case, use_mouth_layout=use_mouth, origin_m=s[\"ORIGIN_M\"], mouth_y=s[\"MOUTH_Y\"],\n            river_salinity=s[\"RIVER_SALINITY\"], domain_m=s[\"DOMAIN_M\"], x_cuts_m=s[\"X_CUTS_M\"],\n            y_cuts_m=s[\"Y_CUTS_M\"], river_x_m=s[\"RIVER_X_M\"], distance_cuts_m=s[\"DISTANCE_CUTS_M\"],\n            distance_zone_kinds=s[\"DISTANCE_ZONE_KINDS\"])\n    except Exception as error:  # noqa: BLE001\n        message, fix = _layout_problem(error, s, cfg, use_mouth)\n        _add(plan, \"error\", \"DOMAIN_M / X_CUTS_M / Y_CUTS_M / MOUTH_Y\", message, fix)\n    if plan.region is not None:\n        _check_cuts_dropped(plan, s, cfg)\n    with warnings.catch_warnings(record=True) as caught:\n        warnings.simplefilter(\"always\")\n        check_depth_face(plan.case.z_interfaces, s[\"DEPTH_M\"])\n    for item in caught:\n        z = np.asarray(plan.case.z_interfaces, dtype=float)\n        depth = float(s[\"DEPTH_M\"])\n        above = max((-v for v in z if -v < depth), default=None)\n        below = min((-v for v in z if -v > depth), default=None)\n        near = \"・\".join(f\"{v:g}\" for v in (above, below) if v is not None)\n        _add(plan, \"warning\", \"DEPTH_M\", (\n            f\"`DEPTH_M={depth:g}` m が層の境目に乗っていません。この深さをまたぐ層は、\"\n            \"厚さの割合で上と下に分けて数えます（計算は止まりません）\"),\n            f\"層の境目で分けたいときは、近い境目の深さ（{near} m）のどれかを `DEPTH_M=...,` に書いてください\")\n    _column_region(plan, s, cfg)\n    _times(plan, s)\n    if read_inflow:\n        _inflow(plan, s)\n    has_control = 0 in plan.cases and len(plan.cases) > 1\n    river = plan.region is not None and plan.region.layout.river is not None\n    plan.terms = term_status(s, has_control=has_control, river_detected=river)\n    return plan\n\n\ndef _control_check(plan, s, number):\n    \"\"\"Run the notebook's pre-pulse comparison of each case with the control (case 0).\"\"\"\n    if 0 not in plan.cases or len(plan.cases) < 2:\n        return\n    try:\n        control = FixedReferenceCase.open(plan.cases[0], model_version=\"unknown\", acknowledge_ssh_omission=True)\n        for other, path in plan.cases.items():\n            if other == 0:\n                continue\n            case = plan.case if other == number else FixedReferenceCase.open(\n                path, model_version=\"unknown\", acknowledge_ssh_omission=True)\n            compare_control_forcing(case, control, pre_pulse_end_s=s[\"PRE_PULSE_END_S\"])\n    except Exception as error:  # noqa: BLE001\n        reason = _explain(error, {\n            \"grid, mask or start time\": \"格子・陸と海の区別（TOPOMASK）・開始時刻のどれかが違います\",\n            \"INITIAL inputs\": \"初期値（RUNINFO の INITIAL）が違うか、書かれていません\",\n            \"S_SOUTH\": \"河川の塩分 S_SOUTH が違うか、見つかりません\",\n            \"positive pre-pulse\": \"`PRE_PULSE_END_S` が正の秒数になっていません\",\n            \"Control V_SOUTH\": \"対照の流入 V_SOUTH が一定でないか、見つかりません\",\n            \"differs from control at\": lambda t: f\"パルス前の {t.rsplit(' at ', 1)[-1]} で流入 V_SOUTH が対照と違います\",\n            \"does not cover\": \"パルスのケースの流入 V_SOUTH が、比べる期間の終わりまで続いていません\",\n        })\n        _add(plan, \"error\", \"AUTO_CONTROL / CONTROL_DIR\", (\n            \"パルスのケースと定常対照（const）を、パルスが始まる前の期間\"\n            f\"（0〜{s['PRE_PULSE_END_S']} 秒）で比べたところ、条件が一致しませんでした。{reason}。\"\n            \"対照との差を出すには、パルス前は同じ条件で動いている必要があります\"), (\n            \"対照のフォルダが正しいか確かめてください。別の対照を使うときは `CONTROL_DIR=\\\"（フォルダ）\\\",`、\"\n            \"対照を使わないときは `AUTO_CONTROL=False,`、比べる期間を変えるときは `PRE_PULSE_END_S=...,` を書きます\"))\n\n\ndef _check_cuts_dropped(plan, s, cfg):\n    \"\"\"Report offshore distances that fall outside the chosen region (silently skipped).\"\"\"\n    region, layout = plan.region, plan.region.layout\n    if region.mouth is None or s[\"Y_CUTS_M\"]:\n        return\n    use_mouth = plan.series_name == \"Fr_1\" if s[\"USE_MOUTH_LAYOUT\"] is None else s[\"USE_MOUTH_LAYOUT\"]\n    if not use_mouth:\n        return\n    y_mouth = s[\"ORIGIN_M\"][1] + region.mouth.y * cfg.delta_y\n    used = {round(float(layout.y_edges_m[c]) - y_mouth, 6) for c in layout.y_cuts[1:-1]}\n    dropped = [d for d in s[\"DISTANCE_CUTS_M\"] if round(float(d), 6) not in used]\n    if dropped:\n        _add(plan, \"warning\", \"DISTANCE_CUTS_M\", (\n            f\"`DISTANCE_CUTS_M` のうち {', '.join(f'{d:g}' for d in dropped)} m は、解析範囲の外か北端ちょうどにあるので、\"\n            \"区画の y の区切り線には使われません。河口からの距離帯（地図の色分けと距離帯ごとの表）には残ります\"),\n            \"このままでも計算は止まりません。区切り線にも使いたいときは、`DOMAIN_M` の北端（4 番目の値）を広げてください\")\n\n\ndef _column_region(plan, s, cfg):\n    ny, nx = cfg.shape_zyx[1:]\n    region = s[\"COLUMN_REGION\"]\n    plan.column_region = default_column_region((ny, nx), s[\"MOUTH_Y\"]) if region is None else region\n    if s[\"COLUMN_MODE\"] != \"budget\" or plan.region is None:\n        return\n    x0, x1, y0, y1 = plan.region.layout.bounds\n    c = plan.column_region\n    ox, oy = s[\"ORIGIN_M\"]\n    dx, dy = cfg.delta_x, cfg.delta_y\n\n    def meters(x_a, x_b, y_a, y_b):\n        return (ox + x_a * dx, ox + x_b * dx, oy + y_a * dy, oy + y_b * dy)\n\n    def where(box):\n        return f\"x {_km(box[0])}〜{_km(box[1])}、y {_km(box[2])}〜{_km(box[3])}\"\n\n    if (c.x0, c.x1, c.y0, c.y1) != (x0, x1, y0, y1):\n        box, domain = meters(c.x0, c.x1, c.y0, c.y1), meters(x0, x1, y0, y1)\n        _add(plan, \"warning\", \"COLUMN_REGION\", (\n            f\"全水柱収支の箱（`COLUMN_REGION`）は {where(box)} ですが、淡水量・区画・距離帯を計算する解析範囲\"\n            f\"（`DOMAIN_M`）は {where(domain)} です。全水柱収支は箱の中だけ、ほかの量は解析範囲全体で計算するので、\"\n            \"二つの結果は別の範囲の値になり、そのままでは比べられません\"\n            + (\"。いまは `DOMAIN_M=None` なので、解析範囲は自動で決まった広い範囲です\" if s[\"DOMAIN_M\"] is None else \"\")),\n            f\"同じ範囲で比べたいときは `DOMAIN_M=({box[0]:g}, {box[1]:g}, {box[2]:g}, {box[3]:g}),` と書いてください。\"\n            \"違う範囲でよいなら、このままでかまいません\")\n    mouth = plan.region.mouth\n    if mouth is not None and (c.y0 != mouth.y or not c.x0 <= mouth.x.start < mouth.x.stop <= c.x1):\n        fixed = Region(min(c.x0, mouth.x.start), max(c.x1, mouth.x.stop), mouth.y, max(c.y1, mouth.y + 1))\n        _add(plan, \"error\", \"COLUMN_REGION\", (\n            f\"全水柱収支の箱 `{c!r}` は、南端が河口の面（y={mouth.y}、{_km(oy + mouth.y * dy)}）にないか、\"\n            f\"河口（x={mouth.x.start}〜{mouth.x.stop}）を含んでいません。河川からの流入を箱の南面で数えるので、\"\n            \"南端は河口の面に合わせ、河口の幅全体を含める必要があります\"),\n            f\"`COLUMN_REGION=Region({fixed.x0}, {fixed.x1}, {fixed.y0}, {fixed.y1}),` のように書いてください\"\n            \"（Region の値は格子番号で、順に x 西, x 東, y 南, y 北）\")\n\n\ndef _times(plan, s):\n    try:\n        plan.output_times = plan.case.output_times()\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"warning\", \"出力時刻\", (\n            f\"塩分 S の出力ファイルが見つからないので、時刻の図は描けません。{_explain(error, {})}\"),\n            \"ケースのフォルダに S の出力（S/S.0000000_001000 など）があるか確かめてください\")\n        return\n    if s[\"EVENTS\"] is not None and not s[\"EVENTS\"]:\n        _add(plan, \"note\", \"EVENTS\", \"`EVENTS={}` なので、時刻の一覧を表示するだけで収支は計算しません\",\n             \"収支を計算するときは `EVENTS=None,`（全期間）か、期間を書いた辞書にしてください\")\n        return\n    problem = _event_problem(plan.output_times, s[\"EVENTS\"], s[\"TIME_SELECTION\"])\n    if problem:\n        _add(plan, \"error\", \"EVENTS / TIME_SELECTION\", *problem)\n        return\n    try:\n        plan.events, selections = select_budget_events(\n            {\"case\": plan.output_times}, s[\"EVENTS\"], s[\"TIME_SELECTION\"])\n        plan.selected_times = selections[\"case\"]\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"error\", \"EVENTS / TIME_SELECTION\", f\"期間の指定が使えません。{_explain(error, {})}\",\n             \"`EVENTS` と `TIME_SELECTION` を確かめてください\")\n\n\ndef _event_problem(output_times, events, time_selection):\n    \"\"\"(message, fix) when an EVENTS endpoint is not a selected output time, else None.\"\"\"\n    if not isinstance(time_selection, slice) or (time_selection.step is not None and time_selection.step <= 0):\n        return (\"`TIME_SELECTION` は前向きの slice（例：`slice(None)` で全時刻）でなければなりません\",\n                \"`TIME_SELECTION=slice(None),` と書いてください\")\n    selected = sorted(t.seconds for t in tuple(output_times)[time_selection])\n    if not selected:\n        return (\"`TIME_SELECTION` で選ばれる出力時刻が 1 つもありません\", \"`TIME_SELECTION=slice(None),` と書いてください\")\n    step = selected[1] - selected[0] if len(selected) > 1 else 0\n    span = (f\"このケースで使える出力は {selected[0]} 秒（{_h(selected[0])}）から {selected[-1]} 秒（{_h(selected[-1])}）まで\"\n            + (f\"、{step} 秒おき\" if step and all(b - a == step for a, b in zip(selected, selected[1:])) else \"\")\n            + f\"の {len(selected)} 時刻です\")\n    if events is None:\n        return None if len(selected) >= 2 else (f\"収支には出力が 2 時刻以上必要です。{span}\",\n                                                 \"`TIME_SELECTION=slice(None),` にしてください\")\n    have = set(selected)\n    lines, suggestion = [], {}\n    for name, (start, end) in events.items():\n        if not (np.isfinite(start) and np.isfinite(end) and start < end):\n            lines.append(f\"期間 '{name}' は (始まり, 終わり) の秒数で、始まり < 終わり にしてください\")\n            continue\n        missing = [label for label, t in ((\"始まり\", start), (\"終わり\", end)) if t not in have]\n        if missing:\n            lines.append(f\"期間 '{name}' の\" + \"と\".join(\n                f\"{label} {t:g} 秒（{_h(t)}）\" for label, t in ((\"始まり\", start), (\"終わり\", end)) if label in missing)\n                + \"の出力がありません\")\n        inside = [t for t in selected if start <= t <= end]\n        suggestion[name] = (inside[0], inside[-1]) if len(inside) >= 2 else None\n    if not lines:\n        return None\n    message = (\"収支は期間の始まりと終わりの出力の差から計算するので、`EVENTS` の両端は出力がある時刻でなければなりません。\"\n               + \"。\".join(lines) + f\"。{span}\"\n               + _before_first_output(output_times, selected, events))\n    if all(v is not None for v in suggestion.values()):\n        text = \", \".join(f'\"{k}\": ({a}, {b})' for k, (a, b) in suggestion.items())\n        moved = [k for k, v in suggestion.items() if tuple(v) != tuple(events[k])]\n        fix = (f\"`EVENTS={{{text}}},` と書いてください（各期間の内側でいちばん近い出力時刻に合わせた値です）。\"\n               f\"{'・'.join(moved)} の期間が少し短くなるので、比べたい期間が変わらないか確かめてください\")\n    else:\n        fix = \"期間を出力時刻の範囲の内側に入れ、両端を出力時刻に合わせてください\"\n    return message, fix\n\n\ndef _before_first_output(output_times, selected, events):\n    early = [start for start, _ in events.values() if np.isfinite(start) and start < selected[0]]\n    if not early:\n        return \"\"\n    if min(t.seconds for t in output_times) > min(early):\n        return f\"（{min(early):g} 秒の出力ファイルはありません。モデルは初期状態を出力していません）\"\n    return f\"（{min(early):g} 秒の出力はありますが、`TIME_SELECTION` で外れています）\"\n\n\ndef _layout_problem(error, s, cfg, use_mouth):\n    \"\"\"(message, fix) in plain Japanese for a layout error from the preparation cell.\"\"\"\n    dx = cfg.delta_x\n    table = {\n        \"must align with the native grid\": lambda t: (\n            f\"{float(t.split('Face coordinate ')[-1].split(' m')[0]):g} m が格子の面（{dx:g} m おき）に乗っていません\",\n            f\"`DOMAIN_M`・`X_CUTS_M`・`Y_CUTS_M`・`RIVER_X_M` の値は {dx:g} m の倍数にしてください。\"\n            \"解析範囲の外の値も使えません\"),\n        \"empty or reversed\": lambda t: (\n            f\"`DOMAIN_M={s['DOMAIN_M']!r}` の範囲が空か、西と東（または南と北）が逆です\",\n            \"`DOMAIN_M=(x 西, x 東, y 南, y 北),` の順で、西 < 東、南 < 北 になるように書いてください（単位 m）\"),\n        \"Internal cut faces\": lambda t: (\n            \"区切り（`X_CUTS_M`・`Y_CUTS_M`、または `DISTANCE_CUTS_M` から作る y の区切り）に、\"\n            \"同じ値が 2 つある・小さい順でない・解析範囲の外や端にある、のどれかがあります\",\n            \"区切りは解析範囲（`DOMAIN_M`）の内側の値だけを小さい順に書いてください。範囲の端と同じ値は書きません\"),\n        \"must lie on the analysis's south face\": lambda t: (\n            f\"Fr_1 では、解析範囲の南端を河口の面（y={s['MOUTH_Y']}、{_km(s['ORIGIN_M'][1] + s['MOUTH_Y'] * cfg.delta_y)}）\"\n            \"に合わせる必要があります。いまの `DOMAIN_M` の南端は河口の面と違います\",\n            f\"`DOMAIN_M` の 3 番目の値（南端）を {s['ORIGIN_M'][1] + s['MOUTH_Y'] * cfg.delta_y:g} にしてください\"),\n        \"Offshore cut distances\": lambda t: (\n            \"`DISTANCE_CUTS_M` に 0 以下の値か、数でない値があります\",\n            \"`DISTANCE_CUTS_M=(500., 1000., 2000.),` のように、正の値を小さい順に書いてください\"),\n        \"Distance cuts must be\": lambda t: (\n            \"`DISTANCE_CUTS_M` が正の値の小さい順になっていません\",\n            \"`DISTANCE_CUTS_M=(500., 1000., 2000.),` のように、正の値を小さい順に書いてください\"),\n        \"river mouth must be\": lambda t: (\n            f\"`RIVER_X_M={s['RIVER_X_M']!r}` の河口の幅が空か、解析範囲の外にあります\",\n            \"`RIVER_X_M=(x 西, x 東),` を解析範囲の内側に、西 < 東 で書いてください\"),\n    }\n    for key, make in table.items():\n        if key in str(error):\n            message, fix = make(str(error))\n            return f\"{message}。本計算の準備セルもここで止まります\", fix\n    if isinstance(error, TypeError):\n        return (\"区切りの設定に None が入っているので、本計算の準備セルがエラー（TypeError）で止まります\",\n                \"`X_CUTS_M=(),` のように、指定しないときは空の丸かっこを書いてください\")\n    return (f\"本計算の準備セルが範囲を決めるところで止まります。詳しい内容：{error}\",\n            \"`DOMAIN_M`・`X_CUTS_M`・`Y_CUTS_M`・`MOUTH_Y` を確かめてください\")\n\n\ndef _inflow(plan, s):\n    \"\"\"Mean V_SOUTH over the river opening for the whole run, as the model reads it.\"\"\"\n    cfg = plan.case.config\n    try:\n        mouth = plan.region.mouth if plan.region is not None else None\n        seconds, speeds, schedule = mouth_inflow_series(\n            cfg, mouth.wet_zx if mouth is not None else None, legacy_timeline=True,\n        )\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"note\", \"V_SOUTH\", (\n            \"RUNINFO から河川の流入（V_SOUTH）の時系列を読めなかったので、時間の図に流入の線は描きません。\"\n            f\"本計算には影響しません。詳しい内容：{error}\"))\n        return\n    for start, end, filename, _, source, _ in schedule:\n        if source != \"RUNINFO\":\n            _add(plan, \"note\", \"V_SOUTH\", (\n                f\"RUNINFO に書かれた流入（V_SOUTH）の入力は {start / 3600:g} h で終わります。\"\n                f\"その後の {end / 3600:g} h までは、ケースのフォルダにある基準の {filename} ファイル\"\n                \"（一定の流入）をモデルが使うとして、時間の図に描いています\"))\n    if seconds.size:\n        plan.inflow = seconds, speeds\n\n\n# ---------------------------------------------------------------------------\n# Figures\n\n\nZONE_COLORS = (\"#c6dbef\", \"#9ecae1\", \"#6baed6\", \"#4292c6\", \"#2171b5\", \"#08519c\")\n\n\ndef _edges(plan):\n    cfg = plan.case.config\n    ny, nx = cfg.shape_zyx[1:]\n    ox, oy = plan.settings[\"ORIGIN_M\"]\n    return ox + np.arange(nx + 1) * cfg.delta_x, oy + np.arange(ny + 1) * cfg.delta_y\n\n\ndef plot_plan_map(plan, axis, *, zoom=False, kind=\"offshore\"):\n    \"\"\"Land/sea, analysis region, cuts, mouth, distance zones and the column box [km].\"\"\"\n    from matplotlib.colors import ListedColormap\n    from matplotlib.patches import Rectangle\n\n    xe, ye = _edges(plan)\n    sea = plan.full_wet[-1].astype(float)\n    axis.pcolormesh(xe / 1000, ye / 1000, sea, cmap=ListedColormap([\"#bdb5a6\", \"#f4f7fb\"]),\n                    vmin=0, vmax=1, shading=\"flat\")\n    region = plan.region\n    if region is not None:\n        layout = region.layout\n        x0, x1, y0, y1 = layout.bounds\n        zones = [key for key in region.zones if key.startswith(kind + \"_\")]\n        if zones:\n            index = np.full(region.wet.shape[1:], np.nan)\n            for key in zones:\n                index[region.zones[key]] = int(key.rsplit(\"_\", 1)[1])\n            index[~region.wet[-1]] = np.nan\n            count = len(zones)\n            axis.pcolormesh(layout.x_edges_m / 1000, layout.y_edges_m / 1000, index,\n                            cmap=ListedColormap(ZONE_COLORS[:count]), vmin=-.5, vmax=count - .5,\n                            shading=\"flat\", alpha=.75)\n        axis.add_patch(Rectangle((layout.x_edges_m[0] / 1000, layout.y_edges_m[0] / 1000),\n                                 (layout.x_edges_m[-1] - layout.x_edges_m[0]) / 1000,\n                                 (layout.y_edges_m[-1] - layout.y_edges_m[0]) / 1000,\n                                 fill=False, edgecolor=\"#1b1b1b\", linewidth=2, label=\"Analysis region\"))\n        for cut in layout.x_cuts[1:-1]:\n            axis.plot(*[np.full(2, layout.x_edges_m[cut] / 1000), layout.y_edges_m[[0, -1]] / 1000],\n                      color=\"#d62728\", linestyle=\"--\", linewidth=1.2)\n        for cut in layout.y_cuts[1:-1]:\n            axis.plot(layout.x_edges_m[[0, -1]] / 1000, np.full(2, layout.y_edges_m[cut] / 1000),\n                      color=\"#d62728\", linestyle=\"--\", linewidth=1.2)\n        if layout.river is not None:\n            axis.plot(layout.x_edges_m[[layout.river.start, layout.river.stop]] / 1000,\n                      np.full(2, layout.y_edges_m[0] / 1000), color=\"#ff7f0e\", linewidth=5,\n                      solid_capstyle=\"butt\", label=\"River mouth\")\n        if region.mouth_xy is not None and kind == \"radial\":\n            cx = layout.x_edges_m[0] + region.mouth_xy[0]\n            cy = layout.y_edges_m[0] + region.mouth_xy[1]\n            for distance in plan.settings[\"DISTANCE_CUTS_M\"]:\n                theta = np.linspace(0, np.pi, 181)\n                axis.plot((cx + distance * np.cos(theta)) / 1000, (cy + distance * np.sin(theta)) / 1000,\n                          color=\"#08306b\", linewidth=.8)\n    c = plan.column_region\n    if c is not None and plan.settings[\"COLUMN_MODE\"] == \"budget\":\n        axis.add_patch(Rectangle((xe[c.x0] / 1000, ye[c.y0] / 1000), (xe[c.x1] - xe[c.x0]) / 1000,\n                                 (ye[c.y1] - ye[c.y0]) / 1000, fill=False, edgecolor=\"#2ca02c\",\n                                 linewidth=1.6, linestyle=(0, (4, 2)), label=\"Column-budget box\"))\n    if zoom and region is not None and region.mouth is not None:\n        cfg = plan.case.config\n        mx = .5 * (region.mouth.x.start + region.mouth.x.stop) * cfg.delta_x + plan.settings[\"ORIGIN_M\"][0]\n        my = region.mouth.y * cfg.delta_y + plan.settings[\"ORIGIN_M\"][1]\n        reach = max(4000., 1.3 * max(plan.settings[\"DISTANCE_CUTS_M\"] or (3000.,)))\n        axis.set_xlim((mx - reach) / 1000, (mx + reach) / 1000)\n        axis.set_ylim(max(ye[0], my - .5 * reach) / 1000, min(ye[-1], my + reach) / 1000)\n    else:\n        axis.set_xlim(xe[0] / 1000, xe[-1] / 1000)\n        axis.set_ylim(ye[0] / 1000, ye[-1] / 1000)\n    axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"), aspect=\"equal\")\n    axis.legend(loc=\"upper right\", fontsize=8)\n    return axis\n\n\ndef plot_vertical(plan, axis):\n    \"\"\"Reference layer faces, the fixed depth, river-channel depth and total depth.\"\"\"\n    z = plan.case.z_interfaces\n    for value in z:\n        axis.axhline(value, color=\"#c7c7c7\", linewidth=.6)\n    depth = plan.settings[\"DEPTH_M\"]\n    if depth is not None:\n        axis.axhline(-depth, color=\"#d62728\", linewidth=2, label=f\"DEPTH_M ({symbol('base_depth')}): $z=-{depth:g}$ m\")\n    region = plan.region\n    if region is not None and region.mouth is not None:\n        wet_layers = np.flatnonzero(region.mouth.wet_zx.any(axis=1))\n        if wet_layers.size:\n            axis.axhspan(z[wet_layers[0]], 0, color=\"#ff7f0e\", alpha=.25,\n                         label=f\"River channel ({-z[wet_layers[0]]:g} m)\")\n    axis.set(ylim=(z[0], 0), xticks=[], ylabel=axis_label(\"z\"),\n             title=f\"{len(z) - 1} layers, total depth {-z[0]:g} m\")\n    axis.legend(loc=\"lower right\", fontsize=8)\n    return axis\n\n\ndef plot_timeline(plan, axis):\n    \"\"\"Output times, the selected range, events and the inflow pulse [h].\"\"\"\n    times = np.array([t.seconds for t in plan.output_times], dtype=float) / 3600\n    if plan.inflow is not None:\n        axis.plot(plan.inflow[0] / 3600, plan.inflow[1], color=\"#1f77b4\", label=\"Mean V_SOUTH at the mouth\")\n        axis.set_ylabel(\"V [m/s]\")\n    else:\n        axis.set_yticks([])\n    axis.plot(times, np.zeros_like(times), \"|\", color=\"#7f7f7f\", markersize=8, transform=axis.get_xaxis_transform(),\n              label=f\"Output times ({len(times)})\")\n    if plan.selected_times:\n        start, end = plan.selected_times[0].seconds / 3600, plan.selected_times[-1].seconds / 3600\n        axis.axvspan(start, end, color=\"#2ca02c\", alpha=.08, label=\"Times read\")\n    colors = (\"#9467bd\", \"#8c564b\", \"#e377c2\", \"#bcbd22\", \"#17becf\")\n    for k, (name, (start, end)) in enumerate(plan.events.items()):\n        axis.axvspan(start / 3600, end / 3600, ymin=.88 - .1 * (k % 4), ymax=.96 - .1 * (k % 4),\n                     color=colors[k % len(colors)], alpha=.8)\n        axis.text(.5 * (start + end) / 3600, .92 - .1 * (k % 4), name, ha=\"center\", va=\"center\",\n                  transform=axis.get_xaxis_transform(), fontsize=8, color=\"white\")\n    pre = plan.settings[\"PRE_PULSE_END_S\"]\n    if pre is not None:\n        axis.axvline(pre / 3600, color=\"#d62728\", linestyle=\":\", label=f\"PRE_PULSE_END_S ({symbol('pre_pulse_end')})\")\n    axis.set(xlabel=axis_label(\"time\"), title=\"Selected times and EVENTS (bars)\")\n    axis.legend(loc=\"upper left\", bbox_to_anchor=(1.01, 1), fontsize=8)\n    return axis\n\n\ndef plot_salinity_bands(plan, axis):\n    \"\"\"Salinity classes, with river and ocean salinity marked.\"\"\"\n    edges = [float(v) for v in plan.settings[\"SALINITY_EDGES\"]]\n    low, high = min([plan.settings[\"RIVER_SALINITY\"], *edges]) - 2, max([plan.settings[\"S_REF\"], *edges]) + 1\n    bounds = [low, *edges, high]\n    colors = (\"#08519c\", \"#3182bd\", \"#6baed6\", \"#9ecae1\", \"#c6dbef\", \"#deebf7\", \"#f7fbff\")\n    for k, (a, b) in enumerate(zip(bounds[:-1], bounds[1:])):\n        axis.axvspan(a, b, color=colors[k % len(colors)], alpha=.9)\n        label = f\"band_{k + 1}\"\n        axis.text(.5 * (a + b), .5, label, ha=\"center\", va=\"center\", fontsize=8, rotation=90)\n    axis.axvline(plan.settings[\"RIVER_SALINITY\"], color=\"#ff7f0e\", linewidth=2, label=\"River salinity\")\n    axis.axvline(plan.settings[\"S_REF\"], color=\"#d62728\", linewidth=2, label=f\"S_REF ({symbol('reference_salinity')})\")\n    if plan.settings[\"DO_VERTICAL_MIXING\"]:\n        axis.axvline(plan.settings[\"MIXING_TARGET\"], color=\"k\", linestyle=\"--\", label=f\"MIXING_TARGET ({symbol('base_salinity')})\")\n    axis.set(xlim=(low, high), yticks=[], xlabel=axis_label(\"S\"), title=\"Salinity bands (outer bands extend to ±inf)\")\n    axis.legend(loc=\"upper left\", fontsize=8)\n    return axis\n\n\ndef area_table(plan):\n    \"\"\"Rows (name, cells, wet area km²) for the region, its cuts and distance zones.\"\"\"\n    region = plan.region\n    if region is None:\n        return []\n    cfg = plan.case.config\n    cell_km2 = cfg.delta_x * cfg.delta_y / 1e6\n    surface = region.wet[-1]\n    layout = region.layout\n    rows = [(\"解析範囲全体\", int(surface.size), float(surface.sum()) * cell_km2)]\n    for axis_name, cuts, edges in ((\"x\", layout.x_cuts, layout.x_edges_m), (\"y\", layout.y_cuts, layout.y_edges_m)):\n        if len(cuts) <= 2:\n            continue\n        for k, (a, b) in enumerate(zip(cuts[:-1], cuts[1:]), start=1):\n            part = surface[:, a:b] if axis_name == \"x\" else surface[a:b, :]\n            rows.append((f\"{axis_name}_zone_{k}（{edges[a] / 1000:g}–{edges[b] / 1000:g} km）\",\n                         int(part.size), float(part.sum()) * cell_km2))\n    cuts = list(plan.settings[\"DISTANCE_CUTS_M\"])\n    for key, mask in region.zones.items():\n        kind, index = key.rsplit(\"_\", 1)\n        index = int(index)\n        lo = 0 if index == 0 else cuts[index - 1]\n        hi = cuts[index] if index < len(cuts) else None\n        span = f\"{lo / 1000:g}–{hi / 1000:g} km\" if hi is not None else f\"{lo / 1000:g} km 以遠\"\n        rows.append((f\"{key}（{'沖向き' if kind == 'offshore' else '放射'} {span}）\",\n                     int(mask.sum()), float((mask & surface).sum()) * cell_km2))\n    return rows\n\n\ndef summary_lines(plan):\n    \"\"\"Short Japanese description of the region, period and cases.\"\"\"\n    s = plan.settings\n    lines = []\n    if plan.cases:\n        names = [\"const（対照）\" if n == 0 else str(n) for n in plan.cases]\n        lines.append(f\"系列 {plan.series_name}、ケース {', '.join(names)}\")\n    if plan.region is not None:\n        layout = plan.region.layout\n        x0, x1, y0, y1 = layout.bounds\n        lines.append(\n            f\"水平範囲 x {layout.x_edges_m[0] / 1000:g}–{layout.x_edges_m[-1] / 1000:g} km、\"\n            f\"y {layout.y_edges_m[0] / 1000:g}–{layout.y_edges_m[-1] / 1000:g} km\"\n            f\"（格子 x={x0}:{x1}, y={y0}:{y1}）\")\n        if layout.river is not None:\n            r = layout.river\n            lines.append(f\"河口 x {layout.x_edges_m[r.start] / 1000:g}–{layout.x_edges_m[r.stop] / 1000:g} km、\"\n                         f\"面 y={layout.y_edges_m[0] / 1000:g} km\")\n        lines.append(f\"x の区切り {[float(layout.x_edges_m[c]) for c in layout.x_cuts[1:-1]]} m、\"\n                     f\"y の区切り {[float(layout.y_edges_m[c]) for c in layout.y_cuts[1:-1]]} m\"\n                     \"（区画は区切り線の間で、それぞれ反対方向には範囲全体に広がる）\")\n    if plan.case is not None:\n        z = plan.case.z_interfaces\n        depth = s[\"DEPTH_M\"]\n        lines.append(f\"鉛直 全水深 {-z[0]:g} m\" + (f\"、z=−{depth:g} m で上下に分割\" if depth is not None else \"\"))\n    if plan.selected_times:\n        t = plan.selected_times\n        lines.append(f\"時刻 {t[0].seconds / 3600:g}–{t[-1].seconds / 3600:g} h の {len(t)} 時刻、期間 \"\n                     + \"、\".join(f\"{k} {a / 3600:g}–{b / 3600:g} h\" for k, (a, b) in plan.events.items()))\n    return lines\n",
+      "docstring": "Show what the freshwater-transport settings will calculate, before any heavy step.\n\nThe functions here are the same ones that the freshwater-transport notebook\nuses to choose cases and its horizontal layout, so a preview and a calculation\nwith the same settings share one region, set of cuts, mouth and distance zones.\nThe preview reads RUNINFO, TOPOMASK, METRIC_Z, S_SOUTH and output file names\nonly. It does not open S, U, V or other time-series fields.",
+      "imports": [
+        [
+          10,
+          "import warnings"
+        ],
+        [
+          11,
+          "from dataclasses import dataclass, field"
+        ],
+        [
+          12,
+          "from pathlib import Path"
+        ],
+        [
+          14,
+          "import numpy as np"
+        ],
+        [
+          16,
+          "from .analysis_settings import (\n    DEFAULT_SETTINGS_PATH, SETTING_NAMES, hidden_common_settings, load_analysis_settings,\n)"
+        ],
+        [
+          19,
+          "from .fr_forcing import (\n    check_depth_face, compare_control_forcing, configured_mouth, fr1_mouth_layout, mouth_inflow_series,\n)"
+        ],
+        [
+          22,
+          "from .fr_paths import resolve_case_selection, resolve_control_dir, resolve_fr_dir"
+        ],
+        [
+          23,
+          "from .freshwater_transport import Layout, physical_layout"
+        ],
+        [
+          24,
+          "from .mouth_distance import distance_masks"
+        ],
+        [
+          25,
+          "from .plot_labels import axis_label, symbol"
+        ],
+        [
+          26,
+          "from .salinity_budget import Region"
+        ],
+        [
+          27,
+          "from .salinity_budget_io import FixedReferenceCase, select_budget_events"
+        ]
+      ],
+      "constants": [
+        [
+          30,
+          "_FRESHWATER_NOTEBOOK = \"freshwater_transport_analysis\""
+        ],
+        [
+          41,
+          "LEGACY_SETTINGS = {\n    \"OFFSHORE_DISTANCES_M\": \"DISTANCE_CUTS_M\",\n    \"MIXING_DISTANCE_CUTS_M\": \"DISTANCE_CUTS_M\",\n}"
+        ],
+        [
+          46,
+          "TUPLE_SETTINGS = (\"X_CUTS_M\", \"Y_CUTS_M\", \"SALINITY_EDGES\", \"DISTANCE_CUTS_M\",\n                  \"DISTANCE_ZONE_KINDS\", \"ORIGIN_M\")"
+        ],
+        [
+          132,
+          "LEVEL_LABELS = {\n    \"error\": \"🛑 このままでは本計算が止まります\",\n    \"warning\": \"⚠️ 結果の意味が変わります。確かめてください\",\n    \"note\": \"ℹ️ 参考\",\n}"
+        ],
+        [
+          138,
+          "SETTINGS_FILE = \"analysis/config/analysis_settings.py\""
+        ],
+        [
+          612,
+          "ZONE_COLORS = (\"#c6dbef\", \"#9ecae1\", \"#6baed6\", \"#4292c6\", \"#2171b5\", \"#08519c\")"
+        ]
+      ],
+      "members": [
+        "plume.analysis_plan._with_defaults",
+        "plume.analysis_plan.select_series_cases",
+        "plume.analysis_plan.CaseLayout",
+        "plume.analysis_plan.case_layout",
+        "plume.analysis_plan.default_column_region",
+        "plume.analysis_plan.Finding",
+        "plume.analysis_plan._km",
+        "plume.analysis_plan._h",
+        "plume.analysis_plan._explain",
+        "plume.analysis_plan.settings_file_findings",
+        "plume.analysis_plan.check_settings",
+        "plume.analysis_plan.term_status",
+        "plume.analysis_plan.FreshwaterPlan",
+        "plume.analysis_plan._add",
+        "plume.analysis_plan.freshwater_plan",
+        "plume.analysis_plan._control_check",
+        "plume.analysis_plan._check_cuts_dropped",
+        "plume.analysis_plan._column_region",
+        "plume.analysis_plan._times",
+        "plume.analysis_plan._event_problem",
+        "plume.analysis_plan._before_first_output",
+        "plume.analysis_plan._layout_problem",
+        "plume.analysis_plan._inflow",
+        "plume.analysis_plan._edges",
+        "plume.analysis_plan.plot_plan_map",
+        "plume.analysis_plan.plot_vertical",
+        "plume.analysis_plan.plot_timeline",
+        "plume.analysis_plan.plot_salinity_bands",
+        "plume.analysis_plan.area_table",
+        "plume.analysis_plan.summary_lines"
+      ],
+      "notes": {
+        "summary": [
+          "淡水輸送の計算前に、対象ケース、解析範囲、河口・距離帯、イベント時刻、計算項目を確認します。",
+          "本計算とケース・格子の選択処理を共有し、検出した問題や設定差を指摘として示します。"
+        ],
+        "translation": "負荷の大きい処理を始める前に、淡水輸送の設定で何を計算するかを表示します。\n\nここにある関数は、淡水輸送 Notebook がケースと水平配置を選ぶために使う関数と同じです。同じ設定なら、プレビューと本計算で解析範囲、区切り、河口、距離帯は一致します。プレビューが読み取るのは RUNINFO、TOPOMASK、METRIC_Z、S_SOUTH、出力ファイル名だけです。S、U、V などの時系列場は開きません。"
+      }
+    },
+    "plume.analysis_plan._with_defaults": {
+      "name": "plume.analysis_plan._with_defaults",
+      "kind": "function",
+      "start": 33,
+      "end": 37,
+      "code": "def _with_defaults(settings):\n    if set(SETTING_NAMES[_FRESHWATER_NOTEBOOK]).issubset(settings):\n        return dict(settings)\n    defaults = load_analysis_settings(_FRESHWATER_NOTEBOOK, show=False)  # same files as the notebook\n    return {**defaults, **settings}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L33-L37",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(settings)",
+      "returns": null,
+      "hash": "b780bcbfb9671700d3bc8ec52676f8da226c0b49c067d1e8075faab120abd13c",
+      "calls": [
+        "plume.analysis_settings.load_analysis_settings"
+      ],
+      "calledBy": [
+        "plume.analysis_plan.check_settings",
+        "plume.analysis_plan.term_status",
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "notes": {
+        "summary": [
+          "淡水輸送の設定辞書を受け取ります。",
+          "必要項目がすべてあればコピーを返し、足りなければ Notebook と同じ設定ファイルから既定の値を読み、引数で指定された値を優先して返します。"
+        ]
+      }
+    },
+    "plume.analysis_plan.select_series_cases": {
+      "name": "plume.analysis_plan.select_series_cases",
+      "kind": "function",
+      "start": 54,
+      "end": 74,
+      "code": "def select_series_cases(fr_dir, series, case_number, case_numbers, *, auto_control=None,\n                        control_dir=None, saved=False):\n    \"\"\"Return (series_dir, series_name, {case number: path}) as the notebook selects them.\n\n    For Fr_1 with auto_control None, the in-series const case is added as case 0.\n    \"\"\"\n    series_dir = resolve_fr_dir(fr_dir, series=series, saved=saved)\n    series_name = series_dir.name if series_dir.name in (\"Fr\", \"Fr_1\") else (series or series_dir.name)\n    control = Path(control_dir).expanduser().resolve() if control_dir is not None else None\n    automatic = series_name == \"Fr_1\" if auto_control is None else auto_control\n    if (control is None and automatic and series_name == \"Fr_1\"\n            and ((series_dir / \"const\" / \"RUNINFO\").is_file()\n                 or (saved and (series_dir / \"const\" / \"analysis_results\").is_dir()))):\n        control = resolve_control_dir(series_dir)\n    selected = resolve_case_selection(series_dir, case_number, case_numbers, control_dir=control, saved=saved)\n    if control is not None:\n        selected[0] = control\n    selected = dict(sorted(selected.items()))\n    if len({path.resolve() for path in selected.values()}) != len(selected):\n        raise ValueError(\"定常対照と番号付きケースに同じ実データを指定しています\")\n    return series_dir, series_name, selected",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L54-L74",
+      "docstring": "Return (series_dir, series_name, {case number: path}) as the notebook selects them.\n\nFor Fr_1 with auto_control None, the in-series const case is added as case 0.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(fr_dir, series, case_number, case_numbers, *, auto_control=None, control_dir=None, saved=False)",
+      "returns": null,
+      "hash": "d33073b2741b1e26f149b7ca3af4b62b985e2f35f0c87ab3fabd44f814fcab99",
+      "calls": [
+        "plume.fr_paths.resolve_case_selection",
+        "plume.fr_paths.resolve_control_dir",
+        "plume.fr_paths.resolve_fr_dir"
+      ],
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan",
+        "plume.freshwater_aux.export_cases",
+        "plume.freshwater_thickness.saved_cases"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "実験ディレクトリ、系列名、ケース番号の指定、定常対照の設定を受け取ります。",
+          "系列ディレクトリ、その系列名、ケース番号順のパス辞書を返し、利用可能な定常対照が選ばれた場合はケース0に含めます。",
+          "複数のケースに同じ実データのパスが指定されると ValueError を送出します。"
+        ],
+        "translation": "Notebook と同じ方法で選んだ（系列ディレクトリ、系列名、ケース番号からパスへの辞書）を返します。\n\nauto_control が None の Fr_1 では、系列内の const をケース0として加えます。",
+        "sections": [
+          [
+            54,
+            63,
+            "系列のディレクトリと名前を決め、明示した対照のパスと自動選択の設定を解決します。"
+          ],
+          [
+            64,
+            70,
+            "Fr_1 の自動対照について元データか保存済み出力の存在を確認し、選んだ対照をケース0に加えます。"
+          ],
+          [
+            71,
+            74,
+            "ケース番号順に並べ、実パスの重複がなければ系列情報とケース辞書を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_plan.CaseLayout": {
+      "name": "plume.analysis_plan.CaseLayout",
+      "kind": "class",
+      "start": 77,
+      "end": 85,
+      "code": "@dataclass(frozen=True)\nclass CaseLayout:\n    \"\"\"Horizontal analysis layout of one case and the masks derived from it.\"\"\"\n\n    layout: Layout\n    mouth: object  # column_transport.Mouth or None\n    mouth_xy: tuple | None  # meters from the southwest face of the selected region\n    wet: np.ndarray  # (z, y, x) inside layout.bounds\n    zones: dict",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L77-L85",
+      "docstring": "Horizontal analysis layout of one case and the masks derived from it.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "layout: Layout",
+        "mouth: object",
+        "mouth_xy: tuple | None",
+        "wet: np.ndarray",
+        "zones: dict"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.analysis_plan.case_layout"
+      ],
+      "notes": {
+        "summary": [
+          "水平レイアウト、河口情報、解析範囲の南西端を基準にした河口座標を保持する変更不可のデータクラスです。",
+          "範囲内の3次元湿潤マスクと、距離帯名から2次元マスクへの辞書も保持します。"
+        ],
+        "translation": "1ケースの水平解析の配置と、そこから求めたマスクです。"
+      }
+    },
+    "plume.analysis_plan.case_layout": {
+      "name": "plume.analysis_plan.case_layout",
+      "kind": "function",
+      "start": 88,
+      "end": 111,
+      "code": "def case_layout(case, *, use_mouth_layout, origin_m, mouth_y, river_salinity, domain_m,\n                x_cuts_m, y_cuts_m, river_x_m, distance_cuts_m, distance_zone_kinds):\n    \"\"\"Choose the region, cuts, mouth and distance zones exactly as the analysis does.\"\"\"\n    cfg = case.config\n    mouth = None\n    if use_mouth_layout or (distance_cuts_m and distance_zone_kinds):\n        mouth = configured_mouth(case, mouth_y=mouth_y, river_salinity=river_salinity)\n    if use_mouth_layout:\n        layout = fr1_mouth_layout(\n            case, origin_m=origin_m, mouth_y=mouth_y, river_salinity=river_salinity,\n            bounds_m=domain_m, x_cuts_m=x_cuts_m, y_cuts_m=y_cuts_m,\n            offshore_distances_m=distance_cuts_m, river_x_m=river_x_m, mouth=mouth,\n        )\n    else:\n        layout = physical_layout(\n            cfg.shape_zyx[1:], cfg.delta_x, cfg.delta_y, origin_m=origin_m, bounds_m=domain_m,\n            x_cuts_m=x_cuts_m, y_cuts_m=y_cuts_m, river_x_m=river_x_m,\n        )\n    x0, x1, y0, y1 = layout.bounds\n    wet = case.read_wet_mask(x_slice=slice(x0, x1), y_slice=slice(y0, y1))\n    mouth_xy = mouth.local_xy(x0, y0, cfg.delta_x, cfg.delta_y) if mouth is not None else None\n    zones = distance_masks(wet.shape[1:], cfg.delta_x, cfg.delta_y, mouth_xy,\n                           distance_cuts_m, distance_zone_kinds)\n    return CaseLayout(layout, mouth, mouth_xy, wet, zones)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L88-L111",
+      "docstring": "Choose the region, cuts, mouth and distance zones exactly as the analysis does.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case, *, use_mouth_layout, origin_m, mouth_y, river_salinity, domain_m, x_cuts_m, y_cuts_m, river_x_m, distance_cuts_m, distance_zone_kinds)",
+      "returns": null,
+      "hash": "18be5baef34c7f49f7a3e32e044560a32711ac9972b9ad6720f7db1933730ab9",
+      "calls": [
+        "plume.analysis_plan.CaseLayout",
+        "plume.fr_forcing.configured_mouth",
+        "plume.fr_forcing.fr1_mouth_layout",
+        "plume.freshwater_transport.physical_layout",
+        "plume.mouth_distance.distance_masks"
+      ],
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan",
+        "plume.freshwater_aux.export_cases"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース、格子原点と解析範囲、区切り、河口と距離帯の設定を受け取ります。",
+          "河口を基準にした配置または物理範囲の配置を使い、対象の湿潤マスクと距離帯を求めて CaseLayout を返します。",
+          "範囲や距離帯の設定が不正な場合は下位処理の例外が伝わります。"
+        ],
+        "translation": "本計算と同じ方法で解析範囲、区切り、河口、距離帯を選びます。",
+        "sections": [
+          [
+            88,
+            100,
+            "河口情報が必要かを判定し、河口基準の配置では河口と各方向の距離指定を使います。"
+          ],
+          [
+            101,
+            105,
+            "河口基準の配置を使わない場合は、格子寸法と物理座標の指定から配置を求めます。"
+          ],
+          [
+            106,
+            111,
+            "配置の範囲で湿潤マスクを読み、河口の局所座標と距離帯マスクを求めて返します。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_plan.default_column_region": {
+      "name": "plume.analysis_plan.default_column_region",
+      "kind": "function",
+      "start": 114,
+      "end": 117,
+      "code": "def default_column_region(shape_yx, mouth_y):\n    \"\"\"Region of the full-column budget when COLUMN_REGION is None (as in ColumnRun).\"\"\"\n    ny, nx = shape_yx\n    return Region(0, nx, mouth_y, ny)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L114-L117",
+      "docstring": "Region of the full-column budget when COLUMN_REGION is None (as in ColumnRun).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(shape_yx, mouth_y)",
+      "returns": null,
+      "hash": "112fd400dc2c54bb21f5929439d8a4c173ea13a6af34003bbbce41bbe486b68f",
+      "calls": [
+        "plume.salinity_budget.Region"
+      ],
+      "calledBy": [
+        "plume.analysis_plan._column_region"
+      ],
+      "notes": {
+        "summary": [
+          "水平格子の形状（y、x）と河口面の y 番号を受け取ります。",
+          "x 全幅と、河口面から北端までを含む Region を返します。"
+        ],
+        "translation": "ColumnRun と同様に、COLUMN_REGION が None の場合の全水柱収支の範囲を返します。"
+      }
+    },
+    "plume.analysis_plan.Finding": {
+      "name": "plume.analysis_plan.Finding",
+      "kind": "class",
+      "start": 124,
+      "end": 129,
+      "code": "@dataclass(frozen=True)\nclass Finding:\n    level: str  # \"error\" stops the notebook, \"warning\" changes the meaning, \"note\" is advice\n    setting: str\n    message: str  # what is wrong and why, in plain Japanese\n    fix: str = \"\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L124-L129",
+      "docstring": null,
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "level: str",
+        "setting: str",
+        "message: str",
+        "fix: str = \"\""
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.analysis_plan.settings_file_findings",
+        "plume.analysis_plan.check_settings",
+        "plume.analysis_plan._add",
+        "plume.analysis_preview._add"
+      ],
+      "notes": {
+        "summary": [
+          "指摘レベル、設定名、日本語メッセージ、任意の修正案を保持する変更不可のデータクラスです。",
+          "level は、本計算を止める error、意味に関わる warning、参考情報の note に使われます。"
+        ]
+      }
+    },
+    "plume.analysis_plan._km": {
+      "name": "plume.analysis_plan._km",
+      "kind": "function",
+      "start": 141,
+      "end": 142,
+      "code": "def _km(meters):\n    return f\"{float(meters) / 1000:g} km\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L141-L142",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(meters)",
+      "returns": null,
+      "hash": "ccfa1b1bece8605d4d463af2782f7e5d734ba958e53403117c56a1b2060a316e",
+      "calledBy": [
+        "plume.analysis_plan._column_region",
+        "plume.analysis_plan._layout_problem"
+      ],
+      "notes": {
+        "summary": [
+          "メートル単位の値を受け取り、float で解釈して 1000 で割ります。",
+          "km の単位表記を付けた文字列を返します。"
+        ]
+      }
+    },
+    "plume.analysis_plan._h": {
+      "name": "plume.analysis_plan._h",
+      "kind": "function",
+      "start": 145,
+      "end": 146,
+      "code": "def _h(seconds):\n    return f\"{float(seconds) / 3600:.3g} h\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L145-L146",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(seconds)",
+      "returns": null,
+      "hash": "5d2b3c63793099f6b248bfd35dc3ff50b1aa34d4280fce97258c5056cc6f2e7c",
+      "calledBy": [
+        "plume.analysis_plan._event_problem"
+      ],
+      "notes": {
+        "summary": [
+          "秒単位の値を受け取り、float で解釈して 3600 で割ります。",
+          "有効数字3桁で整形し、h の単位表記を付けた文字列を返します。"
+        ]
+      }
+    },
+    "plume.analysis_plan._explain": {
+      "name": "plume.analysis_plan._explain",
+      "kind": "function",
+      "start": 149,
+      "end": 155,
+      "code": "def _explain(error, table):\n    \"\"\"Plain Japanese for a known error message, else the message itself.\"\"\"\n    text = str(error)\n    for key, plain in table.items():\n        if key in text:\n            return plain(text) if callable(plain) else plain\n    return f\"詳しい内容：{text}\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L149-L155",
+      "docstring": "Plain Japanese for a known error message, else the message itself.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(error, table)",
+      "returns": null,
+      "hash": "c7a28cf9956b909bc53c07cc48f4d2926872c4fce217fae344f1c901024434c1",
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan",
+        "plume.analysis_plan._control_check",
+        "plume.analysis_plan._times",
+        "plume.analysis_preview._resolve_cases",
+        "plume.analysis_preview._open_grid",
+        "plume.analysis_preview._budget_times"
+      ],
+      "notes": {
+        "summary": [
+          "例外と、メッセージ内のキーワードを日本語説明に対応づける辞書を受け取ります。",
+          "最初に一致した項目の説明または関数による説明を返し、一致がなければ元のエラー文を添えた文字列を返します。"
+        ],
+        "translation": "既知のエラーメッセージには平易な日本語の説明を使い、該当しない場合は元のメッセージを使います。"
+      }
+    },
+    "plume.analysis_plan.settings_file_findings": {
+      "name": "plume.analysis_plan.settings_file_findings",
+      "kind": "function",
+      "start": 158,
+      "end": 172,
+      "code": "def settings_file_findings(notebook=_FRESHWATER_NOTEBOOK, *, path=None, overrides=None):\n    \"\"\"Report COMMON values that this notebook's own section silently replaces.\"\"\"\n    found = []\n    try:\n        path, hidden = hidden_common_settings(notebook, path=path, overrides=overrides)\n    except Exception:  # noqa: BLE001  (the notebook's own load already reports file errors)\n        return found\n    for name, common, own in hidden:\n        found.append(Finding(\"warning\", name, (\n            f\"`{name}` を共通の節（COMMON、{common.line}行目）で `{common.expression}` にしていますが、\"\n            f\"{notebook} の節（{own.line}行目）にも `{name}={own.expression}` があり、こちらが優先されます。\"\n            \"そのため共通の節に書いた値はこの解析では使われていません\"),\n            f\"{(own.file or path).name} の {own.line}行目を `{name}={common.expression},` に書き換えてください\"\n            \"（共通の節の行はそのままでも消してもかまいません）\"))\n    return found",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L158-L172",
+      "docstring": "Report COMMON values that this notebook's own section silently replaces.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(notebook=_FRESHWATER_NOTEBOOK, *, path=None, overrides=None)",
+      "returns": null,
+      "hash": "414bb1966ea5d04ee03a57cc6a509c7d0b182169614afd777f3b7721494623a8",
+      "calls": [
+        "plume.analysis_plan.Finding",
+        "plume.analysis_settings.hidden_common_settings"
+      ],
+      "calledBy": [
+        "plume.analysis_preview.preview_plan"
+      ],
+      "notes": {
+        "summary": [
+          "Notebook 名と任意のファイルパス、実行時上書きを受け取ります。",
+          "Notebook 個別設定により使われない共通設定を見つけ、元の式、該当行、書き換え案を含む警告のリストを返します。",
+          "上書きの照合で例外が出た場合は空リストを返します。"
+        ],
+        "translation": "この Notebook 専用の節によって暗黙に置き換えられる COMMON の値を報告します。"
+      }
+    },
+    "plume.analysis_plan.check_settings": {
+      "name": "plume.analysis_plan.check_settings",
+      "kind": "function",
+      "start": 175,
+      "end": 239,
+      "code": "def check_settings(settings):\n    \"\"\"Check values that the notebook would reject or that easily mislead.\"\"\"\n    s = _with_defaults(settings)\n    found = []\n    for old, new in LEGACY_SETTINGS.items():\n        if old in settings:\n            found.append(Finding(\"warning\", old, (\n                f\"`{old}` は古い名前で、今の解析では読まれません。書いた値は使われていません\"),\n                f\"同じ値を `{new}=...` という名前で書いてください\"))\n    for name in TUPLE_SETTINGS:\n        if s[name] is None:\n            stops = name == \"X_CUTS_M\" or (name == \"Y_CUTS_M\" and s[\"USE_MOUTH_LAYOUT\"] is False)\n            found.append(Finding(\"error\" if stops else \"warning\", name, (\n                f\"`{name}=None` になっています。この設定は値の並び（タプル）なので、None は使えません\"\n                + (\"。このままだと本計算の準備セルがエラー（TypeError）で止まります\" if stops else \"\")),\n                f\"何も指定しないときは `{name}=(),` と書いてください（空の丸かっこ）\"))\n    if s[\"COLUMN_MODE\"] not in (None, \"diagnose\", \"budget\"):\n        found.append(Finding(\"error\", \"COLUMN_MODE\", f\"`COLUMN_MODE={s['COLUMN_MODE']!r}` は使えない値です\", (\n            '`COLUMN_MODE=None,`（全水柱収支を計算しない）、`COLUMN_MODE=\"diagnose\",`（U・V の面の向きを調べる）、'\n            '`COLUMN_MODE=\"budget\",`（全水柱収支を計算する）のどれかにしてください')))\n    if s[\"COLUMN_MODE\"] == \"budget\":\n        sides = s[\"FACE_SIDES\"] or {}\n        if not {\"U\", \"V\"} <= set(sides) or any(v not in (\"lower\", \"upper\") for v in sides.values()):\n            found.append(Finding(\"error\", \"FACE_SIDES\", (\n                \"全水柱収支（COLUMN_MODE=\\\"budget\\\"）では、U と V の値が格子のどちら側の面のものかが必要ですが、\"\n                f\"`FACE_SIDES={sides!r}` では足りないか、値が違います\"), (\n                'まず `COLUMN_MODE=\"diagnose\",` で一度実行して向きを調べ、その結果を '\n                '`FACE_SIDES={\"U\": \"upper\", \"V\": \"upper\"},` の形で書いてください（値は \"lower\" か \"upper\"）')))\n        else:\n            found.append(Finding(\"note\", \"FACE_SIDES\", (\n                \"全水柱収支は、箱の側面を出入りする水の量を U・V から計算します。\"\n                f\"そのとき U・V の値を格子のどちら側の面の値とみなすかを `FACE_SIDES={sides!r}` で決めています\"\n                \"（\\\"upper\\\" は東側・北側の面、\\\"lower\\\" は西側・南側の面）。\"\n                \"この向きが合っているかどうかは、このプレビューでは調べられません\"), (\n                \"まだ確かめていなければ、淡水輸送の Notebook を一度 `COLUMN_MODE=\\\"diagnose\\\",` で実行し、\"\n                \"表の nonzero_closed_faces が 0 になる側（lower か upper）を U・V それぞれ `FACE_SIDES` に書いてから、\"\n                \"`COLUMN_MODE=\\\"budget\\\",` に戻してください。確かめ済みなら、このままでかまいません\")))\n    if s[\"DO_VERTICAL_MIXING\"]:\n        found.append(Finding(\"note\", \"DO_VERTICAL_MIXING\", (\n            f\"鉛直混合 χ は、DIFFT（鉛直拡散係数）を `{s['DIFFT_POSITION']!r}` の位置の値として計算します。\"\n            \"モデルが DIFFT を別の位置に出力していると、χ がずれます\"),\n            \"モデルの出力で DIFFT がどこの値か確かめ、違っていれば `DIFFT_POSITION` を直してください\"))\n    if s[\"SURFACE_MODE\"] not in (\"zero\", \"unknown\", \"provided\"):\n        found.append(Finding(\"error\", \"SURFACE_MODE\", f\"`SURFACE_MODE={s['SURFACE_MODE']!r}` は使えない値です\", (\n            '`SURFACE_MODE=\"unknown\",`（海面の出入りは不明として欠測にする）、`\"zero\"`（0 とみなす）、'\n            '`\"provided\"`（与える）のどれかにしてください')))\n    if s[\"AUX_ROOT\"] is not None and not str(s[\"AUX_PROVENANCE\"]).strip():\n        found.append(Finding(\"error\", \"AUX_PROVENANCE\", (\n            \"補助ファイル（AUX_ROOT）を使うときは、そのファイルをどう作ったかの記録が必要ですが、空になっています\"),\n            '`AUX_PROVENANCE=\"（作ったスクリプトや日付など）\",` を書いてください'))\n    if s[\"GEOMETRY_BASIS\"] == \"verified\" and s[\"AUX_ROOT\"] is None:\n        found.append(Finding(\"error\", \"GEOMETRY_BASIS\", (\n            '`GEOMETRY_BASIS=\"verified\"` は補助ファイルの体積を使う設定ですが、`AUX_ROOT=None` で補助ファイルがありません'),\n            '`GEOMETRY_BASIS=\"reference\",` に戻すか、`AUX_ROOT` に補助ファイルのフォルダを書いてください'))\n    if not (isinstance(s[\"SENSITIVITY_STRIDE\"], int) and s[\"SENSITIVITY_STRIDE\"] >= 1):\n        found.append(Finding(\"error\", \"SENSITIVITY_STRIDE\", (\n            f\"`SENSITIVITY_STRIDE={s['SENSITIVITY_STRIDE']!r}` は使えません。何時刻おきに間引くかなので、1 以上の整数です\"),\n            \"`SENSITIVITY_STRIDE=2,` のように書いてください\"))\n    edges = s[\"SALINITY_EDGES\"]\n    if edges is not None and np.any(np.diff(np.asarray(edges, dtype=float)) <= 0):\n        fixed = tuple(sorted(set(float(v) for v in edges)))\n        found.append(Finding(\"error\", \"SALINITY_EDGES\", (\n            f\"`SALINITY_EDGES={tuple(edges)!r}` は小さい順に並んでいないか、同じ値が入っています\"),\n            f\"`SALINITY_EDGES={fixed!r},` のように、小さい順で重ならないように書いてください\"))\n    return found",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L175-L239",
+      "docstring": "Check values that the notebook would reject or that easily mislead.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings)",
+      "returns": null,
+      "hash": "0b9386eb1956fc5a0071dc327c39225559191df0d9622637d123d23ccb5a0cce",
+      "calls": [
+        "plume.analysis_plan.Finding",
+        "plume.analysis_plan._with_defaults"
+      ],
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan",
+        "plume.analysis_preview._salinity_budget"
+      ],
+      "notes": {
+        "summary": [
+          "淡水輸送の設定辞書を受け取り、不足分を同じ Notebook の既定設定で補います。",
+          "廃止された項目、None のタプル項目、全水柱モードと面方向、補助データ、塩分境界などを確認します。",
+          "理由と修正案を含む Finding のリストを返します。"
+        ],
+        "translation": "Notebook が受け付けない値や、結果の解釈を誤りやすい値を確認します。"
+      }
+    },
+    "plume.analysis_plan.term_status": {
+      "name": "plume.analysis_plan.term_status",
+      "kind": "function",
+      "start": 246,
+      "end": 291,
+      "code": "def term_status(settings, *, has_control, river_detected):\n    \"\"\"Rows (term, status, reason) for the freshwater notebook with these settings.\n\n    status is \"計算\", \"NaN\" (column present but missing), \"なし\" (not run).\n    \"\"\"\n    s = _with_defaults(settings)\n    aux = s[\"AUX_ROOT\"] is not None\n    depth = s[\"DEPTH_M\"] is not None\n    surface = {\"zero\": \"0 とみなす\", \"provided\": \"AUX の surface_source\", \"unknown\": None}.get(s[\"SURFACE_MODE\"])\n    residual_ok = aux and surface is not None\n    zones = bool(s[\"DISTANCE_CUTS_M\"]) and bool(s[\"DISTANCE_ZONE_KINDS\"])\n    rows = [\n        (\"淡水量 V_fw（全体）\", \"計算\", \"S と固定基準格子から\"),\n        (\"塩分帯ごとの淡水量\", \"計算\", f\"SALINITY_EDGES={tuple(s['SALINITY_EDGES'])}\"),\n        (\"x・y 区画ごとの淡水量と淡水厚さの地図\", \"計算\", \"解析範囲と区切り線（地図を参照）\"),\n        (\"上層・下層の淡水量\", \"計算\" if depth else \"なし\",\n         f\"z=−{s['DEPTH_M']:g} m で分割\" if depth else \"DEPTH_M=None\"),\n        (\"河口からの距離帯の淡水量\", \"計算\" if zones else \"なし\",\n         f\"{', '.join(s['DISTANCE_ZONE_KINDS'])}、区切り {tuple(s['DISTANCE_CUTS_M'])} m\" if zones\n         else \"DISTANCE_CUTS_M か DISTANCE_ZONE_KINDS が空\"),\n        (\"外周の面輸送（西・東・北・南の河口以外）\", \"計算\" if aux else \"NaN\",\n         \"AUX_ROOT の面流量から\" if aux else \"AUX_ROOT=None（全水柱収支セルで見る）\"),\n        (\"河口流入 river_in\", \"計算\" if aux and river_detected else \"NaN\",\n         \"AUX_ROOT=None\" if not aux else (\"河口の x 範囲あり\" if river_detected else \"河口を検出していない\")),\n        (\"区画・2 m 面を横切る輸送\", \"計算\" if aux else \"NaN\", \"AUX_ROOT の面流量が必要\"),\n        (\"海面からの淡水供給\", \"計算\" if surface else \"NaN\",\n         surface or \"SURFACE_MODE=\\\"unknown\\\"\"),\n        (\"累積収支の残差\", \"計算\" if residual_ok else \"NaN\",\n         \"面輸送と海面項がそろう\" if residual_ok else \"面輸送か海面項が NaN\"),\n        (\"間引き感度（thinned_residual）\",\n         \"計算\" if residual_ok and s[\"SENSITIVITY_STRIDE\"] > 1 else \"なし\",\n         f\"SENSITIVITY_STRIDE={s['SENSITIVITY_STRIDE']}\" + (\"\" if residual_ok else \"、残差が NaN なので省略\")),\n        (\"定常対照との差 delta_*\", \"計算\" if has_control else \"なし\",\n         \"対照（ケース0）あり\" if has_control else \"対照がない（CASE_NUMBERS に 0、または Fr_1 の自動対照）\"),\n        (\"配分比 fraction_*\",\n         \"計算\" if has_control and aux and river_detected and s[\"MIN_EXTRA_INFLOW_M3\"] is not None else \"なし\",\n         \"MIN_EXTRA_INFLOW_M3=None\" if s[\"MIN_EXTRA_INFLOW_M3\"] is None else \"対照・面輸送・河口が必要\"),\n        (\"鉛直混合 χ\", \"計算\" if s[\"DO_VERTICAL_MIXING\"] else \"なし\",\n         f\"DIFFT_POSITION={s['DIFFT_POSITION']!r}、上層の境 {s['MIXING_TARGET']:g} psu\"\n         if s[\"DO_VERTICAL_MIXING\"] else \"DO_VERTICAL_MIXING=False\"),\n        (\"全水柱の水・塩・淡水収支\",\n         {\"budget\": \"計算\", \"diagnose\": \"なし\"}.get(s[\"COLUMN_MODE\"], \"なし\"),\n         {\"budget\": \"U・V と S から、収支の箱（地図の破線）で\", \"diagnose\": \"面の向きの確認だけ\"}\n         .get(s[\"COLUMN_MODE\"], \"COLUMN_MODE=None\")),\n    ]\n    return rows",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L246-L291",
+      "docstring": "Rows (term, status, reason) for the freshwater notebook with these settings.\n\nstatus is \"計算\", \"NaN\" (column present but missing), \"なし\" (not run).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, *, has_control, river_detected)",
+      "returns": null,
+      "hash": "4217a321e5122165661c041c274a3590320dbeb8f27013cfcf1f0581ce0e14d1",
+      "calls": [
+        "plume.analysis_plan._with_defaults"
+      ],
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "notes": {
+        "summary": [
+          "淡水輸送の設定と、対照ケース・河口の有無を受け取ります。",
+          "貯留量、輸送、残差、鉛直混合、全水柱収支などについて、計算されるか、欠測になるか、省略されるかを理由付きで列挙します。"
+        ],
+        "translation": "この設定で淡水輸送 Notebook に表示する（項目、状態、理由）の行です。\n\n状態は「計算」、「NaN」（列はあるが欠測）、「なし」（処理を実行しない）のいずれかです。"
+      }
+    },
+    "plume.analysis_plan.FreshwaterPlan": {
+      "name": "plume.analysis_plan.FreshwaterPlan",
+      "kind": "class",
+      "start": 298,
+      "end": 312,
+      "code": "@dataclass\nclass FreshwaterPlan:\n    settings: dict\n    findings: list = field(default_factory=list)\n    series_name: str | None = None\n    cases: dict = field(default_factory=dict)  # number -> path\n    case: FixedReferenceCase | None = None\n    full_wet: np.ndarray | None = None\n    region: CaseLayout | None = None\n    column_region: Region | None = None\n    output_times: tuple = ()\n    events: dict = field(default_factory=dict)\n    selected_times: tuple = ()\n    inflow: tuple | None = None  # (seconds, mean river-mouth V)\n    terms: list = field(default_factory=list)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L298-L312",
+      "docstring": null,
+      "decorators": [
+        "dataclass"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "settings: dict",
+        "findings: list = field(default_factory=list)",
+        "series_name: str | None = None",
+        "cases: dict = field(default_factory=dict)",
+        "case: FixedReferenceCase | None = None",
+        "full_wet: np.ndarray | None = None",
+        "region: CaseLayout | None = None",
+        "column_region: Region | None = None",
+        "output_times: tuple = ()",
+        "events: dict = field(default_factory=dict)",
+        "selected_times: tuple = ()",
+        "inflow: tuple | None = None",
+        "terms: list = field(default_factory=list)"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "notes": {
+        "summary": [
+          "設定、指摘、選択した系列とケース、代表ケースの格子情報を保持するデータクラスです。",
+          "配置・時刻・イベント・流入・計算項目など、プレビューの作成中に得られる情報が順次格納されます。"
+        ]
+      }
+    },
+    "plume.analysis_plan._add": {
+      "name": "plume.analysis_plan._add",
+      "kind": "function",
+      "start": 315,
+      "end": 317,
+      "code": "def _add(plan, level, setting, error, fix=\"\"):\n    message = str(error) if not isinstance(error, str) else error\n    plan.findings.append(Finding(level, setting, message, fix))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L315-L317",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(plan, level, setting, error, fix='')",
+      "returns": null,
+      "hash": "2d7d3d62b4fb5950bbf12d9d6ede30447002113a5dd2f644be52eb80608e3d49",
+      "calls": [
+        "plume.analysis_plan.Finding"
+      ],
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan",
+        "plume.analysis_plan._control_check",
+        "plume.analysis_plan._check_cuts_dropped",
+        "plume.analysis_plan._column_region",
+        "plume.analysis_plan._times",
+        "plume.analysis_plan._inflow"
+      ],
+      "notes": {
+        "summary": [
+          "プレビュー、指摘レベル、設定、メッセージまたは例外、任意の修正案を受け取ります。",
+          "メッセージを文字列にして Finding を作り、プレビュー内の指摘リストへ追加します。"
+        ]
+      }
+    },
+    "plume.analysis_plan.freshwater_plan": {
+      "name": "plume.analysis_plan.freshwater_plan",
+      "kind": "function",
+      "start": 320,
+      "end": 380,
+      "code": "def freshwater_plan(settings, *, read_inflow=True):\n    \"\"\"Build the preview for one settings dict. Problems become findings, not exceptions.\"\"\"\n    s = _with_defaults(settings)\n    plan = FreshwaterPlan(settings=s, findings=check_settings(settings))\n    if s[\"DEMO\"]:\n        _add(plan, \"note\", \"DEMO\", \"`DEMO=True` なので合成データだけを使います。実データの範囲は表示しません\",\n             \"実データを見るときは `DEMO=False,` にしてください\")\n        return plan\n    try:\n        _, plan.series_name, plan.cases = select_series_cases(\n            s[\"FR_DIR\"], s[\"SERIES\"], s[\"CASE_NUMBER\"], s[\"CASE_NUMBERS\"],\n            auto_control=s[\"AUTO_CONTROL\"], control_dir=s[\"CONTROL_DIR\"])\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"error\", \"SERIES / FR_DIR / CASE_NUMBERS\",\n             f\"解析するケースのフォルダが見つからないか、選び方が合いません。{_explain(error, {})}\",\n             \"`FR_DIR`（実験フォルダ）、`SERIES`（Fr_1 など）、`CASE_NUMBER` または `CASE_NUMBERS` を確かめてください\")\n        return plan\n    number = next((n for n in plan.cases if n != 0), next(iter(plan.cases)))\n    try:\n        plan.case = FixedReferenceCase.open(plan.cases[number], model_version=s[\"MODEL_VERSION\"] or \"unknown\",\n                                            acknowledge_ssh_omission=True)\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"error\", \"ケース\", f\"ケースのフォルダ {plan.cases[number]} を開けません。{_explain(error, {})}\",\n             \"フォルダに RUNINFO・TOPOMASK・出力があるか確かめてください\")\n        return plan\n    cfg = plan.case.config\n    plan.full_wet = plan.case.read_wet_mask()\n    _control_check(plan, s, number)\n    use_mouth = plan.series_name == \"Fr_1\" if s[\"USE_MOUTH_LAYOUT\"] is None else s[\"USE_MOUTH_LAYOUT\"]\n    try:\n        plan.region = case_layout(\n            plan.case, use_mouth_layout=use_mouth, origin_m=s[\"ORIGIN_M\"], mouth_y=s[\"MOUTH_Y\"],\n            river_salinity=s[\"RIVER_SALINITY\"], domain_m=s[\"DOMAIN_M\"], x_cuts_m=s[\"X_CUTS_M\"],\n            y_cuts_m=s[\"Y_CUTS_M\"], river_x_m=s[\"RIVER_X_M\"], distance_cuts_m=s[\"DISTANCE_CUTS_M\"],\n            distance_zone_kinds=s[\"DISTANCE_ZONE_KINDS\"])\n    except Exception as error:  # noqa: BLE001\n        message, fix = _layout_problem(error, s, cfg, use_mouth)\n        _add(plan, \"error\", \"DOMAIN_M / X_CUTS_M / Y_CUTS_M / MOUTH_Y\", message, fix)\n    if plan.region is not None:\n        _check_cuts_dropped(plan, s, cfg)\n    with warnings.catch_warnings(record=True) as caught:\n        warnings.simplefilter(\"always\")\n        check_depth_face(plan.case.z_interfaces, s[\"DEPTH_M\"])\n    for item in caught:\n        z = np.asarray(plan.case.z_interfaces, dtype=float)\n        depth = float(s[\"DEPTH_M\"])\n        above = max((-v for v in z if -v < depth), default=None)\n        below = min((-v for v in z if -v > depth), default=None)\n        near = \"・\".join(f\"{v:g}\" for v in (above, below) if v is not None)\n        _add(plan, \"warning\", \"DEPTH_M\", (\n            f\"`DEPTH_M={depth:g}` m が層の境目に乗っていません。この深さをまたぐ層は、\"\n            \"厚さの割合で上と下に分けて数えます（計算は止まりません）\"),\n            f\"層の境目で分けたいときは、近い境目の深さ（{near} m）のどれかを `DEPTH_M=...,` に書いてください\")\n    _column_region(plan, s, cfg)\n    _times(plan, s)\n    if read_inflow:\n        _inflow(plan, s)\n    has_control = 0 in plan.cases and len(plan.cases) > 1\n    river = plan.region is not None and plan.region.layout.river is not None\n    plan.terms = term_status(s, has_control=has_control, river_detected=river)\n    return plan",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L320-L380",
+      "docstring": "Build the preview for one settings dict. Problems become findings, not exceptions.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, *, read_inflow=True)",
+      "returns": null,
+      "hash": "51523c66ceb110e451771dadfa36b980ae7f257defbc7d0042be425f797f77bd",
+      "calls": [
+        "plume.analysis_plan.FreshwaterPlan",
+        "plume.analysis_plan._add",
+        "plume.analysis_plan._check_cuts_dropped",
+        "plume.analysis_plan._column_region",
+        "plume.analysis_plan._control_check",
+        "plume.analysis_plan._explain",
+        "plume.analysis_plan._inflow",
+        "plume.analysis_plan._layout_problem",
+        "plume.analysis_plan._times",
+        "plume.analysis_plan._with_defaults",
+        "plume.analysis_plan.case_layout",
+        "plume.analysis_plan.check_settings",
+        "plume.analysis_plan.select_series_cases",
+        "plume.analysis_plan.term_status",
+        "plume.fr_forcing.check_depth_face",
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "calledBy": [
+        "plume.analysis_preview._freshwater"
+      ],
+      "notes": {
+        "summary": [
+          "淡水輸送の設定を受け取り、設定の指摘、ケースの選択、格子と河口、時間、計算項目を含む FreshwaterPlan を返します。",
+          "ケースを開けないなど主要な準備段階の問題は指摘に加え、得られた範囲でプレビューを返します。",
+          "DEMO では実データの確認を省略し、read_inflow で河口流入時系列の読み取りを切り替えます。"
+        ],
+        "translation": "1つの設定辞書からプレビューを作ります。問題は例外として送出せず、指摘として記録します。"
+      }
+    },
+    "plume.analysis_plan._control_check": {
+      "name": "plume.analysis_plan._control_check",
+      "kind": "function",
+      "start": 383,
+      "end": 410,
+      "code": "def _control_check(plan, s, number):\n    \"\"\"Run the notebook's pre-pulse comparison of each case with the control (case 0).\"\"\"\n    if 0 not in plan.cases or len(plan.cases) < 2:\n        return\n    try:\n        control = FixedReferenceCase.open(plan.cases[0], model_version=\"unknown\", acknowledge_ssh_omission=True)\n        for other, path in plan.cases.items():\n            if other == 0:\n                continue\n            case = plan.case if other == number else FixedReferenceCase.open(\n                path, model_version=\"unknown\", acknowledge_ssh_omission=True)\n            compare_control_forcing(case, control, pre_pulse_end_s=s[\"PRE_PULSE_END_S\"])\n    except Exception as error:  # noqa: BLE001\n        reason = _explain(error, {\n            \"grid, mask or start time\": \"格子・陸と海の区別（TOPOMASK）・開始時刻のどれかが違います\",\n            \"INITIAL inputs\": \"初期値（RUNINFO の INITIAL）が違うか、書かれていません\",\n            \"S_SOUTH\": \"河川の塩分 S_SOUTH が違うか、見つかりません\",\n            \"positive pre-pulse\": \"`PRE_PULSE_END_S` が正の秒数になっていません\",\n            \"Control V_SOUTH\": \"対照の流入 V_SOUTH が一定でないか、見つかりません\",\n            \"differs from control at\": lambda t: f\"パルス前の {t.rsplit(' at ', 1)[-1]} で流入 V_SOUTH が対照と違います\",\n            \"does not cover\": \"パルスのケースの流入 V_SOUTH が、比べる期間の終わりまで続いていません\",\n        })\n        _add(plan, \"error\", \"AUTO_CONTROL / CONTROL_DIR\", (\n            \"パルスのケースと定常対照（const）を、パルスが始まる前の期間\"\n            f\"（0〜{s['PRE_PULSE_END_S']} 秒）で比べたところ、条件が一致しませんでした。{reason}。\"\n            \"対照との差を出すには、パルス前は同じ条件で動いている必要があります\"), (\n            \"対照のフォルダが正しいか確かめてください。別の対照を使うときは `CONTROL_DIR=\\\"（フォルダ）\\\",`、\"\n            \"対照を使わないときは `AUTO_CONTROL=False,`、比べる期間を変えるときは `PRE_PULSE_END_S=...,` を書きます\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L383-L410",
+      "docstring": "Run the notebook's pre-pulse comparison of each case with the control (case 0).",
+      "decorators": [],
+      "internal": true,
+      "signature": "(plan, s, number)",
+      "returns": null,
+      "hash": "59fa31c0a5597ec3cb0490492ba5587210b22c2e6ed1da53aeb931ffc7c3cc19",
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "calls": [
+        "plume.analysis_plan._add",
+        "plume.analysis_plan._explain",
+        "plume.fr_forcing.compare_control_forcing",
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "notes": {
+        "summary": [
+          "プレビュー、設定、既に開いているケース番号を受け取ります。",
+          "対照のケース0と番号付きケースがある場合、パルス前の外力をケースごとに照合します。",
+          "読み込みや比較に失敗すれば理由と修正案を指摘に加え、None を返します。"
+        ],
+        "translation": "Notebook と同じ方法で、各ケースを定常対照（ケース0）とパルス前について比較します。"
+      }
+    },
+    "plume.analysis_plan._check_cuts_dropped": {
+      "name": "plume.analysis_plan._check_cuts_dropped",
+      "kind": "function",
+      "start": 413,
+      "end": 428,
+      "code": "def _check_cuts_dropped(plan, s, cfg):\n    \"\"\"Report offshore distances that fall outside the chosen region (silently skipped).\"\"\"\n    region, layout = plan.region, plan.region.layout\n    if region.mouth is None or s[\"Y_CUTS_M\"]:\n        return\n    use_mouth = plan.series_name == \"Fr_1\" if s[\"USE_MOUTH_LAYOUT\"] is None else s[\"USE_MOUTH_LAYOUT\"]\n    if not use_mouth:\n        return\n    y_mouth = s[\"ORIGIN_M\"][1] + region.mouth.y * cfg.delta_y\n    used = {round(float(layout.y_edges_m[c]) - y_mouth, 6) for c in layout.y_cuts[1:-1]}\n    dropped = [d for d in s[\"DISTANCE_CUTS_M\"] if round(float(d), 6) not in used]\n    if dropped:\n        _add(plan, \"warning\", \"DISTANCE_CUTS_M\", (\n            f\"`DISTANCE_CUTS_M` のうち {', '.join(f'{d:g}' for d in dropped)} m は、解析範囲の外か北端ちょうどにあるので、\"\n            \"区画の y の区切り線には使われません。河口からの距離帯（地図の色分けと距離帯ごとの表）には残ります\"),\n            \"このままでも計算は止まりません。区切り線にも使いたいときは、`DOMAIN_M` の北端（4 番目の値）を広げてください\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L413-L428",
+      "docstring": "Report offshore distances that fall outside the chosen region (silently skipped).",
+      "decorators": [],
+      "internal": true,
+      "signature": "(plan, s, cfg)",
+      "returns": null,
+      "hash": "47784f8132bfd470b91856cfa3b1aab2454bb41ee22406119682bbbb72c07ae9",
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "calls": [
+        "plume.analysis_plan._add"
+      ],
+      "notes": {
+        "summary": [
+          "河口を基準にしたプレビュー、設定、格子構成を受け取ります。",
+          "y 方向の区切りを明示していない場合に、河口からの指定距離と内部の区切りを照合します。",
+          "範囲外または端にあって区切り線に使われなかった距離があれば警告を加えます。"
+        ],
+        "translation": "選択した範囲の外にあり、暗黙に省略された沖向き距離を報告します。"
+      }
+    },
+    "plume.analysis_plan._column_region": {
+      "name": "plume.analysis_plan._column_region",
+      "kind": "function",
+      "start": 431,
+      "end": 465,
+      "code": "def _column_region(plan, s, cfg):\n    ny, nx = cfg.shape_zyx[1:]\n    region = s[\"COLUMN_REGION\"]\n    plan.column_region = default_column_region((ny, nx), s[\"MOUTH_Y\"]) if region is None else region\n    if s[\"COLUMN_MODE\"] != \"budget\" or plan.region is None:\n        return\n    x0, x1, y0, y1 = plan.region.layout.bounds\n    c = plan.column_region\n    ox, oy = s[\"ORIGIN_M\"]\n    dx, dy = cfg.delta_x, cfg.delta_y\n\n    def meters(x_a, x_b, y_a, y_b):\n        return (ox + x_a * dx, ox + x_b * dx, oy + y_a * dy, oy + y_b * dy)\n\n    def where(box):\n        return f\"x {_km(box[0])}〜{_km(box[1])}、y {_km(box[2])}〜{_km(box[3])}\"\n\n    if (c.x0, c.x1, c.y0, c.y1) != (x0, x1, y0, y1):\n        box, domain = meters(c.x0, c.x1, c.y0, c.y1), meters(x0, x1, y0, y1)\n        _add(plan, \"warning\", \"COLUMN_REGION\", (\n            f\"全水柱収支の箱（`COLUMN_REGION`）は {where(box)} ですが、淡水量・区画・距離帯を計算する解析範囲\"\n            f\"（`DOMAIN_M`）は {where(domain)} です。全水柱収支は箱の中だけ、ほかの量は解析範囲全体で計算するので、\"\n            \"二つの結果は別の範囲の値になり、そのままでは比べられません\"\n            + (\"。いまは `DOMAIN_M=None` なので、解析範囲は自動で決まった広い範囲です\" if s[\"DOMAIN_M\"] is None else \"\")),\n            f\"同じ範囲で比べたいときは `DOMAIN_M=({box[0]:g}, {box[1]:g}, {box[2]:g}, {box[3]:g}),` と書いてください。\"\n            \"違う範囲でよいなら、このままでかまいません\")\n    mouth = plan.region.mouth\n    if mouth is not None and (c.y0 != mouth.y or not c.x0 <= mouth.x.start < mouth.x.stop <= c.x1):\n        fixed = Region(min(c.x0, mouth.x.start), max(c.x1, mouth.x.stop), mouth.y, max(c.y1, mouth.y + 1))\n        _add(plan, \"error\", \"COLUMN_REGION\", (\n            f\"全水柱収支の箱 `{c!r}` は、南端が河口の面（y={mouth.y}、{_km(oy + mouth.y * dy)}）にないか、\"\n            f\"河口（x={mouth.x.start}〜{mouth.x.stop}）を含んでいません。河川からの流入を箱の南面で数えるので、\"\n            \"南端は河口の面に合わせ、河口の幅全体を含める必要があります\"),\n            f\"`COLUMN_REGION=Region({fixed.x0}, {fixed.x1}, {fixed.y0}, {fixed.y1}),` のように書いてください\"\n            \"（Region の値は格子番号で、順に x 西, x 東, y 南, y 北）\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L431-L465",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(plan, s, cfg)",
+      "returns": null,
+      "hash": "99d91dfd4c78672c25b6287961c77ec5998cad536cf02fc95c827c170d5fd648",
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "calls": [
+        "plume.analysis_plan._add",
+        "plume.analysis_plan._km",
+        "plume.analysis_plan.default_column_region",
+        "plume.salinity_budget.Region"
+      ],
+      "notes": {
+        "summary": [
+          "プレビューと設定、格子構成を受け取り、全水柱収支の箱を指定値または既定値で設定します。",
+          "全水柱収支を行うときは淡水量の範囲との差を警告し、河口がある場合は南面の位置と河口全幅の包含を検証して指摘を加えます。"
+        ]
+      }
+    },
+    "plume.analysis_plan._times": {
+      "name": "plume.analysis_plan._times",
+      "kind": "function",
+      "start": 468,
+      "end": 490,
+      "code": "def _times(plan, s):\n    try:\n        plan.output_times = plan.case.output_times()\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"warning\", \"出力時刻\", (\n            f\"塩分 S の出力ファイルが見つからないので、時刻の図は描けません。{_explain(error, {})}\"),\n            \"ケースのフォルダに S の出力（S/S.0000000_001000 など）があるか確かめてください\")\n        return\n    if s[\"EVENTS\"] is not None and not s[\"EVENTS\"]:\n        _add(plan, \"note\", \"EVENTS\", \"`EVENTS={}` なので、時刻の一覧を表示するだけで収支は計算しません\",\n             \"収支を計算するときは `EVENTS=None,`（全期間）か、期間を書いた辞書にしてください\")\n        return\n    problem = _event_problem(plan.output_times, s[\"EVENTS\"], s[\"TIME_SELECTION\"])\n    if problem:\n        _add(plan, \"error\", \"EVENTS / TIME_SELECTION\", *problem)\n        return\n    try:\n        plan.events, selections = select_budget_events(\n            {\"case\": plan.output_times}, s[\"EVENTS\"], s[\"TIME_SELECTION\"])\n        plan.selected_times = selections[\"case\"]\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"error\", \"EVENTS / TIME_SELECTION\", f\"期間の指定が使えません。{_explain(error, {})}\",\n             \"`EVENTS` と `TIME_SELECTION` を確かめてください\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L468-L490",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(plan, s)",
+      "returns": null,
+      "hash": "c4d2a7e2f689f9fe9520e950b6aca81547e4ccc2e2fd293bb9443ecd9c423b3b",
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "calls": [
+        "plume.analysis_plan._add",
+        "plume.analysis_plan._event_problem",
+        "plume.analysis_plan._explain",
+        "plume.salinity_budget_io.select_budget_events"
+      ],
+      "notes": {
+        "summary": [
+          "プレビューと時刻設定を受け取り、代表ケースの出力時刻を保存します。",
+          "空の EVENTS では一覧だけを保持し、有効な期間が指定されていればイベントと選択された出力時刻を保存します。",
+          "出力がない、または期間やスライスが不正な場合は指摘を加えます。"
+        ]
+      }
+    },
+    "plume.analysis_plan._event_problem": {
+      "name": "plume.analysis_plan._event_problem",
+      "kind": "function",
+      "start": 493,
+      "end": 533,
+      "code": "def _event_problem(output_times, events, time_selection):\n    \"\"\"(message, fix) when an EVENTS endpoint is not a selected output time, else None.\"\"\"\n    if not isinstance(time_selection, slice) or (time_selection.step is not None and time_selection.step <= 0):\n        return (\"`TIME_SELECTION` は前向きの slice（例：`slice(None)` で全時刻）でなければなりません\",\n                \"`TIME_SELECTION=slice(None),` と書いてください\")\n    selected = sorted(t.seconds for t in tuple(output_times)[time_selection])\n    if not selected:\n        return (\"`TIME_SELECTION` で選ばれる出力時刻が 1 つもありません\", \"`TIME_SELECTION=slice(None),` と書いてください\")\n    step = selected[1] - selected[0] if len(selected) > 1 else 0\n    span = (f\"このケースで使える出力は {selected[0]} 秒（{_h(selected[0])}）から {selected[-1]} 秒（{_h(selected[-1])}）まで\"\n            + (f\"、{step} 秒おき\" if step and all(b - a == step for a, b in zip(selected, selected[1:])) else \"\")\n            + f\"の {len(selected)} 時刻です\")\n    if events is None:\n        return None if len(selected) >= 2 else (f\"収支には出力が 2 時刻以上必要です。{span}\",\n                                                 \"`TIME_SELECTION=slice(None),` にしてください\")\n    have = set(selected)\n    lines, suggestion = [], {}\n    for name, (start, end) in events.items():\n        if not (np.isfinite(start) and np.isfinite(end) and start < end):\n            lines.append(f\"期間 '{name}' は (始まり, 終わり) の秒数で、始まり < 終わり にしてください\")\n            continue\n        missing = [label for label, t in ((\"始まり\", start), (\"終わり\", end)) if t not in have]\n        if missing:\n            lines.append(f\"期間 '{name}' の\" + \"と\".join(\n                f\"{label} {t:g} 秒（{_h(t)}）\" for label, t in ((\"始まり\", start), (\"終わり\", end)) if label in missing)\n                + \"の出力がありません\")\n        inside = [t for t in selected if start <= t <= end]\n        suggestion[name] = (inside[0], inside[-1]) if len(inside) >= 2 else None\n    if not lines:\n        return None\n    message = (\"収支は期間の始まりと終わりの出力の差から計算するので、`EVENTS` の両端は出力がある時刻でなければなりません。\"\n               + \"。\".join(lines) + f\"。{span}\"\n               + _before_first_output(output_times, selected, events))\n    if all(v is not None for v in suggestion.values()):\n        text = \", \".join(f'\"{k}\": ({a}, {b})' for k, (a, b) in suggestion.items())\n        moved = [k for k, v in suggestion.items() if tuple(v) != tuple(events[k])]\n        fix = (f\"`EVENTS={{{text}}},` と書いてください（各期間の内側でいちばん近い出力時刻に合わせた値です）。\"\n               f\"{'・'.join(moved)} の期間が少し短くなるので、比べたい期間が変わらないか確かめてください\")\n    else:\n        fix = \"期間を出力時刻の範囲の内側に入れ、両端を出力時刻に合わせてください\"\n    return message, fix",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L493-L533",
+      "docstring": "(message, fix) when an EVENTS endpoint is not a selected output time, else None.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(output_times, events, time_selection)",
+      "returns": null,
+      "hash": "05551aa9207e01409e1f2c7d05a0020b85bcfeca9fbc15b893fa8034b5a42c4b",
+      "calledBy": [
+        "plume.analysis_plan._times",
+        "plume.analysis_preview._budget_times"
+      ],
+      "calls": [
+        "plume.analysis_plan._before_first_output",
+        "plume.analysis_plan._h"
+      ],
+      "notes": {
+        "summary": [
+          "出力時刻、イベント定義、選択用スライスを受け取ります。",
+          "正方向の選択と必要時刻数を調べ、イベントの両端が選択時刻に一致するかを確認します。",
+          "問題があれば説明と修正案の組を返し、問題がなければ None を返します。"
+        ],
+        "translation": "EVENTS の端点が選択済み出力時刻に当たらない場合は（メッセージ、修正案）を返し、該当しなければ None を返します。"
+      }
+    },
+    "plume.analysis_plan._before_first_output": {
+      "name": "plume.analysis_plan._before_first_output",
+      "kind": "function",
+      "start": 536,
+      "end": 542,
+      "code": "def _before_first_output(output_times, selected, events):\n    early = [start for start, _ in events.values() if np.isfinite(start) and start < selected[0]]\n    if not early:\n        return \"\"\n    if min(t.seconds for t in output_times) > min(early):\n        return f\"（{min(early):g} 秒の出力ファイルはありません。モデルは初期状態を出力していません）\"\n    return f\"（{min(early):g} 秒の出力はありますが、`TIME_SELECTION` で外れています）\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L536-L542",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(output_times, selected, events)",
+      "returns": null,
+      "hash": "8cbd4a4f4c05d4856c6d0f629252a032c816a51fa82f32fbe12d94a11822be05",
+      "calledBy": [
+        "plume.analysis_plan._event_problem"
+      ],
+      "notes": {
+        "summary": [
+          "全出力時刻、選択した時刻、イベント期間を受け取ります。",
+          "選択の最初より前に始まるイベントがあれば、出力全体の開始よりも前か、選択範囲によって外れたかを補足する文字列を返します。",
+          "該当するイベントがなければ空文字列を返します。"
+        ]
+      }
+    },
+    "plume.analysis_plan._layout_problem": {
+      "name": "plume.analysis_plan._layout_problem",
+      "kind": "function",
+      "start": 545,
+      "end": 582,
+      "code": "def _layout_problem(error, s, cfg, use_mouth):\n    \"\"\"(message, fix) in plain Japanese for a layout error from the preparation cell.\"\"\"\n    dx = cfg.delta_x\n    table = {\n        \"must align with the native grid\": lambda t: (\n            f\"{float(t.split('Face coordinate ')[-1].split(' m')[0]):g} m が格子の面（{dx:g} m おき）に乗っていません\",\n            f\"`DOMAIN_M`・`X_CUTS_M`・`Y_CUTS_M`・`RIVER_X_M` の値は {dx:g} m の倍数にしてください。\"\n            \"解析範囲の外の値も使えません\"),\n        \"empty or reversed\": lambda t: (\n            f\"`DOMAIN_M={s['DOMAIN_M']!r}` の範囲が空か、西と東（または南と北）が逆です\",\n            \"`DOMAIN_M=(x 西, x 東, y 南, y 北),` の順で、西 < 東、南 < 北 になるように書いてください（単位 m）\"),\n        \"Internal cut faces\": lambda t: (\n            \"区切り（`X_CUTS_M`・`Y_CUTS_M`、または `DISTANCE_CUTS_M` から作る y の区切り）に、\"\n            \"同じ値が 2 つある・小さい順でない・解析範囲の外や端にある、のどれかがあります\",\n            \"区切りは解析範囲（`DOMAIN_M`）の内側の値だけを小さい順に書いてください。範囲の端と同じ値は書きません\"),\n        \"must lie on the analysis's south face\": lambda t: (\n            f\"Fr_1 では、解析範囲の南端を河口の面（y={s['MOUTH_Y']}、{_km(s['ORIGIN_M'][1] + s['MOUTH_Y'] * cfg.delta_y)}）\"\n            \"に合わせる必要があります。いまの `DOMAIN_M` の南端は河口の面と違います\",\n            f\"`DOMAIN_M` の 3 番目の値（南端）を {s['ORIGIN_M'][1] + s['MOUTH_Y'] * cfg.delta_y:g} にしてください\"),\n        \"Offshore cut distances\": lambda t: (\n            \"`DISTANCE_CUTS_M` に 0 以下の値か、数でない値があります\",\n            \"`DISTANCE_CUTS_M=(500., 1000., 2000.),` のように、正の値を小さい順に書いてください\"),\n        \"Distance cuts must be\": lambda t: (\n            \"`DISTANCE_CUTS_M` が正の値の小さい順になっていません\",\n            \"`DISTANCE_CUTS_M=(500., 1000., 2000.),` のように、正の値を小さい順に書いてください\"),\n        \"river mouth must be\": lambda t: (\n            f\"`RIVER_X_M={s['RIVER_X_M']!r}` の河口の幅が空か、解析範囲の外にあります\",\n            \"`RIVER_X_M=(x 西, x 東),` を解析範囲の内側に、西 < 東 で書いてください\"),\n    }\n    for key, make in table.items():\n        if key in str(error):\n            message, fix = make(str(error))\n            return f\"{message}。本計算の準備セルもここで止まります\", fix\n    if isinstance(error, TypeError):\n        return (\"区切りの設定に None が入っているので、本計算の準備セルがエラー（TypeError）で止まります\",\n                \"`X_CUTS_M=(),` のように、指定しないときは空の丸かっこを書いてください\")\n    return (f\"本計算の準備セルが範囲を決めるところで止まります。詳しい内容：{error}\",\n            \"`DOMAIN_M`・`X_CUTS_M`・`Y_CUTS_M`・`MOUTH_Y` を確かめてください\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L545-L582",
+      "docstring": "(message, fix) in plain Japanese for a layout error from the preparation cell.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(error, s, cfg, use_mouth)",
+      "returns": null,
+      "hash": "9dda17b02acbe8cef1490d4632b93deb4853d194ac045a239c67d4f9b71b1090",
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "calls": [
+        "plume.analysis_plan._km"
+      ],
+      "notes": {
+        "summary": [
+          "範囲決めで生じた例外、設定、格子構成、河口基準の使用フラグを受け取ります。",
+          "格子面との不一致、逆向きの範囲、区切りや河口の不正など、既知のエラーを日本語のメッセージと修正案の組に変換します。",
+          "未知のエラーでは例外の内容と確認すべき設定を返します。"
+        ],
+        "translation": "準備セルで発生した配置のエラーに対し、平易な日本語の（メッセージ、修正案）を返します。"
+      }
+    },
+    "plume.analysis_plan._inflow": {
+      "name": "plume.analysis_plan._inflow",
+      "kind": "function",
+      "start": 585,
+      "end": 605,
+      "code": "def _inflow(plan, s):\n    \"\"\"Mean V_SOUTH over the river opening for the whole run, as the model reads it.\"\"\"\n    cfg = plan.case.config\n    try:\n        mouth = plan.region.mouth if plan.region is not None else None\n        seconds, speeds, schedule = mouth_inflow_series(\n            cfg, mouth.wet_zx if mouth is not None else None, legacy_timeline=True,\n        )\n    except Exception as error:  # noqa: BLE001\n        _add(plan, \"note\", \"V_SOUTH\", (\n            \"RUNINFO から河川の流入（V_SOUTH）の時系列を読めなかったので、時間の図に流入の線は描きません。\"\n            f\"本計算には影響しません。詳しい内容：{error}\"))\n        return\n    for start, end, filename, _, source, _ in schedule:\n        if source != \"RUNINFO\":\n            _add(plan, \"note\", \"V_SOUTH\", (\n                f\"RUNINFO に書かれた流入（V_SOUTH）の入力は {start / 3600:g} h で終わります。\"\n                f\"その後の {end / 3600:g} h までは、ケースのフォルダにある基準の {filename} ファイル\"\n                \"（一定の流入）をモデルが使うとして、時間の図に描いています\"))\n    if seconds.size:\n        plan.inflow = seconds, speeds",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L585-L605",
+      "docstring": "Mean V_SOUTH over the river opening for the whole run, as the model reads it.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(plan, s)",
+      "returns": null,
+      "hash": "6d7d54a6780bb4152339ec5578b31f3c398c9ff83a51013c4591f56d08f40e9b",
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan"
+      ],
+      "calls": [
+        "plume.analysis_plan._add",
+        "plume.fr_forcing.mouth_inflow_series"
+      ],
+      "notes": {
+        "summary": [
+          "プレビューと設定を受け取り、河口の湿潤マスクを使ってモデル入力の平均 V_SOUTH 時系列を読みます。",
+          "時系列が得られればプレビューに秒数と速度を保存し、RUNINFO の指定後に基準入力へ戻る区間があれば注記します。",
+          "流入を読み取れない場合も注記を追加して None を返します。"
+        ],
+        "translation": "全実行期間について、モデルが読み込む河口開口部の平均 V_SOUTH を求めます。"
+      }
+    },
+    "plume.analysis_plan._edges": {
+      "name": "plume.analysis_plan._edges",
+      "kind": "function",
+      "start": 615,
+      "end": 619,
+      "code": "def _edges(plan):\n    cfg = plan.case.config\n    ny, nx = cfg.shape_zyx[1:]\n    ox, oy = plan.settings[\"ORIGIN_M\"]\n    return ox + np.arange(nx + 1) * cfg.delta_x, oy + np.arange(ny + 1) * cfg.delta_y",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L615-L619",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(plan)",
+      "returns": null,
+      "hash": "81e57ed2e834a56d8f988e4e72f90f6ad092d74c5e55d3e56faca8e1323a9c94",
+      "calledBy": [
+        "plume.analysis_plan.plot_plan_map"
+      ],
+      "notes": {
+        "summary": [
+          "プレビューから格子の形状、間隔、原点を取り出します。",
+          "水平方向の全格子面の x 座標配列と y 座標配列をメートル単位で返します。"
+        ]
+      }
+    },
+    "plume.analysis_plan.plot_plan_map": {
+      "name": "plume.analysis_plan.plot_plan_map",
+      "kind": "function",
+      "start": 622,
+      "end": 683,
+      "code": "def plot_plan_map(plan, axis, *, zoom=False, kind=\"offshore\"):\n    \"\"\"Land/sea, analysis region, cuts, mouth, distance zones and the column box [km].\"\"\"\n    from matplotlib.colors import ListedColormap\n    from matplotlib.patches import Rectangle\n\n    xe, ye = _edges(plan)\n    sea = plan.full_wet[-1].astype(float)\n    axis.pcolormesh(xe / 1000, ye / 1000, sea, cmap=ListedColormap([\"#bdb5a6\", \"#f4f7fb\"]),\n                    vmin=0, vmax=1, shading=\"flat\")\n    region = plan.region\n    if region is not None:\n        layout = region.layout\n        x0, x1, y0, y1 = layout.bounds\n        zones = [key for key in region.zones if key.startswith(kind + \"_\")]\n        if zones:\n            index = np.full(region.wet.shape[1:], np.nan)\n            for key in zones:\n                index[region.zones[key]] = int(key.rsplit(\"_\", 1)[1])\n            index[~region.wet[-1]] = np.nan\n            count = len(zones)\n            axis.pcolormesh(layout.x_edges_m / 1000, layout.y_edges_m / 1000, index,\n                            cmap=ListedColormap(ZONE_COLORS[:count]), vmin=-.5, vmax=count - .5,\n                            shading=\"flat\", alpha=.75)\n        axis.add_patch(Rectangle((layout.x_edges_m[0] / 1000, layout.y_edges_m[0] / 1000),\n                                 (layout.x_edges_m[-1] - layout.x_edges_m[0]) / 1000,\n                                 (layout.y_edges_m[-1] - layout.y_edges_m[0]) / 1000,\n                                 fill=False, edgecolor=\"#1b1b1b\", linewidth=2, label=\"Analysis region\"))\n        for cut in layout.x_cuts[1:-1]:\n            axis.plot(*[np.full(2, layout.x_edges_m[cut] / 1000), layout.y_edges_m[[0, -1]] / 1000],\n                      color=\"#d62728\", linestyle=\"--\", linewidth=1.2)\n        for cut in layout.y_cuts[1:-1]:\n            axis.plot(layout.x_edges_m[[0, -1]] / 1000, np.full(2, layout.y_edges_m[cut] / 1000),\n                      color=\"#d62728\", linestyle=\"--\", linewidth=1.2)\n        if layout.river is not None:\n            axis.plot(layout.x_edges_m[[layout.river.start, layout.river.stop]] / 1000,\n                      np.full(2, layout.y_edges_m[0] / 1000), color=\"#ff7f0e\", linewidth=5,\n                      solid_capstyle=\"butt\", label=\"River mouth\")\n        if region.mouth_xy is not None and kind == \"radial\":\n            cx = layout.x_edges_m[0] + region.mouth_xy[0]\n            cy = layout.y_edges_m[0] + region.mouth_xy[1]\n            for distance in plan.settings[\"DISTANCE_CUTS_M\"]:\n                theta = np.linspace(0, np.pi, 181)\n                axis.plot((cx + distance * np.cos(theta)) / 1000, (cy + distance * np.sin(theta)) / 1000,\n                          color=\"#08306b\", linewidth=.8)\n    c = plan.column_region\n    if c is not None and plan.settings[\"COLUMN_MODE\"] == \"budget\":\n        axis.add_patch(Rectangle((xe[c.x0] / 1000, ye[c.y0] / 1000), (xe[c.x1] - xe[c.x0]) / 1000,\n                                 (ye[c.y1] - ye[c.y0]) / 1000, fill=False, edgecolor=\"#2ca02c\",\n                                 linewidth=1.6, linestyle=(0, (4, 2)), label=\"Column-budget box\"))\n    if zoom and region is not None and region.mouth is not None:\n        cfg = plan.case.config\n        mx = .5 * (region.mouth.x.start + region.mouth.x.stop) * cfg.delta_x + plan.settings[\"ORIGIN_M\"][0]\n        my = region.mouth.y * cfg.delta_y + plan.settings[\"ORIGIN_M\"][1]\n        reach = max(4000., 1.3 * max(plan.settings[\"DISTANCE_CUTS_M\"] or (3000.,)))\n        axis.set_xlim((mx - reach) / 1000, (mx + reach) / 1000)\n        axis.set_ylim(max(ye[0], my - .5 * reach) / 1000, min(ye[-1], my + reach) / 1000)\n    else:\n        axis.set_xlim(xe[0] / 1000, xe[-1] / 1000)\n        axis.set_ylim(ye[0] / 1000, ye[-1] / 1000)\n    axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"), aspect=\"equal\")\n    axis.legend(loc=\"upper right\", fontsize=8)\n    return axis",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L622-L683",
+      "docstring": "Land/sea, analysis region, cuts, mouth, distance zones and the column box [km].",
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan, axis, *, zoom=False, kind='offshore')",
+      "returns": null,
+      "hash": "7ce5731df39cb1feed5ffe5cd3d373eab1a26478202b415436844261ebf1ef7c",
+      "calls": [
+        "plume.analysis_plan._edges",
+        "plume.plot_labels.axis_label"
+      ],
+      "calledBy": [
+        "plume.analysis_preview.plot_preview_map"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/settings_preview.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/settings_preview.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "プレビューと Matplotlib の Axes、拡大の有無、距離帯の種類を受け取ります。",
+          "指定された Axes に陸海、範囲、区切り、河口、距離帯、該当する場合の全水柱収支の箱を km 単位で描き、同じ Axes を返します。"
+        ],
+        "translation": "陸海、解析範囲、区切り、河口、距離帯、全水柱収支の箱を km 単位で描きます。",
+        "sections": [
+          [
+            622,
+            644,
+            "最上層の湿潤マスクで陸海を描き、指定された種類の距離帯を湿潤域に色分けします。"
+          ],
+          [
+            645,
+            665,
+            "解析範囲と x・y の内部区切り、南面の河口を描き、放射状の距離帯では河口からの半円を重ねます。"
+          ],
+          [
+            666,
+            683,
+            "収支の箱を条件付きで重ね、河口を拡大するか全域を表示するかを選んで Axes を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_plan.plot_vertical": {
+      "name": "plume.analysis_plan.plot_vertical",
+      "kind": "function",
+      "start": 686,
+      "end": 703,
+      "code": "def plot_vertical(plan, axis):\n    \"\"\"Reference layer faces, the fixed depth, river-channel depth and total depth.\"\"\"\n    z = plan.case.z_interfaces\n    for value in z:\n        axis.axhline(value, color=\"#c7c7c7\", linewidth=.6)\n    depth = plan.settings[\"DEPTH_M\"]\n    if depth is not None:\n        axis.axhline(-depth, color=\"#d62728\", linewidth=2, label=f\"DEPTH_M ({symbol('base_depth')}): $z=-{depth:g}$ m\")\n    region = plan.region\n    if region is not None and region.mouth is not None:\n        wet_layers = np.flatnonzero(region.mouth.wet_zx.any(axis=1))\n        if wet_layers.size:\n            axis.axhspan(z[wet_layers[0]], 0, color=\"#ff7f0e\", alpha=.25,\n                         label=f\"River channel ({-z[wet_layers[0]]:g} m)\")\n    axis.set(ylim=(z[0], 0), xticks=[], ylabel=axis_label(\"z\"),\n             title=f\"{len(z) - 1} layers, total depth {-z[0]:g} m\")\n    axis.legend(loc=\"lower right\", fontsize=8)\n    return axis",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L686-L703",
+      "docstring": "Reference layer faces, the fixed depth, river-channel depth and total depth.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan, axis)",
+      "returns": null,
+      "hash": "b4d51f7b560a33cdd488c592306e9f715648d8ffb6a6b962ceb3c0e823ac5e5f",
+      "calls": [
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.symbol"
+      ],
+      "calledBy": [
+        "plume.analysis_preview.plot_preview_section"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/settings_preview.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/settings_preview.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "プレビューと Matplotlib の Axes を受け取ります。",
+          "基準層の境界、設定された分割深さ、湿潤河口の水深を描き、層数と全水深を添えて同じ Axes を返します。"
+        ],
+        "translation": "基準層の境界、固定深さ、河道の水深、全水深を示します。",
+        "sections": [
+          [
+            686,
+            693,
+            "基準格子の鉛直境界を横線で示し、DEPTH_M を指定していれば分割深さを赤線で描きます。"
+          ],
+          [
+            694,
+            703,
+            "湿潤河口があれば最深の開口層から表面までを塗り、層数と全水深を示して Axes を返します。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_plan.plot_timeline": {
+      "name": "plume.analysis_plan.plot_timeline",
+      "kind": "function",
+      "start": 706,
+      "end": 730,
+      "code": "def plot_timeline(plan, axis):\n    \"\"\"Output times, the selected range, events and the inflow pulse [h].\"\"\"\n    times = np.array([t.seconds for t in plan.output_times], dtype=float) / 3600\n    if plan.inflow is not None:\n        axis.plot(plan.inflow[0] / 3600, plan.inflow[1], color=\"#1f77b4\", label=\"Mean V_SOUTH at the mouth\")\n        axis.set_ylabel(\"V [m/s]\")\n    else:\n        axis.set_yticks([])\n    axis.plot(times, np.zeros_like(times), \"|\", color=\"#7f7f7f\", markersize=8, transform=axis.get_xaxis_transform(),\n              label=f\"Output times ({len(times)})\")\n    if plan.selected_times:\n        start, end = plan.selected_times[0].seconds / 3600, plan.selected_times[-1].seconds / 3600\n        axis.axvspan(start, end, color=\"#2ca02c\", alpha=.08, label=\"Times read\")\n    colors = (\"#9467bd\", \"#8c564b\", \"#e377c2\", \"#bcbd22\", \"#17becf\")\n    for k, (name, (start, end)) in enumerate(plan.events.items()):\n        axis.axvspan(start / 3600, end / 3600, ymin=.88 - .1 * (k % 4), ymax=.96 - .1 * (k % 4),\n                     color=colors[k % len(colors)], alpha=.8)\n        axis.text(.5 * (start + end) / 3600, .92 - .1 * (k % 4), name, ha=\"center\", va=\"center\",\n                  transform=axis.get_xaxis_transform(), fontsize=8, color=\"white\")\n    pre = plan.settings[\"PRE_PULSE_END_S\"]\n    if pre is not None:\n        axis.axvline(pre / 3600, color=\"#d62728\", linestyle=\":\", label=f\"PRE_PULSE_END_S ({symbol('pre_pulse_end')})\")\n    axis.set(xlabel=axis_label(\"time\"), title=\"Selected times and EVENTS (bars)\")\n    axis.legend(loc=\"upper left\", bbox_to_anchor=(1.01, 1), fontsize=8)\n    return axis",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L706-L730",
+      "docstring": "Output times, the selected range, events and the inflow pulse [h].",
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan, axis)",
+      "returns": null,
+      "hash": "aa8b87eb5ce51e995d0f1d7cafe6e800e8c64889a430585119b5e695256c5990",
+      "calls": [
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.symbol"
+      ],
+      "calledBy": [
+        "plume.analysis_preview.plot_preview_timeline"
+      ],
+      "notes": {
+        "summary": [
+          "プレビューと Matplotlib の Axes を受け取ります。",
+          "出力時刻、読み込む範囲とイベント、設定に応じてパルス前の終点と河口流入速度を描きます。",
+          "横軸を時間単位にして同じ Axes を返します。"
+        ],
+        "translation": "出力時刻、選択範囲、イベント、流入パルスを時間単位で示します。"
+      }
+    },
+    "plume.analysis_plan.plot_salinity_bands": {
+      "name": "plume.analysis_plan.plot_salinity_bands",
+      "kind": "function",
+      "start": 733,
+      "end": 749,
+      "code": "def plot_salinity_bands(plan, axis):\n    \"\"\"Salinity classes, with river and ocean salinity marked.\"\"\"\n    edges = [float(v) for v in plan.settings[\"SALINITY_EDGES\"]]\n    low, high = min([plan.settings[\"RIVER_SALINITY\"], *edges]) - 2, max([plan.settings[\"S_REF\"], *edges]) + 1\n    bounds = [low, *edges, high]\n    colors = (\"#08519c\", \"#3182bd\", \"#6baed6\", \"#9ecae1\", \"#c6dbef\", \"#deebf7\", \"#f7fbff\")\n    for k, (a, b) in enumerate(zip(bounds[:-1], bounds[1:])):\n        axis.axvspan(a, b, color=colors[k % len(colors)], alpha=.9)\n        label = f\"band_{k + 1}\"\n        axis.text(.5 * (a + b), .5, label, ha=\"center\", va=\"center\", fontsize=8, rotation=90)\n    axis.axvline(plan.settings[\"RIVER_SALINITY\"], color=\"#ff7f0e\", linewidth=2, label=\"River salinity\")\n    axis.axvline(plan.settings[\"S_REF\"], color=\"#d62728\", linewidth=2, label=f\"S_REF ({symbol('reference_salinity')})\")\n    if plan.settings[\"DO_VERTICAL_MIXING\"]:\n        axis.axvline(plan.settings[\"MIXING_TARGET\"], color=\"k\", linestyle=\"--\", label=f\"MIXING_TARGET ({symbol('base_salinity')})\")\n    axis.set(xlim=(low, high), yticks=[], xlabel=axis_label(\"S\"), title=\"Salinity bands (outer bands extend to ±inf)\")\n    axis.legend(loc=\"upper left\", fontsize=8)\n    return axis",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L733-L749",
+      "docstring": "Salinity classes, with river and ocean salinity marked.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan, axis)",
+      "returns": null,
+      "hash": "1a6e5a6d071d711c9c775f83e64e9d1c5ea440a8b9c175201a8fa5149f14cfef",
+      "calls": [
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.symbol"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/settings_preview.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/settings_preview.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "プレビューと Matplotlib の Axes を受け取ります。",
+          "SALINITY_EDGES による帯を色分けし、河川塩分、基準海水塩分、および条件付きで鉛直混合の目標塩分を示します。",
+          "同じ Axes を返します。"
+        ],
+        "translation": "塩分階級を描き、河川と海の塩分を示します。",
+        "sections": [
+          [
+            733,
+            742,
+            "塩分の境界と描画範囲を決め、区間を帯として塗り分けて番号を付けます。"
+          ],
+          [
+            743,
+            749,
+            "河川塩分と基準塩分、鉛直混合時の目標塩分に縦線を引き、軸と凡例を整えます。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_plan.area_table": {
+      "name": "plume.analysis_plan.area_table",
+      "kind": "function",
+      "start": 752,
+      "end": 778,
+      "code": "def area_table(plan):\n    \"\"\"Rows (name, cells, wet area km²) for the region, its cuts and distance zones.\"\"\"\n    region = plan.region\n    if region is None:\n        return []\n    cfg = plan.case.config\n    cell_km2 = cfg.delta_x * cfg.delta_y / 1e6\n    surface = region.wet[-1]\n    layout = region.layout\n    rows = [(\"解析範囲全体\", int(surface.size), float(surface.sum()) * cell_km2)]\n    for axis_name, cuts, edges in ((\"x\", layout.x_cuts, layout.x_edges_m), (\"y\", layout.y_cuts, layout.y_edges_m)):\n        if len(cuts) <= 2:\n            continue\n        for k, (a, b) in enumerate(zip(cuts[:-1], cuts[1:]), start=1):\n            part = surface[:, a:b] if axis_name == \"x\" else surface[a:b, :]\n            rows.append((f\"{axis_name}_zone_{k}（{edges[a] / 1000:g}–{edges[b] / 1000:g} km）\",\n                         int(part.size), float(part.sum()) * cell_km2))\n    cuts = list(plan.settings[\"DISTANCE_CUTS_M\"])\n    for key, mask in region.zones.items():\n        kind, index = key.rsplit(\"_\", 1)\n        index = int(index)\n        lo = 0 if index == 0 else cuts[index - 1]\n        hi = cuts[index] if index < len(cuts) else None\n        span = f\"{lo / 1000:g}–{hi / 1000:g} km\" if hi is not None else f\"{lo / 1000:g} km 以遠\"\n        rows.append((f\"{key}（{'沖向き' if kind == 'offshore' else '放射'} {span}）\",\n                     int(mask.sum()), float((mask & surface).sum()) * cell_km2))\n    return rows",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L752-L778",
+      "docstring": "Rows (name, cells, wet area km²) for the region, its cuts and distance zones.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan)",
+      "returns": null,
+      "hash": "782fc85dcc5985d643a82241b9a3484eb2ccda0d54a516b2d597585dad9ae291",
+      "notebooks": [
+        {
+          "file": "analysis/settings_preview.ipynb",
+          "cell": 12,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/settings_preview.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "プレビューを受け取り、解析全体、内部の x・y 区画、距離帯の面積情報を行のリストで返します。",
+          "各行は名前、陸域を含む総セル数、最上層で湿潤なセルの面積（km²）の組です。",
+          "解析範囲が得られていなければ空リストを返します。"
+        ],
+        "translation": "解析範囲、その区切りによる区画、距離帯について、（名前、セル数、湿潤面積 km²）の行を返します。",
+        "sections": [
+          [
+            752,
+            761,
+            "解析範囲がなければ空リストを返し、あればセルの面積と最上層の湿潤マスクから全体行を作ります。"
+          ],
+          [
+            762,
+            768,
+            "x と y の内部区切りで分けた各区画について、距離範囲、セル数、湿潤面積を集計します。"
+          ],
+          [
+            769,
+            778,
+            "距離帯マスクについて総セル数を数え、最上層との積集合から湿潤面積を求めて行を加えます。"
+          ]
+        ]
+      }
+    },
+    "plume.analysis_plan.summary_lines": {
+      "name": "plume.analysis_plan.summary_lines",
+      "kind": "function",
+      "start": 781,
+      "end": 810,
+      "code": "def summary_lines(plan):\n    \"\"\"Short Japanese description of the region, period and cases.\"\"\"\n    s = plan.settings\n    lines = []\n    if plan.cases:\n        names = [\"const（対照）\" if n == 0 else str(n) for n in plan.cases]\n        lines.append(f\"系列 {plan.series_name}、ケース {', '.join(names)}\")\n    if plan.region is not None:\n        layout = plan.region.layout\n        x0, x1, y0, y1 = layout.bounds\n        lines.append(\n            f\"水平範囲 x {layout.x_edges_m[0] / 1000:g}–{layout.x_edges_m[-1] / 1000:g} km、\"\n            f\"y {layout.y_edges_m[0] / 1000:g}–{layout.y_edges_m[-1] / 1000:g} km\"\n            f\"（格子 x={x0}:{x1}, y={y0}:{y1}）\")\n        if layout.river is not None:\n            r = layout.river\n            lines.append(f\"河口 x {layout.x_edges_m[r.start] / 1000:g}–{layout.x_edges_m[r.stop] / 1000:g} km、\"\n                         f\"面 y={layout.y_edges_m[0] / 1000:g} km\")\n        lines.append(f\"x の区切り {[float(layout.x_edges_m[c]) for c in layout.x_cuts[1:-1]]} m、\"\n                     f\"y の区切り {[float(layout.y_edges_m[c]) for c in layout.y_cuts[1:-1]]} m\"\n                     \"（区画は区切り線の間で、それぞれ反対方向には範囲全体に広がる）\")\n    if plan.case is not None:\n        z = plan.case.z_interfaces\n        depth = s[\"DEPTH_M\"]\n        lines.append(f\"鉛直 全水深 {-z[0]:g} m\" + (f\"、z=−{depth:g} m で上下に分割\" if depth is not None else \"\"))\n    if plan.selected_times:\n        t = plan.selected_times\n        lines.append(f\"時刻 {t[0].seconds / 3600:g}–{t[-1].seconds / 3600:g} h の {len(t)} 時刻、期間 \"\n                     + \"、\".join(f\"{k} {a / 3600:g}–{b / 3600:g} h\" for k, (a, b) in plan.events.items()))\n    return lines",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_plan.py#L781-L810",
+      "docstring": "Short Japanese description of the region, period and cases.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan)",
+      "returns": null,
+      "hash": "aca870992cdf2fc31c052b0ffaaea5ea151c16cb8b11cd2f49c9d21ae12f098e",
+      "calledBy": [
+        "plume.analysis_preview.summary_lines"
+      ],
+      "notes": {
+        "summary": [
+          "プレビューを受け取り、決まった情報の要約を日本語の文字列のリストで返します。",
+          "系列とケース、水平範囲・河口・区切り、全水深と分割深さ、選択時刻とイベントを、情報があるものだけ列挙します。"
+        ],
+        "translation": "解析範囲、期間、ケースの短い日本語の説明を返します。"
+      }
+    }
+  }
+}

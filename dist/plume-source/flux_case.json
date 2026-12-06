@@ -1,0 +1,405 @@
+{
+  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "entries": {
+    "plume.flux_case": {
+      "name": "plume.flux_case",
+      "kind": "module",
+      "start": 1,
+      "end": 315,
+      "file": "analysis/src/plume/flux_case.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L1-L315",
+      "code": "\"\"\"Read and draw per-case vertical diffusive flux sections.\"\"\"\n\nfrom functools import partial\nimport sys\n\nimport imageio.v2 as imageio\nimport matplotlib.pyplot as plt\nfrom matplotlib.colors import SymLogNorm\nfrom matplotlib.ticker import FuncFormatter\nimport numpy as np\n\nfrom .analysis_parallel import Timing, ordered_frames\nfrom .fr_paths import existing_result_path, result_folder_label, saved_result_path, typed_result_path\nfrom .intermediate import CALC_VERSION, calculation_settings, describe_run, publish_intermediate, reuse_intermediate\nfrom .plot_colors import SIGNED_CMAP, validate_flux_colors\nfrom .plot_labels import axis_label, symbol\nfrom .vertical_flux import vertical_diffusive_flux as calculate_flux\n\nFLUX_ANALYSIS = \"vertical_diffusive_flux_reformed-Copy1\"\n\n\ndef saved_flux_signature(settings):\n    return {\"analysis\": FLUX_ANALYSIS, \"calc_version\": CALC_VERSION[FLUX_ANALYSIS],\n            \"settings\": calculation_settings(FLUX_ANALYSIS, settings)}\n\n\ndef list_output_files(case_dir, variable):\n    prefix = variable + \".\"\n    paths = {}\n    for path in (case_dir / variable).glob(prefix + \"*\"):\n        stamp = path.name[len(prefix):]\n        # 生バイナリ出力のみ（npy等の派生ファイルは除く）\n        if path.is_file() and stamp and stamp[0].isdigit() and all(\n            c.isdigit() or c == \"_\" for c in stamp\n        ):\n            paths[stamp] = path\n    if not paths:\n        raise FileNotFoundError(f\"{case_dir / variable}: 出力がありません\")\n    return paths\n\n\ndef read_cross_section(path, dtype, shape, x_idx):\n    expected_size = int(np.prod(shape)) * np.dtype(dtype).itemsize\n    if path.stat().st_size != expected_size:\n        raise ValueError(\n            f\"ファイルサイズが不一致: {path.name}; \"\n            f\"expected={expected_size}, actual={path.stat().st_size}\"\n        )\n    field = np.memmap(path, dtype=dtype, mode=\"r\", shape=shape)\n    # 全三次元場を配列にせず、この断面だけをコピー\n    cross = np.array(field[:, :, x_idx], dtype=np.float64, copy=True)\n    del field\n    return cross\n\n\ndef grid_run(case_dir, *, demo):\n    if demo:\n        from plume.demo_sections import demo_grid\n\n        return demo_grid()\n    import kinaco\n\n    return kinaco.Run(str(case_dir / \"RUNINFO\"))\n\n\ndef make_z_coordinates(case_dir, nz, *, demo, kinaco_path):\n    if kinaco_path and kinaco_path not in sys.path:\n        sys.path.append(kinaco_path)\n    run = grid_run(case_dir, demo=demo)\n    base_dz = np.asarray(run.delta_z, dtype=np.float64).reshape(-1)\n    if base_dz.size == 1:\n        base_dz = np.full(nz, base_dz.item())\n    if base_dz.size != nz:\n        raise ValueError(\"run.delta_zの要素数がnzと一致しません\")\n\n    # METRIC_Zを使わないケースでは倍率1\n    metric_path = case_dir / \"METRIC_Z\"\n    metric_z = (\n        np.fromfile(metric_path, dtype=\">f8\")\n        if metric_path.exists() else np.ones(nz)\n    )\n    if metric_z.size != nz:\n        raise ValueError(\"METRIC_Zの要素数がnzと一致しません\")\n\n    cell_dz = base_dz * metric_z\n    if not np.all(np.isfinite(cell_dz) & (cell_dz > 0)):\n        raise ValueError(\"実セル厚に非有限値または0以下の値があります\")\n\n    z_edges = np.r_[0.0, np.cumsum(cell_dz)]\n    z_edges -= z_edges[-1]\n    z_center = (z_edges[:-1] + z_edges[1:]) / 2\n    z_grad = (z_center[:-1] + z_center[1:]) / 2\n    return z_edges, z_center, z_grad\n\n\n\n\ndef make_y_coordinates(case_dir, ny, *, demo, kinaco_path):\n    if kinaco_path and kinaco_path not in sys.path:\n        sys.path.append(kinaco_path)\n    run = grid_run(case_dir, demo=demo)\n    base_dy = np.asarray(run.delta_y, dtype=np.float64).reshape(-1)\n    if base_dy.size == 1:\n        base_dy = np.full(ny, base_dy.item())\n    metric_y_path = case_dir / \"METRIC_Y\"\n    metric_y = (\n        np.fromfile(metric_y_path, dtype=\">f8\")\n        if metric_y_path.exists() else np.ones(ny)\n    )\n    if base_dy.size != ny or metric_y.size != ny:\n        raise ValueError(\"y方向の格子情報の要素数がnyと一致しません\")\n    cell_dy = base_dy * metric_y\n    if not np.all(np.isfinite(cell_dy) & (cell_dy > 0)):\n        raise ValueError(\"y方向の実格子幅に異常があります\")\n    y_edges = np.r_[0.0, np.cumsum(cell_dy)]\n    y_center = (y_edges[:-1] + y_edges[1:]) / 2\n\n    return y_edges, y_center\n\n\ndef compute_case_flux(case_number, case_dir, array_dir, settings, kinaco_path):\n    nx, x_idx = settings[\"nx\"], settings[\"x_idx\"]\n    mode = settings[\"INTERMEDIATE_REUSE\"]\n    tag = None if settings[\"OUT_DIR\"] is None else case_number\n    if mode == \"saved_only\":\n        reuse_intermediate(array_dir, saved_flux_signature(settings), \"saved_only\", tag=tag, offline=True)\n        return\n    if not 0 <= x_idx < nx:\n        raise ValueError(\"x_idxが範囲外です\")\n\n    # 一覧だけを取得（この段階ではS・DIFFT本体は読まない）\n    s_files = list_output_files(case_dir, \"S\")\n    k_files = list_output_files(case_dir, \"DIFFT\")\n    if s_files.keys() != k_files.keys():\n        raise ValueError(\n            \"SとDIFFTの時刻が一致しません。\\n\"\n            f\"DIFFTにない時刻: {sorted(s_files.keys() - k_files.keys())[:5]}\\n\"\n            f\"Sにない時刻: {sorted(k_files.keys() - s_files.keys())[:5]}\"\n        )\n    stamps = sorted(s_files)[settings[\"TIME_SELECTION\"]]\n    if not stamps:\n        raise ValueError(\"処理対象の時刻がありません\")\n\n    inputs = [case_dir / \"RUNINFO\", case_dir / \"TOPOMASK\"]\n    inputs.extend(path for name in (\"METRIC_Y\", \"METRIC_Z\") if (path := case_dir / name).is_file())\n    inputs.extend(mapping[stamp] for stamp in stamps for mapping in (s_files, k_files))\n    descriptor = describe_run(FLUX_ANALYSIS, settings, inputs=inputs, stamps=stamps)\n    if not reuse_intermediate(array_dir, descriptor, mode, tag=tag):\n        with publish_intermediate(array_dir, descriptor, tag=tag, case_number=case_number) as temporary:\n            write_case_flux(case_number, case_dir, temporary, stamps, s_files, k_files, settings, kinaco_path)\n\n\ndef write_case_flux(case_number, case_dir, array_dir, stamps, s_files, k_files, settings, kinaco_path):\n    nx, ny, nz, x_idx = (settings[key] for key in (\"nx\", \"ny\", \"nz\", \"x_idx\"))\n    demo = settings[\"DEMO\"]\n    timing = Timing()\n    # 計算に必要になった座標と固定マスクを、ここで初めて読む\n    with timing.measure(\"read\"):\n        z_edges, z_center, z_grad = make_z_coordinates(case_dir, nz, demo=demo, kinaco_path=kinaco_path)\n        y_edges, y_center = make_y_coordinates(case_dir, ny, demo=demo, kinaco_path=kinaco_path)\n        wet = read_cross_section(\n            case_dir / \"TOPOMASK\", np.int8, (nz, ny, nx), x_idx\n        ) != 0\n    np.savez(saved_result_path(array_dir / \"coordinates.npz\", case_number),\n        z_edges=z_edges, z_center=z_center, z_grad=z_grad, x_idx=x_idx,\n        y_edges=y_edges, y_center=y_center, wet=wet,\n    )\n\n    for i, stamp in enumerate(stamps):\n        # この時刻の計算直前に必要な断面だけを読む\n        with timing.measure(\"read\"):\n            S_cross = read_cross_section(\n                s_files[stamp], \">f4\", (nz, ny, nx), x_idx\n            )\n            K_cross = read_cross_section(\n                k_files[stamp], \">f4\", (nz, ny, nx), x_idx\n            )\n\n        with timing.measure(\"calculate\"):\n            F_z = calculate_flux(S_cross, K_cross, wet, z_center, z_grad)\n            np.save(saved_result_path(array_dir / f\"F_z_x_{x_idx}.{stamp}.npy\", case_number), F_z)\n\n        # 次の時刻へ進む前に、この時刻のデータを解放\n        del S_cross, K_cross, F_z\n        if i == 0 or (i + 1) % 20 == 0 or i + 1 == len(stamps):\n            print(f\"保存完了: {i + 1}/{len(stamps)}  時刻={stamp}\")\n\n    # 今回処理した時刻を記録（古い出力をGIFへ混ぜないため）\n    np.save(saved_result_path(array_dir / \"processed_times.npy\", case_number), np.asarray(stamps))\n    print(f\"保存先: {result_folder_label(array_dir)}\")\n\n    timing.report(f\"ケース {case_number} 鉛直拡散フラックス\")\n\n\ndef plot_case_flux(case_number, output_dir, settings):\n    x_idx = settings[\"x_idx\"]\n    flux_limit, linear_threshold, fps = (settings[key] for key in (\"FLUX_LIMIT\", \"LINEAR_THRESHOLD\", \"FPS\"))\n    # 論理上のフォルダ。実際は analysis_results/<拡張子>/FLUX/... に分かれる。\n    reuse_intermediate(output_dir, saved_flux_signature(settings), \"saved_only\",\n                       tag=None if settings[\"OUT_DIR\"] is None else case_number, offline=True)\n    array_dir = output_dir\n    frame_dir = output_dir / \"flames\" / \"FLUX\" / f\"F_z_x_{x_idx}\"\n    gif_path = saved_result_path(output_dir / f\"F_z_x_{x_idx}.gif\", case_number)\n\n    validate_flux_colors(flux_limit, linear_threshold)\n    if fps <= 0:\n        raise ValueError(\"FPSは正の値にしてください\")\n\n    # 時刻一覧に合わせ、ケース番号付きの配列か従来名の配列をまとめて読む。\n    time_list_path = array_dir / \"processed_times.npy\"\n    saved_time_list = existing_result_path(time_list_path, case_number)\n    use_tagged_arrays = saved_time_list == typed_result_path(time_list_path, case_number)\n\n\n    def saved_array(name):\n        path = array_dir / name\n        return typed_result_path(path, case_number if use_tagged_arrays else None)\n\n\n    plot_stamps = np.load(saved_time_list, allow_pickle=False)\n    if plot_stamps.size == 0:\n        raise ValueError(\"描画対象の時刻がありません\")\n    with np.load(saved_array(\"coordinates.npz\"), allow_pickle=False) as coords:\n        y_edges, y_center = coords[\"y_edges\"], coords[\"y_center\"]\n        plot_z_grad = coords[\"z_grad\"].copy()\n        plot_z_edges = coords[\"z_edges\"].copy()\n        if int(coords[\"x_idx\"]) != x_idx:\n            raise ValueError(\"保存された断面位置とx_idxが一致しません\")\n\n    # 全時刻に共通のカラースケール\n    positive_levels = np.geomspace(linear_threshold, flux_limit, 80)\n    levels = np.r_[-positive_levels[::-1], 0.0, positive_levels]\n    norm = SymLogNorm(\n        linthresh=linear_threshold, linscale=1,\n        vmin=-flux_limit, vmax=flux_limit, base=10,\n    )\n\n    timing = Timing()\n    coordinates = y_edges, y_center, plot_z_grad, plot_z_edges\n    render = partial(_flux_frame, settings, coordinates, levels, norm, array_dir,\n                     case_number if use_tagged_arrays else None, frame_dir, case_number)\n    frames = settings[\"PARALLEL_FRAMES\"]\n    results = ordered_frames(render, plot_stamps, frames) if frames > 1 and len(plot_stamps) > 1 else map(render, plot_stamps)\n\n    # GIF-PILへフレームを順に追加。durationの単位は秒\n    with imageio.get_writer(\n        str(gif_path), format=\"GIF-PIL\", mode=\"I\",\n        duration=1.0 / fps, loop=0,\n    ) as writer:\n        for i, (stamp, result) in enumerate(zip(plot_stamps, results)):\n            rgb, read_time, draw_time = result\n            timing.seconds[\"read\"] += read_time\n            timing.seconds[\"draw\"] += draw_time\n            with timing.measure(\"draw\"):\n                writer.append_data(rgb)\n            if i == 0 or (i + 1) % 20 == 0 or i + 1 == len(plot_stamps):\n                print(f\"描画完了: {i + 1}/{len(plot_stamps)}  時刻={stamp}\")\n\n    print(f\"PNG保存先: {result_folder_label(frame_dir)}\")\n    print(f\"GIF保存先: {gif_path}\")\n\n    timing.report(f\"ケース {case_number} 鉛直拡散フラックス 描画\")\n\n\ndef _flux_frame(settings, coords, levels, norm, array_dir, array_tag, frame_dir, case_number, stamp):\n    timing = Timing()\n    x_idx = settings[\"x_idx\"]\n    y_edges, y_center, plot_z_grad, plot_z_edges = coords\n    flux_path = typed_result_path(array_dir / f\"F_z_x_{x_idx}.{stamp}.npy\", array_tag)\n    # この時刻の描画直前に初めてフラックスを読む\n    with timing.measure(\"read\"):\n        flux = np.load(flux_path, allow_pickle=False)\n    expected_shape = (len(plot_z_grad), len(y_center))\n    if flux.shape != expected_shape:\n        raise ValueError(f\"{flux_path.name}: shapeが{expected_shape}ではありません\")\n\n    with timing.measure(\"draw\"):\n        fig, ax = plt.subplots(figsize=settings[\"FIGSIZE\"], dpi=settings[\"DPI\"])\n        try:\n            ax.set_facecolor(\"lightgray\")\n            ticks = [-1e-2, -1e-3, -1e-4,-1e-5,0,1e-5,1e-4, 1e-3, 1e-2]\n            if np.any(np.isfinite(flux)):\n                contour = ax.contourf(\n                    y_center, plot_z_grad, np.ma.masked_invalid(flux),\n                    levels=levels, norm=norm, cmap=SIGNED_CMAP,\n                    extend=\"both\", corner_mask=False,\n                )\n            else:\n                # 全点無効の時刻も、同じ色範囲のカラーバーを表示\n                contour = plt.cm.ScalarMappable(norm=norm, cmap=SIGNED_CMAP)\n                ax.text(\n                    0.5, 0.5, \"No finite flux data\",\n                    transform=ax.transAxes, ha=\"center\", va=\"center\",\n                )\n            fig.colorbar(\n                contour, ax=ax, ticks=ticks,\n                format=FuncFormatter(\n                    lambda value, pos: \"0\" if value == 0 else f\"{value:.0e}\"\n                ),\n                label=axis_label(\"F_z\"),\n            )\n            ax.set(\n                title=f\"{symbol('F_z')} | x index={x_idx} | {stamp}\",\n                xlabel=axis_label(\"y\"), ylabel=axis_label(\"z\"),\n                xlim=(y_edges[0], y_edges[-1]),\n                ylim=(plot_z_edges[0], plot_z_edges[-1]),\n            )\n            fig.tight_layout()\n            # 全フレームの画像寸法をそろえるためbbox_inches='tight'は使わない\n            fig.savefig(saved_result_path(frame_dir / f\"F_z_x_{x_idx}.{stamp}.png\", case_number), dpi=settings[\"DPI\"])\n            fig.canvas.draw()\n            rgb = np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy()\n        finally:\n            plt.close(fig)\n    return rgb, timing.seconds[\"read\"], timing.seconds[\"draw\"]\n",
+      "docstring": "Read and draw per-case vertical diffusive flux sections.",
+      "imports": [
+        [
+          3,
+          "from functools import partial"
+        ],
+        [
+          4,
+          "import sys"
+        ],
+        [
+          6,
+          "import imageio.v2 as imageio"
+        ],
+        [
+          7,
+          "import matplotlib.pyplot as plt"
+        ],
+        [
+          8,
+          "from matplotlib.colors import SymLogNorm"
+        ],
+        [
+          9,
+          "from matplotlib.ticker import FuncFormatter"
+        ],
+        [
+          10,
+          "import numpy as np"
+        ],
+        [
+          12,
+          "from .analysis_parallel import Timing, ordered_frames"
+        ],
+        [
+          13,
+          "from .fr_paths import existing_result_path, result_folder_label, saved_result_path, typed_result_path"
+        ],
+        [
+          14,
+          "from .intermediate import CALC_VERSION, calculation_settings, describe_run, publish_intermediate, reuse_intermediate"
+        ],
+        [
+          15,
+          "from .plot_colors import SIGNED_CMAP, validate_flux_colors"
+        ],
+        [
+          16,
+          "from .plot_labels import axis_label, symbol"
+        ],
+        [
+          17,
+          "from .vertical_flux import vertical_diffusive_flux as calculate_flux"
+        ]
+      ],
+      "constants": [
+        [
+          19,
+          "FLUX_ANALYSIS = \"vertical_diffusive_flux_reformed-Copy1\""
+        ]
+      ],
+      "members": [
+        "plume.flux_case.saved_flux_signature",
+        "plume.flux_case.list_output_files",
+        "plume.flux_case.read_cross_section",
+        "plume.flux_case.grid_run",
+        "plume.flux_case.make_z_coordinates",
+        "plume.flux_case.make_y_coordinates",
+        "plume.flux_case.compute_case_flux",
+        "plume.flux_case.write_case_flux",
+        "plume.flux_case.plot_case_flux",
+        "plume.flux_case._flux_frame"
+      ],
+      "notes": {
+        "summary": [
+          "ケースの塩分と DIFFT から、指定した沿岸添字 x の鉛直拡散フラックス断面を計算します。",
+          "格子座標と時刻別配列を保存し、保存値から共通の対称対数色範囲で PNG と GIF を作成します。"
+        ],
+        "translation": "ケース別に鉛直拡散フラックスの断面を読み取り、描画します。"
+      }
+    },
+    "plume.flux_case.saved_flux_signature": {
+      "name": "plume.flux_case.saved_flux_signature",
+      "kind": "function",
+      "start": 22,
+      "end": 24,
+      "code": "def saved_flux_signature(settings):\n    return {\"analysis\": FLUX_ANALYSIS, \"calc_version\": CALC_VERSION[FLUX_ANALYSIS],\n            \"settings\": calculation_settings(FLUX_ANALYSIS, settings)}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L22-L24",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings)",
+      "returns": null,
+      "hash": "7bcdfa18a58b334a41a0eabf959c2c433ab110d37787d5ef51029714b43df678",
+      "calls": [
+        "plume.intermediate.calculation_settings"
+      ],
+      "calledBy": [
+        "plume.flux_case.compute_case_flux",
+        "plume.flux_case.plot_case_flux",
+        "plume.fr2_panels.flux_panels"
+      ],
+      "notes": {
+        "summary": [
+          "鉛直拡散フラックス解析の設定を受け取ります。",
+          "解析名・計算バージョン・計算に関係する設定だけをまとめ、保存済みの成果物を照合する辞書を返します。"
+        ]
+      }
+    },
+    "plume.flux_case.list_output_files": {
+      "name": "plume.flux_case.list_output_files",
+      "kind": "function",
+      "start": 27,
+      "end": 39,
+      "code": "def list_output_files(case_dir, variable):\n    prefix = variable + \".\"\n    paths = {}\n    for path in (case_dir / variable).glob(prefix + \"*\"):\n        stamp = path.name[len(prefix):]\n        # 生バイナリ出力のみ（npy等の派生ファイルは除く）\n        if path.is_file() and stamp and stamp[0].isdigit() and all(\n            c.isdigit() or c == \"_\" for c in stamp\n        ):\n            paths[stamp] = path\n    if not paths:\n        raise FileNotFoundError(f\"{case_dir / variable}: 出力がありません\")\n    return paths",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L27-L39",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, variable)",
+      "returns": null,
+      "hash": "36718087ece4322d540beea294727278548a96bd660dd62ffb7beda55ae36078",
+      "calledBy": [
+        "plume.flux_case.compute_case_flux"
+      ],
+      "notes": {
+        "summary": [
+          "ケースディレクトリと変数名を受け取ります。",
+          "変数ディレクトリから時刻部分が数字で始まり、数字と下線だけで構成される生ファイルを拾い、時刻からパスへの辞書を返します。",
+          "該当ファイルがない場合は FileNotFoundError を送出します。"
+        ]
+      }
+    },
+    "plume.flux_case.read_cross_section": {
+      "name": "plume.flux_case.read_cross_section",
+      "kind": "function",
+      "start": 42,
+      "end": 53,
+      "code": "def read_cross_section(path, dtype, shape, x_idx):\n    expected_size = int(np.prod(shape)) * np.dtype(dtype).itemsize\n    if path.stat().st_size != expected_size:\n        raise ValueError(\n            f\"ファイルサイズが不一致: {path.name}; \"\n            f\"expected={expected_size}, actual={path.stat().st_size}\"\n        )\n    field = np.memmap(path, dtype=dtype, mode=\"r\", shape=shape)\n    # 全三次元場を配列にせず、この断面だけをコピー\n    cross = np.array(field[:, :, x_idx], dtype=np.float64, copy=True)\n    del field\n    return cross",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L42-L53",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(path, dtype, shape, x_idx)",
+      "returns": null,
+      "hash": "1799ee043ee209001ac275b32a948ef31df0f96cf7dc4a4c545a994b46e35713",
+      "calledBy": [
+        "plume.flux_case.write_case_flux"
+      ],
+      "notes": {
+        "summary": [
+          "生バイナリのパス、型、三次元形状、x 添字を受け取ります。",
+          "指定の形状と型から計算したサイズがファイルに一致しない場合は ValueError を送出します。",
+          "ファイルを読み取り専用でメモリマップし、指定 x の (z, y) 断面だけを float64 にコピーして返します。"
+        ]
+      }
+    },
+    "plume.flux_case.grid_run": {
+      "name": "plume.flux_case.grid_run",
+      "kind": "function",
+      "start": 56,
+      "end": 63,
+      "code": "def grid_run(case_dir, *, demo):\n    if demo:\n        from plume.demo_sections import demo_grid\n\n        return demo_grid()\n    import kinaco\n\n    return kinaco.Run(str(case_dir / \"RUNINFO\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L56-L63",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, *, demo)",
+      "returns": null,
+      "hash": "6dadf662e5643957d8a6514d1359d99cc89ddbc6d87388ed1e17b93b4e470b1d",
+      "calls": [
+        "plume.demo_sections.demo_grid"
+      ],
+      "calledBy": [
+        "plume.flux_case.make_z_coordinates",
+        "plume.flux_case.make_y_coordinates"
+      ],
+      "notes": {
+        "summary": [
+          "ケースディレクトリとデモの指定を受け取ります。",
+          "デモならデモの格子オブジェクトを、実ケースなら RUNINFO を指定した kinaco.Run を返します。"
+        ]
+      }
+    },
+    "plume.flux_case.make_z_coordinates": {
+      "name": "plume.flux_case.make_z_coordinates",
+      "kind": "function",
+      "start": 66,
+      "end": 93,
+      "code": "def make_z_coordinates(case_dir, nz, *, demo, kinaco_path):\n    if kinaco_path and kinaco_path not in sys.path:\n        sys.path.append(kinaco_path)\n    run = grid_run(case_dir, demo=demo)\n    base_dz = np.asarray(run.delta_z, dtype=np.float64).reshape(-1)\n    if base_dz.size == 1:\n        base_dz = np.full(nz, base_dz.item())\n    if base_dz.size != nz:\n        raise ValueError(\"run.delta_zの要素数がnzと一致しません\")\n\n    # METRIC_Zを使わないケースでは倍率1\n    metric_path = case_dir / \"METRIC_Z\"\n    metric_z = (\n        np.fromfile(metric_path, dtype=\">f8\")\n        if metric_path.exists() else np.ones(nz)\n    )\n    if metric_z.size != nz:\n        raise ValueError(\"METRIC_Zの要素数がnzと一致しません\")\n\n    cell_dz = base_dz * metric_z\n    if not np.all(np.isfinite(cell_dz) & (cell_dz > 0)):\n        raise ValueError(\"実セル厚に非有限値または0以下の値があります\")\n\n    z_edges = np.r_[0.0, np.cumsum(cell_dz)]\n    z_edges -= z_edges[-1]\n    z_center = (z_edges[:-1] + z_edges[1:]) / 2\n    z_grad = (z_center[:-1] + z_center[1:]) / 2\n    return z_edges, z_center, z_grad",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L66-L93",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, nz, *, demo, kinaco_path)",
+      "returns": null,
+      "hash": "11d87068ab13c05eedeeff25247b0f0862fb4c3f51ed8c843b28a26e06c309f8",
+      "calls": [
+        "plume.flux_case.grid_run"
+      ],
+      "calledBy": [
+        "plume.flux_case.write_case_flux"
+      ],
+      "notes": {
+        "summary": [
+          "ケースディレクトリと鉛直層数を受け取り、基準層厚に METRIC_Z を掛けて実セル厚を求めます。",
+          "海面を0とした層境界、層中心、隣接層中心の中点を返します。",
+          "基準層厚・メトリクスの個数が合わない場合や実セル厚が有限の正数でない場合は ValueError を送出します。"
+        ]
+      }
+    },
+    "plume.flux_case.make_y_coordinates": {
+      "name": "plume.flux_case.make_y_coordinates",
+      "kind": "function",
+      "start": 98,
+      "end": 118,
+      "code": "def make_y_coordinates(case_dir, ny, *, demo, kinaco_path):\n    if kinaco_path and kinaco_path not in sys.path:\n        sys.path.append(kinaco_path)\n    run = grid_run(case_dir, demo=demo)\n    base_dy = np.asarray(run.delta_y, dtype=np.float64).reshape(-1)\n    if base_dy.size == 1:\n        base_dy = np.full(ny, base_dy.item())\n    metric_y_path = case_dir / \"METRIC_Y\"\n    metric_y = (\n        np.fromfile(metric_y_path, dtype=\">f8\")\n        if metric_y_path.exists() else np.ones(ny)\n    )\n    if base_dy.size != ny or metric_y.size != ny:\n        raise ValueError(\"y方向の格子情報の要素数がnyと一致しません\")\n    cell_dy = base_dy * metric_y\n    if not np.all(np.isfinite(cell_dy) & (cell_dy > 0)):\n        raise ValueError(\"y方向の実格子幅に異常があります\")\n    y_edges = np.r_[0.0, np.cumsum(cell_dy)]\n    y_center = (y_edges[:-1] + y_edges[1:]) / 2\n\n    return y_edges, y_center",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L98-L118",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, ny, *, demo, kinaco_path)",
+      "returns": null,
+      "hash": "97674f25d002917fd094cd12a234836ff4ed15660ca4e6df6303af7be2a26a44",
+      "calls": [
+        "plume.flux_case.grid_run"
+      ],
+      "calledBy": [
+        "plume.flux_case.write_case_flux"
+      ],
+      "notes": {
+        "summary": [
+          "ケースディレクトリと y 方向のセル数を受け取り、基準格子幅に METRIC_Y を掛けて実幅を求めます。",
+          "原点を0とする y 方向の境界とセル中心を返し、個数の不一致や非正・非有限の幅は ValueError になります。"
+        ]
+      }
+    },
+    "plume.flux_case.compute_case_flux": {
+      "name": "plume.flux_case.compute_case_flux",
+      "kind": "function",
+      "start": 121,
+      "end": 150,
+      "code": "def compute_case_flux(case_number, case_dir, array_dir, settings, kinaco_path):\n    nx, x_idx = settings[\"nx\"], settings[\"x_idx\"]\n    mode = settings[\"INTERMEDIATE_REUSE\"]\n    tag = None if settings[\"OUT_DIR\"] is None else case_number\n    if mode == \"saved_only\":\n        reuse_intermediate(array_dir, saved_flux_signature(settings), \"saved_only\", tag=tag, offline=True)\n        return\n    if not 0 <= x_idx < nx:\n        raise ValueError(\"x_idxが範囲外です\")\n\n    # 一覧だけを取得（この段階ではS・DIFFT本体は読まない）\n    s_files = list_output_files(case_dir, \"S\")\n    k_files = list_output_files(case_dir, \"DIFFT\")\n    if s_files.keys() != k_files.keys():\n        raise ValueError(\n            \"SとDIFFTの時刻が一致しません。\\n\"\n            f\"DIFFTにない時刻: {sorted(s_files.keys() - k_files.keys())[:5]}\\n\"\n            f\"Sにない時刻: {sorted(k_files.keys() - s_files.keys())[:5]}\"\n        )\n    stamps = sorted(s_files)[settings[\"TIME_SELECTION\"]]\n    if not stamps:\n        raise ValueError(\"処理対象の時刻がありません\")\n\n    inputs = [case_dir / \"RUNINFO\", case_dir / \"TOPOMASK\"]\n    inputs.extend(path for name in (\"METRIC_Y\", \"METRIC_Z\") if (path := case_dir / name).is_file())\n    inputs.extend(mapping[stamp] for stamp in stamps for mapping in (s_files, k_files))\n    descriptor = describe_run(FLUX_ANALYSIS, settings, inputs=inputs, stamps=stamps)\n    if not reuse_intermediate(array_dir, descriptor, mode, tag=tag):\n        with publish_intermediate(array_dir, descriptor, tag=tag, case_number=case_number) as temporary:\n            write_case_flux(case_number, case_dir, temporary, stamps, s_files, k_files, settings, kinaco_path)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L121-L150",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_number, case_dir, array_dir, settings, kinaco_path)",
+      "returns": null,
+      "hash": "ff2dfb2ec3f3b87d29fa4937803a26079c525f6c48593b696961580c6ec0b6c5",
+      "calls": [
+        "plume.flux_case.list_output_files",
+        "plume.flux_case.saved_flux_signature",
+        "plume.flux_case.write_case_flux",
+        "plume.intermediate.describe_run",
+        "plume.intermediate.publish_intermediate",
+        "plume.intermediate.reuse_intermediate"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、元データと中間配列のフォルダー、解析設定を受け取ります。",
+          "保存済み専用モードではオフライン照合を行い、通常は S・DIFFT の時刻と新規計算条件を確認して再利用または書き出しを実行します。",
+          "x 添字が範囲外、両変数の時刻に差がある、選択時刻が空の場合は ValueError を送出します。"
+        ]
+      }
+    },
+    "plume.flux_case.write_case_flux": {
+      "name": "plume.flux_case.write_case_flux",
+      "kind": "function",
+      "start": 153,
+      "end": 192,
+      "code": "def write_case_flux(case_number, case_dir, array_dir, stamps, s_files, k_files, settings, kinaco_path):\n    nx, ny, nz, x_idx = (settings[key] for key in (\"nx\", \"ny\", \"nz\", \"x_idx\"))\n    demo = settings[\"DEMO\"]\n    timing = Timing()\n    # 計算に必要になった座標と固定マスクを、ここで初めて読む\n    with timing.measure(\"read\"):\n        z_edges, z_center, z_grad = make_z_coordinates(case_dir, nz, demo=demo, kinaco_path=kinaco_path)\n        y_edges, y_center = make_y_coordinates(case_dir, ny, demo=demo, kinaco_path=kinaco_path)\n        wet = read_cross_section(\n            case_dir / \"TOPOMASK\", np.int8, (nz, ny, nx), x_idx\n        ) != 0\n    np.savez(saved_result_path(array_dir / \"coordinates.npz\", case_number),\n        z_edges=z_edges, z_center=z_center, z_grad=z_grad, x_idx=x_idx,\n        y_edges=y_edges, y_center=y_center, wet=wet,\n    )\n\n    for i, stamp in enumerate(stamps):\n        # この時刻の計算直前に必要な断面だけを読む\n        with timing.measure(\"read\"):\n            S_cross = read_cross_section(\n                s_files[stamp], \">f4\", (nz, ny, nx), x_idx\n            )\n            K_cross = read_cross_section(\n                k_files[stamp], \">f4\", (nz, ny, nx), x_idx\n            )\n\n        with timing.measure(\"calculate\"):\n            F_z = calculate_flux(S_cross, K_cross, wet, z_center, z_grad)\n            np.save(saved_result_path(array_dir / f\"F_z_x_{x_idx}.{stamp}.npy\", case_number), F_z)\n\n        # 次の時刻へ進む前に、この時刻のデータを解放\n        del S_cross, K_cross, F_z\n        if i == 0 or (i + 1) % 20 == 0 or i + 1 == len(stamps):\n            print(f\"保存完了: {i + 1}/{len(stamps)}  時刻={stamp}\")\n\n    # 今回処理した時刻を記録（古い出力をGIFへ混ぜないため）\n    np.save(saved_result_path(array_dir / \"processed_times.npy\", case_number), np.asarray(stamps))\n    print(f\"保存先: {result_folder_label(array_dir)}\")\n\n    timing.report(f\"ケース {case_number} 鉛直拡散フラックス\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L153-L192",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_number, case_dir, array_dir, stamps, s_files, k_files, settings, kinaco_path)",
+      "returns": null,
+      "hash": "3e99f3bfebaf9ac11c6d9be1d38b65dec72e1eada652d3e5f71a6b456706cf2f",
+      "calledBy": [
+        "plume.flux_case.compute_case_flux"
+      ],
+      "calls": [
+        "plume.analysis_parallel.Timing",
+        "plume.analysis_parallel.Timing.measure",
+        "plume.analysis_parallel.Timing.report",
+        "plume.flux_case.make_y_coordinates",
+        "plume.flux_case.make_z_coordinates",
+        "plume.flux_case.read_cross_section",
+        "plume.fr_paths.result_folder_label",
+        "plume.fr_paths.saved_result_path",
+        "plume.vertical_flux.vertical_diffusive_flux"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、設定、時刻列、塩分と DIFFT のファイル一覧を受け取ります。",
+          "座標と湿潤マスクを保存し、時刻ごとに指定 x の断面だけから鉛直拡散フラックスを計算して NPY に保存します。",
+          "今回計算した時刻一覧と読み込み・計算の所要時間も記録します。"
+        ]
+      }
+    },
+    "plume.flux_case.plot_case_flux": {
+      "name": "plume.flux_case.plot_case_flux",
+      "kind": "function",
+      "start": 195,
+      "end": 262,
+      "code": "def plot_case_flux(case_number, output_dir, settings):\n    x_idx = settings[\"x_idx\"]\n    flux_limit, linear_threshold, fps = (settings[key] for key in (\"FLUX_LIMIT\", \"LINEAR_THRESHOLD\", \"FPS\"))\n    # 論理上のフォルダ。実際は analysis_results/<拡張子>/FLUX/... に分かれる。\n    reuse_intermediate(output_dir, saved_flux_signature(settings), \"saved_only\",\n                       tag=None if settings[\"OUT_DIR\"] is None else case_number, offline=True)\n    array_dir = output_dir\n    frame_dir = output_dir / \"flames\" / \"FLUX\" / f\"F_z_x_{x_idx}\"\n    gif_path = saved_result_path(output_dir / f\"F_z_x_{x_idx}.gif\", case_number)\n\n    validate_flux_colors(flux_limit, linear_threshold)\n    if fps <= 0:\n        raise ValueError(\"FPSは正の値にしてください\")\n\n    # 時刻一覧に合わせ、ケース番号付きの配列か従来名の配列をまとめて読む。\n    time_list_path = array_dir / \"processed_times.npy\"\n    saved_time_list = existing_result_path(time_list_path, case_number)\n    use_tagged_arrays = saved_time_list == typed_result_path(time_list_path, case_number)\n\n\n    def saved_array(name):\n        path = array_dir / name\n        return typed_result_path(path, case_number if use_tagged_arrays else None)\n\n\n    plot_stamps = np.load(saved_time_list, allow_pickle=False)\n    if plot_stamps.size == 0:\n        raise ValueError(\"描画対象の時刻がありません\")\n    with np.load(saved_array(\"coordinates.npz\"), allow_pickle=False) as coords:\n        y_edges, y_center = coords[\"y_edges\"], coords[\"y_center\"]\n        plot_z_grad = coords[\"z_grad\"].copy()\n        plot_z_edges = coords[\"z_edges\"].copy()\n        if int(coords[\"x_idx\"]) != x_idx:\n            raise ValueError(\"保存された断面位置とx_idxが一致しません\")\n\n    # 全時刻に共通のカラースケール\n    positive_levels = np.geomspace(linear_threshold, flux_limit, 80)\n    levels = np.r_[-positive_levels[::-1], 0.0, positive_levels]\n    norm = SymLogNorm(\n        linthresh=linear_threshold, linscale=1,\n        vmin=-flux_limit, vmax=flux_limit, base=10,\n    )\n\n    timing = Timing()\n    coordinates = y_edges, y_center, plot_z_grad, plot_z_edges\n    render = partial(_flux_frame, settings, coordinates, levels, norm, array_dir,\n                     case_number if use_tagged_arrays else None, frame_dir, case_number)\n    frames = settings[\"PARALLEL_FRAMES\"]\n    results = ordered_frames(render, plot_stamps, frames) if frames > 1 and len(plot_stamps) > 1 else map(render, plot_stamps)\n\n    # GIF-PILへフレームを順に追加。durationの単位は秒\n    with imageio.get_writer(\n        str(gif_path), format=\"GIF-PIL\", mode=\"I\",\n        duration=1.0 / fps, loop=0,\n    ) as writer:\n        for i, (stamp, result) in enumerate(zip(plot_stamps, results)):\n            rgb, read_time, draw_time = result\n            timing.seconds[\"read\"] += read_time\n            timing.seconds[\"draw\"] += draw_time\n            with timing.measure(\"draw\"):\n                writer.append_data(rgb)\n            if i == 0 or (i + 1) % 20 == 0 or i + 1 == len(plot_stamps):\n                print(f\"描画完了: {i + 1}/{len(plot_stamps)}  時刻={stamp}\")\n\n    print(f\"PNG保存先: {result_folder_label(frame_dir)}\")\n    print(f\"GIF保存先: {gif_path}\")\n\n    timing.report(f\"ケース {case_number} 鉛直拡散フラックス 描画\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L195-L262",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_number, output_dir, settings)",
+      "returns": null,
+      "hash": "672726d33a4bad2fc765276946b1c198d040572b927527851436000a3425527f",
+      "calls": [
+        "plume.analysis_parallel.Timing",
+        "plume.analysis_parallel.Timing.measure",
+        "plume.analysis_parallel.Timing.report",
+        "plume.analysis_parallel.ordered_frames",
+        "plume.flux_case._flux_frame",
+        "plume.flux_case.saved_flux_signature",
+        "plume.fr_paths.existing_result_path",
+        "plume.fr_paths.result_folder_label",
+        "plume.fr_paths.saved_result_path",
+        "plume.fr_paths.typed_result_path",
+        "plume.intermediate.reuse_intermediate",
+        "plume.plot_colors.validate_flux_colors"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号、保存先、色範囲・断面位置・描画速度などの設定を受け取ります。",
+          "保存した断面を時刻順に読み、共通の対称対数スケールで個別PNGとループGIFを作成します。",
+          "FPSが正でない場合、描画時刻が空の場合、保存時の断面位置が設定と異なる場合は ValueError を送出します。"
+        ],
+        "sections": [
+          [
+            195,
+            217,
+            "中間成果物の互換性と描画条件を検証し、時刻一覧の形式に合わせてケース番号付きまたは従来の配列名を選びます。"
+          ],
+          [
+            220,
+            236,
+            "保存した座標と断面位置を確認し、全時刻で共有する正負対称の等値線と色範囲を作ります。"
+          ],
+          [
+            238,
+            262,
+            "順序を保って断面を描画し、各フレームをループGIFへ追加して保存先と計測時間を表示します。"
+          ]
+        ]
+      }
+    },
+    "plume.flux_case._flux_frame": {
+      "name": "plume.flux_case._flux_frame",
+      "kind": "function",
+      "start": 265,
+      "end": 315,
+      "code": "def _flux_frame(settings, coords, levels, norm, array_dir, array_tag, frame_dir, case_number, stamp):\n    timing = Timing()\n    x_idx = settings[\"x_idx\"]\n    y_edges, y_center, plot_z_grad, plot_z_edges = coords\n    flux_path = typed_result_path(array_dir / f\"F_z_x_{x_idx}.{stamp}.npy\", array_tag)\n    # この時刻の描画直前に初めてフラックスを読む\n    with timing.measure(\"read\"):\n        flux = np.load(flux_path, allow_pickle=False)\n    expected_shape = (len(plot_z_grad), len(y_center))\n    if flux.shape != expected_shape:\n        raise ValueError(f\"{flux_path.name}: shapeが{expected_shape}ではありません\")\n\n    with timing.measure(\"draw\"):\n        fig, ax = plt.subplots(figsize=settings[\"FIGSIZE\"], dpi=settings[\"DPI\"])\n        try:\n            ax.set_facecolor(\"lightgray\")\n            ticks = [-1e-2, -1e-3, -1e-4,-1e-5,0,1e-5,1e-4, 1e-3, 1e-2]\n            if np.any(np.isfinite(flux)):\n                contour = ax.contourf(\n                    y_center, plot_z_grad, np.ma.masked_invalid(flux),\n                    levels=levels, norm=norm, cmap=SIGNED_CMAP,\n                    extend=\"both\", corner_mask=False,\n                )\n            else:\n                # 全点無効の時刻も、同じ色範囲のカラーバーを表示\n                contour = plt.cm.ScalarMappable(norm=norm, cmap=SIGNED_CMAP)\n                ax.text(\n                    0.5, 0.5, \"No finite flux data\",\n                    transform=ax.transAxes, ha=\"center\", va=\"center\",\n                )\n            fig.colorbar(\n                contour, ax=ax, ticks=ticks,\n                format=FuncFormatter(\n                    lambda value, pos: \"0\" if value == 0 else f\"{value:.0e}\"\n                ),\n                label=axis_label(\"F_z\"),\n            )\n            ax.set(\n                title=f\"{symbol('F_z')} | x index={x_idx} | {stamp}\",\n                xlabel=axis_label(\"y\"), ylabel=axis_label(\"z\"),\n                xlim=(y_edges[0], y_edges[-1]),\n                ylim=(plot_z_edges[0], plot_z_edges[-1]),\n            )\n            fig.tight_layout()\n            # 全フレームの画像寸法をそろえるためbbox_inches='tight'は使わない\n            fig.savefig(saved_result_path(frame_dir / f\"F_z_x_{x_idx}.{stamp}.png\", case_number), dpi=settings[\"DPI\"])\n            fig.canvas.draw()\n            rgb = np.asarray(fig.canvas.buffer_rgba())[:, :, :3].copy()\n        finally:\n            plt.close(fig)\n    return rgb, timing.seconds[\"read\"], timing.seconds[\"draw\"]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/flux_case.py#L265-L315",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(settings, coords, levels, norm, array_dir, array_tag, frame_dir, case_number, stamp)",
+      "returns": null,
+      "hash": "55c9d398232c0f40096e4968e4d3ed0f7bf3677a347edeec0d01614166722c72",
+      "calledBy": [
+        "plume.flux_case.plot_case_flux"
+      ],
+      "calls": [
+        "plume.analysis_parallel.Timing",
+        "plume.analysis_parallel.Timing.measure",
+        "plume.fr_paths.saved_result_path",
+        "plume.fr_paths.typed_result_path",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.symbol"
+      ],
+      "notes": {
+        "summary": [
+          "描画設定、格子座標、等値線、正規化、保存先と時刻を受け取ります。",
+          "時刻別配列の形状を検証して等値線図を保存し、全点無効の場合は欠測のメッセージと共通の色凡例を配置します。",
+          "PNGに対応するRGB画素配列と読み込み・描画時間を返し、形状が合わなければ ValueError を送出します。"
+        ]
+      }
+    }
+  }
+}
