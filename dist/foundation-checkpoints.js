@@ -251,5 +251,7 @@ function renderFoundationChecklist(panel, completed, labelFor) {
     section.append(dictionaryElement("h3", heading), table);
     list.append(section);
   }
-  panel.replaceChildren(dictionaryElement("summary", "基礎編の文法チェックリスト"), list);
+  const intro = dictionaryElement("p");
+  intro.append(foundationOutlineLink("基礎編の目次に戻る"));
+  panel.replaceChildren(dictionaryElement("summary", "基礎編の文法チェックリスト"), intro, list);
 }

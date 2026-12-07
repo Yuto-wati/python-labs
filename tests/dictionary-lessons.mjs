@@ -200,6 +200,24 @@ assert.ok(!env.panel.children.some(child => child.className === "plume-source-ac
 console.log("Research editor preserved four exact sources, independent drafts, and origin links");
 
 
+const outlineChapters = run("foundationOutlineChapters()");
+assert.equal(run("foundationOutlineParts.length"), 6);
+assert.equal(outlineChapters.length, 15);
+const covered = outlineChapters.flatMap(chapter => chapter.ids);
+assert.deepEqual([...covered], [...run("foundationOrder")]);
+assert.equal(new Set(covered).size, covered.length);
+assert.deepEqual(Array.from(outlineChapters, chapter => chapter.ids.filter(id => !id.startsWith("checkpoint-")).length),
+  [12, 26, 18, 17, 14, 22, 27, 21, 22, 33, 18, 17, 25, 29, 23]);
+assert.ok(outlineChapters.every(chapter => chapter.ids[0] === chapter.id));
+const outlineLinkIds = new Set(run("lessons").map(lesson => lesson.id));
+assert.ok(covered.every(id => outlineLinkIds.has("fundamentals-" + id)));
+assert.equal(run('startInFoundationOutline(null, undefined)'), true);
+assert.equal(run('startInFoundationOutline("foundation-outline", "fundamentals-functions")'), true);
+assert.equal(run('startInFoundationOutline(null, "fundamentals-functions")'), false);
+assert.equal(run('startInFoundationOutline("fundamentals-execution", undefined)'), false);
+const nextLesson = read("index.html").match(/id="outline-next"[^>]*href="index\.html\?lesson=([^"]+)"/)?.[1];
+assert.equal(nextLesson, "fundamentals-" + outlineChapters[0].id);
+
 const baseLessons = run("lessons");
 env.practiceLesson = baseLessons.find(lesson => lesson.id === "fundamentals-execution");
 env.sample = env.practiceLesson.data[8];

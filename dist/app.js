@@ -140,6 +140,7 @@ state.kinaco ??= {};
 state.checkpoints ??= {};
 const params = new URLSearchParams(location.search);
 const requestedLesson = params.get("lesson");
+const openOutlineOnStart = params.get("search") !== "1" && startInFoundationOutline(requestedLesson, state.selected);
 const api = params.get("api");
 if (requestedLesson === "reference-inspect" && api && api.length <= 160 &&
     /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(api)) state.referenceApi = api;
@@ -284,7 +285,13 @@ function renderLessonMatches(completed, results = catalogMatches()) {
     }
     buttons.push(checklist);
   }
-  $("nav").replaceChildren(status, ...(unfinished ? [nextUnfinished] : []), ...buttons);
+  const items = [status];
+  if (catalogMode === "study" && library === "Python基礎") {
+    const link = foundationOutlineLink("基礎編の目次");
+    link.className = "nav-item";
+    items.push(link);
+  }
+  $("nav").replaceChildren(...items, ...(unfinished ? [nextUnfinished] : []), ...buttons);
 }
 
 function openCatalogEntry(entry) {
@@ -774,7 +781,44 @@ function renderGuidedPractice(lesson) {
   content.hidden = guided;
 }
 
+function foundationLessonLabel(id) {
+  return lessons[lessonPositions.get("fundamentals-" + id)].data[0];
+}
+
+function showFoundationOutline() {
+  const route = new URLSearchParams(location.search);
+  if (route.get("lesson") !== foundationOutlineRoute) {
+    history.replaceState(null, "", "index.html?lesson=" + foundationOutlineRoute);
+  }
+  showPane("lesson", {reset: true});
+  document.body.classList.add("show-foundation-outline");
+  $("foundation-outline").hidden = false;
+  $("mobile-title").textContent = "基礎編の目次";
+  $("breadcrumb").textContent = "Python基礎";
+  renderFoundationOutline($("outline-chapters"), new Set(state.done), foundationLessonLabel);
+  const checklist = $("outline-checklist");
+  if (checklist.open) renderFoundationChecklist(checklist, new Set(state.done), foundationLessonLabel);
+  const lesson = lessons[selected];
+  const resume = $("outline-resume");
+  resume.hidden = lesson.id === "fundamentals-execution";
+  resume.href = lesson.apiLesson ? "index.html?" + new URLSearchParams({lesson: "api-lesson", api: lesson.apiLesson.name})
+    : "index.html?" + new URLSearchParams({lesson: lesson.id});
+  setMenu(false);
+  $("outline-title").focus();
+  window.scrollTo(0, 0);
+}
+
+$("outline-checklist").addEventListener("toggle", () => {
+  const checklist = $("outline-checklist");
+  if (checklist.open && checklist.children.length === 1) {
+    renderFoundationChecklist(checklist, new Set(state.done), foundationLessonLabel);
+  }
+});
+$("outline-checklist-link").onclick = () => { $("outline-checklist").open = true; };
+
 function select(index, scroll = true) {
+  document.body.classList.remove("show-foundation-outline");
+  $("foundation-outline").hidden = true;
   selected = index;
   const lesson = lessons[index];
   catalogMode = lesson.processing ? "processing" : "study";
@@ -785,7 +829,7 @@ function select(index, scroll = true) {
     const route = new URLSearchParams({lesson: "api-lesson", api: name});
     if (type) route.set("kind", type);
     history.replaceState(null, "", location.pathname + "?" + route);
-  } else if (new URLSearchParams(location.search).get("lesson") === "api-lesson") {
+  } else if (["api-lesson", foundationOutlineRoute].includes(new URLSearchParams(location.search).get("lesson"))) {
     history.replaceState(null, "", location.pathname);
   }
   const {group, data} = lessons[index];
@@ -1176,12 +1220,7 @@ $("guided-next").onclick = () => {
     showPane("lesson");
   }
 };
-$("home").onclick = $("course-start").onclick = () => {
-  lessonQuery.value = "";
-  $("lesson-library").value = $("lesson-kind").value = "";
-  resultLimit = 36;
-  openCatalogEntry(lessonCourse.study[0]);
-};
+$("home").onclick = $("course-start").onclick = showFoundationOutline;
 $("complete").onclick = () => {
   state.done = state.done.includes(lessons[selected].id) ? state.done.filter(id => id !== lessons[selected].id) : [...state.done, lessons[selected].id];
   save();
@@ -1227,7 +1266,16 @@ context.lineWidth = 3;
 context.stroke();
 context.fillStyle = "#e1cfff";
 context.beginPath(); context.arc(458, height(458), 5, 0, Math.PI * 2); context.fill();
-select(selected, false);
+if (openOutlineOnStart) {
+  renderNav();
+  showFoundationOutline();
+  if (location.hash === "#outline-checklist") {
+    $("outline-checklist").open = true;
+    $("outline-checklist").scrollIntoView();
+  }
+} else {
+  select(selected, false);
+}
 prepareLessonSearch();
 if (params.get("search") === "1") {
   if (compactLayout.matches) setMenu(true);

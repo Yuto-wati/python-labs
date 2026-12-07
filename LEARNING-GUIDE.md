@@ -43,6 +43,8 @@ Pythonを初めて使う人が、基本文法、データ解析のライブラ�
 
 参照資料は [データ解析チュートリアル](https://yasushifujiwara.github.io/dataanalysistutorial/) と [Fr実験の解析コード](https://github.com/Yuto-wati/river-plume-research/tree/main/experiments/Fr/analysis)。
 
+基礎編の目次は学習案内です。課題と判定は、目次から開く各レッスンに置きます。
+
 ## 追加・改訂時の確認
 
 - [ ] 初めて学ぶことは1つで、必要な前提と個別の参照先を示した。

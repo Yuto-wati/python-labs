@@ -403,3 +403,22 @@ button{-webkit-tap-highlight-color:transparent}
 #research-editor a{color:#d9cdff;overflow-wrap:anywhere}
 #research-editor button{margin:0 4px 4px 0}
 @media(max-width:620px){.plume-source-actions button,#research-editor button{min-height:44px}}
+
+.show-foundation-outline .page > .hero,.show-foundation-outline .page > .workspace,
+.show-foundation-outline .page > footer,.show-foundation-outline .mobile-bar{display:none}
+#foundation-outline{max-width:920px;overflow-wrap:anywhere}
+#foundation-outline h1{margin:0 0 12px;font-size:clamp(1.65rem,4vw,2.45rem)}
+#foundation-outline h2{margin-top:28px}
+#foundation-outline h3{font-size:1rem}
+.outline-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.outline-actions a{padding:10px 13px;border-radius:8px;min-height:44px;align-content:center}
+.outline-parts{display:grid;gap:10px}
+.outline-part{border:1px solid var(--line);border-radius:9px}
+.outline-part summary{min-height:44px;align-content:center;cursor:pointer;font-weight:700;padding:8px 12px}
+.outline-part ol{list-style:none;margin:0;padding:0 12px 12px}
+.outline-chapter{padding:12px 0;border-top:1px solid var(--line)}
+.outline-chapter h3,.outline-chapter p{margin:0 0 6px}
+.outline-chapter a{display:block;padding:6px 0;min-height:36px}
+.outline-count{font-weight:700}
+#outline-checklist{scroll-margin-top:70px}
+@media(max-width:620px){.outline-chapter a{min-height:44px}}
