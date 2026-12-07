@@ -16,7 +16,7 @@ import warnings
 FILENAME = '<python-lab value example>'
 CHECK_FILENAME = '<python-lab value checks>'
 RECORD = '_python_lab_record_value'
-PACKAGES = set('argparse asyncio bisect builtins collections contourpy contextlib copy csv dataclasses datetime decimal enum errno f90nml functools hashlib imageio importlib inspect io json kinaco logging math matplotlib netCDF4 numbers numpy os pandas pathlib pickle PIL plume re scipy stat sympy sys tempfile time tomllib types unittest uuid warnings weakref runpy typing'.split())
+PACKAGES = set('argparse ast asyncio bisect builtins collections contourpy contextlib copy csv dataclasses datetime decimal difflib enum errno f90nml functools hashlib imageio importlib inspect io itertools json kinaco logging math matplotlib netCDF4 numbers numpy os pandas pathlib pickle PIL plume re scipy shutil stat sympy sys tempfile time tomllib types unittest uuid warnings weakref runpy typing zipfile'.split())
 # Bundled lessons create these modules inside the exercise's temporary folder.
 PACKAGES.update({"lesson_sea_sensor", "lesson_missing_sensor", "observe_demo", "observed_tools",
                  "lab_guard_view", "lab_guard_practice"})
@@ -272,6 +272,8 @@ def trace(source, fixture, checks):
     code = compile(tree, FILENAME, 'exec')
     lines = {}
     receivers = {}
+    value_counts = {}
+    output_counts = {}
     generators = set()
     identities = {}
     ticks = 0
@@ -281,19 +283,22 @@ def trace(source, fixture, checks):
 
     def add(line, label, text):
         events = lines.setdefault(line, [])
-        if len(events) < MAX_EVENTS:
+        counts = output_counts if label == '出力欄に表示される文字' else value_counts
+        count = counts.get(line, 0)
+        if count < MAX_EVENTS:
             events.append([label[:270], text[:350] + ('…' if len(text) > 350 else '')])
-        elif len(events) == MAX_EVENTS:
+        elif count == MAX_EVENTS:
             events.append(['この行はさらに処理を繰り返します', '最初の値を表示しています。'])
+        counts[line] = count + 1
 
     output = TraceOutput(add)
 
     def record(index, value):
         line, label, event, call = instrument.metadata[index]
-        if len(lines.get(line, ())) >= MAX_EVENTS:
+        if value_counts.get(line, 0) >= MAX_EVENTS:
             if event.endswith('result'):
                 receivers.pop((sys._getframe(1), call), None)
-            if len(lines[line]) == MAX_EVENTS:
+            if value_counts[line] == MAX_EVENTS:
                 add(line, label, '')
             return value
         try:

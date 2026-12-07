@@ -821,10 +821,27 @@ function appendApiPreparationLessons(panel, lesson, byName) {
   panel.append(details);
 }
 
+const researchToolPrerequisiteDetails = {
+  "method:writestr": ["writestr(name, data)", "開いたZIPの中に名前を付けて値を入れます。archive.writestr('readings/a.csv', '4') は、ZIPの中の readings/a.csv に文字の4を入れます。"],
+  "method:fullmatch": ["fullmatch(text)", "文字列全体が検索の決まりに合うかを調べます。決まりが数字2文字なら '24' は一致し、'24m' は None になります。"],
+  "attribute:body": ["body", "ast.parse で読んだコードの中にある文を上から順に並べます。2行とも代入なら、body[0] は1行目の代入、body[1] は2行目の代入です。"],
+  "attribute:x0": ["x0", "四角の左端の横の位置です。例えば Rectangle((2, 1), 3, 4) の左端は2です。"],
+  "attribute:y0": ["y0", "四角の下端の縦の位置です。例えば Rectangle((2, 1), 3, 4) の下端は1です。"],
+  "attribute:x1": ["x1", "四角の右端の横の位置です。左端が2、幅が3の四角なら、右端は2 + 3 = 5です。"],
+  "attribute:y1": ["y1", "四角の上端の縦の位置です。下端が1、高さが4の四角なら、上端は1 + 4 = 5です。"],
+  "api:matplotlib.figure.Figure.subplotpars.bottom": ["fig.subplotpars.bottom", "並べて描いた図を下からどこに置き始めるかを表す割合です。0.2 なら図全体の高さの20%の所から始めます。"],
+  "api:matplotlib.axes.Axes.add_patch": ["ax.add_patch(shape)", "渡した形を描画枠に加えます。shape が長方形なら、その長方形が ax の中に表示されます。"],
+  "method:get_bbox": ["get_bbox()", "長方形を囲む枠を受け取れます。その枠の x0、y0、x1、y1 を読むと、左・下・右・上の位置を確認できます。"],
+  "method:set_path_effects": ["set_path_effects(effects)", "同じ形を重ねて描く順をリストで渡します。例えば [Stroke(linewidth=4, foreground='black'), Normal()] は、太い黒の形を先に描いてから本来の文字を重ねます。"],
+  "method:get_path_effects": ["get_path_effects()", "設定した描き方を順番に読む操作です。Stroke、Normal の順で設定した文字なら、1番目は Stroke、2番目は Normal です。"],
+  "method:parse": ["MathTextParser.parse(text)", "渡した文字列を数式として読みます。例えば '$u_{10}$' からは、u と添字の1・0を描くための情報を作ります。"],
+  "attribute:glyphs": ["glyphs", "描画する文字ごとの情報を順番に並べます。数式 '$u_{10}$' の場合、u、1、0の3件が入ります。"]
+};
+
 function prerequisiteExplanation(key, index) {
   if (isNameAttribute(key)) return prerequisiteNameAttribute;
   if (key === "special:__name__") return prerequisiteModuleName;
-  const explicit = frApiPrerequisiteExplanations[key] ?? coverageStandardPrerequisiteExplanations[key] ?? coverageAnalysisPrerequisiteExplanations[key];
+  const explicit = researchToolPrerequisiteDetails[key] ?? frApiPrerequisiteExplanations[key] ?? coverageStandardPrerequisiteExplanations[key] ?? coverageAnalysisPrerequisiteExplanations[key];
   if (explicit) return explicit;
   const separator = key.indexOf(":");
   const kind = key.slice(0, separator);
@@ -832,7 +849,7 @@ function prerequisiteExplanation(key, index) {
   if (kind === "syntax") return prerequisiteSyntax[name];
   if (kind === "library") {
     const base = name.startsWith("numpy.polynomial.") ? "多項式を、" + name.split(".").at(-1) + " 系列の式の部品で表します。係数は低い次数から並べます。" : "";
-    const meaning = prerequisiteLibraries[name] || base;
+    const meaning = prerequisiteLibraries[name] || researchToolApi[name]?.purpose || base;
     return meaning ? [name, meaning] : undefined;
   }
   if (kind === "local") {
@@ -861,7 +878,7 @@ function prerequisiteExplanation(key, index) {
   const kindInIndex = index?.notes?.[canonical]?.[0] ?? index?.notes?.[name]?.[0];
   const example = !manual && !local?.purpose && !guide?.purpose &&
     getApiLessonPractice(canonical, kindInIndex, guide, local, undefined);
-  const description = manual || local?.purpose || guide?.purpose || example?.purpose || beginnerJapanese(raw, canonical) || shared;
+  const description = manual || researchToolApi[canonical]?.purpose || local?.purpose || guide?.purpose || example?.purpose || beginnerJapanese(raw, canonical) || shared;
   if (!description) return;
   const detail = !manual && guide?.result && guide.result !== description ? description + " " + guide.result : description;
   const inferredStringMethod = name === "numpy.ndarray." + member && prerequisiteCharArrayMembers.has(member);
@@ -1011,7 +1028,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   }
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=26").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=27").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

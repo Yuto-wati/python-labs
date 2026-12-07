@@ -1,6 +1,8 @@
 const lessonApiKinds = {f: "function", m: "method", c: "class", o: "callable"};
 const lessonApiLabels = {builtins: "Python", copy: "Python", numpy: "NumPy", matplotlib: "Matplotlib", imageio: "ImageIO", PIL: "Pillow", kinaco: "KINACO",
-  dataclasses: "Python", uuid: "Python", numbers: "Python", collections: "Python", datetime: "Python", argparse: "Python", bisect: "Python", types: "Python", enum: "Python", hashlib: "Python"};
+  dataclasses: "Python", uuid: "Python", numbers: "Python", collections: "Python", datetime: "Python", argparse: "Python", bisect: "Python", types: "Python", enum: "Python", hashlib: "Python",
+  itertools: "Python", ast: "Python", difflib: "Python", shutil: "Python", zipfile: "Python",
+  subprocess: "Python", concurrent: "Python", multiprocessing: "Python", fcntl: "Python"};
 
 function lessonApiLibrary(name) {
   const root = name.split(".")[0];
@@ -102,6 +104,10 @@ async function loadLessonIndex() {
     notes[name] = [item.kind, item.purpose, plumeSignatures[name]];
     entries.set(name, apiSearchEntry(name, item.kind, notes[name], item.purpose));
     sources.set(name, item.url);
+  }
+  for (const [name, item] of Object.entries(researchToolApi)) {
+    notes[name] ??= [item.kind, item.purpose];
+    entries.set(name, apiSearchEntry(name, item.kind, notes[name], item.purpose));
   }
   let kinaco = [];
   try { kinaco = JSON.parse(localStorage.getItem("python-lab-kinaco-index") ?? "[]"); } catch {}

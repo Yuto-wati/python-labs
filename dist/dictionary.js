@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=36`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=37`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -675,7 +675,8 @@ function renderApiDictionary(panel, lesson, searchIndex, openResearchEditor) {
   const title = dictionaryElement("h3", "使い方");
   const category = type || runtime?.[0];
   const plumeItem = plumeCatalog[name] ?? researchSyntaxCatalog[name];
-  const authoredPurpose = (plumeItem?.shard && plumeItem.purpose) ||
+  const researchTool = researchToolApi[name];
+  const authoredPurpose = researchTool?.purpose || (plumeItem?.shard && plumeItem.purpose) ||
     [plumeItem?.purpose, behavior?.summary, guide?.purpose, authored?.purpose, dictionarySupplement[name]?.[1]?.split("\n\n", 1)[0]]
     .map(value => beginnerJapanese(value, name)).find(Boolean);
   const runtimePurpose = beginnerJapanese(runtime?.[1], name) ?? "";
@@ -689,6 +690,11 @@ function renderApiDictionary(panel, lesson, searchIndex, openResearchEditor) {
   if (plumePracticeId) {
     const practice = dictionaryElement("a", "関連する解析のレッスンを開く");
     practice.href = "index.html?lesson=" + plumePracticeId;
+    panel.append(practice);
+  }
+  if (researchTool) {
+    const practice = dictionaryElement("a", "基礎編のレッスンで入力・結果・練習を見る");
+    practice.href = "index.html?lesson=fundamentals-" + researchTool.id;
     panel.append(practice);
   }
   appendPlumeSource(panel, name, openResearchEditor);

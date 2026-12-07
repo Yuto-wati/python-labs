@@ -201,13 +201,14 @@ console.log("Research editor preserved four exact sources, independent drafts, a
 
 
 const outlineChapters = run("foundationOutlineChapters()");
-assert.equal(run("foundationOutlineParts.length"), 6);
-assert.equal(outlineChapters.length, 15);
+const researchTools = run("researchToolLessons");
+assert.equal(run("foundationOutlineParts.length"), 7);
+assert.equal(outlineChapters.length, 18);
 const covered = outlineChapters.flatMap(chapter => chapter.ids);
 assert.deepEqual([...covered], [...run("foundationOrder")]);
 assert.equal(new Set(covered).size, covered.length);
 assert.deepEqual(Array.from(outlineChapters, chapter => chapter.ids.filter(id => !id.startsWith("checkpoint-")).length),
-  [12, 26, 18, 17, 14, 22, 27, 21, 22, 33, 18, 17, 25, 29, 23]);
+  [12, 26, 18, 17, 14, 22, 27, 21, 22, 33, 18, 17, 25, 29, 23, 23, 9, 4]);
 assert.ok(outlineChapters.every(chapter => chapter.ids[0] === chapter.id));
 const outlineLinkIds = new Set(run("lessons").map(lesson => lesson.id));
 assert.ok(covered.every(id => outlineLinkIds.has("fundamentals-" + id)));
@@ -262,7 +263,7 @@ env.panel = new Element("section");
 run("renderDictionary(panel, lesson, index)");
 assert.match(env.panel.textContent, /print\(3\)[\s\S]*print\(7\)[\s\S]*出力が合ったので次へ/);
 assert.doesNotMatch(env.panel.textContent, /callable\(\)|upper\(\)|None|補助つき|判定する|終了/);
-assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 336);
+assert.equal(baseLessons.filter(lesson => String(lesson.id).startsWith("fundamentals-")).length, 336 + researchTools.length);
 assert.ok(run('validApiLessonName("copy.copy") && validApiLessonName("copy.deepcopy")'));
 
 env.prerequisites = JSON.parse(read("lesson-prerequisites.json"));
@@ -322,7 +323,7 @@ for (const path of frPaths) {
 assert.equal(env.origins.study.get("api:builtins.print"), "fundamentals-execution");
 assert.equal(env.origins.study.get("syntax:assign"), "fundamentals-names");
 assert.equal(env.origins.study.get("syntax:for"), "fundamentals-iteration");
-assert.equal(env.origins.study.get("library:matplotlib.pyplot"), 5);
+assert.equal(env.origins.study.get("library:matplotlib.pyplot"), "fundamentals-research-matplotlib-use");
 assert.equal(env.origins.processing.get("library:netCDF4"), "tutorial-netcdf");
 assert.ok(!env.origins.study.has("library:netCDF4"));
 
@@ -425,11 +426,21 @@ for (const lesson of [...baseLessons, ...apiLessons]) {
 }
 const guidedLessons = baseLessons.filter(lesson => lesson.training?.guided);
 const guidedFoundations = new Set(guidedLessons.map(lesson => lesson.id).filter(id => id.startsWith("fundamentals-")));
-assert.equal(guidedFoundations.size, 335);
+assert.equal(guidedFoundations.size, 335 + researchTools.length);
 for (const [id, [prerequisite]] of Object.entries(run("({...writingPrerequisites, ...arithmeticPrerequisites, ...comparisonPrerequisites, ...tuplePrerequisites, ...loopPrerequisites, ...textPrerequisites, ...mappingPrerequisites, ...functionPrerequisites, ...classPrerequisites, ...flowPrerequisites, ...advancedSyntaxPrerequisites})"))) {
   const position = courseIds.indexOf("fundamentals-" + id);
   const previous = courseIds.indexOf("fundamentals-" + prerequisite);
   assert.ok(previous >= 0 && previous < position, id + " follows " + prerequisite);
+}
+for (const {id, prior: [prerequisite], api} of researchTools) {
+  const position = courseIds.indexOf("fundamentals-" + id);
+  assert.ok(position > courseIds.indexOf("fundamentals-" + prerequisite));
+  assert.ok(courseIds.includes("fundamentals-" + prerequisite));
+  for (const [name, kind] of api) {
+    assert.ok(env.index.entries.some(entry => entry.name === name && entry.kind === kind), name);
+    env.researchToolName = name;
+    assert.ok(run("validApiLessonName(researchToolName)"), name);
+  }
 }
 assert.ok(courseIds.slice(0, guidedFoundations.size).every(id => guidedFoundations.has(id)));
 for (const lesson of guidedLessons) {

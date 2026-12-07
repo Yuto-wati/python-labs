@@ -51,6 +51,8 @@ for (const name of ["Path.copy", "Path.copy_into", "Path.info", "Path.move", "Pa
 function apiPreparationLessons(name, kind, byName) {
   const [root, ...parts] = name.split(".");
   const links = (apiFoundationLessons[kind] ?? []).map(([id, label]) => ["fundamentals-" + id, label]);
+  const researchTool = researchToolApi[name];
+  if (researchTool) links.unshift(["fundamentals-" + researchTool.id, "入力を一つずつ追う"]);
   const writing = {
     "builtins.print": [["print-several", "複数の値を表示する"], ["print-sep-end", "sep で区切る"], ["print-end", "end で行末を変える"]],
     "builtins.str": [["error-type", "文字列に変えてからつなぐ"]],

@@ -53,7 +53,8 @@ const foundationOrder = ["execution", "comment", "names", "name-rules", "reserve
   "next-default", "walrus", "assert-message", "ellipsis-pass", "with-several", "yield-from",
   "bytes-literal", "bytes-encode", "encode-decode", "percent-format", "format-method-read", "if-name-after", "notebook-constants",
   "coroutine-create", "async-run", "async-await-read", "async-yield", "async-for",
-  "type-hints-more", "type-hint-callable", "type-hint-typealias", "type-hint-tuple"];
+  "type-hints-more", "type-hint-callable", "type-hint-typealias", "type-hint-tuple",
+  ...researchToolLessons.map(({id}) => id)];
 const stageOrders = {3: languageAndFiles, 6: arrayCourseOrder, 8: plotsAndOutput, 9: scientificPractice};
 
 function baseLessonStage(lesson) {
