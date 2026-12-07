@@ -419,10 +419,12 @@ const frLearningPaths = [
   }
 ];
 
+frLearningPaths.push(...frResearchLogicPaths);
+
 const frPathsByLesson = new Map();
 for (const path of frLearningPaths) {
   path.lessons = path.steps.map(([id, title]) => ["kinaco-fr-step-" + id, title]);
-  path.lessons.push(["kinaco-fr-" + path.id, "まとめ演習｜" + path.title]);
+  path.lessons.push(["kinaco-fr-" + path.id, path.finalTitle ?? "まとめ演習｜" + path.title]);
   for (const [index, [id]] of path.lessons.entries()) frPathsByLesson.set(id, {path, index});
 }
 const frResearchOrder = [...frPathsByLesson.keys()];
@@ -441,8 +443,9 @@ function renderFrLearningPath(container, lessonId) {
   if (!current) return;
   const {path, index} = current;
   const stage = document.createElement("p");
-  stage.textContent = index < path.steps.length
-    ? `小レッスン ${index + 1}／${path.steps.length}　${path.title}`
+  const stepCount = path.finalTitle ? path.lessons.length : path.steps.length;
+  stage.textContent = index < stepCount
+    ? `小レッスン ${index + 1}／${stepCount}　${path.title}`
     : "まとめ演習｜小レッスンで練習した処理をつなぎます";
   const nav = document.createElement("div");
   nav.className = "fr-learning-links";
@@ -464,7 +467,13 @@ function renderFrLearningPath(container, lessonId) {
 function renderFrLearningOverview(container) {
   const topics = container.querySelector("#fr-learning-topics");
   for (const path of frLearningPaths) {
-    const section = container.querySelector("#fr-" + path.id);
+    const id = "fr-" + path.id;
+    let section = container.querySelector("#" + id);
+    if (!section) {
+      section = document.createElement("section");
+      section.id = id;
+      container.append(section);
+    }
     const topic = document.createElement("a");
     topic.href = "#" + section.id;
     topic.textContent = path.title;
