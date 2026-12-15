@@ -248,13 +248,294 @@ def compare_base(solutions):
             assert state in {"BED", "EMPTY"}
 
 
+def compare_run_entry(solutions):
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    from plume import __path__ as plume_paths
+
+    analysis = Path(plume_paths[0]).resolve().parents[1]
+    run_path = analysis / "tools" / "salinity_budget" / "run.py"
+    spec = spec_from_file_location("research_salinity_budget_run", run_path)
+    run = module_from_spec(spec)
+    spec.loader.exec_module(run)
+
+    make_overrides = solutions["run-entry"]["make_overrides"]
+    settings = {"SERIES": "Fr_1", "CASE_NUMBER": 1, "EVENTS": {"all": (0, 12)}}
+    for series, cases, check in (
+        (None, None, False),
+        ("Fr_2", ["0", "3"], False),
+        (None, ["const", "2"], True),
+        (None, None, True),
+    ):
+        args = argparse.Namespace(
+            series=series, cases=cases, check=check, recompute=False,
+            parallel=None, no_column=False, demo=False, output=None,
+        )
+        expected = run._overrides(args, label=None)
+        actual = make_overrides(args)
+        assert settings | actual == settings | expected
+        assert actual == expected
+
+
+def compare_events(solutions):
+    import numpy as np
+    from plume.exchange_map import event_map_periods
+
+    select_times = solutions["events"]["event_times"]
+    events = {"pre": (0, 3), "pulse": (3, 5), "late": (6, 7)}
+    periods = event_map_periods(events)
+    assert [(p.name, p.kind, p.start, p.end) for p in periods] == [
+        ("pre", "clock", 0, 3), ("pulse", "clock", 3, 5), ("late", "clock", 6, 7),
+    ]
+    for series_times in ([0, 3, 5, 8], [1, 2, 3, 6, 7], []):
+        seconds = np.asarray(series_times)
+        expected = {
+            p.name: seconds[(seconds >= p.start) & (seconds <= p.end)].tolist()
+            for p in periods
+        }
+        assert select_times(series_times, events) == expected
+
+
+def compare_accumulate(solutions):
+    import numpy as np
+    from plume.exchange_map import ExchangeMapAccumulator, event_map_periods
+
+    running_integral = solutions["accumulate"]["running_integral"]
+    for seconds, values in (
+        ([1, 3, 7], [1, 3, 5]),
+        ([0, 1, 4, 6], [2, 4, -1, 3]),
+    ):
+        periods = event_map_periods({"all": (seconds[0], seconds[-1])})
+        accumulator = ExchangeMapAccumulator(
+            periods, max_gap_seconds=max(np.diff(seconds)),
+            rate_fields=("exchange",), state_fields=(),
+        )
+        for second, value in zip(seconds, values):
+            accumulator.add(second, {"exchange": np.array([[value]])})
+        actual = running_integral(zip(seconds, values))
+        assert math.isclose(actual, np.trapezoid(values, x=seconds))
+        assert math.isclose(actual, accumulator.integral["exchange"][0, 0, 0])
+
+def compare_layer_entrainment(solutions):
+    import numpy as np
+    from plume.salinity_budget import full_layer_volume_divergence
+
+    lesson = solutions["layer-entrainment"]
+    start, end = lesson["start"], lesson["end"]
+    x_faces, y_faces = lesson["x_faces"], lesson["y_faces"]
+    seconds, dx, dy = 2, 2, 3
+    instantaneous = []
+    for thickness in (start, end):
+        x_padding = np.pad(thickness, ((0, 0), (1, 1)), mode="edge")
+        y_padding = np.pad(thickness, ((1, 1), (0, 0)), mode="edge")
+        x_thickness = (x_padding[:, 1:] + x_padding[:, :-1]) / 2
+        y_thickness = (y_padding[1:, :] + y_padding[:-1, :]) / 2
+        # One wet layer spans both interfaces; use the centered face thickness
+        # to express the same depth-integrated mock transports as velocities.
+        x_velocity = (x_faces / (dy * x_thickness))[None, :, :]
+        y_velocity = (y_faces / (dx * y_thickness))[None, :, :]
+        instantaneous.append(full_layer_volume_divergence(
+            -thickness, x_velocity, np.ones_like(x_velocity, dtype=bool),
+            y_velocity, np.ones_like(y_velocity, dtype=bool), [-4, 0], dx, dy,
+        ))
+    expected = (end - start) / seconds + np.mean(instantaneous, axis=0)
+    actual = lesson["layer_entrainment"](start, end, seconds, x_faces, y_faces, dx, dy)
+    np.testing.assert_allclose(actual, expected)
+
+
+def compare_freshwater_share(solutions):
+    import numpy as np
+    from plume.plume_volume import integrate_piecewise
+    from plume.primary_metrics import period_freshwater
+
+    lesson = solutions["freshwater-share"]
+    times, discharge = lesson["times"], lesson["discharge"]
+    start, end, s_ref, river_salinity = 1, 6, 40, 10
+    summary = {
+        "seconds": [0, 6],
+        "salinity_cuts_psu": [32],
+        "band_freshwater_m3": [[2.4, 1.2], [24., 12.]],
+    }
+    expected, note = period_freshwater(
+        summary, times, discharge, start, end, target=32, s_ref=s_ref, river_salinity=river_salinity,
+    )
+    assert note is None
+    actual = lesson["freshwater_shares"](
+        times, discharge, start, end, s_ref, river_salinity,
+        expected["freshwater_low_change_m3"], expected["freshwater_all_change_m3"],
+    )
+    np.testing.assert_allclose(actual[0], integrate_piecewise(times, discharge, [end], start)[0])
+    np.testing.assert_allclose(actual, [expected[key] for key in (
+        "river_volume_m3", "river_freshwater_m3", "fw_stayed_share", "fw_mixed_share", "fw_left_share",
+    )])
+
+
+def compare_zone_budget(solutions):
+    import numpy as np
+    from plume.salinity_budget import Region
+    from plume.zone_budget import period_zone_totals, zone_masks
+
+    lesson = solutions["zone-budget"]
+    zones = lesson["zones"]
+    seconds, area = 2, 3
+    for first_row in ([0, 0], [2, 5]):
+        rate = lesson["rate"].copy()
+        rate[0] = first_row
+        nx = rate.shape[1]
+        masks = zone_masks(rate.shape, 1000, {
+            name: Region(0, nx, y0, y1) for name, (y0, y1) in zones.items()
+        })
+        zero = np.zeros_like(rate)
+        rates = {
+            "storage": rate,
+            "horizontal_in": 2 * rate,
+            "base_advection": -rate,
+            "base_diffusion": rate,
+            "residual": -rate,
+        }
+        maps = {
+            "start_seconds": [10],
+            "end_seconds": [10 + seconds],
+            "cell_area_m2": area,
+            "full_mean_layer_entrainment": [rates["base_advection"] / 32],
+            **{f"full_budget_{term}": [values] for term, values in rates.items()},
+            **{f"full_layer_{quantity}_{endpoint}": [zero]
+               for quantity in ("thickness", "salt") for endpoint in ("start", "end")},
+        }
+        reference = {
+            name: period_zone_totals(maps, 0, mask, s_ref=40)
+            for name, (mask, _, _) in masks.items()
+        }
+        for term, values in rates.items():
+            actual = lesson["zone_totals"](values, zones, seconds, area)
+            assert actual == {name: row[f"{term}_psu_m3"] for name, row in reference.items()}
+        assert reference["all"]["storage_psu_m3"] - sum(
+            reference[name]["storage_psu_m3"] for name in zones
+        ) == sum(first_row) * seconds * area
+
+
+def compare_footprint(solutions):
+    import numpy as np
+    from plume.exchange_map import share_cells, share_mask
+    from plume.plume_footprint import period_footprint
+
+    lesson = solutions["footprint"]
+    values = lesson["values"]
+    fractions = np.where(lesson["footprint"], .25, 0.)
+    footprint = period_footprint({"mean_footprint": [fractions]}, 0)
+    for cells in (values, np.where(values == 4, np.nan, values), np.zeros_like(values)):
+        actual = lesson["top_half"](cells, footprint)
+        np.testing.assert_array_equal(actual, share_mask(cells, footprint, .5))
+        expected_count, = share_cells(cells, footprint & np.isfinite(cells), [.5])
+        assert actual.sum() == expected_count
+
+def compare_mixing_maps(solutions):
+    import numpy as np
+    from plume import vertical_mixing_maps
+
+    lesson = solutions["mixing-map-ratio"]["mixing_ratio"]
+    maps = solutions["mixing-map-ratio"]["maps"]
+    ratio_decades = vertical_mixing_maps.RATIO_DECADES
+    for grid in (maps, {
+        "mean_horizontal_salinity": [[1, 0], [np.nan, 200]],
+        "mean_entrainment_salinity": [[5, 0], [1, 2]],
+        "mean_diffusive_flux": [[5, 0], [1, np.nan]],
+    }):
+        np.testing.assert_allclose(
+            lesson(grid, ratio_decades), vertical_mixing_maps.mixing_ratio(grid)
+        )
+
+    lesson = solutions["mixing-maps"]["supercritical_fraction"]
+    sample = solutions["mixing-maps"]["snapshots"]
+    grid = [
+        (0, [[0, np.inf], [2, np.nan]]),
+        (10, [[1, 2], [-np.inf, 1]]),
+        (20, [[2, 1], [3, np.nan]]),
+    ]
+    for snapshots in (sample, grid):
+        ny, nx = np.shape(snapshots[0][1])
+        starts, ends = [0, 10, 20, 40], [10, 20, 20, 50]
+        actual_fraction, actual_counts = lesson(snapshots, starts, ends)
+        expected_fraction, expected_counts = vertical_mixing_maps.supercritical_fraction(
+            iter(snapshots), starts, ends, np.arange(ny), np.arange(nx)
+        )
+        np.testing.assert_allclose(actual_fraction, expected_fraction)
+        np.testing.assert_array_equal(actual_counts, expected_counts)
+
+
+def compare_plot_check(solutions):
+    from plume.plot_check import check_plot_layout
+
+    lesson = solutions["plot-check"]
+    for y in (.6, .2):
+        figure = lesson["label_figure"](y)
+        assert lesson["check_label_overlap"](figure) == check_plot_layout(figure)
+
+
+def compare_animation(solutions):
+    from types import SimpleNamespace
+
+    import numpy as np
+    from plume import particle_animation, plot_time
+
+    display = solutions["animation"]["time_text"]
+    for stamp, start in (
+        ("0000002_013000", "0000001_230000"),
+        ("0000001_230000", "0000001_230000"),
+        ("0000000_000059", None),
+        ("0000001_013000", None),
+        ("unknown", None),
+        ("0000001_013000", "unknown"),
+    ):
+        assert display(stamp, start, plot_time.elapsed_hours) == plot_time.time_text(stamp, start)
+
+    plan = SimpleNamespace(
+        number=0, pulse=(0, 1), frames=(0, 3600), releases=(0,), included=(0,),
+        counts=({7: 2},),
+    )
+    grid = SimpleNamespace(
+        shape=(2, 2, 2), z_interfaces=np.array([-2, -1, 0]),
+        wet=np.ones((2, 2), dtype=bool), dx=10, dy=10,
+    )
+    settings = {
+        "DPI": 80, "MOUTH_Y": 1, "YZ_X_RANGE_GRID": None,
+        "MARKER_SIZE": 12, "SALINITY_LIMITS": [20, 35],
+    }
+    lesson = solutions["animation-frame"]
+    actual = lesson["particle_figure"]()
+    limits = particle_animation.color_limits(None, grid, settings)
+    with patch.object(particle_animation, "geometry_windows", return_value=((0, 2), (0, 2), (0, 2))):
+        with patch.dict(particle_animation.CATEGORY_CODES, {"synthetic": 7}):
+            fig, update = particle_animation.animation_figure(
+                plan, grid, "synthetic", "salinity", limits, settings
+            )
+    expected = fig.axes[0].collections[-1]
+    for seconds, points, salinity in (
+        (0, np.array([[3, 4, -1], [5, 6, -2]]), np.array([29, 33])),
+        (3600, np.array([[1, 2, -1]]), np.array([np.nan])),
+    ):
+        lesson["update_particles"](actual, points[:, :2], salinity)
+        update(seconds, points, salinity, None)
+        np.testing.assert_array_equal(actual.get_offsets(), expected.get_offsets())
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(actual.get_array()), np.ma.getmaskarray(expected.get_array())
+        )
+        np.testing.assert_array_equal(actual.get_array().compressed(), expected.get_array().compressed())
+        assert actual.get_clim() == expected.get_clim()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("research_checkout", type=Path)
     options = parser.parse_args()
     sys.path.insert(0, str(options.research_checkout.resolve() / "analysis" / "src"))
     answers = lesson_answers()
-    for compare in (compare_intermediate, compare_parallel, compare_plot, compare_fr2, compare_base):
+    for compare in (
+        compare_intermediate, compare_parallel, compare_plot, compare_fr2, compare_base,
+        compare_run_entry, compare_events, compare_accumulate, compare_layer_entrainment,
+        compare_freshwater_share, compare_zone_budget, compare_footprint, compare_mixing_maps,
+        compare_plot_check, compare_animation,
+    ):
         compare(answers)
         print(compare.__name__ + " passed")
     print(f"{len(answers)} reference exercises passed")

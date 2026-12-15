@@ -9,10 +9,13 @@ function addFrResearchLogicPath(id, title, lessons) {
     const [prior, priorLabel] = lesson.prior;
     const sources = [lesson.source, lesson.additionalSource].filter(Boolean).map(name =>
       '<a href="index.html?lesson=api-lesson&amp;api=' + encodeURIComponent(name) + '">' + name + '</a>');
+    const notice = lesson.notice ? '<p>' + lesson.notice + '</p>' : "";
+    const question = lesson.question ? '<p>' + lesson.question + '</p><details><summary>予想を確認する</summary><p>' +
+      lesson.prediction + '</p></details>' : "";
     kinacoLesson(kinacoFr, lessonId, lesson.title, lesson.rule,
-      '<p>' + lesson.rule + '</p><p><a href="index.html?lesson=' + prior + '">' + priorLabel + '</a></p>',
-      '<table class="dictionary-table"><thead><tr><th>見本の入力と結果</th><th>研究コードとの対応</th></tr></thead><tbody><tr><td>' +
-        lesson.trace + '</td><td>' + lesson.compare + '</td></tr></tbody></table><p>原文を辞書で読む　' +
+      notice + '<p>' + lesson.rule + '</p><p><a href="index.html?lesson=' + prior + '">' + priorLabel + '</a></p>',
+      '<table class="dictionary-table"><thead><tr><th>研究コードとの対応</th><th>見本の入力と結果</th></tr></thead><tbody><tr><td>' +
+        lesson.compare + '</td><td>' + lesson.trace + '</td></tr></tbody></table>' + question + '<p>原文を辞書で読む　' +
         sources.join("　") + '</p>', lesson.task, lesson.hint,
       {example: lesson.example, starter: lesson.starter, solution: lesson.solution,
         checks: lesson.checks, expected: lesson.expected});
@@ -510,5 +513,297 @@ addFrResearchLogicPath("research-base", "低塩分の上層の下端を求める
     "solution": "def state(values):\n    if values[0] >= 32:\n        return 'EMPTY'\n    for salinity in values[1:]:\n        if salinity >= 32:\n            return 'INTERFACE'\n    return 'BED'\n\nfor values in ([34, 29], [30, 31], [30, 34, 29]):\n    print(state(values))",
     "expected": "EMPTY\nBED\nINTERFACE",
     "checks": "assert state([32, 29]) == 'EMPTY'\nassert state([31, 32, 29]) == 'INTERFACE'\nassert state([31]) == 'BED'"
+  }
+]);
+
+addFrResearchLogicPath("research-run-entry", "重い計算を端末から回す", [
+  {
+    "id": "run-entry-overrides",
+    "title": "端末の指定を設定の上書きに変える",
+    "prior": [
+      "fundamentals-research-dec15-argparse-store-true",
+      "指定されたフラグを True にする"
+    ],
+    "source": "plume.salt_run.salt_settings",
+    "additionalSource": "plume.salt_run.SaltRun",
+    "rule": "端末で指定された項目だけを、Notebook の OVERRIDES と同じ設定名で辞書に入れます。Notebook と端末はこの上書きを設定に反映し、同じ設定と入力なら同じ plume の関数で同じ結果を求めます。重い計算は軽い準備、計算と保存、保存結果から図を描く段階に分けます。図だけ変えるときは保存結果を読み直せます。",
+    "compare": "塩分収支の _overrides は --series と --cases を設定名に変換し、--check では EVENTS を空にします。--check は計算せず対象と時刻を表示し、--demo は合成データを使います。salt_settings は必要な設定だけを取り出し、SaltRun は準備や計算の途中の値を持ちます。端末では nohup … &amp; で処理をバックグラウンドに置き、tail -f salt_run.log でログの追記を読めます。",
+    "trace": "Namespace の series に 'Fr_2' が入ると、上書きは {'SERIES': 'Fr_2'} になります。元の設定 {'SERIES': 'Fr_1', 'EVENTS': {'all': (0, 12)}} に反映すると、SERIES だけが Fr_2 に変わります。元の設定はそのままです。",
+    "task": "make_overrides(args) を完成させて、指定分だけの辞書を返してください。series があれば SERIES、cases があれば CASE_NUMBER に None、CASE_NUMBERS に番号のタプルを入れます。ケース名 'const' と '0' は番号 0 にし、ほかは int で変換します。check が True なら EVENTS に空の辞書を入れます。用意された設定に反映し、Fr_1、(0, 2)、{} の順に表示します。",
+    "hint": "空の辞書を作り、args.series、args.cases、args.check を順に if で調べます。ケース番号はリストに順に足し、tuple に渡してから CASE_NUMBERS に入れます。",
+    "example": "from argparse import Namespace\n\nsettings = {'SERIES': 'Fr_1', 'EVENTS': {'all': (0, 12)}}\nargs = Namespace(series='Fr_2')\noverrides = {}\nif args.series:\n    overrides['SERIES'] = args.series\neffective = settings | overrides\nprint(overrides)\nprint(effective)",
+    "starter": "from argparse import Namespace\n\ndef make_overrides(args):\n    pass\n\nsettings = {'SERIES': 'Fr_1', 'CASE_NUMBER': 1, 'EVENTS': {'all': (0, 12)}}\nargs = Namespace(series=None, cases=['const', '2'], check=True)\neffective = settings | make_overrides(args)\nprint(effective['SERIES'])\nprint(effective['CASE_NUMBERS'])\nprint(effective['EVENTS'])",
+    "solution": "from argparse import Namespace\n\ndef make_overrides(args):\n    overrides = {}\n    if args.series:\n        overrides['SERIES'] = args.series\n    if args.cases:\n        numbers = []\n        for value in args.cases:\n            if value in ('0', 'const'):\n                numbers.append(0)\n            else:\n                numbers.append(int(value))\n        overrides['CASE_NUMBER'] = None\n        overrides['CASE_NUMBERS'] = tuple(numbers)\n    if args.check:\n        overrides['EVENTS'] = {}\n    return overrides\n\nsettings = {'SERIES': 'Fr_1', 'CASE_NUMBER': 1, 'EVENTS': {'all': (0, 12)}}\nargs = Namespace(series=None, cases=['const', '2'], check=True)\neffective = settings | make_overrides(args)\nprint(effective['SERIES'])\nprint(effective['CASE_NUMBERS'])\nprint(effective['EVENTS'])",
+    "expected": "Fr_1\n(0, 2)\n{}",
+    "checks": "assert make_overrides(Namespace(series=None, cases=None, check=False)) == {}\nassert make_overrides(Namespace(series='Fr_2', cases=['0', '3'], check=False)) == {\n    'SERIES': 'Fr_2', 'CASE_NUMBER': None, 'CASE_NUMBERS': (0, 3)\n}\nassert make_overrides(Namespace(series=None, cases=None, check=True)) == {'EVENTS': {}}",
+    "notice": "研究では2026年12月10日にRichardson数、SSH、等塩分面の近傍帯、乱流量、流速、旧鉛直フラックスの解析を使わなくなり、現在は<a href='index.html?lesson=kinaco-fr-research-layer-entrainment'>上層の取り込み</a>、<a href='index.html?lesson=kinaco-fr-research-freshwater-share'>淡水の行き先</a>、<a href='index.html?lesson=kinaco-fr-research-zone-budget'>区間の塩分収支</a>、<a href='index.html?lesson=kinaco-fr-research-footprint'>上層の足あと</a>などの指標を使います。",
+    "question": "対象を表示するだけの指定では、重い計算まで始めますか？",
+    "prediction": "始めません。--check は対象を確かめるための指定です。"
+  }
+]);
+
+addFrResearchLogicPath("research-events", "期間を EVENTS にそろえる", [
+  {
+    "id": "events-select-times",
+    "title": "同じ EVENTS で系列 A と B の出力時刻を選ぶ",
+    "prior": [
+      "fundamentals-dict-items",
+      "辞書から名前と値を一緒に取り出す"
+    ],
+    "source": "plume.exchange_map.event_map_periods",
+    "additionalSource": "plume.exchange_map.MapPeriod",
+    "rule": "地図の期間を塩分収支の EVENTS にそろえると、表と地図を同じ時間範囲で見比べられます。系列 A と B に同じ開始秒と終了秒を使います。出力時刻を数えるときは開始と終了を両方含めます。",
+    "compare": "event_map_periods は期間表の各行を MapPeriod に変え、RUNINFO の開始を基準に共通の秒で保存します。以前の E_MAP_HOURS・E_MAP_PHASES は廃止されました。この課題では設定された範囲に入る出力時刻を選びます。研究の積分では、期間端が出力時刻の間にあれば隣の二時刻から値を補います。",
+    "trace": "出力が [0, 2, 4, 6] 秒で rise が (2, 4) なら、開始の 2 と終了の 4 が入り、[2, 4] が得られます。",
+    "task": "event_times(seconds, events) を完成させてください。期間名ごとに開始秒以上かつ終了秒以下の時刻を、入力と同じ順で並べた辞書を返します。該当する時刻がなくても期間名と空のリストを残します。用意された出力時刻では pre・pulse・late の順に [0, 3]、[3, 5]、[] を別々の行に表示します。",
+    "hint": "events.items() で名前と (start, end) を取り出します。期間ごとに空のリストを作り、start <= second <= end の時刻を append します。",
+    "example": "seconds = [0, 2, 4, 6]\nstart, end = (2, 4)\nselected = []\nfor second in seconds:\n    if start <= second <= end:\n        selected.append(second)\nprint(selected)",
+    "starter": "def event_times(seconds, events):\n    pass\n\nevents = {'pre': (0, 3), 'pulse': (3, 5), 'late': (6, 7)}\nselected = event_times([0, 3, 5, 8], events)\nfor name in events:\n    print(selected[name])",
+    "solution": "def event_times(seconds, events):\n    selected = {}\n    for name, (start, end) in events.items():\n        times = []\n        for second in seconds:\n            if start <= second <= end:\n                times.append(second)\n        selected[name] = times\n    return selected\n\nevents = {'pre': (0, 3), 'pulse': (3, 5), 'late': (6, 7)}\nselected = event_times([0, 3, 5, 8], events)\nfor name in events:\n    print(selected[name])",
+    "expected": "[0, 3]\n[3, 5]\n[]",
+    "checks": "assert event_times([0, 2, 3, 4, 6], {'rise': (2, 4), 'fall': (4, 5)}) == {\n    'rise': [2, 3, 4], 'fall': [4]\n}\nassert event_times([], {'all': (0, 5)}) == {'all': []}\nassert event_times([1, 2], {}) == {}",
+    "question": "時刻が期間の終わりと等しい場合は選ばれますか？",
+    "prediction": "この課題の時刻一覧では両端を含めるので選ばれます。"
+  }
+]);
+
+addFrResearchLogicPath("research-accumulate", "時間積分をためながら計算する", [
+  {
+    "id": "accumulate-trapezoids",
+    "title": "直前の値を使って台形の面積を足す",
+    "prior": [
+      "kinaco-fr-research-events",
+      "積分する期間を EVENTS でそろえる"
+    ],
+    "source": "plume.exchange_map.ExchangeMapAccumulator",
+    "additionalSource": "plume.exchange_map.ExchangeMapAccumulator.add",
+    "rule": "二時刻の間の面積は、両端の値の平均に時刻差を掛けた台形で近似します。直前の時刻と値、それまでの面積の合計を持てば、出力を一時刻ずつ読みながら積分できます。時刻間隔が変わっても、幅には毎回その二時刻の差を使います。",
+    "compare": "ExchangeMapAccumulator.add は地図を一時刻ずつ受け取り、直前との区間が各期間と重なる分だけを期間ごとの積分へ足します。この課題は一つの格子と一つの期間で、期間の両端に出力があり、すべての値が測れている場合です。時刻を渡した NumPy の np.trapezoid(values, x=seconds) と面積が一致します。",
+    "trace": "(秒, 値) が (0, 2)、(1, 4)、(3, 2) なら、最初は前の値がないので面積は 0 です。次の幅 1 秒で 3、幅 2 秒で 6 を足すと 9.0 になります。",
+    "task": "running_integral(samples) を完成させて、(秒, 値) を一つずつ順に読み、面積の合計を返してください。入力は時刻が増加順です。点が一つ以下なら 0.0 です。用意された (1, 1)、(3, 3)、(7, 5) では 20.0 を表示します。",
+    "hint": "前の点を最初は None、合計を 0.0 にします。前の点があるときだけ平均と時刻差を掛けて足し、その後で今回の点を次回のために覚えます。",
+    "example": "import numpy as np\n\nseconds = [0, 1, 3]\nvalues = [2, 4, 2]\nfirst = (2 + 4) / 2 * (1 - 0)\nsecond = (4 + 2) / 2 * (3 - 1)\nprint(first + second)\nprint(np.trapezoid(values, x=seconds))",
+    "starter": "def running_integral(samples):\n    pass\n\nsamples = [(1, 1), (3, 3), (7, 5)]\nprint(running_integral(iter(samples)))",
+    "solution": "def running_integral(samples):\n    previous = None\n    total = 0.0\n    for second, value in samples:\n        if previous is not None:\n            before, old = previous\n            width = second - before\n            average = (old + value) / 2\n            total += average * width\n        previous = (second, value)\n    return total\n\nsamples = [(1, 1), (3, 3), (7, 5)]\nprint(running_integral(iter(samples)))",
+    "expected": "20.0",
+    "checks": "import numpy as np\n\nseconds = [0, 1, 4, 6]\nvalues = [2, 4, -1, 3]\nassert running_integral(zip(seconds, values)) == np.trapezoid(values, x=seconds)\nassert running_integral(iter([(2, 5)])) == 0.0\nassert running_integral(iter([])) == 0.0",
+    "question": "隣り合う時刻の間隔が違う場合も、同じ秒数を掛けますか？",
+    "prediction": "各区間の終わりから始まりを引き、その区間の秒数を掛けます。"
+  }
+]);
+
+addFrResearchLogicPath("research-layer-entrainment", "全格子で上層の取り込みを求める", [
+  {
+    "prior": [
+      "kinaco-fr-research-base",
+      "塩分32で上層の下端を決める"
+    ],
+    "source": "plume.salinity_budget.full_layer_volume_divergence",
+    "additionalSource": "plume.exchange_map.layer_map_accumulator",
+    "rule": "水の出入りで上層の厚さがどう変わったかを見ます。平均の取り込み速度 Eₕ [m/s] は、始めと終わりの厚さの差 ÷ 期間の秒数 ＋ 水の水平輸送の発散の期間平均です。箱の上層収支でも同じ Eₕ を使います。",
+    "compare": "研究の full_layer_volume_divergence は各面の流速を上層の下端から水面まで鉛直に積分し、面の幅を掛けてから、列から外へ出る正味の流量を面積で割ります。モデルの外側の面は内側の列の下端を使います。この課題の入力は、鉛直積分と面の幅の掛け算を済ませた各面の期間平均流量 [m³/s] です。",
+    "trace": "1列の面積が 6 m² で、西面から東向きに 3、東面から東向きに 9 m³/s が流れると、東西の正味の流出は 6 m³/s です。南北の流れがなく、厚さが 2 秒で 1 m 増えたとき、Eₕ は 1 / 2 + 6 / 6 = 1.5 m/s です。",
+    "task": "3×3 格子の layer_entrainment を完成させてください。入力は 2 秒の始めと終わりの厚さ [m]、東向きと北向きを正にした面の平均流量 [m³/s]、列の幅 dx=2 m と dy=3 m です。各列の Eₕ を返し、[[1.5, 2.0, 0.0], [2.0, 3.5, 1.0], [1.0, 2.0, 0.5]] と表示してください。",
+    "hint": "x_faces の右側3列から左側3列を引きます。y_faces も北側3行から南側3行を引きます。差を足して dx * dy で割り、厚さの変化率を加えます。",
+    "example": "dx, dy = 2, 3\nseconds = 2\nprint((3 - 2) / seconds + (9 - 3) / (dx * dy))",
+    "expected": "[[1.5, 2.0, 0.0], [2.0, 3.5, 1.0], [1.0, 2.0, 0.5]]",
+    "checks": "flat = np.full((3, 3), 2.)\nnp.testing.assert_allclose(\n    layer_entrainment(flat, flat, 2, x_faces * 0, y_faces * 0, 2, 3), np.zeros((3, 3))\n)\nnp.testing.assert_allclose(\n    layer_entrainment(flat, flat, 2, -x_faces, -y_faces, 2, 3),\n    [[-1, -2, 0], [-2, -3, -1], [-1, -2, 0]],\n)",
+    "id": "layer-entrainment",
+    "title": "全格子で上層の取り込みを求める",
+    "starter": "import numpy as np\n\ndef layer_entrainment(start, end, seconds, x_faces, y_faces, dx, dy):\n    pass\n\nstart = np.full((3, 3), 2.)\nend = np.array([[3, 2, 2], [2, 3, 2], [2, 2, 3.]])\nx_faces = np.tile([0, 6, 18, 18.], (3, 1))\ny_faces = np.tile([[0.], [0.], [6.], [6.]], (1, 3))\nprint(layer_entrainment(start, end, 2, x_faces, y_faces, 2, 3).tolist())",
+    "solution": "import numpy as np\n\ndef layer_entrainment(start, end, seconds, x_faces, y_faces, dx, dy):\n    x_out = x_faces[:, 1:] - x_faces[:, :-1]\n    y_out = y_faces[1:, :] - y_faces[:-1, :]\n    divergence = (x_out + y_out) / (dx * dy)\n    return (end - start) / seconds + divergence\n\nstart = np.full((3, 3), 2.)\nend = np.array([[3, 2, 2], [2, 3, 2], [2, 2, 3.]])\nx_faces = np.tile([0, 6, 18, 18.], (3, 1))\ny_faces = np.tile([[0.], [0.], [6.], [6.]], (1, 3))\nprint(layer_entrainment(start, end, 2, x_faces, y_faces, 2, 3).tolist())",
+    "question": "上層の厚さが変わらず、水平の流出と流入が等しければ、取り込みはいくらですか？",
+    "prediction": "厚さの時間差と水平発散がどちらも0なので、取り込みは0です。"
+  }
+]);
+
+addFrResearchLogicPath("research-freshwater-share", "河川の淡水が残る・混ざる・外へ出る割合を求める", [
+  {
+    "prior": [
+      "kinaco-fr-research-accumulate",
+      "時刻の間隔を使って台形を足す"
+    ],
+    "source": "plume.primary_metrics.period_freshwater",
+    "additionalSource": "plume.plume_volume.integrate_piecewise",
+    "rule": "河川水の体積 ∫Qᵣ dt に淡水分の係数 (Sref − Sᵣ) / Sref を掛けると、期間内に入った河川淡水量 R [m³] になります。S&lt;32 の淡水の変化は「残る」、全格子の淡水の変化からそれを引くと「混ざる」、R から全格子の変化を引くと「外へ」です。各量を R で割ると、割合の和は 100% になります。",
+    "compare": "研究の integrate_piecewise は同じ時刻を繰り返す流量の段差も扱います。ここでは時刻がすべて異なる折れ線を使います。研究の period_freshwater は期間端で在庫も補間しますが、課題では補間後の在庫の差を渡し、R は正とします。<table class='dictionary-table'><thead><tr><th>指標</th><th>分母</th></tr></thead><tbody><tr><td>淡水の行き先、∫∫ Eₕ dA dt / R、∫∫ Fz(b) dA dt / R</td><td>河川淡水量 R</td></tr><tr><td>exchange_over_river</td><td>河川水の体積 ∫Qᵣ dt</td></tr></tbody></table>研究では河口のピーク Fr に対してこれらの R あたりの量を比べ、系列 A・B が同じ線に乗るかを見ます。",
+    "trace": "期間 0〜4 秒に流量が 2 から 6 m³/s に直線で増えると、河川水は (2 + 6) / 2 × 4 = 16 m³ です。Sref=40、Sᵣ=10 なら R=12 m³。S&lt;32 で 3 m³、全格子で 9 m³ 増えたなら、残る・混ざる・外への割合は 25%・50%・25% です。",
+    "task": "freshwater_shares を完成させてください。時刻 [0, 2, 6] 秒の流量 [2, 10, 10] m³/s から 1〜6 秒の河川水と淡水の量を求め、S&lt;32 の変化 18 m³ と全格子の変化 27 m³ を使って行き先を返します。最初の行は 48 36、次の行は 50% 25% 25% です。",
+    "hint": "期間内の観測時刻に期間の両端を加え、np.interp で流量を求めます。np.trapezoid で河川水の体積を出し、淡水分だけを使って割合を計算します。",
+    "example": "import numpy as np\nriver_volume = np.trapezoid([2, 6], x=[0, 4])\nfreshwater = (40 - 10) / 40 * river_volume\nprint(f\"{river_volume:g} {freshwater:g}\")\nprint(3 / freshwater, (9 - 3) / freshwater, 1 - 9 / freshwater)",
+    "expected": "48 36\n50% 25% 25%",
+    "checks": "np.testing.assert_allclose(\n    freshwater_shares(np.array([0, 4]), np.array([2, 6]), 0, 4, 40, 10, 3, 9),\n    (16, 12, .25, .50, .25),\n)\nnp.testing.assert_allclose(\n    freshwater_shares(times, discharge, 0, 2, 40, 10, 0, 0),\n    (12, 9, 0, 0, 1),\n)",
+    "id": "freshwater-share",
+    "title": "河川の淡水が残る・混ざる・外へ出る割合を求める",
+    "starter": "import numpy as np\n\ndef freshwater_shares(times, discharge, start, end, s_ref, river_salinity, low_change, all_change):\n    pass\n\ntimes = np.array([0, 2, 6])\ndischarge = np.array([2, 10, 10])\nvolume, freshwater, stayed, mixed, left = freshwater_shares(times, discharge, 1, 6, 40, 10, 18, 27)\nprint(f\"{volume:g} {freshwater:g}\")\nprint(f\"{stayed:.0%} {mixed:.0%} {left:.0%}\")",
+    "solution": "import numpy as np\n\ndef freshwater_shares(times, discharge, start, end, s_ref, river_salinity, low_change, all_change):\n    inside = (start < times) & (times < end)\n    period_times = np.r_[start, times[inside], end]\n    period_discharge = np.interp(period_times, times, discharge)\n    river_volume = np.trapezoid(period_discharge, x=period_times)\n    river_freshwater = (s_ref - river_salinity) / s_ref * river_volume\n    stayed = low_change / river_freshwater\n    mixed = (all_change - low_change) / river_freshwater\n    left = 1 - all_change / river_freshwater\n    return river_volume, river_freshwater, stayed, mixed, left\n\ntimes = np.array([0, 2, 6])\ndischarge = np.array([2, 10, 10])\nvolume, freshwater, stayed, mixed, left = freshwater_shares(times, discharge, 1, 6, 40, 10, 18, 27)\nprint(f\"{volume:g} {freshwater:g}\")\nprint(f\"{stayed:.0%} {mixed:.0%} {left:.0%}\")",
+    "question": "河川の塩分が0から正に変わると、同じ流量でも河川の淡水量はどうなりますか？",
+    "prediction": "淡水に換算する割合が下がるので、河川の淡水量は小さくなります。"
+  }
+]);
+
+addFrResearchLogicPath("research-zone-budget", "沖向きの区間ごとに上層の塩分収支を足す", [
+  {
+    "prior": [
+      "kinaco-fr-research-layer-entrainment",
+      "列ごとに上層の取り込みを求める"
+    ],
+    "source": "plume.zone_budget.zone_masks",
+    "additionalSource": "plume.zone_budget.period_zone_totals",
+    "rule": "区間ごとの塩の量の変化は、横からの正味の輸送 ＋ Sᵦ ∫∫ Eₕ dA dt ＋ ∫∫ Fz(b) dA dt ＋ 残差です。各項は列の期間平均に期間の秒数とセル面積を掛けて足します。near は y=2〜5 km、mid は 5〜8 km、far は 8 km から沖端までで、x は全幅を使います。",
+    "compare": "研究の zone_masks は Region で範囲を指定し、all は河川を含む全格子です。near・mid・far の和は3区間が覆う沖側の箱の和です。研究は各項で共通の有効な列を選び、欠測の列数も記録します。この課題は全列有効、1項だけで、3区間の外は最初 0 にして all と比較します。",
+    "trace": "1行に 2 列あり、ある区間の1行の率が [1, 2] なら、行の合計は 3 です。期間 2 秒、列の面積 3 m² では区間の積分は 3 × 2 × 3 = 18 psu m³ です。y=5 km は near の終端なので、mid に入ります。",
+    "task": "zone_totals を完成させてください。9行×2列の率の地図で、行番号を km とします。各区間のマスクで値を選び、2 秒・面積 3 m² で積分します。{'near': 36.0, 'mid': 72.0, 'far': 36.0, 'all': 144.0} と表示し、3区間の和と all が一致するので次の行に True と表示します。",
+    "hint": "まず np.zeros で False のマスクを作り、mask[y0:y1, :] だけ True にします。スライスの終端 y1 は範囲に入りません。",
+    "example": "import numpy as np\nrate = np.array([[1, 2], [3, 4]])\nmask = np.zeros(rate.shape, dtype=bool)\nmask[0:1, :] = True\nprint(float(rate[mask].sum() * 2 * 3))",
+    "expected": "{'near': 36.0, 'mid': 72.0, 'far': 36.0, 'all': 144.0}\nTrue",
+    "checks": "np.testing.assert_equal(\n    zone_totals(np.array([[5, 0], [2, 3], [4, 0]]), {\"near\": (1, 2), \"far\": (2, 3)}, 1, 1),\n    {\"near\": 5.0, \"far\": 4.0, \"all\": 14.0},\n)",
+    "id": "zone-budget",
+    "title": "沖向きの区間ごとに上層の塩分収支を足す",
+    "starter": "import numpy as np\n\ndef zone_totals(rate, zones, seconds, area):\n    pass\n\nrate = np.array([[0, 0], [0, 0], [1, 1], [1, 1], [1, 1],\n                 [2, 2], [2, 2], [2, 2], [3, 3]])\nzones = {\"near\": (2, 5), \"mid\": (5, 8), \"far\": (8, 9)}\ntotals = zone_totals(rate, zones, 2, 3)\nprint(totals)\nprint(sum(totals[name] for name in zones) == totals[\"all\"])",
+    "solution": "import numpy as np\n\ndef zone_totals(rate, zones, seconds, area):\n    totals = {}\n    for name, (y0, y1) in zones.items():\n        mask = np.zeros(rate.shape, dtype=bool)\n        mask[y0:y1, :] = True\n        totals[name] = float(rate[mask].sum() * seconds * area)\n    totals[\"all\"] = float(rate.sum() * seconds * area)\n    return totals\n\nrate = np.array([[0, 0], [0, 0], [1, 1], [1, 1], [1, 1],\n                 [2, 2], [2, 2], [2, 2], [3, 3]])\nzones = {\"near\": (2, 5), \"mid\": (5, 8), \"far\": (8, 9)}\ntotals = zone_totals(rate, zones, 2, 3)\nprint(totals)\nprint(sum(totals[name] for name in zones) == totals[\"all\"])",
+    "question": "河川の格子も含む全領域の合計は、沖側3区間の合計と常に一致しますか？",
+    "prediction": "一致するとは限りません。沖側に含まれない格子も、全領域では数えます。"
+  }
+]);
+
+addFrResearchLogicPath("research-footprint", "上層の足あとから混合が集中する列を選ぶ", [
+  {
+    "prior": [
+      "kinaco-fr-research-base",
+      "上層の下端が海底より上にある列を見分ける"
+    ],
+    "source": "plume.exchange_map.share_cells",
+    "additionalSource": "plume.exchange_map.share_mask",
+    "rule": "上層の足あとは、表面とつながる S&lt;32 の層があり、その下端が海底より上にある列です。その足あとの中で、正の Eₕ や Fz(b) を大きい順に足し、正の合計の半分以上になる最少の列を選びます。同じ値なら元の位置が小さい列を先に選びます。",
+    "compare": "研究の period_footprint は期間中に足あとが一度でもあった列を選びます。課題はできあがった足あとのマスクを受け取ります。研究の share_cells は本数を返し、渡したマスク内に欠測があると NaN です。位置を返す share_mask は有限の正の列を先に選び、それから share_cells で必要な本数を決めます。課題もその順です。",
+    "trace": "[4, 3, 3, 0] のうち正の合計は 10 です。4 だけでは半分の 5 に届きません。最初の 3 を足すと 7 なので、位置 0 と 1 を選びます。",
+    "task": "10個の値と足あとのマスクを受け取る top_half を完成させてください。正の値の合計の半分以上を担う最少の列を True にしたマスクを返し、選んだ位置 [0, 1] を表示します。",
+    "hint": "足あとに入る有限な正の値の位置を取り出し、値にマイナスを付けて np.argsort(kind='stable') で大きい順に並べます。累積和が半分に初めて達した位置を探し、研究と同じく比較する目標に (1 - 1e-12) を掛けると丸め誤差を吸収できます。",
+    "example": "import numpy as np\nvalues = np.array([4, 3, 3, 0])\npositions = np.flatnonzero(values > 0)\norder = positions[np.argsort(-values[positions], kind=\"stable\")]\nprint(np.cumsum(values[order]).tolist())",
+    "expected": "[0, 1]",
+    "checks": "np.testing.assert_array_equal(\n    top_half(np.array([3., 4., 3., np.nan]), np.array([True, True, True, True])),\n    [True, True, False, False],\n)\nnp.testing.assert_array_equal(\n    top_half(np.array([0., -2., 8.]), np.array([True, True, False])),\n    [False, False, False],\n)",
+    "id": "footprint",
+    "title": "上層の足あとから混合が集中する列を選ぶ",
+    "starter": "import numpy as np\n\ndef top_half(values, footprint):\n    pass\n\nvalues = np.array([6, 4, 4, 3, 2, 1, 0, -2, 0, 50])\nfootprint = np.array([True] * 9 + [False])\nprint(np.flatnonzero(top_half(values, footprint)).tolist())",
+    "solution": "import numpy as np\n\ndef top_half(values, footprint):\n    eligible = footprint & np.isfinite(values) & (values > 0)\n    positions = np.flatnonzero(eligible)\n    selected = np.zeros(values.shape, dtype=bool)\n    if positions.size == 0:\n        return selected\n    order = positions[np.argsort(-values[positions], kind=\"stable\")]\n    cumulative = np.cumsum(values[order])\n    target = 0.5 * cumulative[-1] * (1 - 1e-12)\n    count = int(np.searchsorted(cumulative, target)) + 1\n    selected[order[:count]] = True\n    return selected\n\nvalues = np.array([6, 4, 4, 3, 2, 1, 0, -2, 0, 50])\nfootprint = np.array([True] * 9 + [False])\nprint(np.flatnonzero(top_half(values, footprint)).tolist())",
+    "question": "値が同じ列の片方だけを選ぶとき、どちらが先ですか？",
+    "prediction": "元の位置が先の列です。安定ソートで同じ値の順序を保ちます。"
+  }
+]);
+
+addFrResearchLogicPath("research-mixing-maps", "鉛直混合の場所を地図で見る", [
+  {
+    "id": "mixing-map-ratio",
+    "title": "水平と鉛直の項の大きさを対数で比べる",
+    "prior": [
+      "fundamentals-research-dec15-array-select-mask",
+      "配列の条件で値を選ぶ"
+    ],
+    "source": "plume.vertical_mixing_maps.mixing_ratio",
+    "rule": "格子の列ごとに、水平の項 H̄ と鉛直の項 V̄ の大きさを log₁₀(|H̄| / |V̄|) で比べます。V̄ は取り込みの項と塩分フラックスを足した値です。片方だけが0なら、比の対数の無限大を色の範囲の端に対応する値へ置き換えます。両方が0の列や、計算に必要な値が NaN の列は NaN になります。",
+    "compare": "研究では全格子の期間平均を読み、色の範囲 RATIO_DECADES をモジュールの設定から取ります。練習では合成データの一行を渡し、その設定を ratio_decades 引数で指定します。無限大を置き換える値はどちらも符号を付けた (ratio_decades + 1) です。",
+    "trace": "H̄ = -100、取り込み -7、フラックス -3 なら、V̄ = -10 です。絶対値の比が 100 / 10 = 10 なので結果は 1 です。H̄ = 0、V̄ = 2 なら、log₁₀(0) の負の無限大が -3 になります。",
+    "task": "mixing_ratio(maps, ratio_decades) を完成させてください。下の辞書には各列の水平の項、取り込みの項、フラックスが入っています。全列の結果を同じ形で返し、[[1.0, -3.0, 3.0, nan, nan]] と表示します。",
+    "hint": "鉛直側は二つの配列を足した後に np.abs を使います。np.errstate の中で np.log10 を計算し、両側が0の位置に np.nan を入れます。最後に np.where、np.isinf、np.sign で無限大の位置だけを置き換えます。",
+    "example": "import numpy as np\nhorizontal = np.abs(np.array([-100., 0.]))\nvertical = np.abs(np.array([-7., 1.]) + np.array([-3., 1.]))\nwith np.errstate(divide='ignore', invalid='ignore'):\n    ratio = np.log10(horizontal / vertical)\nprint(np.where(np.isinf(ratio), np.sign(ratio) * (2 + 1), ratio).tolist())",
+    "starter": "import numpy as np\n\nmaps = {\n    'mean_horizontal_salinity': [[-100, 0, 2, 0, np.nan]],\n    'mean_entrainment_salinity': [[-7, 1, 2, 0, 1]],\n    'mean_diffusive_flux': [[-3, 1, -2, 0, 0]],\n}\n\ndef mixing_ratio(maps, ratio_decades):\n    pass\n\nresult = mixing_ratio(maps, ratio_decades=2)\nif result is not None:\n    print(result.tolist())",
+    "solution": "import numpy as np\n\nmaps = {\n    'mean_horizontal_salinity': [[-100, 0, 2, 0, np.nan]],\n    'mean_entrainment_salinity': [[-7, 1, 2, 0, 1]],\n    'mean_diffusive_flux': [[-3, 1, -2, 0, 0]],\n}\n\ndef mixing_ratio(maps, ratio_decades):\n    horizontal = np.abs(np.asarray(maps['mean_horizontal_salinity'], dtype=float))\n    vertical = np.abs(np.asarray(maps['mean_entrainment_salinity'], dtype=float)\n                      + np.asarray(maps['mean_diffusive_flux'], dtype=float))\n    with np.errstate(divide='ignore', invalid='ignore'):\n        ratio = np.log10(horizontal / vertical)\n    ratio[(horizontal == 0) & (vertical == 0)] = np.nan\n    return np.where(np.isinf(ratio), np.sign(ratio) * (ratio_decades + 1), ratio)\n\nresult = mixing_ratio(maps, ratio_decades=2)\nif result is not None:\n    print(result.tolist())",
+    "expected": "[[1.0, -3.0, 3.0, nan, nan]]",
+    "checks": "np.testing.assert_allclose(result, [[1, -3, 3, np.nan, np.nan]])\nassert mixing_ratio(maps, 4)[0, 1] == -5\nassert mixing_ratio(maps, 4)[0, 2] == 5",
+    "question": "水平項と鉛直項の絶対値が同じで、どちらも0でなければ、比の対数はいくらですか？",
+    "prediction": "比が1なので log10(1) は0です。"
+  },
+  {
+    "id": "mixing-map-fr-fraction",
+    "title": "Fr が1を超えた出力の割合を列ごとに求める",
+    "prior": [
+      "fundamentals-research-dec15-array-select-mask",
+      "有限値を条件にして配列を選ぶ"
+    ],
+    "source": "plume.vertical_mixing_maps.supercritical_fraction",
+    "rule": "期間内の各出力を一回ずつ数え、列ごとに有限の Fr が1より大きかった回数を、期間内の全出力数で割ります。Fr = 1 や NaN の列は分子に足しません。期間の両端の時刻を含め、出力が0件なら、その期間の割合を NaN にします。",
+    "compare": "研究コードには使う格子の y と x の位置も渡します。練習では渡された全列を使い、期間ごとの割合と出力数を返します。研究はこの割合を使い、設定した割合以上の列の境を地図に描きます。",
+    "trace": "時刻10の [2, 1, NaN] で1列目だけ、時刻20の [NaN, 1.5, ∞] で2列目だけを数えます。各列の分子は [1, 1, 0] で、分母は期間内の2出力なので、割合は [0.5, 0.5, 0.0] です。",
+    "task": "supercritical_fraction(snapshots, starts, ends) を完成させてください。入力には1行3列の出力が3件と期間が2つあります。期間ごとの割合と出力数を返し、[[[0.5, 0.5, 0.0]], [[nan, nan, nan]]] と [2, 0] を順に表示します。",
+    "hint": "時刻が入る期間を (starts <= seconds) & (seconds <= ends) で選びます。選ばれた期間の counts に1を、hits に有限で1を超えた列の真偽値を足します。期間ごとの値で割るには counts[:, None, None] を使います。",
+    "example": "import numpy as np\nhits = np.zeros(3)\nfor values in ([2, 1, np.nan], [np.nan, 1.5, np.inf]):\n    local = np.asarray(values, dtype=float)\n    hits += np.where(np.isfinite(local), local > 1, False)\nprint((hits / 2).tolist())",
+    "starter": "import numpy as np\n\nsnapshots = [\n    (10, [[2, 1, np.nan]]),\n    (20, [[np.nan, 1.5, np.inf]]),\n    (30, [[3, 3, 3]]),\n]\n\ndef supercritical_fraction(snapshots, starts, ends):\n    starts = np.asarray(starts, dtype=float)\n    ends = np.asarray(ends, dtype=float)\n    hits = np.zeros((starts.size, *np.shape(snapshots[0][1])))\n    counts = np.zeros(starts.size, dtype=int)\n    # 各時刻の hits と counts を更新し、期間ごとの割合を返します。\n    pass\n\nresult = supercritical_fraction(snapshots, [10, 40], [20, 50])\nif result is not None:\n    fraction, counts = result\n    print(fraction.tolist())\n    print(counts.tolist())",
+    "solution": "import numpy as np\n\nsnapshots = [\n    (10, [[2, 1, np.nan]]),\n    (20, [[np.nan, 1.5, np.inf]]),\n    (30, [[3, 3, 3]]),\n]\n\ndef supercritical_fraction(snapshots, starts, ends):\n    starts = np.asarray(starts, dtype=float)\n    ends = np.asarray(ends, dtype=float)\n    hits = np.zeros((starts.size, *np.shape(snapshots[0][1])))\n    counts = np.zeros(starts.size, dtype=int)\n    for seconds, froude in snapshots:\n        inside = (starts <= seconds) & (seconds <= ends)\n        if not inside.any():\n            continue\n        local = np.asarray(froude, dtype=float)\n        with np.errstate(invalid='ignore'):\n            above = np.where(np.isfinite(local), local > 1, False)\n        hits[inside] += above\n        counts[inside] += 1\n    with np.errstate(invalid='ignore', divide='ignore'):\n        fraction = hits / counts[:, None, None]\n    fraction[counts == 0] = np.nan\n    return fraction, counts\n\nresult = supercritical_fraction(snapshots, [10, 40], [20, 50])\nif result is not None:\n    fraction, counts = result\n    print(fraction.tolist())\n    print(counts.tolist())",
+    "expected": "[[[0.5, 0.5, 0.0]], [[nan, nan, nan]]]\n[2, 0]",
+    "checks": "np.testing.assert_allclose(fraction, [[[.5, .5, 0]], [[np.nan, np.nan, np.nan]]])\nassert counts.tolist() == [2, 0]\nassert supercritical_fraction(snapshots, [20], [20])[0].tolist() == [[[0, 1, 0]]]",
+    "question": "Fr が1ちょうどの時刻は、Fr が1を超えた時刻として数えますか？",
+    "prediction": "数えません。条件は Fr > 1 です。"
+  }
+]);
+
+addFrResearchLogicPath("research-plot-check", "図の読みやすさを自動で点検する", [
+  {
+    "id": "plot-check-overlap",
+    "title": "描画後の文字の箱から重なりを見つける",
+    "prior": [
+      "fundamentals-research-dec15-bbox-intersection",
+      "二つの座標の箱が重なるか調べる"
+    ],
+    "source": "plume.plot_check.check_plot_layout",
+    "rule": "図は原則として1枚に変数を1つ描きます。文字が読めるかは、描画後に文字を囲む箱をピクセル座標で取り出して調べます。位置を指定した座標が離れていても、文字の長さによって箱が重なることがあります。",
+    "compare": "研究の点検は軸ラベル・目盛り・タイトル・注記・凡例を集め、重なりと図からのはみ出しも調べます。凡例に隠れた線や散布図の頂点の割合も数えます。練習では図の文字を2つ置き、はっきり重なるか十分離れている場合の結果をそのまま見比べます。",
+    "trace": "幅400、高さ300ピクセルの図で、二つのラベルは同じ相対位置 (.25, .6) にあります。どちらの文字の左端も100ピクセルで、文字を囲む箱も交差するため、overlap が1件返ります。",
+    "task": "check_label_overlap(fig) を完成させてください。図を描画し、二つのラベルが重なれば [\"overlap: 'Label A' / 'Label B'\"]、離れていれば [] を返します。最初は Label A と Label B を同じ場所に描いて結果を表示します。",
+    "hint": "fig.canvas.draw() の後に fig.canvas.get_renderer() を呼びます。fig.texts の2件から get_window_extent(renderer) を求め、片方の箱の overlaps にもう片方を渡します。メッセージの名前には !r を付けます。",
+    "example": "from matplotlib.backends.backend_agg import FigureCanvasAgg\nfrom matplotlib.figure import Figure\n\ndef label_figure(second_y):\n    fig = Figure(figsize=(4, 3), dpi=100)\n    FigureCanvasAgg(fig)\n    fig.text(.25, .6, 'Label A')\n    fig.text(.25, second_y, 'Label B')\n    return fig\n\nfig = label_figure(.6)\nfig.canvas.draw()\nrenderer = fig.canvas.get_renderer()\nfirst, second = (text.get_window_extent(renderer) for text in fig.texts)\nprint(int(first.x0), int(second.x0), first.overlaps(second))",
+    "starter": "from matplotlib.backends.backend_agg import FigureCanvasAgg\nfrom matplotlib.figure import Figure\n\ndef label_figure(second_y):\n    fig = Figure(figsize=(4, 3), dpi=100)\n    FigureCanvasAgg(fig)\n    fig.text(.25, .6, 'Label A')\n    fig.text(.25, second_y, 'Label B')\n    return fig\n\ndef check_label_overlap(fig):\n    pass\n\nprint(check_label_overlap(label_figure(.6)))",
+    "solution": "from matplotlib.backends.backend_agg import FigureCanvasAgg\nfrom matplotlib.figure import Figure\n\ndef label_figure(second_y):\n    fig = Figure(figsize=(4, 3), dpi=100)\n    FigureCanvasAgg(fig)\n    fig.text(.25, .6, 'Label A')\n    fig.text(.25, second_y, 'Label B')\n    return fig\n\ndef check_label_overlap(fig):\n    fig.canvas.draw()\n    renderer = fig.canvas.get_renderer()\n    first, second = fig.texts\n    first_box = first.get_window_extent(renderer)\n    second_box = second.get_window_extent(renderer)\n    if first_box.overlaps(second_box):\n        return [f'overlap: {first.get_text()!r} / {second.get_text()!r}']\n    return []\n\nprint(check_label_overlap(label_figure(.6)))",
+    "expected": "[\"overlap: 'Label A' / 'Label B'\"]",
+    "checks": "assert check_label_overlap(label_figure(.6)) == [\"overlap: 'Label A' / 'Label B'\"]\nassert check_label_overlap(label_figure(.2)) == []",
+    "question": "図を描画した後で文字の位置を調べるのはなぜですか？",
+    "prediction": "書体と描く大きさが決まった後で、文字が実際に占める画素の範囲を測れるからです。"
+  }
+]);
+
+addFrResearchLogicPath("research-animation", "時刻の表記と粒子アニメーション", [
+  {
+    "id": "animation-frame",
+    "title": "同じ散布図の点と塩分をコマごとに差し替える",
+    "prior": [
+      "fundamentals-research-dec15-scatter-offsets",
+      "散布図の点の座標を差し替える"
+    ],
+    "source": "plume.particle_animation.animation_figure",
+    "additionalSource": "plume.particle_animation.color_limits",
+    "rule": "粒子アニメーションは図と散布図を最初に1回作り、各コマは update で点の座標と塩分を差し替えます。色の範囲はケース全体で固定するので、同じ塩分はどのコマでも同じ色になります。粒子追跡に使うのは移流と拡散を組み合わせた ADV_DIFF の結果です。",
+    "compare": "研究の update は平面図と断面図の両方を更新し、断面に入る粒子を座標で選びます。時刻の線とタイトルも更新し、1コマ目の描画後に配置を固定します。練習では平面図の点と色を一度差し替えます。色の範囲20〜35は合成例の設定です。",
+    "trace": "最初のコマに座標 [[1, 2]] と塩分 [26] を渡すと、散布図は点を1個持ちます。この次のコマに [[3, 4], [5, 6]] と [29, 33] を渡すと点は2個に変わります。色の範囲は両方のコマで (20.0, 35.0) です。",
+    "task": "update_particles(particles, positions, salinity) を完成させてください。入力の座標と塩分で渡された散布図を更新し、塩分の無効値をマスクしてください。位置 [[3, 4], [5, 6]] と塩分 [29, 33] を渡すと、[[3.0, 4.0], [5.0, 6.0]] と [29, 33] (20.0, 35.0) を表示します。",
+    "hint": "散布図の set_offsets に座標を渡し、set_array に np.ma.masked_invalid でマスクした塩分を渡します。",
+    "example": "import numpy as np\nfrom matplotlib.backends.backend_agg import FigureCanvasAgg\nfrom matplotlib.figure import Figure\nfrom matplotlib.colors import Normalize\n\ndef particle_figure():\n    fig = Figure()\n    FigureCanvasAgg(fig)\n    ax = fig.add_subplot()\n    return ax.scatter([], [], c=[], norm=Normalize(20, 35))\n\nparticles = particle_figure()\nparticles.set_offsets(np.array([[1, 2]]))\nparticles.set_array(np.ma.masked_invalid([26]))\nprint(particles.get_offsets().tolist(), particles.get_array().tolist(), particles.get_clim())",
+    "starter": "import numpy as np\nfrom matplotlib.backends.backend_agg import FigureCanvasAgg\nfrom matplotlib.figure import Figure\nfrom matplotlib.colors import Normalize\n\ndef particle_figure():\n    fig = Figure()\n    FigureCanvasAgg(fig)\n    ax = fig.add_subplot()\n    return ax.scatter([], [], c=[], norm=Normalize(20, 35))\n\ndef update_particles(particles, positions, salinity):\n    pass\n\nparticles = particle_figure()\nupdate_particles(particles, np.array([[3, 4], [5, 6]]), [29, 33])\nprint(particles.get_offsets().tolist())\nprint(particles.get_array().tolist(), particles.get_clim())",
+    "solution": "import numpy as np\nfrom matplotlib.backends.backend_agg import FigureCanvasAgg\nfrom matplotlib.figure import Figure\nfrom matplotlib.colors import Normalize\n\ndef particle_figure():\n    fig = Figure()\n    FigureCanvasAgg(fig)\n    ax = fig.add_subplot()\n    return ax.scatter([], [], c=[], norm=Normalize(20, 35))\n\ndef update_particles(particles, positions, salinity):\n    particles.set_offsets(positions)\n    particles.set_array(np.ma.masked_invalid(salinity))\n\nparticles = particle_figure()\nupdate_particles(particles, np.array([[3, 4], [5, 6]]), [29, 33])\nprint(particles.get_offsets().tolist())\nprint(particles.get_array().tolist(), particles.get_clim())",
+    "expected": "[[3.0, 4.0], [5.0, 6.0]]\n[29, 33] (20.0, 35.0)",
+    "checks": "assert particles.get_offsets().tolist() == [[3, 4], [5, 6]]\nupdate_particles(particles, np.array([[1, 2]]), [np.nan])\nassert particles.get_array().mask.tolist() == [True]\nassert particles.get_clim() == (20, 35)",
+    "question": "コマを進めるたびに、点の部品を作り直しますか？",
+    "prediction": "点の部品を再利用し、位置だけを更新します。"
+  },
+  {
+    "id": "animation-time-text",
+    "title": "開始からの経過時間を小数2桁で表示する",
+    "prior": [
+      "fundamentals-fstring-decimals",
+      "f文字列で小数点以下の桁数をそろえる"
+    ],
+    "source": "plume.plot_time.time_text",
+    "additionalSource": "plume.plot_time.run_start_stamp",
+    "rule": "図のタイトルには RUNINFO の開始時刻からの経過時間を時間単位で表示します。小数点以下は2桁です。経過時間を計算できないときは入力の時刻名をそのまま文字列にします。",
+    "compare": "研究の run_start_stamp は RUNINFO のパスごとに start_date を初回に読み、lru_cache で同じパスの読み取り結果を再利用します。elapsed_hours は出力名と開始時刻を秒に直し、その差を3600で割ります。開始時刻がなければ0秒から数えます。練習では2件だけ読める補助関数を渡し、time_text の表示の決まりを書きます。",
+    "trace": "開始は1日目23:00、出力は2日目01:30です。9000秒 / 3600 = 2.5 時間なので、表示は $t$ = 2.50 h です。unknown を渡すと補助関数は None を返すので、表示は unknown です。",
+    "task": "time_text(stamp, start, elapsed_hours) を完成させてください。補助関数に出力名と開始名を渡し、経過時間があれば小数2桁の表示、None なら元の出力名を文字列として返します。下の2つの入力から $t$ = 2.50 h と unknown を順に表示します。",
+    "hint": "hours = elapsed_hours(stamp, start) と書き、hours is None を調べます。時間があれば f文字列の {hours:.2f} を使います。",
+    "example": "def elapsed_hours(stamp, start):\n    seconds = {'0000001_230000': 169200, '0000002_013000': 178200}\n    if stamp not in seconds or (start and start not in seconds):\n        return None\n    return (seconds[stamp] - (seconds[start] if start else 0)) / 3600\n\nhours = elapsed_hours('0000002_013000', '0000001_230000')\nprint(hours)\nprint(f'$t$ = {hours:.2f} h')",
+    "starter": "def elapsed_hours(stamp, start):\n    seconds = {'0000001_230000': 169200, '0000002_013000': 178200}\n    if stamp not in seconds or (start and start not in seconds):\n        return None\n    return (seconds[stamp] - (seconds[start] if start else 0)) / 3600\n\ndef time_text(stamp, start, elapsed_hours):\n    pass\n\nprint(time_text('0000002_013000', '0000001_230000', elapsed_hours))\nprint(time_text('unknown', None, elapsed_hours))",
+    "solution": "def elapsed_hours(stamp, start):\n    seconds = {'0000001_230000': 169200, '0000002_013000': 178200}\n    if stamp not in seconds or (start and start not in seconds):\n        return None\n    return (seconds[stamp] - (seconds[start] if start else 0)) / 3600\n\ndef time_text(stamp, start, elapsed_hours):\n    hours = elapsed_hours(stamp, start)\n    return str(stamp) if hours is None else f'$t$ = {hours:.2f} h'\n\nprint(time_text('0000002_013000', '0000001_230000', elapsed_hours))\nprint(time_text('unknown', None, elapsed_hours))",
+    "expected": "$t$ = 2.50 h\nunknown",
+    "checks": "assert time_text('0000001_230000', '0000001_230000', elapsed_hours) == '$t$ = 0.00 h'\nassert time_text('unreadable', None, elapsed_hours) == 'unreadable'",
+    "question": "同じRUNINFOを使うとき、開始時刻を毎回ファイルから読みますか？",
+    "prediction": "一度得た開始時刻をキャッシュから使います。"
   }
 ]);

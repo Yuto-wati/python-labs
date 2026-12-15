@@ -313,7 +313,7 @@ const frLessonIds = frPaths.flatMap(path => Array.from(path.lessons, ([id]) => i
 assert.equal(new Set(frLessonIds).size, frLessonIds.length);
 assert.deepEqual(Array.from(courseIds.filter(id => String(id).startsWith("kinaco-fr-"))), Array.from(frLessonIds));
 for (const path of frPaths) {
-  assert.ok(path.steps.length > 1, path.id);
+  assert.ok(path.finalTitle ? path.lessons.length > 0 : path.steps.length > 1, path.id);
   assert.equal(path.lessons.at(-1)[0], "kinaco-fr-" + path.id);
   for (const [id] of path.lessons.slice(0, -1)) {
     const lesson = baseLessons.find(item => item.id === id);

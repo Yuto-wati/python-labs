@@ -822,6 +822,12 @@ function appendApiPreparationLessons(panel, lesson, byName) {
 }
 
 const researchToolPrerequisiteDetails = {
+  "api:argparse.Namespace": ["argparse.Namespace(...)", "端末から読んだ値を項目名で持つ値です。ここでは series='Fr_2' のように中身を直接用意して、端末の入力を模擬します。"],
+  "attribute:series": ["series", "解析する実験系列の名前です。例えば 'Fr_2' を指定すると、その系列を設定の上書きへ渡します。"],
+  "attribute:cases": ["cases", "解析するケース番号の並びです。たとえば [2, 4] なら2と4を指定します。"],
+  "attribute:check": ["check", "端末で対象の確認だけを指定したかを示します。True なら確認だけの設定を作ります。"],
+  "attribute:texts": ["texts", "描画枠に置いた文字の部品を並べた値です。文字を二つ置くと、それぞれの表示範囲を順に確認できます。"],
+  "method:overlaps": ["overlaps(other)", "二つの長方形の表示範囲が重なるかを調べます。右端よりも右に別の長方形がある場合は False です。"],
   "attribute:query": ["query", "URL の ? の後ろの値です。例えば ?case=2 があれば case=2 という文字列を読めます。"],
   "api:zlib.decompress": ["zlib.decompress(data)", "zlib で圧縮されたバイト列を読み、圧縮前のバイト列に戻します。"],
   "method:hex": ["hex()", "bytes の各値を16進数2文字で表した文字列へ直します。例では2バイトを0102と表示できます。"],
@@ -1062,7 +1068,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   }
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=29").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=30").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });
