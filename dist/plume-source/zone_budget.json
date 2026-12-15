@@ -1,0 +1,309 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.zone_budget": {
+      "name": "plume.zone_budget",
+      "kind": "module",
+      "start": 1,
+      "end": 279,
+      "file": "analysis/src/plume/zone_budget.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L1-L279",
+      "code": "\"\"\"Upper-layer salt budget per offshore zone (near / mid / far field) and on the whole grid.\n\nThe zones are the salt budget's ``BUDGET_ZONES`` boxes (user sketch,\n2026-12-14): near field y = 2–5 km (coastline to 5 km), mid field 5–8 km, far\nfield 8 km to the offshore end, over the full x width (outer cell excluded),\nas ``Region(x0, x1, y0, y1)`` half-open tracer indices — the same boxes as the\nsalt budget run with RUN_LABEL = the zone name. ``all`` is every wet column of\nthe whole grid, river channel included.\n\nNothing here reads KINACO output. Every term comes from the salt budget's\nwhole-grid period maps in ``exchange_maps.npz`` (``full_*``,\n``exchange_map.LayerMapAccumulator``; salt budget LAYER_RAW_TRANSPORT=True,\nCALC_VERSION ≥ 9). Per column and period they are period means [psu m/s] of\n\n    storage (m_end − m_start)/T = horizontal_in −∇_h·∫_b^0 u_h S dz\n                                  + base_advection S_b E_h + base_diffusion F_z(b) + residual,\n\nwith E_h = ∂h/∂t + ∇_h·∫_b^0 u_h dz (layer volume budget). The zone total of\na term is Σ_columns (mean × T) × cell area [psu m³]. Because the horizontal\nterm is a divergence of face fluxes with one face base shared by the two\nneighbouring columns, the zone sum of ``horizontal_in`` is the net salt\ncarried into the zone's upper layer through all its sides: the zone\nboundaries to the neighbouring zones (e.g. mid → near across y = 5 km), the\ncoast and river mouth, and the open east/west/north boundaries. It does not\nsplit the net into the separate sides.\n\nTwo more per-zone totals:\n- ``layer_entrainment_m3`` ∫∫E_h dA dt [m³] (main indicator, 2026-12-10);\n- ``layer_freshwater_change_m3`` Δ∫∫(h − ∫_b^0 S dz / S_ref) dA [m³]: the\n  change of the freshwater held in the upper layer (S < S_b) over the period.\n\nA wet column (finite ``full_mean_footprint``; land is NaN) with a NaN term in a\nperiod (base undefined at some time, gap longer than MAX_GAP_SECONDS) is left\nout of every total of that zone and period, so the five budget terms still add\nup; their number is reported as ``missing_columns``.\n\"\"\"\n\nimport numpy as np\n\n\nZONE_ALL = \"all\"\nBUDGET_TERMS = (\"storage\", \"horizontal_in\", \"base_advection\", \"base_diffusion\", \"residual\")\nREQUIRED = (*(f\"full_budget_{term}\" for term in BUDGET_TERMS), \"full_mean_layer_entrainment\",\n            \"full_layer_thickness_start\", \"full_layer_thickness_end\", \"full_layer_salt_start\",\n            \"full_layer_salt_end\", \"full_x_m\", \"full_y_m\", \"period_names\", \"start_seconds\", \"end_seconds\", \"cell_area_m2\")\nCOLUMNS = (\n    \"case\", \"series\", \"peak_fr\", \"peak_fr_source\", \"period\", \"start_h\", \"end_h\",\n    \"zone\", \"y_start_km\", \"y_end_km\", \"wet_columns\", \"missing_columns\", \"area_m2\",\n    *(f\"{term}_psu_m3\" for term in BUDGET_TERMS),\n    \"layer_entrainment_m3\", \"layer_freshwater_change_m3\",\n)\n# Figure terms: CSV column, scale, title, y label. One quantity per figure (user 2026-12-14).\nTERMS = {\n    \"Fz\": (\"base_diffusion_psu_m3\", 1e-7, r\"Diffusive salt flux at the base $F_z(b)$\",\n           r\"$\\int\\!\\int F_z(b)\\,dA\\,dt$ [$10^7$ psu m³]\"),\n    \"Eh\": (\"layer_entrainment_m3\", 1e-7, r\"Entrainment into the upper layer $E_h$\",\n           r\"$\\int\\!\\int E_h\\,dA\\,dt$ [$10^7$ m³]\"),\n    \"storage\": (\"storage_psu_m3\", 1e-7, \"Change of the upper-layer salt\",\n                r\"$\\Delta\\int\\!\\int\\!\\int_b^0 S\\,dz\\,dA$ [$10^7$ psu m³]\"),\n    \"horizontal\": (\"horizontal_in_psu_m3\", 1e-7, \"Net horizontal salt transport into the zone\",\n                   r\"$-\\int\\!\\int\\nabla_h\\cdot\\int_b^0 \\mathbf{u}_h S\\,dz\\,dA\\,dt$ [$10^7$ psu m³]\"),\n    \"advection\": (\"base_advection_psu_m3\", 1e-7, r\"Salt carried in by entrainment $S_b E_h$\",\n                  r\"$S_b\\int\\!\\int E_h\\,dA\\,dt$ [$10^7$ psu m³]\"),\n    \"residual\": (\"residual_psu_m3\", 1e-7, \"Residual of the upper-layer salt budget\",\n                 r\"residual [$10^7$ psu m³]\"),\n    \"freshwater\": (\"layer_freshwater_change_m3\", 1e-6, \"Change of the freshwater in the upper layer\",\n                   r\"$\\Delta V_{\\mathrm{fw}}(S<S_b)$ [$10^6$ m³]\"),\n}\nDEFAULT_TERMS = (\"Fz\", \"Eh\")\n\n\ndef default_zones():\n    \"\"\"The BUDGET_ZONES initial values (Fr_2 grid: 500 × 150 cells of 100 m).\"\"\"\n    from .salinity_budget import Region\n\n    return {\"near\": Region(1, 499, 20, 50), \"mid\": Region(1, 499, 50, 80), \"far\": Region(1, 499, 80, 149)}\n\n\ndef validate_zones(zones):\n    \"\"\"{name: Region} → ordered tuple of (name, Region). Japanese errors.\"\"\"\n    from .salinity_budget import Region\n\n    hint = ('BUDGET_ZONES は {\"near\": Region(1, 499, 20, 50), \"mid\": Region(1, 499, 50, 80), '\n            '\"far\": Region(1, 499, 80, 149)} のように {名前: Region(x0, x1, y0, y1)} の辞書で指定します。')\n    if not isinstance(zones, dict) or not zones:\n        raise ValueError(f\"{hint} 今の値: {zones!r}\")\n    checked = []\n    for name, box in zones.items():\n        if not isinstance(name, str) or not name or not all(c.isalnum() or c in \"_-\" for c in name):\n            raise ValueError(f\"区間の名前 {name!r} は英数字・_・- にしてください。{hint}\")\n        if name == ZONE_ALL:\n            raise ValueError(f'区間の名前 \"{ZONE_ALL}\" は全領域（河川を含む全格子）に使うので、ほかの名前にしてください。')\n        if not isinstance(box, Region) or not (box.x0 < box.x1 and box.y0 < box.y1):\n            raise ValueError(f\"区間 {name} の範囲 {box!r} は x0 < x1、y0 < y1 の Region にしてください。{hint}\")\n        checked.append((name, box))\n    return tuple(checked)\n\n\ndef zone_masks(shape, dy, zones):\n    \"\"\"Boolean (y, x) masks of each zone's box on the whole grid, plus ``all``; and the y range [km].\n\n    Returns {name: (mask, y_start_km, y_end_km)}. A box outside the grid raises.\n    \"\"\"\n    ny, nx = shape\n    result = {}\n    for name, box in validate_zones(zones):\n        if box.x1 > nx or box.y1 > ny or box.x0 < 0 or box.y0 < 0:\n            raise ValueError(f\"区間 {name} の箱 {box} が格子 (ny={ny}, nx={nx}) の外に出ています。BUDGET_ZONES を直してください。\")\n        mask = np.zeros(shape, dtype=bool)\n        mask[box.y0:box.y1, box.x0:box.x1] = True\n        result[name] = (mask, box.y0 * dy / 1000, box.y1 * dy / 1000)\n    result[ZONE_ALL] = (np.ones(shape, dtype=bool), 0., ny * dy / 1000)\n    return result\n\n\ndef missing_keys(maps):\n    return [key for key in REQUIRED if key not in maps]\n\n\ndef period_zone_totals(maps, index, mask, *, s_ref):\n    # mask: (y, x) boolean of the zone's columns (or a (y,) row mask).\n    \"\"\"Totals of one zone for one saved period (see the module docstring).\"\"\"\n    span = float(maps[\"end_seconds\"][index] - maps[\"start_seconds\"][index])\n    area = float(maps[\"cell_area_m2\"])\n    rate_keys = (*(f\"full_budget_{term}\" for term in BUDGET_TERMS), \"full_mean_layer_entrainment\")\n    rates = {key: np.asarray(maps[key][index], dtype=float)[mask] for key in rate_keys}\n    states = {key: np.asarray(maps[f\"full_{key}\"][index], dtype=float)[mask]\n              for key in (\"layer_thickness_start\", \"layer_thickness_end\", \"layer_salt_start\", \"layer_salt_end\")}\n    freshwater = ((states[\"layer_thickness_end\"] - states[\"layer_salt_end\"] / s_ref)\n                  - (states[\"layer_thickness_start\"] - states[\"layer_salt_start\"] / s_ref))\n    if \"full_mean_footprint\" in maps:\n        wet = np.isfinite(np.asarray(maps[\"full_mean_footprint\"][index], dtype=float)[mask])\n    else:  # Older files: a wet column has a thickness at the start or the end.\n        wet = np.isfinite(states[\"layer_thickness_start\"]) | np.isfinite(states[\"layer_thickness_end\"])\n    valid = wet & np.isfinite(freshwater)\n    for values in rates.values():\n        valid &= np.isfinite(values)\n    out = {\"wet_columns\": int(wet.sum()), \"missing_columns\": int((wet & ~valid).sum()),\n           \"area_m2\": float(wet.sum() * area)}\n    for term in BUDGET_TERMS:\n        out[f\"{term}_psu_m3\"] = float(rates[f\"full_budget_{term}\"][valid].sum() * span * area) if valid.any() else np.nan\n    out[\"layer_entrainment_m3\"] = (float(rates[\"full_mean_layer_entrainment\"][valid].sum() * span * area)\n                                   if valid.any() else np.nan)\n    out[\"layer_freshwater_change_m3\"] = float(freshwater[valid].sum() * area) if valid.any() else np.nan\n    return out\n\n\ndef case_rows(number, series, maps, zones, *, s_ref, peak_fr, peak_source, periods=None):\n    \"\"\"Rows of COLUMNS for one case: every saved period (or the requested ones) × every zone and ``all``.\"\"\"\n    missing = missing_keys(maps)\n    if missing:\n        raise ValueError(f\"ケース {number}: 区間の収支に要る全格子の地図 {missing} が保存されていません。\"\n                         \"塩分収支を DO_PLUME=True・LAYER_RAW_TRANSPORT=True で回し直してください（CALC_VERSION 9 以降）。\")\n    y_m = np.asarray(maps[\"full_y_m\"], dtype=float)\n    dy = float(np.diff(y_m)[0]) if y_m.size > 1 else 2 * float(y_m[0])\n    masks = zone_masks((y_m.size, np.asarray(maps[\"full_x_m\"]).size), dy, zones)\n    rows, worst = [], {}\n    for index, name in enumerate(str(n) for n in maps[\"period_names\"]):\n        if periods is not None and name not in periods:\n            continue\n        start, end = float(maps[\"start_seconds\"][index]), float(maps[\"end_seconds\"][index])\n        for zone, (mask, y0, y1) in masks.items():\n            totals = period_zone_totals(maps, index, mask, s_ref=s_ref)\n            if totals[\"missing_columns\"]:\n                worst[zone] = max(worst.get(zone, (0, 0)), (totals[\"missing_columns\"], totals[\"wet_columns\"]))\n            rows.append({\"case\": number, \"series\": series, \"peak_fr\": peak_fr, \"peak_fr_source\": peak_source,\n                         \"period\": name, \"start_h\": start / 3600, \"end_h\": end / 3600,\n                         \"zone\": zone, \"y_start_km\": y0, \"y_end_km\": y1, **totals})\n    notes = []\n    if worst:\n        text = \"、\".join(f\"{zone} 最大 {n} / {total} 本\" for zone, (n, total) in worst.items())\n        notes.append(f\"ケース {number}: 値が NaN の水の列を合計から外しました（{text}。列数は CSV の missing_columns）。\"\n                     \"下端が決まらない時刻がある列、外側の面の流速が無い開境界の列、出力の間隔が MAX_GAP_SECONDS より\"\n                     \"開いた区間です。外した列は5項すべてから外すので、残りの列で収支は閉じます。\")\n    return rows, notes\n\n\ndef write_rows(path, rows):\n    import csv\n\n    with open(path, \"w\", newline=\"\", encoding=\"utf-8\") as stream:\n        writer = csv.DictWriter(stream, fieldnames=COLUMNS)\n        writer.writeheader()\n        for row in rows:\n            writer.writerow({key: (f\"{value:.6g}\" if isinstance(value, float) else value)\n                             for key, value in row.items()})\n\n\ndef term_figure(rows, term, periods, *, series=\"\"):\n    \"\"\"One quantity: rows = periods, columns = zones (near … far, all); x = peak mouth Fr.\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import plot_peak_series\n    from .plot_labels import axis_label\n\n    key, scale, title, ylabel = TERMS[term]\n    zones = list(dict.fromkeys(row[\"zone\"] for row in rows))\n    periods = [period for period in periods if any(row[\"period\"] == period for row in rows)]\n    if not periods:\n        return None\n    fig, axes = plt.subplots(len(periods), len(zones), figsize=(3.6 * len(zones) + .6, 2.9 * len(periods) + 1.4),\n                             sharex=True, squeeze=False, layout=\"constrained\")\n    for i, period in enumerate(periods):\n        for j, zone in enumerate(zones):\n            axis = axes[i, j]\n            selected = [row for row in rows if row[\"period\"] == period and row[\"zone\"] == zone]\n            points = [(int(row[\"case\"]), float(row[\"peak_fr\"]), float(row[key]) * scale) for row in selected]\n            plot_peak_series(axis, points, separate_labels=True)\n            if (i, j) != (0, 0) and axis.get_legend() is not None:\n                axis.get_legend().remove()\n            if not any(np.isfinite(value) for _, _, value in points):\n                axis.text(.5, .5, \"not available\", transform=axis.transAxes, ha=\"center\", va=\"center\", color=\"0.4\")\n            axis.axhline(0, color=\"0.7\", lw=.8, zorder=0)\n            if selected:\n                first = selected[0]\n                where = \"whole grid (river included)\" if zone == ZONE_ALL else \\\n                    f\"y {first['y_start_km']:g}–{first['y_end_km']:g} km\"\n                axis.set_title(f\"{zone}: {where}\\n{period} {first['start_h']:g}–{first['end_h']:g} h\", fontsize=9)\n            if j == 0:\n                axis.set_ylabel(ylabel)\n    for axis in axes[-1]:\n        axis.set_xlabel(axis_label(\"peak_mouth_fr\"))\n    estimated = sorted({int(r[\"case\"]) for r in rows if r[\"peak_fr_source\"] == \"estimate\"})\n    names = \", \".join(\"const\" if n == 0 else str(n) for n in estimated) or \"—\"\n    fig.suptitle(f\"{series} {title} by offshore zone\".strip())\n    fig.supxlabel(f\"Zone totals over the period, full x width. Solid = series A, dashed = series B. \"\n                  f\"Peak Fr estimated (not measured): {names}\", fontsize=9)\n    return fig\n\n\ndef demo_zones():\n    \"\"\"Zones of the demo grid: near 2–5 km, mid 5–8 km, far 8–14 km, x without the outer cell.\"\"\"\n    from .salinity_budget import Region\n\n    return {\"near\": Region(1, 19, 2, 5), \"mid\": Region(1, 19, 5, 8), \"far\": Region(1, 19, 8, 14)}\n\n\ndef demo_maps(numbers=tuple(range(9)), *, events=None):\n    \"\"\"Synthetic whole-grid maps with known zone totals, for const and cases 1–8.\n\n    Grid 20 × 15 cells of 1 km (x 0–20 km, y 0–15 km; zones ``demo_zones()``); y < 2 km is land except a\n    river channel at x = 9–11 km. Case n: F_z(b) = 1e-5 (1 + n) e^{−y/4 km} psu m/s\n    and E_h = 1e-6 (1 + n/2) e^{−y/8 km} m/s (h grows linearly in time, no\n    divergence) on every wet column; the layer salt grows so that the residual\n    is zero. Unequal output\n    times. Returns {number: maps} with the keys of ``exchange_maps.npz``.\n    \"\"\"\n    from .exchange_map import event_map_periods, full_grid_maps, layer_map_accumulator\n\n    hour = 3600.\n    events = {\"pre\": (2 * hour, 8 * hour), \"rise\": (8 * hour, 12 * hour), \"fall\": (12 * hour, 16 * hour),\n              \"post\": (16 * hour, 26 * hour), \"all\": (0., 42 * hour)} if events is None else events\n    seconds = np.unique(np.r_[np.arange(0., 43.) * hour, np.arange(8., 16., .5) * hour])\n    periods = event_map_periods(events)\n    dx = dy = 1000.\n    ny, nx = 15, 20\n    wet = np.ones((ny, nx), dtype=bool)\n    wet[:2] = False\n    wet[:2, 9:11] = True\n    target = 32.\n    out = {}\n    y = ((np.arange(ny) + .5) * dy)[:, None] * np.ones((1, nx))\n    for number in numbers:\n        fz, eh = 1e-5 * (1 + number) * np.exp(-y / 4000.), 1e-6 * (1 + number / 2) * np.exp(-y / 8000.)\n        layer = layer_map_accumulator(periods, float(np.diff(seconds).max()), target=target)\n        for t in seconds:\n            h = 1. + eh * t\n            # d(∫S dz)/dt = S_b E_h + F_z(b) with no horizontal transport: the budget closes column by column.\n            salt = 30. + (target * eh + fz) * t\n            layer.add(t, {\"layer_thickness\": np.where(wet, h, np.nan), \"layer_volume_out\": np.where(wet, 0., np.nan),\n                          \"layer_salt\": np.where(wet, salt, np.nan), \"layer_salt_out\": np.where(wet, 0., np.nan),\n                          \"diffusive_flux\": np.where(wet, fz, np.nan), \"footprint\": np.where(wet, 1., np.nan)})\n        result = layer.result()\n        maps = full_grid_maps(result, dx, dy)\n        maps.update(period_names=result[\"period_names\"], start_seconds=result[\"start_seconds\"],\n                    end_seconds=result[\"end_seconds\"], cell_area_m2=np.array(dx * dy),\n                    target_psu=np.array(target), case_number=np.array(number))\n        out[number] = maps\n    return out\n",
+      "docstring": "Upper-layer salt budget per offshore zone (near / mid / far field) and on the whole grid.\n\nThe zones are the salt budget's ``BUDGET_ZONES`` boxes (user sketch,\n2026-12-14): near field y = 2–5 km (coastline to 5 km), mid field 5–8 km, far\nfield 8 km to the offshore end, over the full x width (outer cell excluded),\nas ``Region(x0, x1, y0, y1)`` half-open tracer indices — the same boxes as the\nsalt budget run with RUN_LABEL = the zone name. ``all`` is every wet column of\nthe whole grid, river channel included.\n\nNothing here reads KINACO output. Every term comes from the salt budget's\nwhole-grid period maps in ``exchange_maps.npz`` (``full_*``,\n``exchange_map.LayerMapAccumulator``; salt budget LAYER_RAW_TRANSPORT=True,\nCALC_VERSION ≥ 9). Per column and period they are period means [psu m/s] of\n\n    storage (m_end − m_start)/T = horizontal_in −∇_h·∫_b^0 u_h S dz\n                                  + base_advection S_b E_h + base_diffusion F_z(b) + residual,\n\nwith E_h = ∂h/∂t + ∇_h·∫_b^0 u_h dz (layer volume budget). The zone total of\na term is Σ_columns (mean × T) × cell area [psu m³]. Because the horizontal\nterm is a divergence of face fluxes with one face base shared by the two\nneighbouring columns, the zone sum of ``horizontal_in`` is the net salt\ncarried into the zone's upper layer through all its sides: the zone\nboundaries to the neighbouring zones (e.g. mid → near across y = 5 km), the\ncoast and river mouth, and the open east/west/north boundaries. It does not\nsplit the net into the separate sides.\n\nTwo more per-zone totals:\n- ``layer_entrainment_m3`` ∫∫E_h dA dt [m³] (main indicator, 2026-12-10);\n- ``layer_freshwater_change_m3`` Δ∫∫(h − ∫_b^0 S dz / S_ref) dA [m³]: the\n  change of the freshwater held in the upper layer (S < S_b) over the period.\n\nA wet column (finite ``full_mean_footprint``; land is NaN) with a NaN term in a\nperiod (base undefined at some time, gap longer than MAX_GAP_SECONDS) is left\nout of every total of that zone and period, so the five budget terms still add\nup; their number is reported as ``missing_columns``.",
+      "imports": [
+        [
+          38,
+          "import numpy as np"
+        ]
+      ],
+      "constants": [
+        [
+          41,
+          "ZONE_ALL = \"all\""
+        ],
+        [
+          42,
+          "BUDGET_TERMS = (\"storage\", \"horizontal_in\", \"base_advection\", \"base_diffusion\", \"residual\")"
+        ],
+        [
+          43,
+          "REQUIRED = (*(f\"full_budget_{term}\" for term in BUDGET_TERMS), \"full_mean_layer_entrainment\",\n            \"full_layer_thickness_start\", \"full_layer_thickness_end\", \"full_layer_salt_start\",\n            \"full_layer_salt_end\", \"full_x_m\", \"full_y_m\", \"period_names\", \"start_seconds\", \"end_seconds\", \"cell_area_m2\")"
+        ],
+        [
+          46,
+          "COLUMNS = (\n    \"case\", \"series\", \"peak_fr\", \"peak_fr_source\", \"period\", \"start_h\", \"end_h\",\n    \"zone\", \"y_start_km\", \"y_end_km\", \"wet_columns\", \"missing_columns\", \"area_m2\",\n    *(f\"{term}_psu_m3\" for term in BUDGET_TERMS),\n    \"layer_entrainment_m3\", \"layer_freshwater_change_m3\",\n)"
+        ],
+        [
+          53,
+          "TERMS = {\n    \"Fz\": (\"base_diffusion_psu_m3\", 1e-7, r\"Diffusive salt flux at the base $F_z(b)$\",\n           r\"$\\int\\!\\int F_z(b)\\,dA\\,dt$ [$10^7$ psu m³]\"),\n    \"Eh\": (\"layer_entrainment_m3\", 1e-7, r\"Entrainment into the upper layer $E_h$\",\n           r\"$\\int\\!\\int E_h\\,dA\\,dt$ [$10^7$ m³]\"),\n    \"storage\": (\"storage_psu_m3\", 1e-7, \"Change of the upper-layer salt\",\n                r\"$\\Delta\\int\\!\\int\\!\\int_b^0 S\\,dz\\,dA$ [$10^7$ psu m³]\"),\n    \"horizontal\": (\"horizontal_in_psu_m3\", 1e-7, \"Net horizontal salt transport into the zone\",\n                   r\"$-\\int\\!\\int\\nabla_h\\cdot\\int_b^0 \\mathbf{u}_h S\\,dz\\,dA\\,dt$ [$10^7$ psu m³]\"),\n    \"advection\": (\"base_advection_psu_m3\", 1e-7, r\"Salt carried in by entrainment $S_b E_h$\",\n                  r\"$S_b\\int\\!\\int E_h\\,dA\\,dt$ [$10^7$ psu m³]\"),\n    \"residual\": (\"residual_psu_m3\", 1e-7, \"Residual of the upper-layer salt budget\",\n                 r\"residual [$10^7$ psu m³]\"),\n    \"freshwater\": (\"layer_freshwater_change_m3\", 1e-6, \"Change of the freshwater in the upper layer\",\n                   r\"$\\Delta V_{\\mathrm{fw}}(S<S_b)$ [$10^6$ m³]\"),\n}"
+        ],
+        [
+          69,
+          "DEFAULT_TERMS = (\"Fz\", \"Eh\")"
+        ]
+      ],
+      "members": [
+        "plume.zone_budget.default_zones",
+        "plume.zone_budget.validate_zones",
+        "plume.zone_budget.zone_masks",
+        "plume.zone_budget.missing_keys",
+        "plume.zone_budget.period_zone_totals",
+        "plume.zone_budget.case_rows",
+        "plume.zone_budget.write_rows",
+        "plume.zone_budget.term_figure",
+        "plume.zone_budget.demo_zones",
+        "plume.zone_budget.demo_maps"
+      ],
+      "notes": {
+        "summary": [
+          "保存済みの全格子地図から、沖方向の各区間と河道を含む全格子について上層塩分収支を集計します。",
+          "期間平均を面積と時間で積分し、塩分収支、取り込み量、淡水貯留の変化と欠測列数を事例ごとに求めます。"
+        ],
+        "translation": "沖方向の near・mid・far と全格子で、上層の塩分収支を集計します。期間平均地図の貯留変化率、水平流入、基底の移流・拡散、残差に期間長とセル面積を掛け、有効な列で合計します。水平流入は区間の全側面にわたる正味輸送です。取り込み速度の面積・時間積分と、基準塩分から求めた上層淡水貯留量の変化も返します。値を欠く湿潤列は関連する全項の合計から外し、missing_columns に数えます。"
+      }
+    },
+    "plume.zone_budget.default_zones": {
+      "name": "plume.zone_budget.default_zones",
+      "kind": "function",
+      "start": 72,
+      "end": 76,
+      "code": "def default_zones():\n    \"\"\"The BUDGET_ZONES initial values (Fr_2 grid: 500 × 150 cells of 100 m).\"\"\"\n    from .salinity_budget import Region\n\n    return {\"near\": Region(1, 499, 20, 50), \"mid\": Region(1, 499, 50, 80), \"far\": Region(1, 499, 80, 149)}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L72-L76",
+      "docstring": "The BUDGET_ZONES initial values (Fr_2 grid: 500 × 150 cells of 100 m).",
+      "decorators": [],
+      "internal": false,
+      "signature": "()",
+      "returns": null,
+      "hash": "0896efe902d3f7e68251d3e8de61efd2e217c9a8119ba4dc9c4409a8a301885d",
+      "calls": [
+        "plume.salinity_budget.Region"
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 の 100 m 格子で沖方向に三つの区間を定義します。",
+          "x 方向の外周を除く near、mid、far の Region を返します。"
+        ],
+        "translation": "Fr_2 の 500 × 150 セル、幅 100 m の格子を使う BUDGET_ZONES の初期値です。"
+      }
+    },
+    "plume.zone_budget.validate_zones": {
+      "name": "plume.zone_budget.validate_zones",
+      "kind": "function",
+      "start": 79,
+      "end": 96,
+      "code": "def validate_zones(zones):\n    \"\"\"{name: Region} → ordered tuple of (name, Region). Japanese errors.\"\"\"\n    from .salinity_budget import Region\n\n    hint = ('BUDGET_ZONES は {\"near\": Region(1, 499, 20, 50), \"mid\": Region(1, 499, 50, 80), '\n            '\"far\": Region(1, 499, 80, 149)} のように {名前: Region(x0, x1, y0, y1)} の辞書で指定します。')\n    if not isinstance(zones, dict) or not zones:\n        raise ValueError(f\"{hint} 今の値: {zones!r}\")\n    checked = []\n    for name, box in zones.items():\n        if not isinstance(name, str) or not name or not all(c.isalnum() or c in \"_-\" for c in name):\n            raise ValueError(f\"区間の名前 {name!r} は英数字・_・- にしてください。{hint}\")\n        if name == ZONE_ALL:\n            raise ValueError(f'区間の名前 \"{ZONE_ALL}\" は全領域（河川を含む全格子）に使うので、ほかの名前にしてください。')\n        if not isinstance(box, Region) or not (box.x0 < box.x1 and box.y0 < box.y1):\n            raise ValueError(f\"区間 {name} の範囲 {box!r} は x0 < x1、y0 < y1 の Region にしてください。{hint}\")\n        checked.append((name, box))\n    return tuple(checked)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L79-L96",
+      "docstring": "{name: Region} → ordered tuple of (name, Region). Japanese errors.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(zones)",
+      "returns": null,
+      "hash": "4201cfed63ae3bd8fd8453853f5399a5947c688cf287c8e59a2434d63446c625",
+      "calledBy": [
+        "plume.zone_budget.zone_masks"
+      ],
+      "notes": {
+        "summary": [
+          "区間辞書が空でないことと、名前や矩形範囲が有効であることを確認します。",
+          "全格子に予約された all を除き、挿入順の組を返します。"
+        ],
+        "translation": "名前から Region への辞書を検証し、順序を保った (名前, Region) のタプルにします。エラー文は日本語です。"
+      }
+    },
+    "plume.zone_budget.zone_masks": {
+      "name": "plume.zone_budget.zone_masks",
+      "kind": "function",
+      "start": 99,
+      "end": 113,
+      "code": "def zone_masks(shape, dy, zones):\n    \"\"\"Boolean (y, x) masks of each zone's box on the whole grid, plus ``all``; and the y range [km].\n\n    Returns {name: (mask, y_start_km, y_end_km)}. A box outside the grid raises.\n    \"\"\"\n    ny, nx = shape\n    result = {}\n    for name, box in validate_zones(zones):\n        if box.x1 > nx or box.y1 > ny or box.x0 < 0 or box.y0 < 0:\n            raise ValueError(f\"区間 {name} の箱 {box} が格子 (ny={ny}, nx={nx}) の外に出ています。BUDGET_ZONES を直してください。\")\n        mask = np.zeros(shape, dtype=bool)\n        mask[box.y0:box.y1, box.x0:box.x1] = True\n        result[name] = (mask, box.y0 * dy / 1000, box.y1 * dy / 1000)\n    result[ZONE_ALL] = (np.ones(shape, dtype=bool), 0., ny * dy / 1000)\n    return result",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L99-L113",
+      "docstring": "Boolean (y, x) masks of each zone's box on the whole grid, plus ``all``; and the y range [km].\n\nReturns {name: (mask, y_start_km, y_end_km)}. A box outside the grid raises.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(shape, dy, zones)",
+      "returns": null,
+      "hash": "72da04110552abefece5b098402abdf1d36c78a9b84249a1b5161e6d9caeaaf1",
+      "calls": [
+        "plume.zone_budget.validate_zones"
+      ],
+      "calledBy": [
+        "plume.zone_budget.case_rows"
+      ],
+      "notes": {
+        "summary": [
+          "各区間の矩形を全格子の真偽値マスクに変換します。",
+          "区間の y 範囲を km で併せて返し、全格子の all も追加します。"
+        ],
+        "translation": "各区間と全格子 all の (y, x) 真偽値マスクを作り、区間名ごとにマスクと y の両端座標 [km] を返します。格子外の矩形はエラーになります。"
+      }
+    },
+    "plume.zone_budget.missing_keys": {
+      "name": "plume.zone_budget.missing_keys",
+      "kind": "function",
+      "start": 116,
+      "end": 117,
+      "code": "def missing_keys(maps):\n    return [key for key in REQUIRED if key not in maps]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L116-L117",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps)",
+      "returns": null,
+      "hash": "0c534e2a8bd1712c2de1d544130eb4a03d82a32f8b27abc117773319e6230fa7",
+      "calledBy": [
+        "plume.zone_budget.case_rows"
+      ],
+      "notes": {
+        "summary": [
+          "収支計算に必須の地図のキーを照合します。",
+          "入力に含まれないキーをリストにして返します。"
+        ]
+      }
+    },
+    "plume.zone_budget.period_zone_totals": {
+      "name": "plume.zone_budget.period_zone_totals",
+      "kind": "function",
+      "start": 120,
+      "end": 145,
+      "code": "def period_zone_totals(maps, index, mask, *, s_ref):\n    # mask: (y, x) boolean of the zone's columns (or a (y,) row mask).\n    \"\"\"Totals of one zone for one saved period (see the module docstring).\"\"\"\n    span = float(maps[\"end_seconds\"][index] - maps[\"start_seconds\"][index])\n    area = float(maps[\"cell_area_m2\"])\n    rate_keys = (*(f\"full_budget_{term}\" for term in BUDGET_TERMS), \"full_mean_layer_entrainment\")\n    rates = {key: np.asarray(maps[key][index], dtype=float)[mask] for key in rate_keys}\n    states = {key: np.asarray(maps[f\"full_{key}\"][index], dtype=float)[mask]\n              for key in (\"layer_thickness_start\", \"layer_thickness_end\", \"layer_salt_start\", \"layer_salt_end\")}\n    freshwater = ((states[\"layer_thickness_end\"] - states[\"layer_salt_end\"] / s_ref)\n                  - (states[\"layer_thickness_start\"] - states[\"layer_salt_start\"] / s_ref))\n    if \"full_mean_footprint\" in maps:\n        wet = np.isfinite(np.asarray(maps[\"full_mean_footprint\"][index], dtype=float)[mask])\n    else:  # Older files: a wet column has a thickness at the start or the end.\n        wet = np.isfinite(states[\"layer_thickness_start\"]) | np.isfinite(states[\"layer_thickness_end\"])\n    valid = wet & np.isfinite(freshwater)\n    for values in rates.values():\n        valid &= np.isfinite(values)\n    out = {\"wet_columns\": int(wet.sum()), \"missing_columns\": int((wet & ~valid).sum()),\n           \"area_m2\": float(wet.sum() * area)}\n    for term in BUDGET_TERMS:\n        out[f\"{term}_psu_m3\"] = float(rates[f\"full_budget_{term}\"][valid].sum() * span * area) if valid.any() else np.nan\n    out[\"layer_entrainment_m3\"] = (float(rates[\"full_mean_layer_entrainment\"][valid].sum() * span * area)\n                                   if valid.any() else np.nan)\n    out[\"layer_freshwater_change_m3\"] = float(freshwater[valid].sum() * area) if valid.any() else np.nan\n    return out",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L120-L145",
+      "docstring": "Totals of one zone for one saved period (see the module docstring).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, index, mask, *, s_ref)",
+      "returns": null,
+      "hash": "3431cf4c8ee3e7f5eecc32144357dc8819cc8bdf4ece8ada49776f00348abbe8",
+      "calledBy": [
+        "plume.zone_budget.case_rows"
+      ],
+      "notes": {
+        "summary": [
+          "選択した期間と区間の湿潤列を調べ、各収支項と淡水量を揃えて使える列を選びます。",
+          "面積と期間長で換算した塩分収支・取り込み・淡水量変化と、湿潤列数および欠測列数を返します。"
+        ],
+        "translation": "保存済みの一期間について、一つの区間の合計を求めます。"
+      }
+    },
+    "plume.zone_budget.case_rows": {
+      "name": "plume.zone_budget.case_rows",
+      "kind": "function",
+      "start": 148,
+      "end": 175,
+      "code": "def case_rows(number, series, maps, zones, *, s_ref, peak_fr, peak_source, periods=None):\n    \"\"\"Rows of COLUMNS for one case: every saved period (or the requested ones) × every zone and ``all``.\"\"\"\n    missing = missing_keys(maps)\n    if missing:\n        raise ValueError(f\"ケース {number}: 区間の収支に要る全格子の地図 {missing} が保存されていません。\"\n                         \"塩分収支を DO_PLUME=True・LAYER_RAW_TRANSPORT=True で回し直してください（CALC_VERSION 9 以降）。\")\n    y_m = np.asarray(maps[\"full_y_m\"], dtype=float)\n    dy = float(np.diff(y_m)[0]) if y_m.size > 1 else 2 * float(y_m[0])\n    masks = zone_masks((y_m.size, np.asarray(maps[\"full_x_m\"]).size), dy, zones)\n    rows, worst = [], {}\n    for index, name in enumerate(str(n) for n in maps[\"period_names\"]):\n        if periods is not None and name not in periods:\n            continue\n        start, end = float(maps[\"start_seconds\"][index]), float(maps[\"end_seconds\"][index])\n        for zone, (mask, y0, y1) in masks.items():\n            totals = period_zone_totals(maps, index, mask, s_ref=s_ref)\n            if totals[\"missing_columns\"]:\n                worst[zone] = max(worst.get(zone, (0, 0)), (totals[\"missing_columns\"], totals[\"wet_columns\"]))\n            rows.append({\"case\": number, \"series\": series, \"peak_fr\": peak_fr, \"peak_fr_source\": peak_source,\n                         \"period\": name, \"start_h\": start / 3600, \"end_h\": end / 3600,\n                         \"zone\": zone, \"y_start_km\": y0, \"y_end_km\": y1, **totals})\n    notes = []\n    if worst:\n        text = \"、\".join(f\"{zone} 最大 {n} / {total} 本\" for zone, (n, total) in worst.items())\n        notes.append(f\"ケース {number}: 値が NaN の水の列を合計から外しました（{text}。列数は CSV の missing_columns）。\"\n                     \"下端が決まらない時刻がある列、外側の面の流速が無い開境界の列、出力の間隔が MAX_GAP_SECONDS より\"\n                     \"開いた区間です。外した列は5項すべてから外すので、残りの列で収支は閉じます。\")\n    return rows, notes",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L148-L175",
+      "docstring": "Rows of COLUMNS for one case: every saved period (or the requested ones) × every zone and ``all``.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(number, series, maps, zones, *, s_ref, peak_fr, peak_source, periods=None)",
+      "returns": null,
+      "hash": "5526ad5c993506a84625772b2558edc55a892b6517f39357f6fcf302213fdf2a",
+      "calls": [
+        "plume.zone_budget.missing_keys",
+        "plume.zone_budget.period_zone_totals",
+        "plume.zone_budget.zone_masks"
+      ],
+      "notes": {
+        "summary": [
+          "保存済みの全格子地図を検証し、対象期間と沖方向の区間の組み合わせを走査します。",
+          "河口 Fr や期間を付けた収支表の行と、欠測列を除外した場合の注記を返します。"
+        ],
+        "translation": "一つのケースの表を、全期間または指定された期間と、各区間および全格子 all の組み合わせごとに作成します。"
+      }
+    },
+    "plume.zone_budget.write_rows": {
+      "name": "plume.zone_budget.write_rows",
+      "kind": "function",
+      "start": 178,
+      "end": 186,
+      "code": "def write_rows(path, rows):\n    import csv\n\n    with open(path, \"w\", newline=\"\", encoding=\"utf-8\") as stream:\n        writer = csv.DictWriter(stream, fieldnames=COLUMNS)\n        writer.writeheader()\n        for row in rows:\n            writer.writerow({key: (f\"{value:.6g}\" if isinstance(value, float) else value)\n                             for key, value in row.items()})",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L178-L186",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(path, rows)",
+      "returns": null,
+      "hash": "121c5f4fe6ea4c5499f63ac2b28126aa445f40e67d425d370ab63cd406ae5ff4",
+      "notes": {
+        "summary": [
+          "決められた列順で区間の収支結果を CSV に書き出します。",
+          "浮動小数点数を有効数字 6 桁の形式にします。"
+        ]
+      }
+    },
+    "plume.zone_budget.term_figure": {
+      "name": "plume.zone_budget.term_figure",
+      "kind": "function",
+      "start": 189,
+      "end": 228,
+      "code": "def term_figure(rows, term, periods, *, series=\"\"):\n    \"\"\"One quantity: rows = periods, columns = zones (near … far, all); x = peak mouth Fr.\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import plot_peak_series\n    from .plot_labels import axis_label\n\n    key, scale, title, ylabel = TERMS[term]\n    zones = list(dict.fromkeys(row[\"zone\"] for row in rows))\n    periods = [period for period in periods if any(row[\"period\"] == period for row in rows)]\n    if not periods:\n        return None\n    fig, axes = plt.subplots(len(periods), len(zones), figsize=(3.6 * len(zones) + .6, 2.9 * len(periods) + 1.4),\n                             sharex=True, squeeze=False, layout=\"constrained\")\n    for i, period in enumerate(periods):\n        for j, zone in enumerate(zones):\n            axis = axes[i, j]\n            selected = [row for row in rows if row[\"period\"] == period and row[\"zone\"] == zone]\n            points = [(int(row[\"case\"]), float(row[\"peak_fr\"]), float(row[key]) * scale) for row in selected]\n            plot_peak_series(axis, points, separate_labels=True)\n            if (i, j) != (0, 0) and axis.get_legend() is not None:\n                axis.get_legend().remove()\n            if not any(np.isfinite(value) for _, _, value in points):\n                axis.text(.5, .5, \"not available\", transform=axis.transAxes, ha=\"center\", va=\"center\", color=\"0.4\")\n            axis.axhline(0, color=\"0.7\", lw=.8, zorder=0)\n            if selected:\n                first = selected[0]\n                where = \"whole grid (river included)\" if zone == ZONE_ALL else \\\n                    f\"y {first['y_start_km']:g}–{first['y_end_km']:g} km\"\n                axis.set_title(f\"{zone}: {where}\\n{period} {first['start_h']:g}–{first['end_h']:g} h\", fontsize=9)\n            if j == 0:\n                axis.set_ylabel(ylabel)\n    for axis in axes[-1]:\n        axis.set_xlabel(axis_label(\"peak_mouth_fr\"))\n    estimated = sorted({int(r[\"case\"]) for r in rows if r[\"peak_fr_source\"] == \"estimate\"})\n    names = \", \".join(\"const\" if n == 0 else str(n) for n in estimated) or \"—\"\n    fig.suptitle(f\"{series} {title} by offshore zone\".strip())\n    fig.supxlabel(f\"Zone totals over the period, full x width. Solid = series A, dashed = series B. \"\n                  f\"Peak Fr estimated (not measured): {names}\", fontsize=9)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L189-L228",
+      "docstring": "One quantity: rows = periods, columns = zones (near … far, all); x = peak mouth Fr.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, term, periods, *, series='')",
+      "returns": null,
+      "hash": "e55145b5ae7b39c03dc20ea823dac0f9c0e8090d89c399231467375de6e52fc4",
+      "calls": [
+        "plume.fr2_design.plot_peak_series",
+        "plume.plot_labels.axis_label"
+      ],
+      "notes": {
+        "summary": [
+          "一つの収支項を選び、行に期間、列に沖方向の区間を並べます。",
+          "河口 Fr のピークに対する各ケースの値を描き、推定 Fr のケースを図に添えます。"
+        ],
+        "translation": "一つの量について、行を期間、列を near から far と全格子 all、横軸を河口 Fr のピークとして描きます。"
+      }
+    },
+    "plume.zone_budget.demo_zones": {
+      "name": "plume.zone_budget.demo_zones",
+      "kind": "function",
+      "start": 231,
+      "end": 235,
+      "code": "def demo_zones():\n    \"\"\"Zones of the demo grid: near 2–5 km, mid 5–8 km, far 8–14 km, x without the outer cell.\"\"\"\n    from .salinity_budget import Region\n\n    return {\"near\": Region(1, 19, 2, 5), \"mid\": Region(1, 19, 5, 8), \"far\": Region(1, 19, 8, 14)}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L231-L235",
+      "docstring": "Zones of the demo grid: near 2–5 km, mid 5–8 km, far 8–14 km, x without the outer cell.",
+      "decorators": [],
+      "internal": false,
+      "signature": "()",
+      "returns": null,
+      "hash": "b9ab492bc8aa0c2a0afa1635d36b84a73b4df15fad847c134a4683e5e186d9ce",
+      "calls": [
+        "plume.salinity_budget.Region"
+      ],
+      "notes": {
+        "summary": [
+          "幅 1 km のデモ格子上に沿岸から沖に向かう三つの区間を設定します。",
+          "各 Region は x 方向の外周セルを除いた範囲を使います。"
+        ],
+        "translation": "デモ格子の区間は near が 2〜5 km、mid が 5〜8 km、far が 8〜14 km です。x 方向は外周セルを除きます。"
+      }
+    },
+    "plume.zone_budget.demo_maps": {
+      "name": "plume.zone_budget.demo_maps",
+      "kind": "function",
+      "start": 238,
+      "end": 279,
+      "code": "def demo_maps(numbers=tuple(range(9)), *, events=None):\n    \"\"\"Synthetic whole-grid maps with known zone totals, for const and cases 1–8.\n\n    Grid 20 × 15 cells of 1 km (x 0–20 km, y 0–15 km; zones ``demo_zones()``); y < 2 km is land except a\n    river channel at x = 9–11 km. Case n: F_z(b) = 1e-5 (1 + n) e^{−y/4 km} psu m/s\n    and E_h = 1e-6 (1 + n/2) e^{−y/8 km} m/s (h grows linearly in time, no\n    divergence) on every wet column; the layer salt grows so that the residual\n    is zero. Unequal output\n    times. Returns {number: maps} with the keys of ``exchange_maps.npz``.\n    \"\"\"\n    from .exchange_map import event_map_periods, full_grid_maps, layer_map_accumulator\n\n    hour = 3600.\n    events = {\"pre\": (2 * hour, 8 * hour), \"rise\": (8 * hour, 12 * hour), \"fall\": (12 * hour, 16 * hour),\n              \"post\": (16 * hour, 26 * hour), \"all\": (0., 42 * hour)} if events is None else events\n    seconds = np.unique(np.r_[np.arange(0., 43.) * hour, np.arange(8., 16., .5) * hour])\n    periods = event_map_periods(events)\n    dx = dy = 1000.\n    ny, nx = 15, 20\n    wet = np.ones((ny, nx), dtype=bool)\n    wet[:2] = False\n    wet[:2, 9:11] = True\n    target = 32.\n    out = {}\n    y = ((np.arange(ny) + .5) * dy)[:, None] * np.ones((1, nx))\n    for number in numbers:\n        fz, eh = 1e-5 * (1 + number) * np.exp(-y / 4000.), 1e-6 * (1 + number / 2) * np.exp(-y / 8000.)\n        layer = layer_map_accumulator(periods, float(np.diff(seconds).max()), target=target)\n        for t in seconds:\n            h = 1. + eh * t\n            # d(∫S dz)/dt = S_b E_h + F_z(b) with no horizontal transport: the budget closes column by column.\n            salt = 30. + (target * eh + fz) * t\n            layer.add(t, {\"layer_thickness\": np.where(wet, h, np.nan), \"layer_volume_out\": np.where(wet, 0., np.nan),\n                          \"layer_salt\": np.where(wet, salt, np.nan), \"layer_salt_out\": np.where(wet, 0., np.nan),\n                          \"diffusive_flux\": np.where(wet, fz, np.nan), \"footprint\": np.where(wet, 1., np.nan)})\n        result = layer.result()\n        maps = full_grid_maps(result, dx, dy)\n        maps.update(period_names=result[\"period_names\"], start_seconds=result[\"start_seconds\"],\n                    end_seconds=result[\"end_seconds\"], cell_area_m2=np.array(dx * dy),\n                    target_psu=np.array(target), case_number=np.array(number))\n        out[number] = maps\n    return out",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/zone_budget.py#L238-L279",
+      "docstring": "Synthetic whole-grid maps with known zone totals, for const and cases 1–8.\n\nGrid 20 × 15 cells of 1 km (x 0–20 km, y 0–15 km; zones ``demo_zones()``); y < 2 km is land except a\nriver channel at x = 9–11 km. Case n: F_z(b) = 1e-5 (1 + n) e^{−y/4 km} psu m/s\nand E_h = 1e-6 (1 + n/2) e^{−y/8 km} m/s (h grows linearly in time, no\ndivergence) on every wet column; the layer salt grows so that the residual\nis zero. Unequal output\ntimes. Returns {number: maps} with the keys of ``exchange_maps.npz``.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(numbers=tuple(range(9)), *, events=None)",
+      "returns": null,
+      "hash": "69b0b60226b34018448d7c05516373262c8c3b5da15f6c6c8822279344ff7df8",
+      "calls": [
+        "plume.exchange_map.event_map_periods",
+        "plume.exchange_map.full_grid_maps",
+        "plume.exchange_map.layer_map_accumulator"
+      ],
+      "notes": {
+        "summary": [
+          "河道を含むデモ格子で、沖方向に衰える基底拡散と取り込みを合成します。",
+          "塩分収支の残差がゼロとなるように層の塩分を更新し、定常対照とケース 1〜8 の保存地図形式で返します。"
+        ],
+        "translation": "定常対照とケース 1〜8 を対象に、区間の合計が既知の全格子地図を合成します。幅 1 km の 20 × 15 格子で、x が 9〜11 km の河道を除き y が 2 km 未満の範囲は陸です。基底拡散と取り込みは沖に向かって指数的に減少し、上層塩分量は残差がゼロになるように更新します。不等間隔の時刻で計算し、ケース番号から exchange_maps.npz と同じキーを持つ地図への辞書を返します。"
+      }
+    }
+  }
+}

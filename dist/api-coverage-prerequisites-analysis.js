@@ -1,3 +1,4 @@
+/* research-history: plume.vertical_flux */
 const coverageAnalysisPrerequisiteExplanations = {
   "attribute:runinfo_path": ["config.runinfo_path", "ケースの設定を保存したRUNINFOの位置です。pulseがケースフォルダーなら pulse/RUNINFO を指し、f90nml.readに渡せます。"],
   "attribute:shape_zyx": ["config.shape_zyx", "配列の高さ、南北、東西の個数です。(1, 4, 5)なら高さ1、南北4、東西5セルです。"],

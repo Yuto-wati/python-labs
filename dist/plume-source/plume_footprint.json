@@ -1,0 +1,333 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.plume_footprint": {
+      "name": "plume.plume_footprint",
+      "kind": "module",
+      "start": 1,
+      "end": 240,
+      "file": "analysis/src/plume/plume_footprint.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L1-L240",
+      "code": "\"\"\"The footprint of the upper layer and where the mixing at its base is concentrated.\n\nAgreed with the user 2026-12-14 (one quantity per figure):\n\n(a) footprint: the columns where the base of the upper layer, S = S_b (the\n    budget's 32 psu rule, ``salinity_interface.plume_base``), lies above the\n    bed (INTERFACE). Columns fresher than S_b down to the bed (BED), columns\n    without a layer (EMPTY) and undefined bases are not part of it; F_z(b) is\n    only defined in INTERFACE columns (``salinity_budget.base_diffusive_flux``).\n(b) the mixing cells: inside the footprint, the fewest cells that carry\n    ``share`` (initial 0.5) of the positive sum of F_z(b), and separately of\n    E_h (``exchange_map.share_cells``). Zero and negative values are left out\n    of the ranking and of the sum (E_h < 0 is a layer losing volume, not\n    entrainment).\n\nEverything is on the whole model grid, river channel included (user\n2026-12-11), and comes from the salt budget's ``exchange_maps.npz`` (whole-grid\n``full_*`` maps, CALC_VERSION ≥ 9, LAYER_RAW_TRANSPORT=True); no KINACO field\nis read again.\n\nPeriod maps (the budget's EVENTS):\n    footprint     columns that were footprint at some time in the period\n                  (period fraction of time ``mean_footprint`` > 0; the time\n                  fraction is linear between outputs, so a column that is\n                  footprint only at an output just outside the period still\n                  counts if that interval overlaps the period);\n    F_z(b), E_h   the top-share cells of the period means ``mean_diffusive_flux``\n                  and ``mean_layer_entrainment`` inside that period footprint.\nTime series (every output of the budget):\n    A_p(t)        footprint area;\n    A_Fz(t), A_Eh(t)  area of the top-share cells of F_z(b) or E_h at that\n                  time (counts saved per share in ``SHARE_LEVELS``, so the\n                  share can be changed without running the budget again).\nAreas are cell counts × the saved cell area (uniform grid).\n\"\"\"\n\nimport numpy as np\n\nfrom .exchange_map import SHARE_LEVELS, share_mask\n\nFOOTPRINT_COLOR = \"#2f6b9a\"\nMIXING_COLORS = {\"Fz\": \"#c0392b\", \"Eh\": \"#7d3c98\"}\nMAP_KEYS = {\"Fz\": \"mean_diffusive_flux\", \"Eh\": \"mean_layer_entrainment\"}\nSERIES_KEYS = {\"footprint\": \"footprint_cells\", \"Fz\": \"footprint_fz_cells\", \"Eh\": \"footprint_eh_cells\"}\nLABEL_KEYS = {\"footprint\": \"footprint_area\", \"Fz\": \"footprint_fz_area\", \"Eh\": \"footprint_eh_area\"}\nNAMES = {\"Fz\": \"$F_z(b)$\", \"Eh\": \"$E_h$\"}\nREQUIRED = (\"full_mean_footprint\", \"full_footprint_seconds\", \"full_footprint_cells\",\n            \"full_footprint_fz_cells\", \"full_footprint_eh_cells\", \"full_footprint_share_levels\",\n            \"full_mean_diffusive_flux\", \"full_mean_layer_entrainment\")\n\n\ndef check_share(share):\n    \"\"\"The share must be one of the levels saved per time.\"\"\"\n    share = float(share)\n    if not any(np.isclose(share, level) for level in SHARE_LEVELS):\n        raise ValueError(f\"--share は {SHARE_LEVELS} のどれかにしてください（時刻ごとの面積はこの割合だけ保存しています）。\")\n    return share\n\n\ndef period_footprint(maps, index):\n    \"\"\"(y, x) bool: footprint at some time in the period; land and NaN are False.\"\"\"\n    fraction = np.asarray(maps[\"mean_footprint\"][index], dtype=float)\n    return np.isfinite(fraction) & (fraction > 0)\n\n\ndef period_mixing(maps, index, kind, share):\n    \"\"\"(y, x) bool: the top-share cells of the period mean of F_z(b) or E_h inside the period footprint.\"\"\"\n    values = np.asarray(maps[MAP_KEYS[kind]][index], dtype=float)\n    return share_mask(values, period_footprint(maps, index), share)\n\n\ndef period_selection(maps, index, kind, share):\n    \"\"\"The cells drawn for one map: ``kind`` \"footprint\", \"Fz\" or \"Eh\".\"\"\"\n    return period_footprint(maps, index) if kind == \"footprint\" else period_mixing(maps, index, kind, share)\n\n\ndef area_series(maps, kind, share, cell_area_m2):\n    \"\"\"(hours, km²) of the footprint (``kind`` \"footprint\") or of the top-share cells of F_z(b)/E_h.\"\"\"\n    hours = np.asarray(maps[\"footprint_seconds\"], dtype=float) / 3600\n    cells = np.asarray(maps[SERIES_KEYS[kind]], dtype=float)\n    if kind != \"footprint\":\n        levels = np.asarray(maps[\"footprint_share_levels\"], dtype=float)\n        column = int(np.flatnonzero(np.isclose(levels, share))[0])\n        cells = cells[:, column]\n    return hours, cells * float(cell_area_m2) / 1e6\n\n\ndef _land(maps):\n    \"\"\"Land (and columns never defined in any period) as NaN for the gray background.\"\"\"\n    return ~np.any(np.isfinite(np.asarray(maps[\"mean_footprint\"], dtype=float)), axis=0)\n\n\ndef map_figure(maps_by_number, period, kind, *, share=0.5, series=None, peaks=None, cell_area_m2=None):\n    \"\"\"One period, every case: footprint or top-share cells (one quantity), sea white, land gray.\n\n    Returns None when no case has the period.\n    \"\"\"\n    from matplotlib.colors import ListedColormap\n    from matplotlib.patches import Patch\n\n    from .exchange_map_plots import _case_title, _layout, _period_index, period_text\n    from .plot_labels import axis_label\n\n    reference = next(((maps, _period_index(maps, period)) for maps in maps_by_number.values()\n                      if _period_index(maps, period) is not None), None)\n    if reference is None:\n        return None\n    color = FOOTPRINT_COLOR if kind == \"footprint\" else MIXING_COLORS[kind]\n    cmap = ListedColormap([\"white\", color])\n    cmap.set_bad(\"lightgray\")\n    fig, positions, spare = _layout(tuple(maps_by_number), series)\n    for axis in spare:\n        axis.set_axis_off()\n    for number, axis in positions.items():\n        maps = maps_by_number[number]\n        x_km, y_km = maps[\"x_m\"] / 1000, maps[\"y_m\"] / 1000\n        axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"),\n                 xlim=(x_km.min(), x_km.max()), ylim=(y_km.min(), y_km.max()), aspect=\"equal\")\n        title = _case_title(number, series, peaks)\n        index = _period_index(maps, period)\n        if index is None:\n            axis.set_title(title, fontsize=10)\n            axis.text(.5, .5, \"No such period\", ha=\"center\", va=\"center\", fontsize=9, transform=axis.transAxes)\n            continue\n        selected = period_selection(maps, index, kind, share)\n        values = np.where(_land(maps), np.nan, selected.astype(float))\n        axis.pcolormesh(x_km, y_km, np.ma.masked_invalid(values), cmap=cmap, vmin=0, vmax=1, shading=\"nearest\")\n        if cell_area_m2 is not None:\n            title += f\"\\n{selected.sum() * cell_area_m2 / 1e6:.3g} km²\"\n        axis.set_title(title, fontsize=10)\n    if kind == \"footprint\":\n        text = \"Base $S=S_b$ above the bed\\nat some time in the period\"\n        what = \"Upper-layer footprint\"\n    else:\n        text = f\"Fewest footprint cells carrying\\n{share:.0%} of the positive period-mean {NAMES[kind]}\"\n        what = f\"Where {NAMES[kind]} is concentrated\"\n    handles = [Patch(facecolor=color, label=text), Patch(facecolor=\"lightgray\", label=\"Land\")]\n    if spare:\n        spare[0].legend(handles=handles, loc=\"center\", frameon=False, fontsize=9)\n    else:\n        fig.legend(handles=handles, loc=\"lower right\", frameon=False, fontsize=9)\n    maps, index = reference\n    fig.suptitle(f\"{series or 'Cases'} | {what} | \"\n                 f\"{period_text(maps['period_names'], maps['period_kinds'], maps['start_seconds'], maps['end_seconds'], index)}\")\n    return fig\n\n\ndef _shade_events(axis, maps):\n    \"\"\"EVENTS as colored bands with their names; a window over the whole span (\"all\") is not shaded.\"\"\"\n    from .inflow_preview import PERIOD_COLORS\n\n    names = [str(name) for name in maps[\"period_names\"]]\n    starts = np.asarray(maps[\"start_seconds\"], dtype=float) / 3600\n    ends = np.asarray(maps[\"end_seconds\"], dtype=float) / 3600\n    whole = (starts.min(), ends.max()) if names else (0, 0)\n    k = 0\n    for name, start, end in zip(names, starts, ends):\n        if len(names) > 1 and start <= whole[0] and end >= whole[1]:\n            continue\n        color = PERIOD_COLORS[k % len(PERIOD_COLORS)]\n        k += 1\n        axis.axvspan(start, end, color=color, alpha=.12, zorder=0, linewidth=0)\n        axis.text(.5 * (start + end), .985, name, ha=\"center\", va=\"top\", fontsize=8, color=color,\n                  fontweight=\"bold\", transform=axis.get_xaxis_transform(), clip_on=True)\n\n\ndef area_figure(maps_by_number, kind, *, share=0.5, series=None, peaks=None, cell_areas=None, xlim=(0., 42.)):\n    \"\"\"Area against time for every case on one axis (series A solid, B dashed, const gray).\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .exchange_map_plots import _case_title\n    from .fr2_design import CASES, fr2_style\n    from .plot_labels import LABELS, axis_label\n\n    fig, axis = plt.subplots(figsize=(10, 5.2), layout=\"constrained\")\n    shaded = False\n    for number in sorted(maps_by_number, key=lambda n: (n == 0, n)):\n        maps = maps_by_number[number]\n        if not shaded:\n            _shade_events(axis, maps)\n            shaded = True\n        hours, area = area_series(maps, kind, share, cell_areas[number])\n        if series == \"Fr_2\" and number in CASES:\n            style = fr2_style(number, markers=False)\n        else:\n            style = {\"color\": \"#666666\", \"linestyle\": \"--\", \"linewidth\": 2.8} if number == 0 else {\"linewidth\": 2}\n        axis.plot(hours, area, label=_case_title(number, series, peaks), **style)\n    axis.set(xlabel=axis_label(\"time\"), ylabel=axis_label(LABEL_KEYS[kind]), xlim=xlim)\n    axis.set_ylim(bottom=0)\n    axis.grid(alpha=.3)\n    axis.legend(loc=\"center left\", bbox_to_anchor=(1.01, .5), frameon=False, fontsize=9)\n    name = LABELS[LABEL_KEYS[kind]][1]\n    if kind != \"footprint\":\n        name = name.replace(\"the top share\", f\"{share:.0%}\")\n    fig.suptitle(f\"{series or 'Cases'} | {name}\")\n    return fig\n\n\ndef demo_maps(numbers=tuple(range(9)), *, hours=np.arange(0., 43.), events=None):\n    \"\"\"Synthetic whole-grid maps through the real accumulator, for --demo and the tests.\n\n    A river channel (x 18–21) south of y = 20 and the sea north of it. The\n    layer spreads from the mouth and grows with the pulse (12 h); its base is\n    above the bed (footprint) offshore of y ≈ 22, and fresh to the bed in the\n    channel. F_z(b) peaks near the mouth, E_h near the front. Returns\n    ({case: full_grid_view maps}, cell area m²).\n    \"\"\"\n    from .exchange_map import event_map_periods, full_grid_maps, full_grid_view, layer_map_accumulator\n\n    events = events or {\"pre\": (2 * 3600., 8 * 3600.), \"rise\": (8 * 3600., 12 * 3600.),\n                        \"fall\": (12 * 3600., 16 * 3600.), \"post\": (16 * 3600., 26 * 3600.),\n                        \"late\": (26 * 3600., 42 * 3600.), \"all\": (0., 42 * 3600.)}\n    periods = event_map_periods(events)\n    nx, ny, dx, dy = 40, 50, 300., 200.\n    x = (np.arange(nx) + .5) * dx\n    y = (np.arange(ny) + .5) * dy\n    jj, ii = np.meshgrid(np.arange(ny), np.arange(nx), indexing=\"ij\")\n    land = (jj < 20) & ((ii < 18) | (ii > 21))\n    output = {}\n    for number in numbers:\n        strength = 0. if number == 0 else .3 + .15 * ((number + 1) // 2)\n        width = 2. if number % 2 else 4.  # series A: short pulse, B: long pulse\n        layer = layer_map_accumulator(periods, 2 * 3600., target=32.)\n        for t in hours * 3600:\n            pulse = strength * np.exp(-((t / 3600 - 12.) / width) ** 2)\n            radius = 1. + .8 * pulse\n            distance = np.hypot((x[None, :] - x.mean()) / (4000. * radius), (y[:, None] - 20 * dy) / (3000. * radius))\n            inside = (distance < 1) & ~land\n            h = np.where(land, np.nan, np.where(inside, 2. * (1 - distance ** 2), 0.))\n            footprint = np.where(land, np.nan, (inside & (jj >= 22)).astype(float))\n            fz = np.where(land, np.nan, np.where(footprint == 1, 2e-5 * (1 + pulse) * np.exp(-3 * distance), 0.))\n            layer.add(t, {\"layer_thickness\": h, \"layer_volume_out\": np.where(land, np.nan, 1e-5 * h * distance),\n                          \"layer_salt\": 28. * h, \"layer_salt_out\": np.where(land, np.nan, 0.),\n                          \"diffusive_flux\": fz, \"footprint\": footprint})\n        result = layer.result()\n        maps = full_grid_maps(result, dx, dy)\n        maps.update({key: result[key] for key in (\"period_names\", \"period_kinds\", \"start_seconds\", \"end_seconds\")})\n        maps.update(case_number=np.array(number))\n        output[number] = full_grid_view(maps)\n    return output, dx * dy\n",
+      "docstring": "The footprint of the upper layer and where the mixing at its base is concentrated.\n\nAgreed with the user 2026-12-14 (one quantity per figure):\n\n(a) footprint: the columns where the base of the upper layer, S = S_b (the\n    budget's 32 psu rule, ``salinity_interface.plume_base``), lies above the\n    bed (INTERFACE). Columns fresher than S_b down to the bed (BED), columns\n    without a layer (EMPTY) and undefined bases are not part of it; F_z(b) is\n    only defined in INTERFACE columns (``salinity_budget.base_diffusive_flux``).\n(b) the mixing cells: inside the footprint, the fewest cells that carry\n    ``share`` (initial 0.5) of the positive sum of F_z(b), and separately of\n    E_h (``exchange_map.share_cells``). Zero and negative values are left out\n    of the ranking and of the sum (E_h < 0 is a layer losing volume, not\n    entrainment).\n\nEverything is on the whole model grid, river channel included (user\n2026-12-11), and comes from the salt budget's ``exchange_maps.npz`` (whole-grid\n``full_*`` maps, CALC_VERSION ≥ 9, LAYER_RAW_TRANSPORT=True); no KINACO field\nis read again.\n\nPeriod maps (the budget's EVENTS):\n    footprint     columns that were footprint at some time in the period\n                  (period fraction of time ``mean_footprint`` > 0; the time\n                  fraction is linear between outputs, so a column that is\n                  footprint only at an output just outside the period still\n                  counts if that interval overlaps the period);\n    F_z(b), E_h   the top-share cells of the period means ``mean_diffusive_flux``\n                  and ``mean_layer_entrainment`` inside that period footprint.\nTime series (every output of the budget):\n    A_p(t)        footprint area;\n    A_Fz(t), A_Eh(t)  area of the top-share cells of F_z(b) or E_h at that\n                  time (counts saved per share in ``SHARE_LEVELS``, so the\n                  share can be changed without running the budget again).\nAreas are cell counts × the saved cell area (uniform grid).",
+      "imports": [
+        [
+          37,
+          "import numpy as np"
+        ],
+        [
+          39,
+          "from .exchange_map import SHARE_LEVELS, share_mask"
+        ]
+      ],
+      "constants": [
+        [
+          41,
+          "FOOTPRINT_COLOR = \"#2f6b9a\""
+        ],
+        [
+          42,
+          "MIXING_COLORS = {\"Fz\": \"#c0392b\", \"Eh\": \"#7d3c98\"}"
+        ],
+        [
+          43,
+          "MAP_KEYS = {\"Fz\": \"mean_diffusive_flux\", \"Eh\": \"mean_layer_entrainment\"}"
+        ],
+        [
+          44,
+          "SERIES_KEYS = {\"footprint\": \"footprint_cells\", \"Fz\": \"footprint_fz_cells\", \"Eh\": \"footprint_eh_cells\"}"
+        ],
+        [
+          45,
+          "LABEL_KEYS = {\"footprint\": \"footprint_area\", \"Fz\": \"footprint_fz_area\", \"Eh\": \"footprint_eh_area\"}"
+        ],
+        [
+          46,
+          "NAMES = {\"Fz\": \"$F_z(b)$\", \"Eh\": \"$E_h$\"}"
+        ],
+        [
+          47,
+          "REQUIRED = (\"full_mean_footprint\", \"full_footprint_seconds\", \"full_footprint_cells\",\n            \"full_footprint_fz_cells\", \"full_footprint_eh_cells\", \"full_footprint_share_levels\",\n            \"full_mean_diffusive_flux\", \"full_mean_layer_entrainment\")"
+        ]
+      ],
+      "members": [
+        "plume.plume_footprint.check_share",
+        "plume.plume_footprint.period_footprint",
+        "plume.plume_footprint.period_mixing",
+        "plume.plume_footprint.period_selection",
+        "plume.plume_footprint.area_series",
+        "plume.plume_footprint._land",
+        "plume.plume_footprint.map_figure",
+        "plume.plume_footprint._shade_events",
+        "plume.plume_footprint.area_figure",
+        "plume.plume_footprint.demo_maps"
+      ],
+      "notes": {
+        "summary": [
+          "上層が広がる場所と、底面での混合が集中する場所を期間別の地図にします。",
+          "塩分収支の保存結果から時刻別の面積も求めます。"
+        ],
+        "translation": "プルームの範囲は S = S_b の上層底面が海底より上にある列とする。その範囲内で F_z(b) と E_h の正の合計の指定割合を占める最小セル集合を別々に求める。河道を含む全計算格子を使い、塩分収支の exchange_maps.npz を参照する。期間地図は期間内に一度でも上層が現れた列と、その範囲内の期間平均から求めた混合の集中域を示す。面積時系列は各出力の保存セル数にセル面積を掛けて求める。"
+      }
+    },
+    "plume.plume_footprint.check_share": {
+      "name": "plume.plume_footprint.check_share",
+      "kind": "function",
+      "start": 52,
+      "end": 57,
+      "code": "def check_share(share):\n    \"\"\"The share must be one of the levels saved per time.\"\"\"\n    share = float(share)\n    if not any(np.isclose(share, level) for level in SHARE_LEVELS):\n        raise ValueError(f\"--share は {SHARE_LEVELS} のどれかにしてください（時刻ごとの面積はこの割合だけ保存しています）。\")\n    return share",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L52-L57",
+      "docstring": "The share must be one of the levels saved per time.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(share)",
+      "returns": null,
+      "hash": "12875b2ca13dc146e2d457bbc75d2c59fd71723784c4f53c926415f8cd662672",
+      "notes": {
+        "summary": [
+          "指定した混合の割合を数値に直します。",
+          "時刻別のセル数が保存されている割合だけを有効とします。"
+        ],
+        "translation": "指定した混合の割合を数値に直します。時刻別のセル数が保存されている割合だけを有効とします。"
+      }
+    },
+    "plume.plume_footprint.period_footprint": {
+      "name": "plume.plume_footprint.period_footprint",
+      "kind": "function",
+      "start": 60,
+      "end": 63,
+      "code": "def period_footprint(maps, index):\n    \"\"\"(y, x) bool: footprint at some time in the period; land and NaN are False.\"\"\"\n    fraction = np.asarray(maps[\"mean_footprint\"][index], dtype=float)\n    return np.isfinite(fraction) & (fraction > 0)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L60-L63",
+      "docstring": "(y, x) bool: footprint at some time in the period; land and NaN are False.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, index)",
+      "returns": null,
+      "hash": "f85baf134d2e9869fd0e097f9370210d5a9e96cb9a2ee8219696f8b9539b445c",
+      "calledBy": [
+        "plume.plume_footprint.period_mixing",
+        "plume.plume_footprint.period_selection"
+      ],
+      "notes": {
+        "summary": [
+          "集計期間中に一度でも上層が現れた列を選びます。",
+          "保存された時間割合が有限かつ正なら真とし、南北・東西の格子で返します。"
+        ],
+        "translation": "集計期間中に一度でも上層が現れた列を選びます。保存された時間割合が有限かつ正なら真とし、南北・東西の格子で返します。"
+      }
+    },
+    "plume.plume_footprint.period_mixing": {
+      "name": "plume.plume_footprint.period_mixing",
+      "kind": "function",
+      "start": 66,
+      "end": 69,
+      "code": "def period_mixing(maps, index, kind, share):\n    \"\"\"(y, x) bool: the top-share cells of the period mean of F_z(b) or E_h inside the period footprint.\"\"\"\n    values = np.asarray(maps[MAP_KEYS[kind]][index], dtype=float)\n    return share_mask(values, period_footprint(maps, index), share)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L66-L69",
+      "docstring": "(y, x) bool: the top-share cells of the period mean of F_z(b) or E_h inside the period footprint.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, index, kind, share)",
+      "returns": null,
+      "hash": "84c6c2abf175c97d1a2a18f4fde4e70dc907acbc88154aa78069bad15de37075",
+      "calls": [
+        "plume.exchange_map.share_mask",
+        "plume.plume_footprint.period_footprint"
+      ],
+      "calledBy": [
+        "plume.plume_footprint.period_selection"
+      ],
+      "notes": {
+        "summary": [
+          "期間内の上層の範囲で、F_z(b) または E_h の期間平均を比較します。",
+          "正の値の合計の指定割合に達するために必要なセルを大きい順に選びます。"
+        ],
+        "translation": "期間内の上層の範囲で、F_z(b) または E_h の期間平均を比較します。正の値の合計の指定割合に達するために必要なセルを大きい順に選びます。"
+      }
+    },
+    "plume.plume_footprint.period_selection": {
+      "name": "plume.plume_footprint.period_selection",
+      "kind": "function",
+      "start": 72,
+      "end": 74,
+      "code": "def period_selection(maps, index, kind, share):\n    \"\"\"The cells drawn for one map: ``kind`` \"footprint\", \"Fz\" or \"Eh\".\"\"\"\n    return period_footprint(maps, index) if kind == \"footprint\" else period_mixing(maps, index, kind, share)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L72-L74",
+      "docstring": "The cells drawn for one map: ``kind`` \"footprint\", \"Fz\" or \"Eh\".",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, index, kind, share)",
+      "returns": null,
+      "hash": "37a3a83796298b2c13b422224fdd9a9479efd1b83c58a8c9f7fd9883f649d3bb",
+      "calls": [
+        "plume.plume_footprint.period_footprint",
+        "plume.plume_footprint.period_mixing"
+      ],
+      "calledBy": [
+        "plume.plume_footprint.map_figure"
+      ],
+      "notes": {
+        "summary": [
+          "上層の範囲、F_z(b) の集中域、E_h の集中域のいずれかを選びます。",
+          "対象期間に地図で色を付けるセルを返します。"
+        ],
+        "translation": "上層の範囲、F_z(b) の集中域、E_h の集中域のいずれかを選びます。対象期間に地図で色を付けるセルを返します。"
+      }
+    },
+    "plume.plume_footprint.area_series": {
+      "name": "plume.plume_footprint.area_series",
+      "kind": "function",
+      "start": 77,
+      "end": 85,
+      "code": "def area_series(maps, kind, share, cell_area_m2):\n    \"\"\"(hours, km²) of the footprint (``kind`` \"footprint\") or of the top-share cells of F_z(b)/E_h.\"\"\"\n    hours = np.asarray(maps[\"footprint_seconds\"], dtype=float) / 3600\n    cells = np.asarray(maps[SERIES_KEYS[kind]], dtype=float)\n    if kind != \"footprint\":\n        levels = np.asarray(maps[\"footprint_share_levels\"], dtype=float)\n        column = int(np.flatnonzero(np.isclose(levels, share))[0])\n        cells = cells[:, column]\n    return hours, cells * float(cell_area_m2) / 1e6",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L77-L85",
+      "docstring": "(hours, km²) of the footprint (``kind`` \"footprint\") or of the top-share cells of F_z(b)/E_h.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, kind, share, cell_area_m2)",
+      "returns": null,
+      "hash": "9375ec43d377b71b1ca435ce91bcf759affb257b94772df67ff4a196fefd7788",
+      "calledBy": [
+        "plume.plume_footprint.area_figure"
+      ],
+      "notes": {
+        "summary": [
+          "上層または混合が集中するセルの時系列を選びます。",
+          "保存された時刻を時間に直し、セル数を平方キロメートルへ換算します。"
+        ],
+        "translation": "上層または混合が集中するセルの時系列を選びます。保存された時刻を時間に直し、セル数を平方キロメートルへ換算します。"
+      }
+    },
+    "plume.plume_footprint._land": {
+      "name": "plume.plume_footprint._land",
+      "kind": "function",
+      "start": 88,
+      "end": 90,
+      "code": "def _land(maps):\n    \"\"\"Land (and columns never defined in any period) as NaN for the gray background.\"\"\"\n    return ~np.any(np.isfinite(np.asarray(maps[\"mean_footprint\"], dtype=float)), axis=0)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L88-L90",
+      "docstring": "Land (and columns never defined in any period) as NaN for the gray background.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(maps)",
+      "returns": null,
+      "hash": "b42186dafbdaae41dc978e581342058029d9ae43680ec8bcfb7b795a8b028412",
+      "calledBy": [
+        "plume.plume_footprint.map_figure"
+      ],
+      "notes": {
+        "summary": [
+          "全期間で上層の時間割合が非有限の列を特定します。",
+          "その列を陸や未定義の列として地図の灰色の背景に使います。"
+        ],
+        "translation": "全期間で上層の時間割合が非有限の列を特定します。その列を陸や未定義の列として地図の灰色の背景に使います。"
+      }
+    },
+    "plume.plume_footprint.map_figure": {
+      "name": "plume.plume_footprint.map_figure",
+      "kind": "function",
+      "start": 93,
+      "end": 145,
+      "code": "def map_figure(maps_by_number, period, kind, *, share=0.5, series=None, peaks=None, cell_area_m2=None):\n    \"\"\"One period, every case: footprint or top-share cells (one quantity), sea white, land gray.\n\n    Returns None when no case has the period.\n    \"\"\"\n    from matplotlib.colors import ListedColormap\n    from matplotlib.patches import Patch\n\n    from .exchange_map_plots import _case_title, _layout, _period_index, period_text\n    from .plot_labels import axis_label\n\n    reference = next(((maps, _period_index(maps, period)) for maps in maps_by_number.values()\n                      if _period_index(maps, period) is not None), None)\n    if reference is None:\n        return None\n    color = FOOTPRINT_COLOR if kind == \"footprint\" else MIXING_COLORS[kind]\n    cmap = ListedColormap([\"white\", color])\n    cmap.set_bad(\"lightgray\")\n    fig, positions, spare = _layout(tuple(maps_by_number), series)\n    for axis in spare:\n        axis.set_axis_off()\n    for number, axis in positions.items():\n        maps = maps_by_number[number]\n        x_km, y_km = maps[\"x_m\"] / 1000, maps[\"y_m\"] / 1000\n        axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"),\n                 xlim=(x_km.min(), x_km.max()), ylim=(y_km.min(), y_km.max()), aspect=\"equal\")\n        title = _case_title(number, series, peaks)\n        index = _period_index(maps, period)\n        if index is None:\n            axis.set_title(title, fontsize=10)\n            axis.text(.5, .5, \"No such period\", ha=\"center\", va=\"center\", fontsize=9, transform=axis.transAxes)\n            continue\n        selected = period_selection(maps, index, kind, share)\n        values = np.where(_land(maps), np.nan, selected.astype(float))\n        axis.pcolormesh(x_km, y_km, np.ma.masked_invalid(values), cmap=cmap, vmin=0, vmax=1, shading=\"nearest\")\n        if cell_area_m2 is not None:\n            title += f\"\\n{selected.sum() * cell_area_m2 / 1e6:.3g} km²\"\n        axis.set_title(title, fontsize=10)\n    if kind == \"footprint\":\n        text = \"Base $S=S_b$ above the bed\\nat some time in the period\"\n        what = \"Upper-layer footprint\"\n    else:\n        text = f\"Fewest footprint cells carrying\\n{share:.0%} of the positive period-mean {NAMES[kind]}\"\n        what = f\"Where {NAMES[kind]} is concentrated\"\n    handles = [Patch(facecolor=color, label=text), Patch(facecolor=\"lightgray\", label=\"Land\")]\n    if spare:\n        spare[0].legend(handles=handles, loc=\"center\", frameon=False, fontsize=9)\n    else:\n        fig.legend(handles=handles, loc=\"lower right\", frameon=False, fontsize=9)\n    maps, index = reference\n    fig.suptitle(f\"{series or 'Cases'} | {what} | \"\n                 f\"{period_text(maps['period_names'], maps['period_kinds'], maps['start_seconds'], maps['end_seconds'], index)}\")\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L93-L145",
+      "docstring": "One period, every case: footprint or top-share cells (one quantity), sea white, land gray.\n\nReturns None when no case has the period.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps_by_number, period, kind, *, share=0.5, series=None, peaks=None, cell_area_m2=None)",
+      "returns": null,
+      "hash": "fe9c774e57690e9182a6af3829d429997c7eb688bd1cc3f25bb368bcbef81260",
+      "calls": [
+        "plume.exchange_map_plots._case_title",
+        "plume.exchange_map_plots._layout",
+        "plume.exchange_map_plots._period_index",
+        "plume.exchange_map_plots.period_text",
+        "plume.plot_labels.axis_label",
+        "plume.plume_footprint._land",
+        "plume.plume_footprint.period_selection"
+      ],
+      "notes": {
+        "summary": [
+          "指定期間の上層範囲か混合の集中域を、ケース別の地図に描きます。",
+          "海と陸を白と灰色で区別し、対象期間がない場合は None を返します。"
+        ],
+        "translation": "指定期間の上層範囲か混合の集中域を、ケース別の地図に描きます。海と陸を白と灰色で区別し、対象期間がない場合は None を返します。"
+      }
+    },
+    "plume.plume_footprint._shade_events": {
+      "name": "plume.plume_footprint._shade_events",
+      "kind": "function",
+      "start": 148,
+      "end": 164,
+      "code": "def _shade_events(axis, maps):\n    \"\"\"EVENTS as colored bands with their names; a window over the whole span (\"all\") is not shaded.\"\"\"\n    from .inflow_preview import PERIOD_COLORS\n\n    names = [str(name) for name in maps[\"period_names\"]]\n    starts = np.asarray(maps[\"start_seconds\"], dtype=float) / 3600\n    ends = np.asarray(maps[\"end_seconds\"], dtype=float) / 3600\n    whole = (starts.min(), ends.max()) if names else (0, 0)\n    k = 0\n    for name, start, end in zip(names, starts, ends):\n        if len(names) > 1 and start <= whole[0] and end >= whole[1]:\n            continue\n        color = PERIOD_COLORS[k % len(PERIOD_COLORS)]\n        k += 1\n        axis.axvspan(start, end, color=color, alpha=.12, zorder=0, linewidth=0)\n        axis.text(.5 * (start + end), .985, name, ha=\"center\", va=\"top\", fontsize=8, color=color,\n                  fontweight=\"bold\", transform=axis.get_xaxis_transform(), clip_on=True)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L148-L164",
+      "docstring": "EVENTS as colored bands with their names; a window over the whole span (\"all\") is not shaded.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(axis, maps)",
+      "returns": null,
+      "hash": "4a20675d3b6a1c6316112f026f9e12b7f3e6e53840f3994177ec89a9fc7c2d86",
+      "calledBy": [
+        "plume.plume_footprint.area_figure"
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支のイベント期間を面積時系列の背景に着色します。",
+          "複数期間がある場合は全域を覆う帯を省き、期間名を添えます。"
+        ],
+        "translation": "塩分収支のイベント期間を面積時系列の背景に着色します。複数期間がある場合は全域を覆う帯を省き、期間名を添えます。"
+      }
+    },
+    "plume.plume_footprint.area_figure": {
+      "name": "plume.plume_footprint.area_figure",
+      "kind": "function",
+      "start": 167,
+      "end": 196,
+      "code": "def area_figure(maps_by_number, kind, *, share=0.5, series=None, peaks=None, cell_areas=None, xlim=(0., 42.)):\n    \"\"\"Area against time for every case on one axis (series A solid, B dashed, const gray).\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .exchange_map_plots import _case_title\n    from .fr2_design import CASES, fr2_style\n    from .plot_labels import LABELS, axis_label\n\n    fig, axis = plt.subplots(figsize=(10, 5.2), layout=\"constrained\")\n    shaded = False\n    for number in sorted(maps_by_number, key=lambda n: (n == 0, n)):\n        maps = maps_by_number[number]\n        if not shaded:\n            _shade_events(axis, maps)\n            shaded = True\n        hours, area = area_series(maps, kind, share, cell_areas[number])\n        if series == \"Fr_2\" and number in CASES:\n            style = fr2_style(number, markers=False)\n        else:\n            style = {\"color\": \"#666666\", \"linestyle\": \"--\", \"linewidth\": 2.8} if number == 0 else {\"linewidth\": 2}\n        axis.plot(hours, area, label=_case_title(number, series, peaks), **style)\n    axis.set(xlabel=axis_label(\"time\"), ylabel=axis_label(LABEL_KEYS[kind]), xlim=xlim)\n    axis.set_ylim(bottom=0)\n    axis.grid(alpha=.3)\n    axis.legend(loc=\"center left\", bbox_to_anchor=(1.01, .5), frameon=False, fontsize=9)\n    name = LABELS[LABEL_KEYS[kind]][1]\n    if kind != \"footprint\":\n        name = name.replace(\"the top share\", f\"{share:.0%}\")\n    fig.suptitle(f\"{series or 'Cases'} | {name}\")\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L167-L196",
+      "docstring": "Area against time for every case on one axis (series A solid, B dashed, const gray).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps_by_number, kind, *, share=0.5, series=None, peaks=None, cell_areas=None, xlim=(0.0, 42.0))",
+      "returns": null,
+      "hash": "70a00d10c2fd73e5511e127901353f7abc1ab49be106f397c87ca11b8b4fe9a1",
+      "calls": [
+        "plume.exchange_map_plots._case_title",
+        "plume.fr2_design.fr2_style",
+        "plume.plot_labels.axis_label",
+        "plume.plume_footprint._shade_events",
+        "plume.plume_footprint.area_series"
+      ],
+      "notes": {
+        "summary": [
+          "上層または混合集中域の面積を、同じ時間軸でケース間比較します。",
+          "Fr_2 の系列 A は実線、系列 B は破線、対照は灰色で描きます。"
+        ],
+        "translation": "上層または混合集中域の面積を、同じ時間軸でケース間比較します。Fr_2 の系列 A は実線、系列 B は破線、対照は灰色で描きます。"
+      }
+    },
+    "plume.plume_footprint.demo_maps": {
+      "name": "plume.plume_footprint.demo_maps",
+      "kind": "function",
+      "start": 199,
+      "end": 240,
+      "code": "def demo_maps(numbers=tuple(range(9)), *, hours=np.arange(0., 43.), events=None):\n    \"\"\"Synthetic whole-grid maps through the real accumulator, for --demo and the tests.\n\n    A river channel (x 18–21) south of y = 20 and the sea north of it. The\n    layer spreads from the mouth and grows with the pulse (12 h); its base is\n    above the bed (footprint) offshore of y ≈ 22, and fresh to the bed in the\n    channel. F_z(b) peaks near the mouth, E_h near the front. Returns\n    ({case: full_grid_view maps}, cell area m²).\n    \"\"\"\n    from .exchange_map import event_map_periods, full_grid_maps, full_grid_view, layer_map_accumulator\n\n    events = events or {\"pre\": (2 * 3600., 8 * 3600.), \"rise\": (8 * 3600., 12 * 3600.),\n                        \"fall\": (12 * 3600., 16 * 3600.), \"post\": (16 * 3600., 26 * 3600.),\n                        \"late\": (26 * 3600., 42 * 3600.), \"all\": (0., 42 * 3600.)}\n    periods = event_map_periods(events)\n    nx, ny, dx, dy = 40, 50, 300., 200.\n    x = (np.arange(nx) + .5) * dx\n    y = (np.arange(ny) + .5) * dy\n    jj, ii = np.meshgrid(np.arange(ny), np.arange(nx), indexing=\"ij\")\n    land = (jj < 20) & ((ii < 18) | (ii > 21))\n    output = {}\n    for number in numbers:\n        strength = 0. if number == 0 else .3 + .15 * ((number + 1) // 2)\n        width = 2. if number % 2 else 4.  # series A: short pulse, B: long pulse\n        layer = layer_map_accumulator(periods, 2 * 3600., target=32.)\n        for t in hours * 3600:\n            pulse = strength * np.exp(-((t / 3600 - 12.) / width) ** 2)\n            radius = 1. + .8 * pulse\n            distance = np.hypot((x[None, :] - x.mean()) / (4000. * radius), (y[:, None] - 20 * dy) / (3000. * radius))\n            inside = (distance < 1) & ~land\n            h = np.where(land, np.nan, np.where(inside, 2. * (1 - distance ** 2), 0.))\n            footprint = np.where(land, np.nan, (inside & (jj >= 22)).astype(float))\n            fz = np.where(land, np.nan, np.where(footprint == 1, 2e-5 * (1 + pulse) * np.exp(-3 * distance), 0.))\n            layer.add(t, {\"layer_thickness\": h, \"layer_volume_out\": np.where(land, np.nan, 1e-5 * h * distance),\n                          \"layer_salt\": 28. * h, \"layer_salt_out\": np.where(land, np.nan, 0.),\n                          \"diffusive_flux\": fz, \"footprint\": footprint})\n        result = layer.result()\n        maps = full_grid_maps(result, dx, dy)\n        maps.update({key: result[key] for key in (\"period_names\", \"period_kinds\", \"start_seconds\", \"end_seconds\")})\n        maps.update(case_number=np.array(number))\n        output[number] = full_grid_view(maps)\n    return output, dx * dy",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_footprint.py#L199-L240",
+      "docstring": "Synthetic whole-grid maps through the real accumulator, for --demo and the tests.\n\nA river channel (x 18–21) south of y = 20 and the sea north of it. The\nlayer spreads from the mouth and grows with the pulse (12 h); its base is\nabove the bed (footprint) offshore of y ≈ 22, and fresh to the bed in the\nchannel. F_z(b) peaks near the mouth, E_h near the front. Returns\n({case: full_grid_view maps}, cell area m²).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(numbers=tuple(range(9)), *, hours=np.arange(0.0, 43.0), events=None)",
+      "returns": null,
+      "hash": "0795a2e516f37ed907c13276f0f9822a329ccdea51c00baccb9b8762e14f47ba",
+      "calls": [
+        "plume.exchange_map.event_map_periods",
+        "plume.exchange_map.full_grid_maps",
+        "plume.exchange_map.full_grid_view",
+        "plume.exchange_map.layer_map_accumulator"
+      ],
+      "notes": {
+        "summary": [
+          "海と河道を設定し、パルスに応じて広がる上層の人工データを作ります。",
+          "河口付近に F_z(b)、先端に E_h の強い領域を置き、実際の積算器を通した全格子地図とセル面積を返します。"
+        ],
+        "translation": "海と河道を設定し、パルスに応じて広がる上層の人工データを作ります。河口付近に F_z(b)、先端に E_h の強い領域を置き、実際の積算器を通した全格子地図とセル面積を返します。"
+      }
+    }
+  }
+}

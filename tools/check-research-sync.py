@@ -41,14 +41,18 @@ RETURN_TYPES = {
 
 
 class Inventory(ast.NodeVisitor):
-    def __init__(self, package=""):
+    def __init__(self, package="", local_modules=()):
         self.package = package
+        self.local_modules = local_modules
         self.bindings = {}
         self.usage = Counter()
 
     def visit_Import(self, node):
         for item in node.names:
             root = item.name.split(".")[0]
+            if root in self.local_modules:
+                self.bindings[item.asname or root] = None
+                continue
             self.bindings[item.asname or root] = item.name if item.asname else root
             self.usage["import", item.name] += 1
 
@@ -58,6 +62,11 @@ class Inventory(ast.NodeVisitor):
             if not self.package:
                 return
             module = resolve_name("." * node.level + module, self.package)
+        if not node.level and module.split(".")[0] in self.local_modules:
+            for item in node.names:
+                if item.name != "*":
+                    self.bindings[item.asname or item.name] = None
+            return
         self.usage["import", module] += 1
         for item in node.names:
             if item.name != "*":
@@ -70,6 +79,10 @@ class Inventory(ast.NodeVisitor):
             return self.bindings.get(node.id, f"builtins.{node.id}" if node.id in BUILTINS else None)
         if isinstance(node, ast.Attribute):
             receiver = self.value_type(node.value)
+            if receiver == "pathlib.Path" and node.attr in {"name", "stem", "suffix"}:
+                return "builtins.str"
+            if receiver == "types.SimpleNamespace":
+                return None  # Its instance fields do not belong to the type.
             return f"{receiver}.{node.attr}" if isinstance(receiver, str) else None
         return None
 
@@ -176,6 +189,8 @@ def research_inventory(checkout):
     paths = sorted({
         *(checkout / analysis).glob("*.ipynb"),
         *(checkout / modules_directory).glob("*.py"),
+        *(checkout / analysis / "tools").rglob("*.py"),
+        *(checkout / analysis / "config").glob("*.py"),
         *(checkout / SETTINGS).rglob("*.ipynb"),
         *(checkout / SETTINGS).rglob("*.py"),
     })
@@ -185,7 +200,10 @@ def research_inventory(checkout):
     for path in paths:
         relative = path.relative_to(checkout)
         in_package = relative.parent == modules_directory
-        analyzer = Inventory("plume" if in_package else "")
+        local_modules = ()
+        if relative.is_relative_to(analysis / "tools") or relative.is_relative_to(analysis / "config"):
+            local_modules = {sibling.stem for sibling in path.parent.glob("*.py")}
+        analyzer = Inventory("plume" if in_package else "", local_modules)
         for location, source in source_blocks(path):
             tree = parse(source, location)
             analyzer.visit(tree)
@@ -323,12 +341,19 @@ def obsolete_names(text, notebooks, modules):
 
 
 def stale_references(notebooks, modules):
-    references = defaultdict(Counter)
+    references, historical = defaultdict(Counter), defaultdict(Counter)
     for path in sorted((ROOT / "dist").glob("*")):
-        if path.suffix in {".html", ".js"}:
-            for key in obsolete_names(path.read_text(encoding="utf-8"), notebooks, modules):
-                references[key][path.relative_to(ROOT).as_posix()] += 1
-    return references
+        if path.suffix not in {".html", ".js"}:
+            continue
+        text = path.read_text(encoding="utf-8")
+        # The declaration identifies exact course references that intentionally use the retired revision.
+        marker = r"(?m)^(?:/\*|<!--) research-history: ([^\n]+?) (?:\*/|-->)$"
+        names = {name for group in re.findall(marker, text) for name in group.split(", ")}
+        location = path.relative_to(ROOT).as_posix()
+        for key in obsolete_names(re.sub(marker, "", text), notebooks, modules):
+            target = historical if key[1] in names else references
+            target[key][location] += 1
+    return references, {key: counts for key, counts in historical.items() if counts}
 
 
 def table(title, labels, rows, markdown):
@@ -390,7 +415,7 @@ def main():
     private = {name for _, name in gaps if is_private_plume(name)}
     if not args.include_private:
         gaps = {key: files for key, files in gaps.items() if key[1] not in private}
-    obsolete = stale_references(notebooks, modules)
+    obsolete, historical = stale_references(notebooks, modules)
     try:
         revision = subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"], stderr=subprocess.DEVNULL, text=True).strip()
     except subprocess.CalledProcessError:
@@ -411,6 +436,9 @@ def main():
     table("研究コードに見当たらない教材の参照", ("種類", "名前", "教材ファイルと件数"),
           [(kind, name, ", ".join(f"{file} ({n})" for file, n in sorted(files.items())))
            for (kind, name), files in sorted(obsolete.items())], args.markdown)
+    table("旧版の練習として明記した参照", ("種類", "名前", "教材ファイルと件数"),
+          [(kind, name, ", ".join(f"{path} ({count})" for path, count in sorted(files.items())))
+           for (kind, name), files in sorted(historical.items())], args.markdown)
     table("研究コードでの使用箇所", ("種類", "名前", "研究ファイルと件数"),
           [(kind, name, ", ".join(f"{file} ({n})" for file, n in sorted(files.items())))
            for (kind, name), files in sorted((usage if args.all_uses else gaps).items())], args.markdown)

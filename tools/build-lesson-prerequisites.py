@@ -185,7 +185,7 @@ class LessonReader(ast.NodeVisitor):
                 if not caller.instance and name.startswith(("matplotlib.colors.", "matplotlib.ticker.", "builtins.")) and name.rsplit(".", 1)[-1][:1].isupper():
                     return symbol(name)
         if isinstance(expression, ast.Constant):
-            if expression.value is Ellipsis:
+            if expression.value is Ellipsis or expression.value is None:
                 return None
             name = LITERALS.get(type(expression.value))
             return symbol("builtins." + name) if name else None

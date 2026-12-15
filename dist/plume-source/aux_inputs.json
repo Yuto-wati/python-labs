@@ -1,0 +1,441 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.aux_inputs": {
+      "name": "plume.aux_inputs",
+      "kind": "module",
+      "start": 1,
+      "end": 152,
+      "file": "analysis/src/plume/aux_inputs.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L1-L152",
+      "code": "\"\"\"Choose the freshwater-transport auxiliary input (AUX_ROOT) for one series.\n\n``AUX_ROOT`` may be ``None``, one folder, or a dictionary keyed by series\n(``{\"Fr_1\": \"~/plume_aux/fr1-middle-diff-v2\", \"Fr_2\": \"~/plume_aux/fr2-middle\"}``).\n``AUX_PROVENANCE`` may be a text, a dictionary keyed by series, or ``\"auto\"``\nto read ``AUX_PROVENANCE.txt`` in the chosen folder.\n\n``USE_MOUTH_LAYOUT=None`` means the mouth-based region for the series whose\nriver mouth sits on the south face (Fr_1 and Fr_2).\n\"\"\"\n\nfrom dataclasses import dataclass\nimport json\nfrom pathlib import Path\nimport re\n\nPROVENANCE_AUTO = \"auto\"\nPROVENANCE_FILE = \"AUX_PROVENANCE.txt\"\nMOUTH_LAYOUT_SERIES = (\"Fr_1\", \"Fr_2\")\n_SERIES_PART = re.compile(r\"^(Fr_\\d+)$\")\n_CASE_FOLDER = re.compile(r\"^(Fr_\\d+)-\\d+$\")\n\n\ndef default_use_mouth_layout(series, value):\n    \"\"\"The region rule actually used: ``None`` is True for Fr_1 and Fr_2.\"\"\"\n    return series in MOUTH_LAYOUT_SERIES if value is None else bool(value)\n\n\ndef _dict_example(series=\"Fr_2\"):\n    other = \"Fr_1\" if series != \"Fr_1\" else \"Fr_2\"\n    return (f'AUX_ROOT={{\"{other}\": \"~/plume_aux/（{other} 用のフォルダ）\", '\n            f'\"{series}\": \"~/plume_aux/（{series} 用のフォルダ）\"}},')\n\n\ndef check_aux_settings(aux_root, aux_provenance):\n    \"\"\"Raise ValueError when AUX_ROOT / AUX_PROVENANCE have a shape the notebook cannot use.\"\"\"\n    if isinstance(aux_root, dict):\n        for key, value in aux_root.items():\n            if not isinstance(key, str) or not key:\n                raise ValueError(f\"AUX_ROOT の辞書のキーは系列名（\\\"Fr_1\\\" など）にしてください。キー {key!r}\")\n            if value is not None and not isinstance(value, (str, Path)):\n                raise ValueError(f\"AUX_ROOT[{key!r}] はフォルダのパス（文字列）か None にしてください。値 {value!r}\")\n    elif aux_root is not None and not isinstance(aux_root, (str, Path)):\n        raise ValueError(f\"AUX_ROOT はフォルダのパス（文字列）、系列ごとの辞書、None のどれかにしてください。値 {aux_root!r}\")\n    if isinstance(aux_provenance, dict):\n        for key, value in aux_provenance.items():\n            if not isinstance(key, str) or not isinstance(value, str):\n                raise ValueError(\"AUX_PROVENANCE の辞書は {\\\"Fr_1\\\": \\\"…\\\", \\\"Fr_2\\\": \\\"auto\\\"} の形\"\n                                 f\"（キーは系列名、値は文字列）にしてください。{key!r}: {value!r}\")\n    elif not isinstance(aux_provenance, str):\n        raise ValueError(f'AUX_PROVENANCE は文字列、\"auto\"、系列ごとの辞書のどれかにしてください。値 {aux_provenance!r}')\n\n\ndef series_aux_root(aux_root, series):\n    \"\"\"(folder or None, note or None) for ``series``.\"\"\"\n    if not isinstance(aux_root, dict):\n        return (None if aux_root is None else str(aux_root)), None\n    if series in aux_root:\n        value = aux_root[series]\n        return (None if value is None else str(value)), None\n    keys = \", \".join(map(repr, aux_root)) or \"なし\"\n    return None, (f\"AUX_ROOT に {series} の補助入力が書かれていないので（書かれている系列: {keys}）、\"\n                  \"補助入力なしで回します。面の輸送・river_in・配分比は欠測（NaN）になります。\")\n\n\ndef series_aux_provenance(aux_provenance, series, root):\n    \"\"\"Provenance text for ``series``; ``\"auto\"`` reads AUX_PROVENANCE.txt in ``root``.\"\"\"\n    value = aux_provenance.get(series, \"\") if isinstance(aux_provenance, dict) else aux_provenance\n    if root is None:\n        return \"\" if value == PROVENANCE_AUTO else value\n    if value.strip() == PROVENANCE_AUTO:\n        path = Path(root).expanduser() / PROVENANCE_FILE\n        if not path.is_file():\n            raise FileNotFoundError(\n                f'AUX_PROVENANCE=\"auto\" ですが、{path} がありません。'\n                \"export_freshwater_aux.py か remake_aux.sh で作った補助入力のフォルダを AUX_ROOT に書くか、\"\n                \"AUX_PROVENANCE に由来の記録を直接書いてください。\")\n        return path.read_text(encoding=\"utf-8\").strip()\n    return value\n\n\ndef _provenance_series(provenance):\n    try:\n        record = json.loads(provenance)\n    except (TypeError, ValueError):\n        return set()\n    sources = record.get(\"source_output_dirs\") if isinstance(record, dict) else None\n    if not isinstance(sources, dict):\n        return set()\n    return {match[1] for path in sources.values() for part in Path(str(path)).parts\n            if (match := _SERIES_PART.match(part))}\n\n\ndef folder_series(root):\n    \"\"\"Series named by the case folders (``Fr_1-3`` → ``Fr_1``) inside an AUX_ROOT.\"\"\"\n    root = Path(root).expanduser()\n    if not root.is_dir():\n        return set()\n    return {match[1] for child in root.iterdir() if child.is_dir() and (match := _CASE_FOLDER.match(child.name))}\n\n\ndef _other_series_message(root, series, found):\n    names = \", \".join(sorted(found))\n    return (f\"この AUX_ROOT（{root}）は別の系列（{names}）用の可能性があります。今の系列は {series} です。\"\n            f\"系列ごとに分けるときは {_dict_example(series)} と書いてください。\"\n            f\"{series} の補助入力がまだ無ければ、AUX_ROOT=None（または辞書から {series} を外す）で回せます。\")\n\n\ndef check_aux_series(root, series, provenance=\"\"):\n    \"\"\"Stop early when the folder or its provenance clearly belongs to another series.\"\"\"\n    for found in (_provenance_series(provenance), folder_series(root)):\n        if found and series not in found:\n            raise ValueError(_other_series_message(root, series, found))\n\n\n@dataclass(frozen=True)\nclass AuxChoice:\n    root: Path | None\n    provenance: str\n    note: str | None = None\n\n\ndef resolve_aux(aux_root, aux_provenance, series, *, check=True):\n    \"\"\"Pick this series' folder and provenance; ``check`` also confirms the folder exists and fits the series.\"\"\"\n    check_aux_settings(aux_root, aux_provenance)\n    folder, note = series_aux_root(aux_root, series)\n    if folder is None:\n        return AuxChoice(None, series_aux_provenance(aux_provenance, series, None), note)\n    root = Path(folder).expanduser()\n    if check and not root.is_dir():\n        raise FileNotFoundError(f\"AUX_ROOT のフォルダがありません: {root}。パスを確かめるか、AUX_ROOT=None で回してください。\")\n    provenance = series_aux_provenance(aux_provenance, series, root)\n    if check:\n        if not provenance.strip():\n            raise ValueError(\"AUX_PROVENANCE に面配置、幾何、輸送の由来を記録してください\"\n                             '（補助入力を export_freshwater_aux.py で作ったなら AUX_PROVENANCE=\"auto\" で読めます）')\n        check_aux_series(root, series, provenance)\n    return AuxChoice(root, provenance, note)\n\n\ndef companion_dir(root, series, number, label):\n    \"\"\"Folder of one case's auxiliary snapshots, with a clear message when it is missing.\"\"\"\n    root = Path(root).expanduser()\n    names = (f\"{series}-0\", \"const\", \"control\", \"0\") if number == 0 else (label, f\"Fr-{number}\")\n    found = next((root / name for name in names if (root / name).is_dir()), None)\n    if found is not None:\n        return found\n    others = folder_series(root) - {series}\n    hint = (\" \" + _other_series_message(root, series, others)) if others else (\n        f\" {series} 用の補助入力を作り直すか（bash analysis/tools/aux_inputs/remake_aux.sh）、\"\n        f\"このケースを外すか、AUX_ROOT=None で回してください。\")\n    raise FileNotFoundError(f\"{label} の補助入力がありません: {root}, {names}。{hint}\")\n",
+      "docstring": "Choose the freshwater-transport auxiliary input (AUX_ROOT) for one series.\n\n``AUX_ROOT`` may be ``None``, one folder, or a dictionary keyed by series\n(``{\"Fr_1\": \"~/plume_aux/fr1-middle-diff-v2\", \"Fr_2\": \"~/plume_aux/fr2-middle\"}``).\n``AUX_PROVENANCE`` may be a text, a dictionary keyed by series, or ``\"auto\"``\nto read ``AUX_PROVENANCE.txt`` in the chosen folder.\n\n``USE_MOUTH_LAYOUT=None`` means the mouth-based region for the series whose\nriver mouth sits on the south face (Fr_1 and Fr_2).",
+      "imports": [
+        [
+          12,
+          "from dataclasses import dataclass"
+        ],
+        [
+          13,
+          "import json"
+        ],
+        [
+          14,
+          "from pathlib import Path"
+        ],
+        [
+          15,
+          "import re"
+        ]
+      ],
+      "constants": [
+        [
+          17,
+          "PROVENANCE_AUTO = \"auto\""
+        ],
+        [
+          18,
+          "PROVENANCE_FILE = \"AUX_PROVENANCE.txt\""
+        ],
+        [
+          19,
+          "MOUTH_LAYOUT_SERIES = (\"Fr_1\", \"Fr_2\")"
+        ],
+        [
+          20,
+          "_SERIES_PART = re.compile(r\"^(Fr_\\d+)$\")"
+        ],
+        [
+          21,
+          "_CASE_FOLDER = re.compile(r\"^(Fr_\\d+)-\\d+$\")"
+        ]
+      ],
+      "members": [
+        "plume.aux_inputs.default_use_mouth_layout",
+        "plume.aux_inputs._dict_example",
+        "plume.aux_inputs.check_aux_settings",
+        "plume.aux_inputs.series_aux_root",
+        "plume.aux_inputs.series_aux_provenance",
+        "plume.aux_inputs._provenance_series",
+        "plume.aux_inputs.folder_series",
+        "plume.aux_inputs._other_series_message",
+        "plume.aux_inputs.check_aux_series",
+        "plume.aux_inputs.AuxChoice",
+        "plume.aux_inputs.resolve_aux",
+        "plume.aux_inputs.companion_dir"
+      ],
+      "notes": {
+        "summary": [
+          "淡水輸送診断に使う補助入力を実験系列ごとに選びます。",
+          "入力フォルダと由来を解決し、ケースの補助スナップショットを探します。"
+        ],
+        "translation": "AUX_ROOT には未指定、単一フォルダ、系列別の辞書を指定できる。AUX_PROVENANCE は文字列、系列別の辞書、または選んだフォルダ内の AUX_PROVENANCE.txt を読む auto とする。USE_MOUTH_LAYOUT=None のとき、南面に河口がある Fr_1 と Fr_2 は河口基準の領域を使う。"
+      }
+    },
+    "plume.aux_inputs.default_use_mouth_layout": {
+      "name": "plume.aux_inputs.default_use_mouth_layout",
+      "kind": "function",
+      "start": 24,
+      "end": 26,
+      "code": "def default_use_mouth_layout(series, value):\n    \"\"\"The region rule actually used: ``None`` is True for Fr_1 and Fr_2.\"\"\"\n    return series in MOUTH_LAYOUT_SERIES if value is None else bool(value)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L24-L26",
+      "docstring": "The region rule actually used: ``None`` is True for Fr_1 and Fr_2.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(series, value)",
+      "returns": null,
+      "hash": "a711420f8566c5b1a2cd87b49cd161cdb82ff59fffb590c7057043997c2d974a",
+      "calledBy": [
+        "plume.analysis_plan.freshwater_plan",
+        "plume.analysis_plan._check_cuts_dropped",
+        "plume.freshwater_aux.export_cases"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "河口基準の領域を使うか決めます。",
+          "未指定なら Fr_1 と Fr_2 に適用し、指定があれば真偽値を使います。"
+        ],
+        "translation": "河口基準の領域を使うか決めます。未指定なら Fr_1 と Fr_2 に適用し、指定があれば真偽値を使います。",
+        "sections": [
+          [
+            26,
+            26,
+            "設定が None の場合だけ、河口基準が既定の系列かどうかを調べます。"
+          ]
+        ]
+      }
+    },
+    "plume.aux_inputs._dict_example": {
+      "name": "plume.aux_inputs._dict_example",
+      "kind": "function",
+      "start": 29,
+      "end": 32,
+      "code": "def _dict_example(series=\"Fr_2\"):\n    other = \"Fr_1\" if series != \"Fr_1\" else \"Fr_2\"\n    return (f'AUX_ROOT={{\"{other}\": \"~/plume_aux/（{other} 用のフォルダ）\", '\n            f'\"{series}\": \"~/plume_aux/（{series} 用のフォルダ）\"}},')",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L29-L32",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(series='Fr_2')",
+      "returns": null,
+      "hash": "3f6548b02361ce8762803c5266803af392a880cda79bc3a42333585ac3e78d35",
+      "calledBy": [
+        "plume.aux_inputs._other_series_message"
+      ],
+      "notes": {
+        "summary": [
+          "系列別に補助入力を指定する設定例を組み立てます。",
+          "対象系列ともう一つの系列のパス例を並べます。"
+        ]
+      }
+    },
+    "plume.aux_inputs.check_aux_settings": {
+      "name": "plume.aux_inputs.check_aux_settings",
+      "kind": "function",
+      "start": 35,
+      "end": 51,
+      "code": "def check_aux_settings(aux_root, aux_provenance):\n    \"\"\"Raise ValueError when AUX_ROOT / AUX_PROVENANCE have a shape the notebook cannot use.\"\"\"\n    if isinstance(aux_root, dict):\n        for key, value in aux_root.items():\n            if not isinstance(key, str) or not key:\n                raise ValueError(f\"AUX_ROOT の辞書のキーは系列名（\\\"Fr_1\\\" など）にしてください。キー {key!r}\")\n            if value is not None and not isinstance(value, (str, Path)):\n                raise ValueError(f\"AUX_ROOT[{key!r}] はフォルダのパス（文字列）か None にしてください。値 {value!r}\")\n    elif aux_root is not None and not isinstance(aux_root, (str, Path)):\n        raise ValueError(f\"AUX_ROOT はフォルダのパス（文字列）、系列ごとの辞書、None のどれかにしてください。値 {aux_root!r}\")\n    if isinstance(aux_provenance, dict):\n        for key, value in aux_provenance.items():\n            if not isinstance(key, str) or not isinstance(value, str):\n                raise ValueError(\"AUX_PROVENANCE の辞書は {\\\"Fr_1\\\": \\\"…\\\", \\\"Fr_2\\\": \\\"auto\\\"} の形\"\n                                 f\"（キーは系列名、値は文字列）にしてください。{key!r}: {value!r}\")\n    elif not isinstance(aux_provenance, str):\n        raise ValueError(f'AUX_PROVENANCE は文字列、\"auto\"、系列ごとの辞書のどれかにしてください。値 {aux_provenance!r}')",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L35-L51",
+      "docstring": "Raise ValueError when AUX_ROOT / AUX_PROVENANCE have a shape the notebook cannot use.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(aux_root, aux_provenance)",
+      "returns": null,
+      "hash": "6832084f39e38d3abefab35ee05fef0707b17e1c73cee994cb4b65afac6853d2",
+      "calledBy": [
+        "plume.analysis_plan.check_settings",
+        "plume.aux_inputs.resolve_aux"
+      ],
+      "notes": {
+        "summary": [
+          "補助入力フォルダと由来の設定形式を検証します。",
+          "系列別の辞書を使う場合は、系列名や各値の型も調べます。"
+        ],
+        "translation": "補助入力フォルダと由来の設定形式を検証します。系列別の辞書を使う場合は、系列名や各値の型も調べます。"
+      }
+    },
+    "plume.aux_inputs.series_aux_root": {
+      "name": "plume.aux_inputs.series_aux_root",
+      "kind": "function",
+      "start": 54,
+      "end": 63,
+      "code": "def series_aux_root(aux_root, series):\n    \"\"\"(folder or None, note or None) for ``series``.\"\"\"\n    if not isinstance(aux_root, dict):\n        return (None if aux_root is None else str(aux_root)), None\n    if series in aux_root:\n        value = aux_root[series]\n        return (None if value is None else str(value)), None\n    keys = \", \".join(map(repr, aux_root)) or \"なし\"\n    return None, (f\"AUX_ROOT に {series} の補助入力が書かれていないので（書かれている系列: {keys}）、\"\n                  \"補助入力なしで回します。面の輸送・river_in・配分比は欠測（NaN）になります。\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L54-L63",
+      "docstring": "(folder or None, note or None) for ``series``.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(aux_root, series)",
+      "returns": null,
+      "hash": "ff1bcb5a95887433726d84f9f01a23628dac26518ebc9eb925ebea89460411cf",
+      "calledBy": [
+        "plume.analysis_plan._series_aux",
+        "plume.analysis_preview._freshwater",
+        "plume.aux_inputs.resolve_aux"
+      ],
+      "notes": {
+        "summary": [
+          "指定した系列の補助入力パスを取り出します。",
+          "辞書に対象系列がなければ、補助入力を使わない理由を返します。"
+        ],
+        "translation": "指定した系列の補助入力パスを取り出します。辞書に対象系列がなければ、補助入力を使わない理由を返します。"
+      }
+    },
+    "plume.aux_inputs.series_aux_provenance": {
+      "name": "plume.aux_inputs.series_aux_provenance",
+      "kind": "function",
+      "start": 66,
+      "end": 79,
+      "code": "def series_aux_provenance(aux_provenance, series, root):\n    \"\"\"Provenance text for ``series``; ``\"auto\"`` reads AUX_PROVENANCE.txt in ``root``.\"\"\"\n    value = aux_provenance.get(series, \"\") if isinstance(aux_provenance, dict) else aux_provenance\n    if root is None:\n        return \"\" if value == PROVENANCE_AUTO else value\n    if value.strip() == PROVENANCE_AUTO:\n        path = Path(root).expanduser() / PROVENANCE_FILE\n        if not path.is_file():\n            raise FileNotFoundError(\n                f'AUX_PROVENANCE=\"auto\" ですが、{path} がありません。'\n                \"export_freshwater_aux.py か remake_aux.sh で作った補助入力のフォルダを AUX_ROOT に書くか、\"\n                \"AUX_PROVENANCE に由来の記録を直接書いてください。\")\n        return path.read_text(encoding=\"utf-8\").strip()\n    return value",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L66-L79",
+      "docstring": "Provenance text for ``series``; ``\"auto\"`` reads AUX_PROVENANCE.txt in ``root``.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(aux_provenance, series, root)",
+      "returns": null,
+      "hash": "4dcb5d043b8be354afa71408032bc36a46034db341f5269bfb45735264e9f7d7",
+      "calledBy": [
+        "plume.aux_inputs.resolve_aux"
+      ],
+      "notes": {
+        "summary": [
+          "今回使う系列に対応する入力由来を取り出します。",
+          "auto のときは補助フォルダの AUX_PROVENANCE.txt を読みます。"
+        ],
+        "translation": "今回使う系列に対応する入力由来を取り出します。auto のときは補助フォルダの AUX_PROVENANCE.txt を読みます。"
+      }
+    },
+    "plume.aux_inputs._provenance_series": {
+      "name": "plume.aux_inputs._provenance_series",
+      "kind": "function",
+      "start": 82,
+      "end": 91,
+      "code": "def _provenance_series(provenance):\n    try:\n        record = json.loads(provenance)\n    except (TypeError, ValueError):\n        return set()\n    sources = record.get(\"source_output_dirs\") if isinstance(record, dict) else None\n    if not isinstance(sources, dict):\n        return set()\n    return {match[1] for path in sources.values() for part in Path(str(path)).parts\n            if (match := _SERIES_PART.match(part))}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L82-L91",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(provenance)",
+      "returns": null,
+      "hash": "b01a5b54e81ff6b724c0171123694c5dbfd362c7c51dd2ebe67fdd3f97479df7",
+      "calledBy": [
+        "plume.aux_inputs.check_aux_series"
+      ],
+      "notes": {
+        "summary": [
+          "入力由来の JSON に記録された元の出力パスを調べます。",
+          "パスに現れる実験系列名を集合で返します。"
+        ]
+      }
+    },
+    "plume.aux_inputs.folder_series": {
+      "name": "plume.aux_inputs.folder_series",
+      "kind": "function",
+      "start": 94,
+      "end": 99,
+      "code": "def folder_series(root):\n    \"\"\"Series named by the case folders (``Fr_1-3`` → ``Fr_1``) inside an AUX_ROOT.\"\"\"\n    root = Path(root).expanduser()\n    if not root.is_dir():\n        return set()\n    return {match[1] for child in root.iterdir() if child.is_dir() and (match := _CASE_FOLDER.match(child.name))}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L94-L99",
+      "docstring": "Series named by the case folders (``Fr_1-3`` → ``Fr_1``) inside an AUX_ROOT.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root)",
+      "returns": null,
+      "hash": "fadea211201959e92045036b310f1d96396c606dc5ceb3a0d13bf139e74d8196",
+      "calledBy": [
+        "plume.aux_inputs.check_aux_series",
+        "plume.aux_inputs.companion_dir"
+      ],
+      "notes": {
+        "summary": [
+          "補助入力直下のケースフォルダ名を調べます。",
+          "Fr_1-3 のような名前から実験系列名を抽出します。"
+        ],
+        "translation": "補助入力直下のケースフォルダ名を調べます。Fr_1-3 のような名前から実験系列名を抽出します。"
+      }
+    },
+    "plume.aux_inputs._other_series_message": {
+      "name": "plume.aux_inputs._other_series_message",
+      "kind": "function",
+      "start": 102,
+      "end": 106,
+      "code": "def _other_series_message(root, series, found):\n    names = \", \".join(sorted(found))\n    return (f\"この AUX_ROOT（{root}）は別の系列（{names}）用の可能性があります。今の系列は {series} です。\"\n            f\"系列ごとに分けるときは {_dict_example(series)} と書いてください。\"\n            f\"{series} の補助入力がまだ無ければ、AUX_ROOT=None（または辞書から {series} を外す）で回せます。\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L102-L106",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(root, series, found)",
+      "returns": null,
+      "hash": "41f987eae75b90f63ed39a26042b81b9e6debae372fcf5a57e012c84d65bbd73",
+      "calls": [
+        "plume.aux_inputs._dict_example"
+      ],
+      "calledBy": [
+        "plume.aux_inputs.check_aux_series",
+        "plume.aux_inputs.companion_dir"
+      ],
+      "notes": {
+        "summary": [
+          "補助入力が別系列向けであることを説明する文を組み立てます。",
+          "現在の系列名と見つかった名前、系列ごとの設定例を示します。"
+        ]
+      }
+    },
+    "plume.aux_inputs.check_aux_series": {
+      "name": "plume.aux_inputs.check_aux_series",
+      "kind": "function",
+      "start": 109,
+      "end": 113,
+      "code": "def check_aux_series(root, series, provenance=\"\"):\n    \"\"\"Stop early when the folder or its provenance clearly belongs to another series.\"\"\"\n    for found in (_provenance_series(provenance), folder_series(root)):\n        if found and series not in found:\n            raise ValueError(_other_series_message(root, series, found))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L109-L113",
+      "docstring": "Stop early when the folder or its provenance clearly belongs to another series.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, series, provenance='')",
+      "returns": null,
+      "hash": "9f7d6952f6ee652fe740ef7ee11a7b1a7009384b1cfa8c020e3173b2c409877b",
+      "calls": [
+        "plume.aux_inputs._other_series_message",
+        "plume.aux_inputs._provenance_series",
+        "plume.aux_inputs.folder_series"
+      ],
+      "calledBy": [
+        "plume.aux_inputs.resolve_aux"
+      ],
+      "notes": {
+        "summary": [
+          "由来の記録とケースフォルダ名の両方を点検します。",
+          "対象の系列が含まれていない由来やフォルダを検出すると例外にします。"
+        ],
+        "translation": "由来の記録とケースフォルダ名の両方を点検します。対象の系列が含まれていない由来やフォルダを検出すると例外にします。"
+      }
+    },
+    "plume.aux_inputs.AuxChoice": {
+      "name": "plume.aux_inputs.AuxChoice",
+      "kind": "class",
+      "start": 116,
+      "end": 120,
+      "code": "@dataclass(frozen=True)\nclass AuxChoice:\n    root: Path | None\n    provenance: str\n    note: str | None = None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L116-L120",
+      "docstring": null,
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "root: Path | None",
+        "provenance: str",
+        "note: str | None = None"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.aux_inputs.resolve_aux"
+      ],
+      "notes": {
+        "summary": [
+          "選んだ系列の補助入力パスと、その由来を保持します。",
+          "系列の指定が見つからなかった場合などの注記も添えられます。"
+        ]
+      }
+    },
+    "plume.aux_inputs.resolve_aux": {
+      "name": "plume.aux_inputs.resolve_aux",
+      "kind": "function",
+      "start": 123,
+      "end": 138,
+      "code": "def resolve_aux(aux_root, aux_provenance, series, *, check=True):\n    \"\"\"Pick this series' folder and provenance; ``check`` also confirms the folder exists and fits the series.\"\"\"\n    check_aux_settings(aux_root, aux_provenance)\n    folder, note = series_aux_root(aux_root, series)\n    if folder is None:\n        return AuxChoice(None, series_aux_provenance(aux_provenance, series, None), note)\n    root = Path(folder).expanduser()\n    if check and not root.is_dir():\n        raise FileNotFoundError(f\"AUX_ROOT のフォルダがありません: {root}。パスを確かめるか、AUX_ROOT=None で回してください。\")\n    provenance = series_aux_provenance(aux_provenance, series, root)\n    if check:\n        if not provenance.strip():\n            raise ValueError(\"AUX_PROVENANCE に面配置、幾何、輸送の由来を記録してください\"\n                             '（補助入力を export_freshwater_aux.py で作ったなら AUX_PROVENANCE=\"auto\" で読めます）')\n        check_aux_series(root, series, provenance)\n    return AuxChoice(root, provenance, note)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L123-L138",
+      "docstring": "Pick this series' folder and provenance; ``check`` also confirms the folder exists and fits the series.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(aux_root, aux_provenance, series, *, check=True)",
+      "returns": null,
+      "hash": "d5c57b0769b756a36f10e153505168392dcb7753ce5857af7679eac42978ed13",
+      "calledBy": [
+        "plume.analysis_plan._series_aux"
+      ],
+      "calls": [
+        "plume.aux_inputs.AuxChoice",
+        "plume.aux_inputs.check_aux_series",
+        "plume.aux_inputs.check_aux_settings",
+        "plume.aux_inputs.series_aux_provenance",
+        "plume.aux_inputs.series_aux_root"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "系列別の指定や自動読込から補助入力フォルダと由来を確定します。",
+          "検証を有効にすると、フォルダの存在、由来の記録、対象系列との一致を調べます。"
+        ],
+        "translation": "系列別の指定や自動読込から補助入力フォルダと由来を確定します。検証を有効にすると、フォルダの存在、由来の記録、対象系列との一致を調べます。",
+        "sections": [
+          [
+            125,
+            129,
+            "設定の型を確かめ、指定系列のパスがなければ注記と由来だけを持つ選択結果を返します。"
+          ],
+          [
+            130,
+            138,
+            "パスの存在と由来を確認し、系列が一致するなら補助入力の選択結果にまとめます。"
+          ]
+        ]
+      }
+    },
+    "plume.aux_inputs.companion_dir": {
+      "name": "plume.aux_inputs.companion_dir",
+      "kind": "function",
+      "start": 141,
+      "end": 152,
+      "code": "def companion_dir(root, series, number, label):\n    \"\"\"Folder of one case's auxiliary snapshots, with a clear message when it is missing.\"\"\"\n    root = Path(root).expanduser()\n    names = (f\"{series}-0\", \"const\", \"control\", \"0\") if number == 0 else (label, f\"Fr-{number}\")\n    found = next((root / name for name in names if (root / name).is_dir()), None)\n    if found is not None:\n        return found\n    others = folder_series(root) - {series}\n    hint = (\" \" + _other_series_message(root, series, others)) if others else (\n        f\" {series} 用の補助入力を作り直すか（bash analysis/tools/aux_inputs/remake_aux.sh）、\"\n        f\"このケースを外すか、AUX_ROOT=None で回してください。\")\n    raise FileNotFoundError(f\"{label} の補助入力がありません: {root}, {names}。{hint}\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/aux_inputs.py#L141-L152",
+      "docstring": "Folder of one case's auxiliary snapshots, with a clear message when it is missing.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, series, number, label)",
+      "returns": null,
+      "hash": "52cc4f593729e2c675faa5f364f9ae6fe3b0ba3efb6271bb1c5afb5716f647b9",
+      "calls": [
+        "plume.aux_inputs._other_series_message",
+        "plume.aux_inputs.folder_series"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/freshwater_transport_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケースごとに補助スナップショットを探します。",
+          "対照ケースの別名も検索し、見つからないときは調べた名前と対処を示します。"
+        ],
+        "translation": "ケースごとに補助スナップショットを探します。対照ケースの別名も検索し、見つからないときは調べた名前と対処を示します。",
+        "sections": [
+          [
+            143,
+            147,
+            "対照の場合は複数の呼び名を試し、最初に見つかったケースフォルダを返します。"
+          ],
+          [
+            148,
+            152,
+            "見つからない場合は、別系列向けの可能性を含めた案内を例外に添えます。"
+          ]
+        ]
+      }
+    }
+  }
+}

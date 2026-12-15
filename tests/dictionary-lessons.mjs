@@ -202,13 +202,14 @@ console.log("Research editor preserved four exact sources, independent drafts, a
 
 const outlineChapters = run("foundationOutlineChapters()");
 const researchTools = run("researchToolLessons");
-assert.equal(run("foundationOutlineParts.length"), 7);
-assert.equal(outlineChapters.length, 18);
+assert.equal(run("foundationOutlineParts.length"), 8);
+assert.equal(outlineChapters.length, 21);
 const covered = outlineChapters.flatMap(chapter => chapter.ids);
 assert.deepEqual([...covered], [...run("foundationOrder")]);
 assert.equal(new Set(covered).size, covered.length);
 assert.deepEqual(Array.from(outlineChapters, chapter => chapter.ids.filter(id => !id.startsWith("checkpoint-")).length),
-  [12, 26, 18, 17, 14, 22, 27, 21, 22, 33, 18, 17, 25, 29, 23, 23, 9, 4]);
+  [12, 26, 18, 17, 14, 22, 27, 21, 22, 33, 18, 17, 25, 29, 23, 23, 9, 4,
+    12, researchTools.length - 36 - 12 - 11, 11]);
 assert.ok(outlineChapters.every(chapter => chapter.ids[0] === chapter.id));
 const outlineLinkIds = new Set(run("lessons").map(lesson => lesson.id));
 assert.ok(covered.every(id => outlineLinkIds.has("fundamentals-" + id)));

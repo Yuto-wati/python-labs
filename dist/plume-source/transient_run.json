@@ -1,0 +1,444 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.transient_run": {
+      "name": "plume.transient_run",
+      "kind": "module",
+      "start": 1,
+      "end": 266,
+      "file": "analysis/src/plume/transient_run.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L1-L266",
+      "code": "\"\"\"過渡応答の計算と描画の入口（ケースの準備 → 全ケースの計算と保存 → 保存結果からの図）。\n\ntransient_response_analysis.ipynb のセルと、端末から回す analysis/tools/transient/run.py\n（重い計算）・analysis/tools/transient/compare.py（保存結果からケース比較の図）が同じ関数を呼ぶ。\n\n    run = prepare_transient_run(settings)   # ケースと保存先の準備（すぐ終わる）\n    compute_transient_run(run)              # 全ケースの summary.npz・settings.json を保存（数分以上）\n    draw_case_figures(run)                  # ケースごとの G1〜G4（補助の図、AUX_FIGURES=True のときだけ）\n    compare_transient_cases(run)            # 系列比較の CSV・NPZ と G4・G5 の図（数秒〜数分）\n\nsettings は load_analysis_settings(\"transient_response_analysis\") の値（Notebook の設定セルと同じ）。\n\"\"\"\n\nimport csv\nfrom dataclasses import dataclass\nimport json\nfrom pathlib import Path\nimport tempfile\nfrom types import SimpleNamespace\n\nimport numpy as np\n\nfrom plume.analysis_settings import SETTING_NAMES\nfrom plume.fr_paths import (\n    analysis_result_dir, analysis_result_path, comparison_case_tag, resolve_case_selection, resolve_fr_dir,\n    typed_result_path,\n)\n\nANALYSIS = \"transient_response_analysis\"\nDEMO_CASES = (0, 1, 2)\n\n\ndef coordinate_bins():\n    \"\"\"移動座標（前線距離・塩分・河口距離）の区切り。\"\"\"\n    return {\n        \"front\": np.arange(-20000., 20001., 250.),\n        \"salinity\": np.arange(20., 35.01, .25),\n        \"mouth\": np.arange(0., 50001., 250.),\n    }\n\n\ndef transient_settings(values):\n    \"\"\"過渡応答が使う設定だけを取り出す（Notebook の設定セルの値と同じ名前の集まり）。\"\"\"\n    missing = [name for name in SETTING_NAMES[ANALYSIS] if name not in values]\n    if missing:\n        raise KeyError(f\"過渡応答の設定がありません: {missing}\")\n    return {name: values[name] for name in SETTING_NAMES[ANALYSIS]}\n\n\n@dataclass\nclass TransientRun:\n    \"\"\"準備した値。Notebook では names() を globals() に入れる（DEMO で FR_DIR などが変わるため）。\"\"\"\n\n    settings: dict\n    series_dir: Path\n    case_dirs: dict\n    coordinate_bins: dict\n\n    def names(self):\n        s = self.settings\n        return {\"FR_DIR\": s[\"FR_DIR\"], \"CASE_NUMBER\": s[\"CASE_NUMBER\"], \"CASE_NUMBERS\": s[\"CASE_NUMBERS\"],\n                \"X_INDEX\": s[\"X_INDEX\"], \"COORDINATE_BINS\": self.coordinate_bins,\n                \"series_dir\": self.series_dir, \"case_dirs\": self.case_dirs}\n\n\ndef prepare_transient_run(settings, *, demo_root=None):\n    \"\"\"ケースと保存先を準備する。DEMO では合成データ用の Fr/const・1・2 を作る（demo_root か一時フォルダ）。\"\"\"\n    from plume.transient import validate_event_settings\n\n    settings = dict(transient_settings(settings))\n    validate_event_settings(settings[\"EVENT_SECONDS\"], settings[\"PULSE_WINDOW_WIDTHS\"])\n    if settings[\"DEMO\"]:\n        root = Path(demo_root).expanduser().resolve() if demo_root is not None else Path(\n            tempfile.mkdtemp(prefix=\"transient-demo-\"))\n        fr_dir = root / \"Fr\"\n        for name in (\"const\", \"1\", \"2\"):\n            (fr_dir / name).mkdir(parents=True, exist_ok=demo_root is not None)\n            (fr_dir / name / \"RUNINFO\").write_text(\"! Synthetic transient demo\\n\", encoding=\"utf-8\")\n        settings.update(FR_DIR=fr_dir, CASE_NUMBER=None, CASE_NUMBERS=DEMO_CASES, X_INDEX=2)\n        print(f\"合成データの出力先: {fr_dir}\")\n    series_dir = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"])\n    case_dirs = resolve_case_selection(series_dir, case_number=settings[\"CASE_NUMBER\"],\n                                       case_numbers=settings[\"CASE_NUMBERS\"])\n    return TransientRun(settings=settings, series_dir=series_dir, case_dirs=case_dirs,\n                        coordinate_bins=coordinate_bins())\n\n\ndef transient_output_dir(root, condition, include_layer_froude):\n    from plume.froude import SALINITY_RATIO_SOURCE\n\n    if include_layer_froude:\n        condition += f\"_{SALINITY_RATIO_SOURCE}\"\n    return analysis_result_dir(root, \"transient_response\", condition)\n\n\ndef read_transient_summary(run, case_dir, number):\n    \"\"\"保存済みの summary.npz を読む。返り値は (保存フォルダ, 配列の辞書, (ピーク秒, 幅秒) または None)。\"\"\"\n    s = run.settings\n    folder = transient_output_dir(case_dir, f\"S_{s['TARGET']:g}_x_{s['X_INDEX']}\", s[\"INCLUDE_LAYER_FROUDE\"])\n    path = typed_result_path(folder / \"summary.npz\", number)\n    with np.load(path, allow_pickle=False) as saved:\n        data = dict(saved)\n    phase = None\n    if \"pulse_peak_s\" in data and \"pulse_width_s\" in data:\n        phase = (data[\"pulse_peak_s\"].item(), data[\"pulse_width_s\"].item())\n    return folder, data, phase\n\n\ndef compute_transient_run(run):\n    \"\"\"全ケースの過渡応答を計算し、ケースの analysis_results/<拡張子>/transient_response/ に保存する（数分以上）。\"\"\"\n    from plume.analysis_parallel import VOLUME_BYTES, run_case_jobs, validate_parallel\n    from plume.froude import load_mouth_fr_peaks\n    from plume.transient_case import run_transient_case\n\n    s = SimpleNamespace(**run.settings)\n    case_dirs = run.case_dirs\n    peak_source = None\n    if s.DEMO and s.MAKE_PULSE_SUMMARY:\n        peak_values, peak_source = {1: .35, 2: .65}, \"demo\"\n    elif s.MAKE_PULSE_SUMMARY and any(number != 0 for number in case_dirs):\n        if s.MOUTH_FR_PEAKS is None:\n            peak_values, peak_source = load_mouth_fr_peaks(\n                run.series_dir, (number for number in case_dirs if number != 0), path=s.MOUTH_FR_PATH,\n            )\n        else:\n            peak_values = s.MOUTH_FR_PEAKS\n            peak_source = \"settings:MOUTH_FR_PEAKS\"\n    else:\n        peak_values = {}\n    peak_source = str(peak_source) if peak_source is not None else None\n\n    validate_parallel(s.PARALLEL_CASES, case_bytes=VOLUME_BYTES)\n    options = {name: run.settings[name] for name in (\n        'DEMO', 'DIFFT_POSITION', 'EVENT_SECONDS', 'EXCHANGE_FACE_SIDES', 'INCLUDE_LAYER_FROUDE',\n        'MAKE_MOVING_COORDINATES', 'MAKE_PULSE_SUMMARY', 'MAX_GAP_SECONDS', 'MOUTH_Y', 'PULSE_WINDOW_WIDTHS',\n        'RIVER_SALINITY', 'SALINITY_CUTS', 'S_REF', 'TARGET', 'TIME_SELECTION', 'X_INDEX')}\n    options[\"COORDINATE_BINS\"] = run.coordinate_bins\n    jobs = ((number, (number, case_dir, peak_values, peak_source, options)) for number, case_dir in case_dirs.items())\n    return run_case_jobs(run_transient_case, jobs, s.PARALLEL_CASES)\n\n\ndef draw_case_figures(run):\n    \"\"\"保存済み summary.npz からケースごとの G1〜G4 を保存する（補助の図。AUX_FIGURES=True のときだけ）。\"\"\"\n    import matplotlib.pyplot as plt\n    from plume.transient import event_window, summary_figures\n\n    s = SimpleNamespace(**run.settings)\n    if not s.AUX_FIGURES:\n        print(\"AUX_FIGURES=False（初期値）なので、補助の G1〜G4 の図は作りません。summary.npz は計算セルで保存済みです。\")\n        return\n    for number, case_dir in run.case_dirs.items():\n        folder, data, phase = read_transient_summary(run, case_dir, number)\n        window = tuple(data[\"event_window_s\"]) if \"event_window_s\" in data else None\n        if phase is not None and window is None:\n            window = event_window(data[\"seconds\"], phase, s.EVENT_SECONDS, s.PULSE_WINDOW_WIDTHS)\n        for name, figure in summary_figures(data, phase, event=window).items():\n            figure.savefig(analysis_result_path(folder, f\"{name}.png\", number), dpi=s.DPI)\n            plt.close(figure)\n\n\ndef compare_transient_cases(run):\n    \"\"\"保存済み summary.npz から系列比較の CSV・NPZ と図を系列の transient_response/ に保存する（数秒〜数分）。\n\n    主指標（取り込み・上層の面積・Fr>1 の面積）の G4 全ケース重ねと G5 ピーク・遅れは初期値で描く。\n    6指標並べの G5（時間積分を含む）は補助の図（AUX_FIGURES=True）。返り値は保存した PNG のパス。\n    \"\"\"\n    import matplotlib.pyplot as plt\n    from plume.transient import (\n        SCALES, common_integral_window, comparison_figures, primary_response_figures, pulse_metrics,\n        resolve_event_window,\n    )\n\n    s = SimpleNamespace(**run.settings)\n    if not s.MAKE_PULSE_SUMMARY:\n        print(\"MAKE_PULSE_SUMMARY=False なので、系列比較は作りません。\")\n        return []\n    series_dir, case_dirs = run.series_dir, run.case_dirs\n    summary_rows = []\n    sources = set()\n    export_rows = []\n    case_rows = []\n    for number, case_dir in case_dirs.items():\n        folder, data, phase = read_transient_summary(run, case_dir, number)\n        path = typed_result_path(folder / \"settings.json\", number)\n        settings = json.loads(path.read_text(encoding=\"utf-8\"))\n        peak = settings[\"mouth_fr_peak\"]\n        window, clipped = None, False\n        if phase is not None:\n            if \"event_window_s\" in data:\n                window = tuple(data[\"event_window_s\"])\n                clipped = settings.get(\"event_window_clipped\", False)\n            else:\n                _, window, clipped = resolve_event_window(\n                    data[\"seconds\"], phase, settings[\"event_seconds\"],\n                    settings.get(\"pulse_window_widths\", s.PULSE_WINDOW_WIDTHS),\n                )\n        case_rows.append((number, case_dir, data, phase, settings, peak, window, clipped))\n    # 時間積分はケースごとに期間の長さが変わらないよう、全ケースで同じ期間にそろえる。\n    integral_window = common_integral_window(\n        [row[6] for row in case_rows], [(row[2][\"seconds\"][0], row[2][\"seconds\"][-1]) for row in case_rows],\n    )\n    for number, case_dir, data, phase, settings, peak, window, clipped in case_rows:\n        values, coverage = pulse_metrics(\n            data, phase, max_gap_seconds=settings[\"max_gap_seconds\"], event=window, return_coverage=True,\n        )\n        if window is not None:\n            common, coverage = pulse_metrics(\n                data, phase, max_gap_seconds=settings[\"max_gap_seconds\"], event=integral_window, return_coverage=True,\n            )\n            values[2] = common[2]\n        start, end = window if window is not None else (np.nan, np.nan)\n        integral_start, integral_end = integral_window if window is not None else (np.nan, np.nan)\n        for i, key in enumerate(SCALES):\n            export_rows.append(dict(case=number, scale=key, mouth_fr_peak=peak,\n                                    event_start_s=start, event_end_s=end, event_clipped=clipped,\n                                    event_start_h=start / 3600, event_end_h=end / 3600,\n                                    integral_start_s=integral_start, integral_end_s=integral_end,\n                                    peak=values[0, i], lag_hours=values[1, i], integral=values[2, i],\n                                    coverage=coverage[i] if window is not None else np.nan))\n        if window is not None and peak is not None:\n            sources.add(settings[\"mouth_fr_source\"])\n            summary_rows.append((number, peak, values, coverage, window, clipped))\n        else:\n            print(f\"ケース {number}: パルスまたは河口 Fr のピークが無いため G5 の図から省きます。\")\n    if len(sources) > 1:\n        raise ValueError(\"河口Frの入力が異なるため、同じ設定で計算セルを実行してください\")\n    peak_source = next(iter(sources), None)\n    folder = transient_output_dir(series_dir, f\"S_{s.TARGET:g}_case_comparison\", s.INCLUDE_LAYER_FROUDE)\n    if export_rows:\n        csv_tag = comparison_case_tag(tuple(case_dirs))\n        path = analysis_result_path(folder, \"comparison.csv\", csv_tag)\n        with path.open(\"w\", newline=\"\", encoding=\"utf-8\") as stream:\n            writer = csv.DictWriter(stream, fieldnames=export_rows[0])\n            writer.writeheader()\n            writer.writerows(export_rows)\n    saved = []\n    if summary_rows:\n        participants, peaks, values, coverage, windows, clipped_flags = zip(*summary_rows)\n        metrics = np.stack(values)\n        suffix = comparison_case_tag(participants)\n        np.savez_compressed(analysis_result_path(folder, \"comparison.npz\", suffix),\n                            case_numbers=participants, mouth_fr_peak=peaks, metrics=metrics,\n                            coverage=coverage, event_window_s=windows, integral_window_s=integral_window,\n                            mouth_fr_source=np.asarray(peak_source),\n                            scales=tuple(SCALES), quantities=(\"peak\", \"lag_hours\", \"integral\"))\n        analysis_result_path(folder, \"settings.json\", suffix).write_text(\n            json.dumps({\"mouth_fr_peak_by_case\": dict(zip(participants, peaks)),\n                        \"mouth_fr_source\": peak_source}, indent=2), encoding=\"utf-8\",\n        )\n        series = s.SERIES or series_dir.name\n        figures = comparison_figures(\n            participants, peaks, metrics, windows=windows, clipped=clipped_flags, series=series,\n            integral_window=integral_window,\n        ) if s.AUX_FIGURES else {}\n        # 主指標（取り込み・上層の面積・Fr>1 の面積）の G4 全ケース重ねと G5 ピーク・遅れは初期値で描く（1枚に指標1つ）。\n        loaded = {row[0]: (row[2], row[3]) for row in case_rows}\n        figures |= primary_response_figures(\n            [(number, peak, *loaded[number], value) for number, peak, value in zip(participants, peaks, values)],\n            series=series, windows=windows,\n        )\n        for name, figure in figures.items():\n            path = analysis_result_path(folder, f\"{name}.png\", suffix)\n            figure.savefig(path, dpi=s.DPI)\n            plt.close(figure)\n            saved.append(path)\n    return saved\n",
+      "docstring": "過渡応答の計算と描画の入口（ケースの準備 → 全ケースの計算と保存 → 保存結果からの図）。\n\ntransient_response_analysis.ipynb のセルと、端末から回す analysis/tools/transient/run.py\n（重い計算）・analysis/tools/transient/compare.py（保存結果からケース比較の図）が同じ関数を呼ぶ。\n\n    run = prepare_transient_run(settings)   # ケースと保存先の準備（すぐ終わる）\n    compute_transient_run(run)              # 全ケースの summary.npz・settings.json を保存（数分以上）\n    draw_case_figures(run)                  # ケースごとの G1〜G4（補助の図、AUX_FIGURES=True のときだけ）\n    compare_transient_cases(run)            # 系列比較の CSV・NPZ と G4・G5 の図（数秒〜数分）\n\nsettings は load_analysis_settings(\"transient_response_analysis\") の値（Notebook の設定セルと同じ）。",
+      "imports": [
+        [
+          14,
+          "import csv"
+        ],
+        [
+          15,
+          "from dataclasses import dataclass"
+        ],
+        [
+          16,
+          "import json"
+        ],
+        [
+          17,
+          "from pathlib import Path"
+        ],
+        [
+          18,
+          "import tempfile"
+        ],
+        [
+          19,
+          "from types import SimpleNamespace"
+        ],
+        [
+          21,
+          "import numpy as np"
+        ],
+        [
+          23,
+          "from plume.analysis_settings import SETTING_NAMES"
+        ],
+        [
+          24,
+          "from plume.fr_paths import (\n    analysis_result_dir, analysis_result_path, comparison_case_tag, resolve_case_selection, resolve_fr_dir,\n    typed_result_path,\n)"
+        ]
+      ],
+      "constants": [
+        [
+          29,
+          "ANALYSIS = \"transient_response_analysis\""
+        ],
+        [
+          30,
+          "DEMO_CASES = (0, 1, 2)"
+        ]
+      ],
+      "members": [
+        "plume.transient_run.coordinate_bins",
+        "plume.transient_run.transient_settings",
+        "plume.transient_run.TransientRun",
+        "plume.transient_run.prepare_transient_run",
+        "plume.transient_run.transient_output_dir",
+        "plume.transient_run.read_transient_summary",
+        "plume.transient_run.compute_transient_run",
+        "plume.transient_run.draw_case_figures",
+        "plume.transient_run.compare_transient_cases"
+      ],
+      "notes": {
+        "summary": [
+          "過渡応答の入力準備と、ケースごとの計算・保存をまとめます。",
+          "Notebook と端末の両方から保存結果を読み、ケース別の図と系列比較を作れます。"
+        ]
+      }
+    },
+    "plume.transient_run.coordinate_bins": {
+      "name": "plume.transient_run.coordinate_bins",
+      "kind": "function",
+      "start": 33,
+      "end": 39,
+      "code": "def coordinate_bins():\n    \"\"\"移動座標（前線距離・塩分・河口距離）の区切り。\"\"\"\n    return {\n        \"front\": np.arange(-20000., 20001., 250.),\n        \"salinity\": np.arange(20., 35.01, .25),\n        \"mouth\": np.arange(0., 50001., 250.),\n    }",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L33-L39",
+      "docstring": "移動座標（前線距離・塩分・河口距離）の区切り。",
+      "decorators": [],
+      "internal": false,
+      "signature": "()",
+      "returns": null,
+      "hash": "71d79f0cee5431fa926906bdd68af8ad0fc51f7f15154c5fc3efacd4d5d864d4",
+      "calledBy": [
+        "plume.transient_run.prepare_transient_run"
+      ],
+      "notes": {
+        "summary": [
+          "移動座標の階級境界を作ります。",
+          "前線からの距離、塩分、河口からの距離を、それぞれの刻み幅で返します。"
+        ]
+      }
+    },
+    "plume.transient_run.transient_settings": {
+      "name": "plume.transient_run.transient_settings",
+      "kind": "function",
+      "start": 42,
+      "end": 47,
+      "code": "def transient_settings(values):\n    \"\"\"過渡応答が使う設定だけを取り出す（Notebook の設定セルの値と同じ名前の集まり）。\"\"\"\n    missing = [name for name in SETTING_NAMES[ANALYSIS] if name not in values]\n    if missing:\n        raise KeyError(f\"過渡応答の設定がありません: {missing}\")\n    return {name: values[name] for name in SETTING_NAMES[ANALYSIS]}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L42-L47",
+      "docstring": "過渡応答が使う設定だけを取り出す（Notebook の設定セルの値と同じ名前の集まり）。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(values)",
+      "returns": null,
+      "hash": "a1bd859c596a72fda891c7b3c271888907aa457a3284ebd5986f45e86b034a1f",
+      "calledBy": [
+        "plume.transient_run.prepare_transient_run"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "入力辞書の中から過渡応答で必要な設定を確認します。",
+          "必要な設定だけを返し、欠けている名前があれば KeyError を出します。"
+        ],
+        "sections": [
+          [
+            42,
+            47,
+            "必須の設定名と入力を照合し、過渡応答で共有する設定辞書を組み立てます。"
+          ]
+        ]
+      }
+    },
+    "plume.transient_run.TransientRun": {
+      "name": "plume.transient_run.TransientRun",
+      "kind": "class",
+      "start": 50,
+      "end": 63,
+      "code": "@dataclass\nclass TransientRun:\n    \"\"\"準備した値。Notebook では names() を globals() に入れる（DEMO で FR_DIR などが変わるため）。\"\"\"\n\n    settings: dict\n    series_dir: Path\n    case_dirs: dict\n    coordinate_bins: dict\n\n    def names(self):\n        s = self.settings\n        return {\"FR_DIR\": s[\"FR_DIR\"], \"CASE_NUMBER\": s[\"CASE_NUMBER\"], \"CASE_NUMBERS\": s[\"CASE_NUMBERS\"],\n                \"X_INDEX\": s[\"X_INDEX\"], \"COORDINATE_BINS\": self.coordinate_bins,\n                \"series_dir\": self.series_dir, \"case_dirs\": self.case_dirs}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L50-L63",
+      "docstring": "準備した値。Notebook では names() を globals() に入れる（DEMO で FR_DIR などが変わるため）。",
+      "decorators": [
+        "dataclass"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "settings: dict",
+        "series_dir: Path",
+        "case_dirs: dict",
+        "coordinate_bins: dict"
+      ],
+      "members": [
+        "plume.transient_run.TransientRun.names"
+      ],
+      "calledBy": [
+        "plume.transient_run.prepare_transient_run"
+      ],
+      "notes": {
+        "summary": [
+          "過渡応答の設定、系列とケースのディレクトリ、移動座標の境界を保持します。",
+          "names() から後続の Notebook セルに必要な値を取り出せます。"
+        ]
+      }
+    },
+    "plume.transient_run.TransientRun.names": {
+      "name": "plume.transient_run.TransientRun.names",
+      "kind": "method",
+      "start": 59,
+      "end": 63,
+      "code": "    def names(self):\n        s = self.settings\n        return {\"FR_DIR\": s[\"FR_DIR\"], \"CASE_NUMBER\": s[\"CASE_NUMBER\"], \"CASE_NUMBERS\": s[\"CASE_NUMBERS\"],\n                \"X_INDEX\": s[\"X_INDEX\"], \"COORDINATE_BINS\": self.coordinate_bins,\n                \"series_dir\": self.series_dir, \"case_dirs\": self.case_dirs}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L59-L63",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "5d002f46005d20b31fcc02e53e9961f05f0b339b532ea238411b5e7fcb323b2e",
+      "notes": {
+        "summary": [
+          "準備済みの設定から入力ディレクトリ、ケース選択、断面添字を取り出します。",
+          "移動座標の境界と解決済みの系列・ケースの保存先も辞書に加えます。"
+        ]
+      }
+    },
+    "plume.transient_run.prepare_transient_run": {
+      "name": "plume.transient_run.prepare_transient_run",
+      "kind": "function",
+      "start": 66,
+      "end": 85,
+      "code": "def prepare_transient_run(settings, *, demo_root=None):\n    \"\"\"ケースと保存先を準備する。DEMO では合成データ用の Fr/const・1・2 を作る（demo_root か一時フォルダ）。\"\"\"\n    from plume.transient import validate_event_settings\n\n    settings = dict(transient_settings(settings))\n    validate_event_settings(settings[\"EVENT_SECONDS\"], settings[\"PULSE_WINDOW_WIDTHS\"])\n    if settings[\"DEMO\"]:\n        root = Path(demo_root).expanduser().resolve() if demo_root is not None else Path(\n            tempfile.mkdtemp(prefix=\"transient-demo-\"))\n        fr_dir = root / \"Fr\"\n        for name in (\"const\", \"1\", \"2\"):\n            (fr_dir / name).mkdir(parents=True, exist_ok=demo_root is not None)\n            (fr_dir / name / \"RUNINFO\").write_text(\"! Synthetic transient demo\\n\", encoding=\"utf-8\")\n        settings.update(FR_DIR=fr_dir, CASE_NUMBER=None, CASE_NUMBERS=DEMO_CASES, X_INDEX=2)\n        print(f\"合成データの出力先: {fr_dir}\")\n    series_dir = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"])\n    case_dirs = resolve_case_selection(series_dir, case_number=settings[\"CASE_NUMBER\"],\n                                       case_numbers=settings[\"CASE_NUMBERS\"])\n    return TransientRun(settings=settings, series_dir=series_dir, case_dirs=case_dirs,\n                        coordinate_bins=coordinate_bins())",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L66-L85",
+      "docstring": "ケースと保存先を準備する。DEMO では合成データ用の Fr/const・1・2 を作る（demo_root か一時フォルダ）。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings, *, demo_root=None)",
+      "returns": null,
+      "hash": "49b82b7c972a549682b8a27f1d5a1330d6eaecb620a75fd211a16402208f8d4a",
+      "calls": [
+        "plume.fr_paths.resolve_case_selection",
+        "plume.fr_paths.resolve_fr_dir",
+        "plume.transient.validate_event_settings",
+        "plume.transient_run.TransientRun",
+        "plume.transient_run.coordinate_bins",
+        "plume.transient_run.transient_settings"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "イベント設定を確認し、系列と対象ケースのディレクトリを解決します。",
+          "デモを指定すると合成データ用の Fr/const・1・2 を用意し、実行条件を TransientRun にまとめます。"
+        ],
+        "sections": [
+          [
+            66,
+            80,
+            "イベント期間の設定を検証し、デモでは合成ケース用のフォルダを作ります。"
+          ],
+          [
+            81,
+            85,
+            "系列とケースのディレクトリを解決し、移動座標の境界とともに返します。"
+          ]
+        ]
+      }
+    },
+    "plume.transient_run.transient_output_dir": {
+      "name": "plume.transient_run.transient_output_dir",
+      "kind": "function",
+      "start": 88,
+      "end": 93,
+      "code": "def transient_output_dir(root, condition, include_layer_froude):\n    from plume.froude import SALINITY_RATIO_SOURCE\n\n    if include_layer_froude:\n        condition += f\"_{SALINITY_RATIO_SOURCE}\"\n    return analysis_result_dir(root, \"transient_response\", condition)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L88-L93",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(root, condition, include_layer_froude)",
+      "returns": null,
+      "hash": "53ad2367a82163c04eb62bbce1033d4429cbdc689894c1b5bd2c0d6eba6e3e4d",
+      "calls": [
+        "plume.fr_paths.analysis_result_dir"
+      ],
+      "calledBy": [
+        "plume.transient_run.read_transient_summary",
+        "plume.transient_run.compare_transient_cases"
+      ],
+      "notes": {
+        "summary": [
+          "解析結果のルートと条件名から過渡応答の出力先を求めます。",
+          "層 Fr を含む場合は条件名に密度比の出典を加えます。"
+        ]
+      }
+    },
+    "plume.transient_run.read_transient_summary": {
+      "name": "plume.transient_run.read_transient_summary",
+      "kind": "function",
+      "start": 96,
+      "end": 106,
+      "code": "def read_transient_summary(run, case_dir, number):\n    \"\"\"保存済みの summary.npz を読む。返り値は (保存フォルダ, 配列の辞書, (ピーク秒, 幅秒) または None)。\"\"\"\n    s = run.settings\n    folder = transient_output_dir(case_dir, f\"S_{s['TARGET']:g}_x_{s['X_INDEX']}\", s[\"INCLUDE_LAYER_FROUDE\"])\n    path = typed_result_path(folder / \"summary.npz\", number)\n    with np.load(path, allow_pickle=False) as saved:\n        data = dict(saved)\n    phase = None\n    if \"pulse_peak_s\" in data and \"pulse_width_s\" in data:\n        phase = (data[\"pulse_peak_s\"].item(), data[\"pulse_width_s\"].item())\n    return folder, data, phase",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L96-L106",
+      "docstring": "保存済みの summary.npz を読む。返り値は (保存フォルダ, 配列の辞書, (ピーク秒, 幅秒) または None)。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(run, case_dir, number)",
+      "returns": null,
+      "hash": "18b557bb8d289b491cfca4d1cbe7f17c8be2f667d7fb17c8f28e82e33ae28aec",
+      "calls": [
+        "plume.fr_paths.typed_result_path",
+        "plume.transient_run.transient_output_dir"
+      ],
+      "calledBy": [
+        "plume.transient_run.draw_case_figures",
+        "plume.transient_run.compare_transient_cases"
+      ],
+      "notes": {
+        "summary": [
+          "ケース別の summary.npz を、設定した塩分閾値と断面添字から探します。",
+          "保存先と配列を返し、パルスのピーク秒と幅秒が両方あれば位相情報も返します。"
+        ]
+      }
+    },
+    "plume.transient_run.compute_transient_run": {
+      "name": "plume.transient_run.compute_transient_run",
+      "kind": "function",
+      "start": 109,
+      "end": 139,
+      "code": "def compute_transient_run(run):\n    \"\"\"全ケースの過渡応答を計算し、ケースの analysis_results/<拡張子>/transient_response/ に保存する（数分以上）。\"\"\"\n    from plume.analysis_parallel import VOLUME_BYTES, run_case_jobs, validate_parallel\n    from plume.froude import load_mouth_fr_peaks\n    from plume.transient_case import run_transient_case\n\n    s = SimpleNamespace(**run.settings)\n    case_dirs = run.case_dirs\n    peak_source = None\n    if s.DEMO and s.MAKE_PULSE_SUMMARY:\n        peak_values, peak_source = {1: .35, 2: .65}, \"demo\"\n    elif s.MAKE_PULSE_SUMMARY and any(number != 0 for number in case_dirs):\n        if s.MOUTH_FR_PEAKS is None:\n            peak_values, peak_source = load_mouth_fr_peaks(\n                run.series_dir, (number for number in case_dirs if number != 0), path=s.MOUTH_FR_PATH,\n            )\n        else:\n            peak_values = s.MOUTH_FR_PEAKS\n            peak_source = \"settings:MOUTH_FR_PEAKS\"\n    else:\n        peak_values = {}\n    peak_source = str(peak_source) if peak_source is not None else None\n\n    validate_parallel(s.PARALLEL_CASES, case_bytes=VOLUME_BYTES)\n    options = {name: run.settings[name] for name in (\n        'DEMO', 'DIFFT_POSITION', 'EVENT_SECONDS', 'EXCHANGE_FACE_SIDES', 'INCLUDE_LAYER_FROUDE',\n        'MAKE_MOVING_COORDINATES', 'MAKE_PULSE_SUMMARY', 'MAX_GAP_SECONDS', 'MOUTH_Y', 'PULSE_WINDOW_WIDTHS',\n        'RIVER_SALINITY', 'SALINITY_CUTS', 'S_REF', 'TARGET', 'TIME_SELECTION', 'X_INDEX')}\n    options[\"COORDINATE_BINS\"] = run.coordinate_bins\n    jobs = ((number, (number, case_dir, peak_values, peak_source, options)) for number, case_dir in case_dirs.items())\n    return run_case_jobs(run_transient_case, jobs, s.PARALLEL_CASES)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L109-L139",
+      "docstring": "全ケースの過渡応答を計算し、ケースの analysis_results/<拡張子>/transient_response/ に保存する（数分以上）。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(run)",
+      "returns": null,
+      "hash": "c6262daf96ec153d5827fcbb7b3e2c301476131a14b0bebee8063ca465387407",
+      "calls": [
+        "plume.analysis_parallel.run_case_jobs",
+        "plume.analysis_parallel.validate_parallel",
+        "plume.froude.load_mouth_fr_peaks"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "必要なら河口 Fr の最大値を取り込み、出典を記録します。",
+          "ケース計算を並列数の指定に従って実行し、過渡応答の集計を各ケースへ保存します。"
+        ],
+        "sections": [
+          [
+            109,
+            130,
+            "パルス集計に使う河口 Fr の最大値と出典を、デモ値・設定・保存結果から選びます。"
+          ],
+          [
+            132,
+            139,
+            "並列数を検証し、設定と座標区分を各ケースの計算へ渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.transient_run.draw_case_figures": {
+      "name": "plume.transient_run.draw_case_figures",
+      "kind": "function",
+      "start": 142,
+      "end": 158,
+      "code": "def draw_case_figures(run):\n    \"\"\"保存済み summary.npz からケースごとの G1〜G4 を保存する（補助の図。AUX_FIGURES=True のときだけ）。\"\"\"\n    import matplotlib.pyplot as plt\n    from plume.transient import event_window, summary_figures\n\n    s = SimpleNamespace(**run.settings)\n    if not s.AUX_FIGURES:\n        print(\"AUX_FIGURES=False（初期値）なので、補助の G1〜G4 の図は作りません。summary.npz は計算セルで保存済みです。\")\n        return\n    for number, case_dir in run.case_dirs.items():\n        folder, data, phase = read_transient_summary(run, case_dir, number)\n        window = tuple(data[\"event_window_s\"]) if \"event_window_s\" in data else None\n        if phase is not None and window is None:\n            window = event_window(data[\"seconds\"], phase, s.EVENT_SECONDS, s.PULSE_WINDOW_WIDTHS)\n        for name, figure in summary_figures(data, phase, event=window).items():\n            figure.savefig(analysis_result_path(folder, f\"{name}.png\", number), dpi=s.DPI)\n            plt.close(figure)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L142-L158",
+      "docstring": "保存済み summary.npz からケースごとの G1〜G4 を保存する（補助の図。AUX_FIGURES=True のときだけ）。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(run)",
+      "returns": null,
+      "hash": "4ba90cad4ac04d78061cfb7c20150f8e7583fe4019621749ee73e867124394c2",
+      "calls": [
+        "plume.fr_paths.analysis_result_path",
+        "plume.transient.event_window",
+        "plume.transient.summary_figures",
+        "plume.transient_run.read_transient_summary"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "補助図を有効にした場合、保存済み集計と各ケースのイベント期間を読み込みます。",
+          "ケース別の G1〜G4 を PNG に保存し、描き終えた図を閉じます。"
+        ],
+        "sections": [
+          [
+            142,
+            150,
+            "補助図を有効にしている場合に描画へ進みます。"
+          ],
+          [
+            151,
+            158,
+            "ケースごとの保存結果とイベントを復元し、図を PNG に書き出します。"
+          ]
+        ]
+      }
+    },
+    "plume.transient_run.compare_transient_cases": {
+      "name": "plume.transient_run.compare_transient_cases",
+      "kind": "function",
+      "start": 161,
+      "end": 266,
+      "code": "def compare_transient_cases(run):\n    \"\"\"保存済み summary.npz から系列比較の CSV・NPZ と図を系列の transient_response/ に保存する（数秒〜数分）。\n\n    主指標（取り込み・上層の面積・Fr>1 の面積）の G4 全ケース重ねと G5 ピーク・遅れは初期値で描く。\n    6指標並べの G5（時間積分を含む）は補助の図（AUX_FIGURES=True）。返り値は保存した PNG のパス。\n    \"\"\"\n    import matplotlib.pyplot as plt\n    from plume.transient import (\n        SCALES, common_integral_window, comparison_figures, primary_response_figures, pulse_metrics,\n        resolve_event_window,\n    )\n\n    s = SimpleNamespace(**run.settings)\n    if not s.MAKE_PULSE_SUMMARY:\n        print(\"MAKE_PULSE_SUMMARY=False なので、系列比較は作りません。\")\n        return []\n    series_dir, case_dirs = run.series_dir, run.case_dirs\n    summary_rows = []\n    sources = set()\n    export_rows = []\n    case_rows = []\n    for number, case_dir in case_dirs.items():\n        folder, data, phase = read_transient_summary(run, case_dir, number)\n        path = typed_result_path(folder / \"settings.json\", number)\n        settings = json.loads(path.read_text(encoding=\"utf-8\"))\n        peak = settings[\"mouth_fr_peak\"]\n        window, clipped = None, False\n        if phase is not None:\n            if \"event_window_s\" in data:\n                window = tuple(data[\"event_window_s\"])\n                clipped = settings.get(\"event_window_clipped\", False)\n            else:\n                _, window, clipped = resolve_event_window(\n                    data[\"seconds\"], phase, settings[\"event_seconds\"],\n                    settings.get(\"pulse_window_widths\", s.PULSE_WINDOW_WIDTHS),\n                )\n        case_rows.append((number, case_dir, data, phase, settings, peak, window, clipped))\n    # 時間積分はケースごとに期間の長さが変わらないよう、全ケースで同じ期間にそろえる。\n    integral_window = common_integral_window(\n        [row[6] for row in case_rows], [(row[2][\"seconds\"][0], row[2][\"seconds\"][-1]) for row in case_rows],\n    )\n    for number, case_dir, data, phase, settings, peak, window, clipped in case_rows:\n        values, coverage = pulse_metrics(\n            data, phase, max_gap_seconds=settings[\"max_gap_seconds\"], event=window, return_coverage=True,\n        )\n        if window is not None:\n            common, coverage = pulse_metrics(\n                data, phase, max_gap_seconds=settings[\"max_gap_seconds\"], event=integral_window, return_coverage=True,\n            )\n            values[2] = common[2]\n        start, end = window if window is not None else (np.nan, np.nan)\n        integral_start, integral_end = integral_window if window is not None else (np.nan, np.nan)\n        for i, key in enumerate(SCALES):\n            export_rows.append(dict(case=number, scale=key, mouth_fr_peak=peak,\n                                    event_start_s=start, event_end_s=end, event_clipped=clipped,\n                                    event_start_h=start / 3600, event_end_h=end / 3600,\n                                    integral_start_s=integral_start, integral_end_s=integral_end,\n                                    peak=values[0, i], lag_hours=values[1, i], integral=values[2, i],\n                                    coverage=coverage[i] if window is not None else np.nan))\n        if window is not None and peak is not None:\n            sources.add(settings[\"mouth_fr_source\"])\n            summary_rows.append((number, peak, values, coverage, window, clipped))\n        else:\n            print(f\"ケース {number}: パルスまたは河口 Fr のピークが無いため G5 の図から省きます。\")\n    if len(sources) > 1:\n        raise ValueError(\"河口Frの入力が異なるため、同じ設定で計算セルを実行してください\")\n    peak_source = next(iter(sources), None)\n    folder = transient_output_dir(series_dir, f\"S_{s.TARGET:g}_case_comparison\", s.INCLUDE_LAYER_FROUDE)\n    if export_rows:\n        csv_tag = comparison_case_tag(tuple(case_dirs))\n        path = analysis_result_path(folder, \"comparison.csv\", csv_tag)\n        with path.open(\"w\", newline=\"\", encoding=\"utf-8\") as stream:\n            writer = csv.DictWriter(stream, fieldnames=export_rows[0])\n            writer.writeheader()\n            writer.writerows(export_rows)\n    saved = []\n    if summary_rows:\n        participants, peaks, values, coverage, windows, clipped_flags = zip(*summary_rows)\n        metrics = np.stack(values)\n        suffix = comparison_case_tag(participants)\n        np.savez_compressed(analysis_result_path(folder, \"comparison.npz\", suffix),\n                            case_numbers=participants, mouth_fr_peak=peaks, metrics=metrics,\n                            coverage=coverage, event_window_s=windows, integral_window_s=integral_window,\n                            mouth_fr_source=np.asarray(peak_source),\n                            scales=tuple(SCALES), quantities=(\"peak\", \"lag_hours\", \"integral\"))\n        analysis_result_path(folder, \"settings.json\", suffix).write_text(\n            json.dumps({\"mouth_fr_peak_by_case\": dict(zip(participants, peaks)),\n                        \"mouth_fr_source\": peak_source}, indent=2), encoding=\"utf-8\",\n        )\n        series = s.SERIES or series_dir.name\n        figures = comparison_figures(\n            participants, peaks, metrics, windows=windows, clipped=clipped_flags, series=series,\n            integral_window=integral_window,\n        ) if s.AUX_FIGURES else {}\n        # 主指標（取り込み・上層の面積・Fr>1 の面積）の G4 全ケース重ねと G5 ピーク・遅れは初期値で描く（1枚に指標1つ）。\n        loaded = {row[0]: (row[2], row[3]) for row in case_rows}\n        figures |= primary_response_figures(\n            [(number, peak, *loaded[number], value) for number, peak, value in zip(participants, peaks, values)],\n            series=series, windows=windows,\n        )\n        for name, figure in figures.items():\n            path = analysis_result_path(folder, f\"{name}.png\", suffix)\n            figure.savefig(path, dpi=s.DPI)\n            plt.close(figure)\n            saved.append(path)\n    return saved",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/transient_run.py#L161-L266",
+      "docstring": "保存済み summary.npz から系列比較の CSV・NPZ と図を系列の transient_response/ に保存する（数秒〜数分）。\n\n主指標（取り込み・上層の面積・Fr>1 の面積）の G4 全ケース重ねと G5 ピーク・遅れは初期値で描く。\n6指標並べの G5（時間積分を含む）は補助の図（AUX_FIGURES=True）。返り値は保存した PNG のパス。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(run)",
+      "returns": null,
+      "hash": "a3c59f2b7363615e109dd54c76b989db645abd2cb521dbd69879fc0d2a82035e",
+      "calls": [
+        "plume.fr_paths.analysis_result_path",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.typed_result_path",
+        "plume.transient.common_integral_window",
+        "plume.transient.comparison_figures",
+        "plume.transient.primary_response_figures",
+        "plume.transient.pulse_metrics",
+        "plume.transient.resolve_event_window",
+        "plume.transient_run.read_transient_summary",
+        "plume.transient_run.transient_output_dir"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/transient_response_analysis.ipynb",
+          "cell": 8,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/transient_response_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存結果からケース別のピークと遅れ、共通期間の積分、被覆率を集計します。",
+          "系列比較の CSV、参加ケースの NPZ、主指標の G4・G5 と任意の補助図を保存し、PNG のパスを返します。"
+        ],
+        "sections": [
+          [
+            161,
+            197,
+            "保存結果を読み込み、ケース別のパルスとイベント端点、切り詰めの有無を確定します。"
+          ],
+          [
+            198,
+            224,
+            "積分期間をそろえて指標を計算し、表と図に使う値をまとめます。"
+          ],
+          [
+            225,
+            249,
+            "河口 Fr の出典の一致を確認し、比較表と集計配列を保存します。"
+          ],
+          [
+            250,
+            266,
+            "補助図の設定を適用し、主指標の図と一緒に保存してパスを返します。"
+          ]
+        ]
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
   "entries": {
     "plume.salinity_saved": {
       "name": "plume.salinity_saved",
@@ -7,7 +7,7 @@
       "start": 1,
       "end": 83,
       "file": "analysis/src/plume/salinity_saved.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L1-L83",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salinity_saved.py#L1-L83",
       "code": "\"\"\"Saved inputs for the salt budget's slow calculation and quick plotting cells.\"\"\"\n\nimport json\nfrom pathlib import Path\n\nfrom .budget_csv import read_budget_rows\nfrom .budget_runs import budget_explicit_cases, find_budget_bundle\nfrom .fr_paths import comparison_case_tag, resolve_case_selection, resolve_fr_dir, select_figure_cases, typed_result_path\nfrom .intermediate import describe_run\n\n\nANALYSIS = \"salinity_budget_analysis\"\n\n\ndef salt_descriptor(settings, dataset, stamps, transport_directory, events):\n    inputs = []\n    if dataset is not None:\n        import f90nml\n\n        cfg = dataset.config\n        inputs.extend((cfg.runinfo_path, cfg.topomask_path, cfg.metric_z_path))\n        groups = f90nml.read(cfg.runinfo_path).get(\"input\", [])\n        for group in groups if isinstance(groups, list) else [groups]:\n            name = group.get(\"varname\", \"\").upper()\n            filename = group.get(\"filename\")\n            boundary = name == \"S_SOUTH\" or settings[\"LAYER_RAW_TRANSPORT\"] and name in (\"S_EAST\", \"S_WEST\", \"S_NORTH\")\n            if boundary and isinstance(filename, str) and not filename.startswith(\"$\"):\n                boundary_path = cfg.input_dir / filename\n                if boundary_path.is_file():\n                    inputs.append(boundary_path)\n        variables = (\"S\", \"U\", \"V\", \"W\", \"DIFFT\") if settings[\"LAYER_RAW_TRANSPORT\"] else (\"S\",)\n        inputs.extend(dataset.field_path(variable, stamp) for stamp in stamps for variable in variables)\n        if transport_directory is not None:\n            for stamp in stamps:\n                path = Path(transport_directory) / f\"transport.{stamp}.npz\"\n                if path.is_file():\n                    inputs.append(path)\n    descriptor = describe_run(ANALYSIS, settings, inputs=inputs, stamps=stamps)\n    descriptor[\"resolved_events\"] = {key: list(times) for key, times in events.items()}\n    return descriptor\n\n\ndef salt_case_record(output, number):\n    return json.loads(typed_result_path(output / \"settings.json\", number).read_text(encoding=\"utf-8\"))\n\n\ndef salt_case_tables(output, number, label):\n    return (read_budget_rows(typed_result_path(output / f\"{label}_history.csv\", number)),\n            read_budget_rows(typed_result_path(output / \"events.csv\", number)))\n\n\ndef saved_salt_cases(settings, *, manifest_name=\"manifest\"):\n    explicit = settings[\"SAVE_DIR\"]\n    if explicit is not None:\n        root = Path(explicit).expanduser().resolve()\n        if settings[\"DEMO\"]:\n            return root, {1: root, 2: root}\n        return root, budget_explicit_cases(root, ANALYSIS, settings, manifest_name=manifest_name)\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"], saved=True)\n    return root, resolve_case_selection(root, settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"], saved=True)\n\n\ndef load_salt_plots(settings):\n    \"\"\"Resolve the case and series CSVs required by each salt figure.\"\"\"\n    root, roots = saved_salt_cases(settings)\n    histories, summary, outputs, numbers = {}, [], {}, {}\n    for number, path in roots.items():\n        output = find_budget_bundle(path, ANALYSIS, number, settings)\n        record = salt_case_record(output, number)\n        label, = record[\"cases\"]\n        history, rows = salt_case_tables(output, number, label)\n        histories[label] = history\n        summary.extend(rows)\n        outputs[label] = output\n        numbers[label] = number\n    tag = comparison_case_tag(tuple(roots))\n    destination = next(iter(outputs.values())) if len(roots) == 1 else find_budget_bundle(root, ANALYSIS, tag, settings)\n    if len(roots) > 1:\n        record = salt_case_record(destination, tag)\n        summary = read_budget_rows(typed_result_path(destination / \"events.csv\", tag))\n    selected = select_figure_cases(numbers, settings[\"FIGURE_CASES\"], representative=next(iter(histories), None))\n    return (histories, summary, record[\"events_seconds_from_run_start\"], record[\"plume_enabled\"],\n            selected, outputs, numbers, destination, tag)\n",
       "docstring": "Saved inputs for the salt budget's slow calculation and quick plotting cells.",
       "imports": [
@@ -63,7 +63,7 @@
       "start": 15,
       "end": 40,
       "code": "def salt_descriptor(settings, dataset, stamps, transport_directory, events):\n    inputs = []\n    if dataset is not None:\n        import f90nml\n\n        cfg = dataset.config\n        inputs.extend((cfg.runinfo_path, cfg.topomask_path, cfg.metric_z_path))\n        groups = f90nml.read(cfg.runinfo_path).get(\"input\", [])\n        for group in groups if isinstance(groups, list) else [groups]:\n            name = group.get(\"varname\", \"\").upper()\n            filename = group.get(\"filename\")\n            boundary = name == \"S_SOUTH\" or settings[\"LAYER_RAW_TRANSPORT\"] and name in (\"S_EAST\", \"S_WEST\", \"S_NORTH\")\n            if boundary and isinstance(filename, str) and not filename.startswith(\"$\"):\n                boundary_path = cfg.input_dir / filename\n                if boundary_path.is_file():\n                    inputs.append(boundary_path)\n        variables = (\"S\", \"U\", \"V\", \"W\", \"DIFFT\") if settings[\"LAYER_RAW_TRANSPORT\"] else (\"S\",)\n        inputs.extend(dataset.field_path(variable, stamp) for stamp in stamps for variable in variables)\n        if transport_directory is not None:\n            for stamp in stamps:\n                path = Path(transport_directory) / f\"transport.{stamp}.npz\"\n                if path.is_file():\n                    inputs.append(path)\n    descriptor = describe_run(ANALYSIS, settings, inputs=inputs, stamps=stamps)\n    descriptor[\"resolved_events\"] = {key: list(times) for key, times in events.items()}\n    return descriptor",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L15-L40",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salinity_saved.py#L15-L40",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -73,12 +73,8 @@
       "calls": [
         "plume.intermediate.describe_run"
       ],
-      "notebooks": [
-        {
-          "file": "analysis/salinity_budget_analysis.ipynb",
-          "cell": 9,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
-        }
+      "calledBy": [
+        "plume.salt_run.compute_salt_run"
       ],
       "notes": {
         "summary": [
@@ -105,7 +101,7 @@
       "start": 43,
       "end": 44,
       "code": "def salt_case_record(output, number):\n    return json.loads(typed_result_path(output / \"settings.json\", number).read_text(encoding=\"utf-8\"))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L43-L44",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salinity_saved.py#L43-L44",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -116,14 +112,8 @@
         "plume.fr_paths.typed_result_path"
       ],
       "calledBy": [
-        "plume.salinity_saved.load_salt_plots"
-      ],
-      "notebooks": [
-        {
-          "file": "analysis/salinity_budget_analysis.ipynb",
-          "cell": 9,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
-        }
+        "plume.salinity_saved.load_salt_plots",
+        "plume.salt_run.compute_salt_run"
       ],
       "notes": {
         "summary": [
@@ -145,7 +135,7 @@
       "start": 47,
       "end": 49,
       "code": "def salt_case_tables(output, number, label):\n    return (read_budget_rows(typed_result_path(output / f\"{label}_history.csv\", number)),\n            read_budget_rows(typed_result_path(output / \"events.csv\", number)))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L47-L49",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salinity_saved.py#L47-L49",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -157,14 +147,8 @@
         "plume.fr_paths.typed_result_path"
       ],
       "calledBy": [
-        "plume.salinity_saved.load_salt_plots"
-      ],
-      "notebooks": [
-        {
-          "file": "analysis/salinity_budget_analysis.ipynb",
-          "cell": 9,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
-        }
+        "plume.salinity_saved.load_salt_plots",
+        "plume.salt_run.compute_salt_run"
       ],
       "notes": {
         "summary": [
@@ -186,7 +170,7 @@
       "start": 52,
       "end": 60,
       "code": "def saved_salt_cases(settings, *, manifest_name=\"manifest\"):\n    explicit = settings[\"SAVE_DIR\"]\n    if explicit is not None:\n        root = Path(explicit).expanduser().resolve()\n        if settings[\"DEMO\"]:\n            return root, {1: root, 2: root}\n        return root, budget_explicit_cases(root, ANALYSIS, settings, manifest_name=manifest_name)\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"], saved=True)\n    return root, resolve_case_selection(root, settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"], saved=True)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L52-L60",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salinity_saved.py#L52-L60",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -205,7 +189,7 @@
         {
           "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 19,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
         }
       ],
       "notes": {
@@ -233,7 +217,7 @@
       "start": 63,
       "end": 83,
       "code": "def load_salt_plots(settings):\n    \"\"\"Resolve the case and series CSVs required by each salt figure.\"\"\"\n    root, roots = saved_salt_cases(settings)\n    histories, summary, outputs, numbers = {}, [], {}, {}\n    for number, path in roots.items():\n        output = find_budget_bundle(path, ANALYSIS, number, settings)\n        record = salt_case_record(output, number)\n        label, = record[\"cases\"]\n        history, rows = salt_case_tables(output, number, label)\n        histories[label] = history\n        summary.extend(rows)\n        outputs[label] = output\n        numbers[label] = number\n    tag = comparison_case_tag(tuple(roots))\n    destination = next(iter(outputs.values())) if len(roots) == 1 else find_budget_bundle(root, ANALYSIS, tag, settings)\n    if len(roots) > 1:\n        record = salt_case_record(destination, tag)\n        summary = read_budget_rows(typed_result_path(destination / \"events.csv\", tag))\n    selected = select_figure_cases(numbers, settings[\"FIGURE_CASES\"], representative=next(iter(histories), None))\n    return (histories, summary, record[\"events_seconds_from_run_start\"], record[\"plume_enabled\"],\n            selected, outputs, numbers, destination, tag)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/salinity_saved.py#L63-L83",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salinity_saved.py#L63-L83",
       "docstring": "Resolve the case and series CSVs required by each salt figure.",
       "decorators": [],
       "internal": false,
@@ -254,7 +238,7 @@
         {
           "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
         }
       ],
       "notes": {

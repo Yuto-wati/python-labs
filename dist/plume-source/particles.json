@@ -1,14 +1,14 @@
 {
-  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
   "entries": {
     "plume.particles": {
       "name": "plume.particles",
       "kind": "module",
       "start": 1,
-      "end": 554,
+      "end": 518,
       "file": "analysis/src/plume/particles.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L1-L554",
-      "code": "\"\"\"KINACO particle snapshots and release-cohort diagnostics.\"\"\"\n\nfrom bisect import bisect_right\nfrom collections import Counter, defaultdict\nimport csv\nfrom dataclasses import dataclass\nfrom pathlib import Path\nimport re\n\nimport numpy as np\n\nfrom .plot_labels import axis_label\n\nfrom .fr_paths import _case_id, resolve_case_selection\nfrom .salinity_budget_io import FixedReferenceCase, RunConfig, _interval_seconds, stamp_to_seconds\n\n\n# KINACO's documented 64-byte snapshot record, without native alignment.\nPARTICLE_DTYPE = np.dtype([\n    (\"id\", \">i8\"), (\"cell\", \">i4\", (3,)), (\"position\", \">f4\", (3,)),\n    (\"category\", \">i4\"), (\"property\", \">f4\", (6,)), (\"random_seed\", \">i4\"),\n])\nCATEGORY_CODES = {\"ADV\": 1, \"ADV_DIFF\": 2}\nBOUNDARIES = (\"north\", \"east\", \"south\", \"west\")\n\n\n@dataclass(frozen=True)\nclass ParticleSnapshot:\n    ids: np.ndarray\n    coordinates_grid: np.ndarray  # (particle, x/y/z)\n    coordinates_m: np.ndarray     # z is negative below the reference surface\n    category: np.ndarray\n    age_s: np.ndarray\n    probe_s: np.ndarray\n    probe_velocity_m_s: np.ndarray  # (particle, U/V/W)\n\n\ndef read_snapshot(path, *, shape_zyx, dx, dy, z_interfaces):\n    \"\"\"Decode one raw snapshot and convert 1-based cell positions to grid/metre coordinates.\"\"\"\n    path = Path(path)\n    records, remainder = divmod(path.stat().st_size, PARTICLE_DTYPE.itemsize)\n    if remainder:\n        raise ValueError(f\"{path}: expected a multiple of {PARTICLE_DTYPE.itemsize} bytes\")\n    data = np.fromfile(path, dtype=PARTICLE_DTYPE)\n    if data.size != records:\n        raise ValueError(f\"{path}: file size changed during read\")\n    indices = data[\"cell\"] - 1\n    offsets = data[\"position\"].astype(float)\n    if (np.any(indices < 0) or np.any(indices >= np.asarray(shape_zyx[::-1]))\n            or not np.isfinite(offsets).all() or np.any((offsets < 0) | (offsets > 1))):\n        raise ValueError(f\"{path}: invalid cell indices or fractional coordinates\")\n    if np.unique(data[\"id\"]).size != records:\n        raise ValueError(f\"{path}: duplicate particle IDs\")\n    grid = indices + offsets\n    z = indices[:, 2]\n    edges = np.asarray(z_interfaces, dtype=float)\n    coordinates = np.column_stack((grid[:, 0] * dx, grid[:, 1] * dy,\n                                   edges[z] + offsets[:, 2] * (edges[z + 1] - edges[z])))\n    properties = data[\"property\"].astype(float)\n    return ParticleSnapshot(data[\"id\"], grid, coordinates, data[\"category\"],\n                            properties[:, 0], properties[:, 2], properties[:, 3:6])\n\n\ndef assign_release(snapshot_seconds, age_s, release_seconds, tolerance_s):\n    \"\"\"Return one-based release numbers, with 0 for unmatched or ambiguous ages.\"\"\"\n    release_seconds = np.asarray(release_seconds, dtype=float)\n    if (release_seconds.ndim != 1 or not release_seconds.size\n            or not np.isfinite(release_seconds).all() or np.any(np.diff(release_seconds) <= 0)\n            or not np.isfinite(tolerance_s) or tolerance_s < 0):\n        raise ValueError(\"Expected sorted, distinct releases and a finite nonnegative tolerance\")\n    age = np.asarray(age_s, dtype=float)\n    birth = snapshot_seconds - age\n    right = np.clip(np.searchsorted(release_seconds, birth), 0, len(release_seconds) - 1)\n    left = np.maximum(0, right - 1)\n    left_gap = np.abs(birth - release_seconds[left])\n    right_gap = np.abs(birth - release_seconds[right])\n    nearest = np.where(left_gap < right_gap, left, right)\n    tied = (left != right) & (left_gap == right_gap)\n    valid = np.isfinite(age) & (age >= 0) & (np.minimum(left_gap, right_gap) <= tolerance_s) & ~tied\n    # A nearest release in the future is never valid, even within one step.\n    return np.where(valid & (release_seconds[nearest] <= snapshot_seconds), nearest + 1, 0)\n\n\ndef _category_counts(path):\n    counts = Counter()\n    with path.open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n        for row in csv.reader(stream):\n            if not row or not any(value.strip() for value in row):\n                continue\n            if row[0].strip().lower() == \"id\":\n                continue\n            if len(row) < 5:\n                raise ValueError(f\"{path}: expected ID,x,y,z,category particle input\")\n            counts[int(row[4])] += 1\n    if not counts:\n        raise ValueError(f\"{path}: no particles\")\n    return counts\n\n\ndef _particle_groups(namelist, name):\n    group = namelist.get(name, [])\n    return group if isinstance(group, list) else [group]\n\n\ndef release_schedule(namelist, config):\n    \"\"\"Return ordered seconds since model start and the CSV counts for each BURST.\"\"\"\n    releases = {}\n    groups = _particle_groups(namelist, \"particle_input\")\n    for group in groups:\n        rate = group.get(\"rate\")\n        if str(group.get(\"mode\", \"\")).upper() != \"BURST\" or not group.get(\"rate_relative\") or rate not in (1, [1]):\n            raise ValueError(\"Particle release counts require BURST with RATE_RELATIVE and RATE(0)=1\")\n        filename = group[\"filename\"]\n        if isinstance(filename, list):\n            filename = next(value for value in filename if value is not None)\n        path = config.case_dir / group.get(\"inputdir\", str(config.input_dir)) / filename\n        counts = _category_counts(path)\n        start = stamp_to_seconds(group[\"start\"], start_stamp=config.start_stamp)\n        end = stamp_to_seconds(group[\"end\"], start_stamp=config.start_stamp)\n        interval = _interval_seconds(group[\"interval\"])\n        run_end = stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp)\n        if interval <= 0 or end < start or start > run_end:\n            raise ValueError(\"Invalid PARTICLE_INPUT schedule\")\n        for time in range(start, min(end, run_end) + 1, interval):\n            releases.setdefault(time, Counter()).update(counts)\n    if not releases:\n        raise ValueError(\"RUNINFO has no supported particle releases\")\n    seconds = tuple(sorted(releases))\n    return seconds, [releases[time] for time in seconds]\n\n\nclass NoParticleSnapshots(FileNotFoundError):\n    \"\"\"The selected case lacks usable particle outputs.\"\"\"\n\n\ndef select_particle_cases(series_dir, case_number, case_numbers, control_case, *, saved=False):\n    \"\"\"A batch overrides the single case; add the control once and process in numeric order.\"\"\"\n    if case_numbers is not None and (not isinstance(case_numbers, (tuple, list)) or not case_numbers):\n        raise ValueError(\"CASE_NUMBERS は None またはケース番号を1つ以上含むタプルにしてください。\")\n    try:\n        numbers = [int(_case_id(n)) for n in ((case_number,) if case_numbers is None else case_numbers)]\n        if control_case is not None:\n            control = int(_case_id(control_case))\n            if control not in numbers:\n                numbers.append(control)\n        return resolve_case_selection(series_dir, case_numbers=numbers, saved=saved)\n    except ValueError as error:\n        raise ValueError(\"ケース番号は 1〜8、定常対照は 0 または const とし、重複なく指定してください。\") from error\n\n\ndef empty_grave_status(config, output):\n    \"\"\"Verify an empty archive by matching file metadata to the full output schedule.\"\"\"\n    if not output.get(\"gravefile\"):\n        return False, \"RUNINFO の GRAVEFILE が無効です。\"\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=config.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=config.start_stamp)\n    run_end = stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp)\n    if interval <= 0 or start != 0 or end < run_end - run_end % interval:\n        return False, \"消滅記録の出力設定が実行期間全体をカバーしていません。\"\n    # The release run's first interval ends at the first positive output tick.\n    expected = set(range(interval, min(end, run_end) + 1, interval))\n    observed = set()\n    for directory in (config.output_dir, config.output_dir / \"PARTICLE_GRAVE\"):\n        for path in directory.glob(\"PARTICLE_GRAVE.*\"):\n            stamp = path.name.removeprefix(\"PARTICLE_GRAVE.\")\n            if not path.is_file() or not re.fullmatch(r\"\\d{7}_\\d{6}\", stamp):\n                continue\n            if path.stat().st_size != 0:\n                return False, \"中身のある GRAVE があり、確認済みCSVが未指定です。\"\n            observed.add(stamp_to_seconds(stamp, start_stamp=config.start_stamp))\n    if not expected or not expected.issubset(observed):\n        return False, f\"実行期間全体の GRAVE を確認できません（予定 {len(expected)} 時刻、確認 {len(expected & observed)} 時刻）。\"\n    return True, f\"GRAVE が空（実行期間の全 {len(expected)} 出力時刻を確認）。\"\n\n\ndef _particle_paths(config, variable):\n    directories = (config.output_dir, config.output_dir / variable)\n    paths = {}\n    for directory in directories:\n        for path in sorted(directory.glob(f\"{variable}.*\")):\n            stamp = path.name.removeprefix(f\"{variable}.\")\n            if not path.is_file() or not re.fullmatch(r\"\\d{7}_\\d{6}\", stamp):\n                continue\n            time = stamp_to_seconds(stamp, start_stamp=config.start_stamp)\n            if time in paths and paths[time].resolve() != path.resolve():\n                raise ValueError(f\"Duplicate snapshot at {stamp}: {paths[time]} and {path}\")\n            paths[time] = path\n    return paths\n\n\ndef _snapshots(config):\n    paths = _particle_paths(config, \"PARTICLES\")\n    if not paths:\n        raise NoParticleSnapshots(f\"{config.output_dir} に PARTICLES.<時刻> がありません。\")\n    return paths\n\n\n@dataclass(frozen=True)\nclass GraveEvent:\n    seconds: float\n    particle_id: int\n    category: int\n    age_s: float\n    x_grid: float\n    y_grid: float\n\n\ndef read_grave_events(path, verified_decoder):\n    \"\"\"Read a native grave file using a decoder verified against the installed KINACO.\n\n    The decoder must yield GraveEvent values with event time in seconds since\n    model start. No native headers or event timestamp semantics are inferred here.\n    \"\"\"\n    return tuple(verified_decoder(Path(path)))\n\n\ndef read_grave_csv(path):\n    \"\"\"Read a normalized export from a verified KINACO grave reader.\"\"\"\n    columns = (\"seconds\", \"id\", \"category\", \"age_s\", \"x_grid\", \"y_grid\")\n    with Path(path).open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n        reader = csv.DictReader(stream)\n        if not set(columns) <= set(reader.fieldnames or ()):\n            raise ValueError(f\"{path}: expected columns {', '.join(columns)}\")\n        for row in reader:\n            yield GraveEvent(float(row[\"seconds\"]), int(row[\"id\"]), int(row[\"category\"]),\n                             float(row[\"age_s\"]), float(row[\"x_grid\"]), float(row[\"y_grid\"]))\n\n\ndef exit_boundary(event, config, *, tolerance_grid=1e-4):\n    \"\"\"Classify a uniquely identifiable open face, leaving other deaths unclassified.\"\"\"\n    _, ny, nx = config.shape_zyx\n    x, y = event.x_grid, event.y_grid\n    if not np.isfinite([x, y]).all():\n        return None\n    on_face = (\n        (\"north\", config.open_n and y >= ny - tolerance_grid and -tolerance_grid <= x <= nx + tolerance_grid),\n        (\"east\", config.open_e and x >= nx - tolerance_grid and -tolerance_grid <= y <= ny + tolerance_grid),\n        (\"south\", config.open_s and y <= tolerance_grid and -tolerance_grid <= x <= nx + tolerance_grid),\n        (\"west\", config.open_w and x <= tolerance_grid and -tolerance_grid <= y <= ny + tolerance_grid),\n    )\n    matches = [name for name, touches in on_face if touches]\n    return matches[0] if len(matches) == 1 else None\n\n\ndef _grave_cohorts(events, config, releases, categories, tolerance_grid):\n    grouped = defaultdict(list)\n    seen = set()\n    for event in events:\n        if event.category not in categories.values():\n            continue\n        if event.particle_id in seen or not np.isfinite(event.seconds):\n            raise ValueError(\"Verified GRAVE contains a duplicate ID or invalid event time\")\n        seen.add(event.particle_id)\n        release = assign_release(event.seconds, [event.age_s], releases, config.model_step_seconds)[0]\n        if release == 0:\n            raise ValueError(f\"GRAVE ID {event.particle_id}: AGE does not match any configured release\")\n        grouped[release, event.category].append((event.seconds, event.particle_id,\n                                                exit_boundary(event, config, tolerance_grid=tolerance_grid)))\n    return {key: sorted(events) for key, events in grouped.items()}\n\n\ndef _cohort_row(snapshot, selected, *, elapsed, release, start, category, count, mouth_y,\n                salt_threshold, deaths, grave_verified):\n    observed = snapshot is not None\n    row = dict(release=release, release_seconds=start, elapsed_hours=elapsed / 3600,\n               category=category, n_released=count, snapshot_available=observed,\n               grave_verified=grave_verified)\n    row.update(dict.fromkeys((\"n_present\", \"n_offshore\", \"n_fresh\", \"n_finite_salinity\",\n                             \"offshore_observed_fraction\", \"fresh_present_fraction\", \"fresh_released_fraction\",\n                             \"offshore_or_exit_fraction\", \"centroid_x_m\", \"centroid_y_m\", \"mean_depth_m\"), np.nan))\n    exits = {name: set() for name in BOUNDARIES}\n    unknown = set()\n    for _, particle_id, boundary in deaths:\n        (unknown if boundary is None else exits[boundary]).add(particle_id)\n    exited = set().union(*exits.values())\n    row[\"n_grave_unclassified\"] = len(unknown) if grave_verified else np.nan\n    row[\"open_exit_fraction\"] = len(exited) / count if grave_verified else np.nan\n    for boundary, ids in exits.items():\n        row[f\"exit_{boundary}_fraction\"] = len(ids) / count if grave_verified else np.nan\n    if len(exited | unknown) > count:\n        raise ValueError(f\"Release {release}, {category}: GRAVE exceeds the released population\")\n    if observed:\n        ids = snapshot.ids[selected]\n        offshore = set(ids[snapshot.coordinates_grid[selected, 1] > mouth_y])\n        salinity = snapshot.probe_s[selected]\n        fresh = int(np.count_nonzero(np.isfinite(salinity) & (salinity < salt_threshold)))\n        present = ids.size\n        if len(set(ids) | exited | unknown) > count:\n            raise ValueError(f\"Release {release}, {category}: observed IDs exceed the released population\")\n        row.update(n_present=present, n_offshore=len(offshore), n_fresh=fresh,\n                   n_finite_salinity=int(np.count_nonzero(np.isfinite(salinity))),\n                   offshore_observed_fraction=len(offshore) / count,\n                   fresh_present_fraction=fresh / present if present else np.nan,\n                   fresh_released_fraction=fresh / count)\n        if grave_verified:\n            row[\"offshore_or_exit_fraction\"] = len(offshore | exited) / count\n        if present:\n            x, y, z = snapshot.coordinates_m[selected].mean(axis=0)\n            row.update(centroid_x_m=x, centroid_y_m=y, mean_depth_m=-z)\n    return row\n\n\n@dataclass(frozen=True)\nclass ParticleReleaseResult:\n    config: RunConfig\n    release_seconds: tuple[int, ...]\n    categories: tuple[str, ...]\n    rows: list[dict]\n    scatter_m: dict   # (elapsed hours, release number, category) -> (particle, x/y/z)\n    surface_wet: np.ndarray\n    grave_verified: bool\n    bottom_z_m: float\n    salt_threshold: float\n    grave_status: str\n    grave_reason: str\n\n\ndef analyze_releases(case_dir, *, elapsed_hours=(2, 4, 6), categories=(\"ADV\", \"ADV_DIFF\"),\n                     mouth_y=20., salt_threshold=32., grave_events=None, boundary_tolerance_grid=1e-4,\n                     model_version=\"see case RUNINFO\"):\n    \"\"\"Analyze one case in a streaming pass; retain only summaries and chosen scatter coordinates.\"\"\"\n    import f90nml\n\n    categories = tuple(categories)\n    if not categories or len(set(categories)) != len(categories) or any(c not in CATEGORY_CODES for c in categories):\n        raise ValueError(\"Select distinct categories from ADV and ADV_DIFF\")\n    codes = {name: CATEGORY_CODES[name] for name in categories}\n    elapsed_hours = tuple(elapsed_hours)\n    if (not elapsed_hours or len(set(elapsed_hours)) != len(elapsed_hours)\n            or not np.isfinite(elapsed_hours).all() or min(elapsed_hours) < 0):\n        raise ValueError(\"Select distinct, nonnegative scatter elapsed hours\")\n    if not np.isfinite(boundary_tolerance_grid) or not 0 <= boundary_tolerance_grid < .5:\n        raise ValueError(\"Boundary tolerance must be in [0, 0.5) grid cells\")\n\n    dataset = FixedReferenceCase.open(case_dir, model_version=model_version, acknowledge_ssh_omission=True)\n    cfg = dataset.config\n    if not np.isfinite(mouth_y) or not 0 < mouth_y < cfg.shape_zyx[1] or not np.isfinite(salt_threshold):\n        raise ValueError(\"Set a mouth inside the domain and a finite salinity threshold\")\n    nml = f90nml.read(cfg.runinfo_path)\n    output = nml[\"particles\"]\n    if not output.get(\"use_particles\") or output.get(\"initialfile\", \"$NONE\") != \"$NONE\":\n        raise ValueError(\"Release analysis requires particle tracking without pre-existing particles\")\n    declared = {g[\"category_code\"]: g for g in _particle_groups(nml, \"particle_category\")}\n    for name, code in codes.items():\n        group = declared.get(code, {})\n        if (group.get(\"category_name\") != name or group.start_index.get(\"property_name\") != [1]\n                or group.get(\"property_name\", [None] * 6) != [\"AGE\", None, \"PROBE_S\", \"PROBE_U\", \"PROBE_V\", \"PROBE_W\"]):\n            raise ValueError(f\"{name}: verify CATEGORY_CODE and AGE/PROBE_S/PROBE_U/V/W in RUNINFO\")\n\n    releases, counts = release_schedule(nml, cfg)\n    for number, release_counts in enumerate(counts, 1):\n        if any(release_counts[code] <= 0 for code in codes.values()):\n            raise ValueError(f\"Release {number}: input CSV lacks a selected category\")\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=cfg.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=cfg.start_stamp)\n    requested = {round(hours * 3600): hours for hours in elapsed_hours}\n    if (interval <= 0 or end < start or any(not np.isclose(hours * 3600, sec, atol=1e-6, rtol=0)\n                                            or sec % interval for sec, hours in requested.items())\n            or any((time - start) % interval for time in releases)):\n        raise ValueError(\"Scatter times and releases must align with PARTICLES output cadence\")\n\n    paths = _snapshots(cfg)\n    if any(time < start or time > end or (time - start) % interval for time in paths):\n        raise ValueError(\"A PARTICLES timestamp is outside the configured output cadence\")\n    if max(paths) < releases[0]:\n        raise NoParticleSnapshots(\"最初の投入以降の PARTICLES 出力がありません。\")\n    if grave_events is None:\n        verified, grave_reason = empty_grave_status(cfg, output)\n        grave_status = \"empty\" if verified else \"unavailable\"\n    else:\n        verified, grave_status, grave_reason = True, \"csv\", \"確認済みの消滅記録CSVを使用。\"\n    graves = _grave_cohorts(grave_events if grave_events is not None else (), cfg, releases, codes, boundary_tolerance_grid)\n    death_times = {key: [event[0] for event in events] for key, events in graves.items()}\n    rows, scatter = [], {}\n\n    for time in range(max(start, releases[0]), min(end, max(paths)) + 1, interval):\n        snapshot = membership = None\n        if time in paths:\n            snapshot = read_snapshot(paths[time], shape_zyx=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y,\n                                     z_interfaces=dataset.z_interfaces)\n            membership = assign_release(time, snapshot.age_s, releases, cfg.model_step_seconds)\n            invalid = (membership == 0) & np.isin(snapshot.category, list(codes.values()))\n            if invalid.any():\n                raise ValueError(f\"{paths[time]}: {invalid.sum()} particle AGE values cannot be matched to a release\")\n        for release, began in enumerate(releases, 1):\n            if time < began:\n                break\n            elapsed = time - began\n            for name, code in codes.items():\n                group = (release, code)\n                cursor = bisect_right(death_times.get(group, ()), time)\n                deaths = graves.get(group, ())[:cursor]\n                selected = (membership == release) & (snapshot.category == code) if snapshot is not None else None\n                rows.append(_cohort_row(snapshot, selected, elapsed=elapsed, release=release, start=began,\n                                        category=name, count=counts[release - 1][code], mouth_y=mouth_y,\n                                        salt_threshold=salt_threshold, deaths=deaths, grave_verified=verified))\n                rows[-1].update(grave_status=grave_status, grave_reason=grave_reason)\n                if elapsed in requested and snapshot is not None:\n                    scatter[requested[elapsed], release, name] = snapshot.coordinates_m[selected]\n    return ParticleReleaseResult(cfg, releases, categories, rows, scatter,\n                                 dataset.read_wet_mask()[-1].copy(), verified,\n                                 float(dataset.z_interfaces[0]), salt_threshold, grave_status, grave_reason)\n\n\ndef demo_releases(elapsed_hours, categories):\n    \"\"\"Return a small manufactured scene so the notebook can draw without case files.\"\"\"\n    from types import SimpleNamespace\n\n    config = SimpleNamespace(shape_zyx=(2, 60, 100), delta_x=100., delta_y=100.,\n                             open_s=True, open_n=True, open_w=False, open_e=True)\n    categories = tuple(categories)\n    times = sorted({0, *(round(hours * 3600) for hours in elapsed_hours)})\n    rows, scatter = [], {}\n    for time in times:\n        for category in categories:\n            code = CATEGORY_CODES[category]\n            y = 19.5 + (time / 3600) * code\n            grid = np.array([[73.5, y, 1.5]])\n            coords = np.array([[7350., y * config.delta_y, -.5]])\n            snapshot = ParticleSnapshot(np.array([code]), grid, coords, np.array([code]),\n                                        np.array([time]), np.array([30. + time / 7200]), np.zeros((1, 3)))\n            row = _cohort_row(snapshot, np.array([True]), elapsed=time, release=1, start=0,\n                              category=category, count=1, mouth_y=20., salt_threshold=32.,\n                              deaths=(), grave_verified=True)\n            rows.append(row)\n            scatter[time / 3600, 1, category] = coords\n    return ParticleReleaseResult(config, (0,), categories, rows, scatter,\n                                 np.ones(config.shape_zyx[1:], dtype=bool), True, -2., 32.,\n                                 \"empty\", \"合成データには流出がありません。\")\n\n\ndef release_colors(release_seconds):\n    \"\"\"Assign the same color to the same model hour across case and control.\"\"\"\n    import matplotlib.pyplot as plt\n\n    times = sorted(set(release_seconds))\n    return dict(zip(times, plt.get_cmap(\"turbo\")(np.linspace(.08, .92, len(times)))))\n\n\ndef plot_release_positions(result, hours, *, view, case_label, mouth_y=20.,\n                           xy_window_grid=((60, 90), (15, 55)), colors=None):\n    \"\"\"Plot positions at one common elapsed time, with one panel per category.\"\"\"\n    import matplotlib.pyplot as plt\n\n    if view not in {\"xy\", \"yz\"}:\n        raise ValueError(\"Choose xy or yz\")\n    cfg = result.config\n    _, ny, nx = cfg.shape_zyx\n    colors = release_colors(result.release_seconds) if colors is None else colors\n    fig, axes = plt.subplots(1, len(result.categories), figsize=(6 * len(result.categories), 5),\n                             squeeze=False, sharex=True, sharey=True, layout=\"constrained\")\n    for axis, category in zip(axes.flat, result.categories):\n        if view == \"xy\":\n            land = np.ma.masked_where(result.surface_wet, np.ones((ny, nx)))\n            axis.pcolormesh(np.arange(nx + 1) * cfg.delta_x, np.arange(ny + 1) * cfg.delta_y,\n                            land, cmap=\"Greys\", vmin=0., vmax=1.6, shading=\"flat\")\n            if xy_window_grid is None:\n                axis.set(xlim=(0, nx * cfg.delta_x), ylim=(0, ny * cfg.delta_y))\n            else:\n                (x0, x1), (y0, y1) = xy_window_grid\n                axis.set(xlim=(x0 * cfg.delta_x, x1 * cfg.delta_x), ylim=(y0 * cfg.delta_y, y1 * cfg.delta_y))\n            axis.axhline(mouth_y * cfg.delta_y, color=\"0.45\", linestyle=\":\")\n            axis.set(xlabel=axis_label(\"x\"), ylabel=axis_label(\"y\"), aspect=\"equal\")\n            horizontal, vertical = 0, 1\n        else:\n            axis.axvline(mouth_y * cfg.delta_y, color=\"0.45\", linestyle=\":\")\n            axis.set(xlabel=axis_label(\"y\"), ylabel=axis_label(\"reference_z\"),\n                     xlim=(0, ny * cfg.delta_y), ylim=(result.bottom_z_m, 0))\n            horizontal, vertical = 1, 2\n        for release, began in enumerate(result.release_seconds, 1):\n            color = colors[began]\n            coordinates = result.scatter_m.get((hours, release, category))\n            label = f\"{began / 3600:g} h\"\n            if coordinates is None:\n                axis.scatter([], [], s=5, color=color, label=f\"{label} (missing)\")\n            else:\n                axis.scatter(coordinates[:, horizontal], coordinates[:, vertical], s=3, alpha=.65,\n                             color=color, label=label)\n        axis.set_title(category)\n    axes[0, -1].legend(title=\"Release (model h)\", loc=\"best\", fontsize=8)\n    fig.suptitle(f\"{case_label} · {hours:g} h since release\")\n    return fig\n\n\ndef plot_release_fractions(result, case_label, *, colors=None):\n    \"\"\"Plot three fractions versus time since release, keeping a common [0, 1] scale.\"\"\"\n    import matplotlib.pyplot as plt\n\n    if result.grave_verified:\n        offshore = (\"offshore_or_exit_fraction\", axis_label(\"offshore_or_exit_fraction\", compact=True))\n    else:\n        offshore = (\"offshore_observed_fraction\", axis_label(\"offshore_observed_fraction\", compact=True))\n    fresh_label = axis_label(\"fresh_released_fraction\", compact=True)\n    metrics = (\n        offshore,\n        (\"fresh_released_fraction\", f\"{fresh_label} ($S_b={result.salt_threshold:g}$ psu)\"),\n        (\"open_exit_fraction\", axis_label(\"open_exit_fraction\", compact=True)),\n    )\n    colors = release_colors(result.release_seconds) if colors is None else colors\n    by_cohort = defaultdict(list)\n    for row in result.rows:\n        by_cohort[row[\"release\"], row[\"category\"]].append(row)\n    fig, axes = plt.subplots(3, len(result.categories), figsize=(5.5 * len(result.categories), 8),\n                             squeeze=False, sharex=True, sharey=True, layout=\"constrained\")\n    for column, category in enumerate(result.categories):\n        axes[0, column].set_title(category)\n        for (key, title), axis in zip(metrics, axes[:, column]):\n            axis.set(ylabel=title, ylim=(0., 1.))\n            axis.grid(alpha=.25)\n            if key == \"open_exit_fraction\" and not result.grave_verified:\n                axis.text(.5, .5, \"Verified GRAVE unavailable\", transform=axis.transAxes, ha=\"center\")\n                continue\n            for release, began in enumerate(result.release_seconds, 1):\n                color = colors[began]\n                rows = by_cohort[release, category]\n                axis.plot([row[\"elapsed_hours\"] for row in rows], [row[key] for row in rows],\n                          color=color, label=f\"{began / 3600:g} h\")\n        axes[-1, column].set_xlabel(axis_label(\"release_age\"))\n    axes[0, -1].legend(title=\"Release (model h)\", loc=\"best\", fontsize=8)\n    fig.suptitle(case_label)\n    return fig\n\n\ndef plot_boundary_exits(result, case_label, *, colors=None):\n    \"\"\"Plot cumulative boundary-specific fractions when verified events were provided.\"\"\"\n    import matplotlib.pyplot as plt\n\n    by_cohort = defaultdict(list)\n    for row in result.rows:\n        by_cohort[row[\"release\"], row[\"category\"]].append(row)\n    open_sides = [side for side in BOUNDARIES if getattr(result.config, f\"open_{side[0]}\")]\n    if not result.grave_verified or not open_sides:\n        return None\n    colors = release_colors(result.release_seconds) if colors is None else colors\n    fig, axes = plt.subplots(len(open_sides), len(result.categories),\n                             figsize=(5.5 * len(result.categories), 2.4 * len(open_sides)),\n                             squeeze=False, sharex=True, sharey=True, layout=\"constrained\")\n    for column, category in enumerate(result.categories):\n        axes[0, column].set_title(category)\n        for side, axis in zip(open_sides, axes[:, column]):\n            axis.set(ylabel=axis_label(f\"{side}_exit\"), ylim=(0, 1))\n            axis.grid(alpha=.25)\n            for release, began in enumerate(result.release_seconds, 1):\n                color = colors[began]\n                rows = by_cohort[release, category]\n                axis.plot([row[\"elapsed_hours\"] for row in rows],\n                          [row[f\"exit_{side}_fraction\"] for row in rows], color=color,\n                          label=f\"{began / 3600:g} h\")\n        axes[-1, column].set_xlabel(axis_label(\"release_age\"))\n    axes[0, -1].legend(title=\"Release (model h)\", loc=\"best\", fontsize=8)\n    fig.suptitle(f\"{case_label} · cumulative boundary exits\")\n    return fig\n",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L1-L518",
+      "code": "\"\"\"KINACO particle snapshots and release-cohort diagnostics.\"\"\"\n\nfrom bisect import bisect_right\nfrom collections import Counter, defaultdict\nimport csv\nfrom dataclasses import dataclass\nfrom pathlib import Path\nimport re\n\nimport numpy as np\n\nfrom .plot_labels import axis_label\n\nfrom .fr_paths import _case_id, resolve_case_selection\nfrom .salinity_budget_io import FixedReferenceCase, RunConfig, _interval_seconds, stamp_to_seconds\n\n\n# KINACO's documented 64-byte snapshot record, without native alignment.\nPARTICLE_DTYPE = np.dtype([\n    (\"id\", \">i8\"), (\"cell\", \">i4\", (3,)), (\"position\", \">f4\", (3,)),\n    (\"category\", \">i4\"), (\"property\", \">f4\", (6,)), (\"random_seed\", \">i4\"),\n])\nCATEGORY_CODES = {\"ADV\": 1, \"ADV_DIFF\": 2}\nBOUNDARIES = (\"north\", \"east\", \"south\", \"west\")\n\n\n@dataclass(frozen=True)\nclass ParticleSnapshot:\n    ids: np.ndarray\n    coordinates_grid: np.ndarray  # (particle, x/y/z)\n    coordinates_m: np.ndarray     # z is negative below the reference surface\n    category: np.ndarray\n    age_s: np.ndarray\n    probe_s: np.ndarray\n    probe_velocity_m_s: np.ndarray  # (particle, U/V/W)\n\n\ndef read_snapshot(path, *, shape_zyx, dx, dy, z_interfaces):\n    \"\"\"Decode one raw snapshot and convert 1-based cell positions to grid/metre coordinates.\"\"\"\n    path = Path(path)\n    records, remainder = divmod(path.stat().st_size, PARTICLE_DTYPE.itemsize)\n    if remainder:\n        raise ValueError(f\"{path}: expected a multiple of {PARTICLE_DTYPE.itemsize} bytes\")\n    data = np.fromfile(path, dtype=PARTICLE_DTYPE)\n    if data.size != records:\n        raise ValueError(f\"{path}: file size changed during read\")\n    indices = data[\"cell\"] - 1\n    offsets = data[\"position\"].astype(float)\n    if (np.any(indices < 0) or np.any(indices >= np.asarray(shape_zyx[::-1]))\n            or not np.isfinite(offsets).all() or np.any((offsets < 0) | (offsets > 1))):\n        raise ValueError(f\"{path}: invalid cell indices or fractional coordinates\")\n    if np.unique(data[\"id\"]).size != records:\n        raise ValueError(f\"{path}: duplicate particle IDs\")\n    grid = indices + offsets\n    z = indices[:, 2]\n    edges = np.asarray(z_interfaces, dtype=float)\n    coordinates = np.column_stack((grid[:, 0] * dx, grid[:, 1] * dy,\n                                   edges[z] + offsets[:, 2] * (edges[z + 1] - edges[z])))\n    properties = data[\"property\"].astype(float)\n    return ParticleSnapshot(data[\"id\"], grid, coordinates, data[\"category\"],\n                            properties[:, 0], properties[:, 2], properties[:, 3:6])\n\n\ndef assign_release(snapshot_seconds, age_s, release_seconds, tolerance_s):\n    \"\"\"Return one-based release numbers, with 0 for unmatched or ambiguous ages.\"\"\"\n    release_seconds = np.asarray(release_seconds, dtype=float)\n    if (release_seconds.ndim != 1 or not release_seconds.size\n            or not np.isfinite(release_seconds).all() or np.any(np.diff(release_seconds) <= 0)\n            or not np.isfinite(tolerance_s) or tolerance_s < 0):\n        raise ValueError(\"Expected sorted, distinct releases and a finite nonnegative tolerance\")\n    age = np.asarray(age_s, dtype=float)\n    birth = snapshot_seconds - age\n    right = np.clip(np.searchsorted(release_seconds, birth), 0, len(release_seconds) - 1)\n    left = np.maximum(0, right - 1)\n    left_gap = np.abs(birth - release_seconds[left])\n    right_gap = np.abs(birth - release_seconds[right])\n    nearest = np.where(left_gap < right_gap, left, right)\n    tied = (left != right) & (left_gap == right_gap)\n    valid = np.isfinite(age) & (age >= 0) & (np.minimum(left_gap, right_gap) <= tolerance_s) & ~tied\n    # A nearest release in the future is never valid, even within one step.\n    return np.where(valid & (release_seconds[nearest] <= snapshot_seconds), nearest + 1, 0)\n\n\ndef _category_counts(path):\n    counts = Counter()\n    with path.open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n        for row in csv.reader(stream):\n            if not row or not any(value.strip() for value in row):\n                continue\n            if row[0].strip().lower() == \"id\":\n                continue\n            if len(row) < 5:\n                raise ValueError(f\"{path}: expected ID,x,y,z,category particle input\")\n            counts[int(row[4])] += 1\n    if not counts:\n        raise ValueError(f\"{path}: no particles\")\n    return counts\n\n\ndef _particle_groups(namelist, name):\n    group = namelist.get(name, [])\n    return group if isinstance(group, list) else [group]\n\n\ndef release_schedule(namelist, config):\n    \"\"\"Return ordered seconds since model start and the CSV counts for each BURST.\"\"\"\n    releases = {}\n    groups = _particle_groups(namelist, \"particle_input\")\n    for group in groups:\n        rate = group.get(\"rate\")\n        if str(group.get(\"mode\", \"\")).upper() != \"BURST\" or not group.get(\"rate_relative\") or rate not in (1, [1]):\n            raise ValueError(\"Particle release counts require BURST with RATE_RELATIVE and RATE(0)=1\")\n        filename = group[\"filename\"]\n        if isinstance(filename, list):\n            filename = next(value for value in filename if value is not None)\n        path = config.case_dir / group.get(\"inputdir\", str(config.input_dir)) / filename\n        counts = _category_counts(path)\n        start = stamp_to_seconds(group[\"start\"], start_stamp=config.start_stamp)\n        end = stamp_to_seconds(group[\"end\"], start_stamp=config.start_stamp)\n        interval = _interval_seconds(group[\"interval\"])\n        run_end = stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp)\n        if interval <= 0 or end < start or start > run_end:\n            raise ValueError(\"Invalid PARTICLE_INPUT schedule\")\n        for time in range(start, min(end, run_end) + 1, interval):\n            releases.setdefault(time, Counter()).update(counts)\n    if not releases:\n        raise ValueError(\"RUNINFO has no supported particle releases\")\n    seconds = tuple(sorted(releases))\n    return seconds, [releases[time] for time in seconds]\n\n\nclass NoParticleSnapshots(FileNotFoundError):\n    \"\"\"The selected case lacks usable particle outputs.\"\"\"\n\n\ndef select_particle_cases(series_dir, case_number, case_numbers, control_case, *, saved=False):\n    \"\"\"A batch overrides the single case; add the control once and process in numeric order.\"\"\"\n    if case_numbers is not None and (not isinstance(case_numbers, (tuple, list)) or not case_numbers):\n        raise ValueError(\"CASE_NUMBERS は None またはケース番号を1つ以上含むタプルにしてください。\")\n    try:\n        numbers = [int(_case_id(n)) for n in ((case_number,) if case_numbers is None else case_numbers)]\n        if control_case is not None:\n            control = int(_case_id(control_case))\n            if control not in numbers:\n                numbers.append(control)\n        return resolve_case_selection(series_dir, case_numbers=numbers, saved=saved)\n    except ValueError as error:\n        raise ValueError(\"ケース番号は 1〜8、定常対照は 0 または const とし、重複なく指定してください。\") from error\n\n\ndef grave_archive_status(config, output, *, auto_convert):\n    \"\"\"Plan native GRAVE handling from filenames and sizes without decoding records.\"\"\"\n    if type(auto_convert) is not bool:\n        raise ValueError(\"GRAVE_AUTO_CONVERT は True または False を指定してください。\")\n    if not output.get(\"gravefile\"):\n        return \"unavailable\", \"RUNINFO の GRAVEFILE が無効です。\"\n    observed = set()\n    for path in _particle_files(config, \"PARTICLE_GRAVE\"):\n        if path.stat().st_size:\n            if auto_convert:\n                return \"auto\", \"中身のある GRAVE を自動で読み、最終 PARTICLES と照合します。\"\n            return \"unavailable\", \"中身のある GRAVE があります。GRAVE_AUTO_CONVERT=True にするか確認済みCSVを指定してください。\"\n        observed.add(stamp_to_seconds(path.name.removeprefix(\"PARTICLE_GRAVE.\"), start_stamp=config.start_stamp))\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=config.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=config.start_stamp)\n    run_end = stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp)\n    if interval <= 0 or start != 0 or end < run_end - run_end % interval:\n        return \"unavailable\", \"消滅記録の出力設定が実行期間全体をカバーしていません。\"\n    # The release run's first interval ends at the first positive output tick.\n    expected = set(range(interval, min(end, run_end) + 1, interval))\n    if not expected or not expected.issubset(observed):\n        return \"unavailable\", f\"実行期間全体の GRAVE を確認できません（予定 {len(expected)} 時刻、確認 {len(expected & observed)} 時刻）。\"\n    return \"empty\", f\"GRAVE が空（実行期間の全 {len(expected)} 出力時刻を確認）。\"\n\n\ndef empty_grave_status(config, output):\n    \"\"\"Verify that the entire GRAVE archive is present and empty.\"\"\"\n    status, reason = grave_archive_status(config, output, auto_convert=False)\n    return status == \"empty\", reason\n\n\ndef _particle_files(config, variable):\n    for directory in (config.output_dir, config.output_dir / variable):\n        for path in sorted(directory.glob(f\"{variable}.*\")):\n            stamp = path.name.removeprefix(f\"{variable}.\")\n            if path.is_file() and re.fullmatch(r\"\\d{7}_\\d{6}\", stamp):\n                yield path\n\n\ndef _particle_paths(config, variable):\n    paths = {}\n    for path in _particle_files(config, variable):\n        stamp = path.name.removeprefix(f\"{variable}.\")\n        time = stamp_to_seconds(stamp, start_stamp=config.start_stamp)\n        if time in paths and paths[time].resolve() != path.resolve():\n            raise ValueError(f\"Duplicate snapshot at {stamp}: {paths[time]} and {path}\")\n        paths[time] = path\n    return paths\n\n\ndef _snapshots(config):\n    paths = _particle_paths(config, \"PARTICLES\")\n    if not paths:\n        raise NoParticleSnapshots(f\"{config.output_dir} に PARTICLES.<時刻> がありません。\")\n    return paths\n\n\n@dataclass(frozen=True)\nclass GraveEvent:\n    seconds: float\n    particle_id: int\n    category: int\n    age_s: float\n    x_grid: float\n    y_grid: float\n\n\ndef read_grave_events(path, verified_decoder):\n    \"\"\"Read a native grave file using a decoder verified against the installed KINACO.\n\n    The decoder must yield GraveEvent values with event time in seconds since\n    model start. No native headers or event timestamp semantics are inferred here.\n    \"\"\"\n    return tuple(verified_decoder(Path(path)))\n\n\ndef read_grave_csv(path):\n    \"\"\"Read a normalized export from a verified KINACO grave reader.\"\"\"\n    columns = (\"seconds\", \"id\", \"category\", \"age_s\", \"x_grid\", \"y_grid\")\n    with Path(path).open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n        reader = csv.DictReader(stream)\n        if not set(columns) <= set(reader.fieldnames or ()):\n            raise ValueError(f\"{path}: expected columns {', '.join(columns)}\")\n        for row in reader:\n            yield GraveEvent(float(row[\"seconds\"]), int(row[\"id\"]), int(row[\"category\"]),\n                             float(row[\"age_s\"]), float(row[\"x_grid\"]), float(row[\"y_grid\"]))\n\n\ndef exit_boundary(event, config, *, tolerance_grid=1e-4):\n    \"\"\"Classify a uniquely identifiable open face, leaving other deaths unclassified.\"\"\"\n    _, ny, nx = config.shape_zyx\n    x, y = event.x_grid, event.y_grid\n    if not np.isfinite([x, y]).all():\n        return None\n    on_face = (\n        (\"north\", config.open_n and y >= ny - tolerance_grid and -tolerance_grid <= x <= nx + tolerance_grid),\n        (\"east\", config.open_e and x >= nx - tolerance_grid and -tolerance_grid <= y <= ny + tolerance_grid),\n        (\"south\", config.open_s and y <= tolerance_grid and -tolerance_grid <= x <= nx + tolerance_grid),\n        (\"west\", config.open_w and x <= tolerance_grid and -tolerance_grid <= y <= ny + tolerance_grid),\n    )\n    matches = [name for name, touches in on_face if touches]\n    return matches[0] if len(matches) == 1 else None\n\n\ndef _grave_cohorts(events, config, releases, categories, tolerance_grid):\n    grouped = defaultdict(list)\n    seen = set()\n    for event in events:\n        if event.category not in categories.values():\n            continue\n        if event.particle_id in seen or not np.isfinite(event.seconds):\n            raise ValueError(\"Verified GRAVE contains a duplicate ID or invalid event time\")\n        seen.add(event.particle_id)\n        release = assign_release(event.seconds, [event.age_s], releases, config.model_step_seconds)[0]\n        if release == 0:\n            raise ValueError(f\"GRAVE ID {event.particle_id}: AGE does not match any configured release\")\n        grouped[release, event.category].append((event.seconds, event.particle_id,\n                                                exit_boundary(event, config, tolerance_grid=tolerance_grid)))\n    return {key: sorted(events) for key, events in grouped.items()}\n\n\ndef _cohort_row(snapshot, selected, *, elapsed, release, start, category, count, mouth_y,\n                salt_threshold, deaths, grave_verified):\n    observed = snapshot is not None\n    row = dict(release=release, release_seconds=start, elapsed_hours=elapsed / 3600,\n               category=category, n_released=count, snapshot_available=observed,\n               grave_verified=grave_verified)\n    row.update(dict.fromkeys((\"n_present\", \"n_offshore\", \"n_fresh\", \"n_finite_salinity\",\n                             \"offshore_observed_fraction\", \"fresh_present_fraction\", \"fresh_released_fraction\",\n                             \"offshore_or_exit_fraction\", \"centroid_x_m\", \"centroid_y_m\", \"mean_depth_m\"), np.nan))\n    exits = {name: set() for name in BOUNDARIES}\n    unknown = set()\n    for _, particle_id, boundary in deaths:\n        (unknown if boundary is None else exits[boundary]).add(particle_id)\n    exited = set().union(*exits.values())\n    row[\"n_grave_unclassified\"] = len(unknown) if grave_verified else np.nan\n    row[\"open_exit_fraction\"] = len(exited) / count if grave_verified else np.nan\n    for boundary, ids in exits.items():\n        row[f\"exit_{boundary}_fraction\"] = len(ids) / count if grave_verified else np.nan\n    if len(exited | unknown) > count:\n        raise ValueError(f\"Release {release}, {category}: GRAVE exceeds the released population\")\n    if observed:\n        ids = snapshot.ids[selected]\n        offshore = set(ids[snapshot.coordinates_grid[selected, 1] > mouth_y])\n        salinity = snapshot.probe_s[selected]\n        fresh = int(np.count_nonzero(np.isfinite(salinity) & (salinity < salt_threshold)))\n        present = ids.size\n        if len(set(ids) | exited | unknown) > count:\n            raise ValueError(f\"Release {release}, {category}: observed IDs exceed the released population\")\n        row.update(n_present=present, n_offshore=len(offshore), n_fresh=fresh,\n                   n_finite_salinity=int(np.count_nonzero(np.isfinite(salinity))),\n                   offshore_observed_fraction=len(offshore) / count,\n                   fresh_present_fraction=fresh / present if present else np.nan,\n                   fresh_released_fraction=fresh / count)\n        if grave_verified:\n            row[\"offshore_or_exit_fraction\"] = len(offshore | exited) / count\n        if present:\n            x, y, z = snapshot.coordinates_m[selected].mean(axis=0)\n            row.update(centroid_x_m=x, centroid_y_m=y, mean_depth_m=-z)\n    return row\n\n\n@dataclass(frozen=True)\nclass ParticleReleaseResult:\n    config: RunConfig\n    release_seconds: tuple[int, ...]\n    categories: tuple[str, ...]\n    rows: list[dict]\n    scatter_m: dict   # (elapsed hours, release number, category) -> (particle, x/y/z)\n    surface_wet: np.ndarray\n    grave_verified: bool\n    bottom_z_m: float\n    salt_threshold: float\n    grave_status: str\n    grave_reason: str\n\n\ndef analyze_releases(case_dir, *, elapsed_hours=(2, 4, 6), categories=(\"ADV\", \"ADV_DIFF\"),\n                     mouth_y=20., salt_threshold=32., grave_events=None, boundary_tolerance_grid=1e-4,\n                     model_version=\"see case RUNINFO\", grave_auto_convert=True):\n    \"\"\"Analyze one case in a streaming pass; retain only summaries and chosen scatter coordinates.\"\"\"\n    import f90nml\n\n    categories = tuple(categories)\n    if not categories or len(set(categories)) != len(categories) or any(c not in CATEGORY_CODES for c in categories):\n        raise ValueError(\"Select distinct categories from ADV and ADV_DIFF\")\n    codes = {name: CATEGORY_CODES[name] for name in categories}\n    elapsed_hours = tuple(elapsed_hours)\n    if (not elapsed_hours or len(set(elapsed_hours)) != len(elapsed_hours)\n            or not np.isfinite(elapsed_hours).all() or min(elapsed_hours) < 0):\n        raise ValueError(\"Select distinct, nonnegative scatter elapsed hours\")\n    if not np.isfinite(boundary_tolerance_grid) or not 0 <= boundary_tolerance_grid < .5:\n        raise ValueError(\"Boundary tolerance must be in [0, 0.5) grid cells\")\n\n    dataset = FixedReferenceCase.open(case_dir, model_version=model_version, acknowledge_ssh_omission=True)\n    cfg = dataset.config\n    if not np.isfinite(mouth_y) or not 0 < mouth_y < cfg.shape_zyx[1] or not np.isfinite(salt_threshold):\n        raise ValueError(\"Set a mouth inside the domain and a finite salinity threshold\")\n    nml = f90nml.read(cfg.runinfo_path)\n    output = nml[\"particles\"]\n    if not output.get(\"use_particles\") or output.get(\"initialfile\", \"$NONE\") != \"$NONE\":\n        raise ValueError(\"Release analysis requires particle tracking without pre-existing particles\")\n    declared = {g[\"category_code\"]: g for g in _particle_groups(nml, \"particle_category\")}\n    for name, code in codes.items():\n        group = declared.get(code, {})\n        if (group.get(\"category_name\") != name or group.start_index.get(\"property_name\") != [1]\n                or group.get(\"property_name\", [None] * 6) != [\"AGE\", None, \"PROBE_S\", \"PROBE_U\", \"PROBE_V\", \"PROBE_W\"]):\n            raise ValueError(f\"{name}: verify CATEGORY_CODE and AGE/PROBE_S/PROBE_U/V/W in RUNINFO\")\n\n    releases, counts = release_schedule(nml, cfg)\n    for number, release_counts in enumerate(counts, 1):\n        if any(release_counts[code] <= 0 for code in codes.values()):\n            raise ValueError(f\"Release {number}: input CSV lacks a selected category\")\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=cfg.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=cfg.start_stamp)\n    requested = {round(hours * 3600): hours for hours in elapsed_hours}\n    if (interval <= 0 or end < start or any(not np.isclose(hours * 3600, sec, atol=1e-6, rtol=0)\n                                            or sec % interval for sec, hours in requested.items())\n            or any((time - start) % interval for time in releases)):\n        raise ValueError(\"Scatter times and releases must align with PARTICLES output cadence\")\n\n    paths = _snapshots(cfg)\n    if any(time < start or time > end or (time - start) % interval for time in paths):\n        raise ValueError(\"A PARTICLES timestamp is outside the configured output cadence\")\n    if max(paths) < releases[0]:\n        raise NoParticleSnapshots(\"最初の投入以降の PARTICLES 出力がありません。\")\n    if grave_events is None:\n        grave_status, grave_reason = grave_archive_status(cfg, output, auto_convert=grave_auto_convert)\n        if grave_status == \"auto\":\n            from .particle_grave import read_complete_graves\n\n            try:\n                grave_events, grave_reason = read_complete_graves(case_dir)\n            except (ValueError, OSError) as error:\n                grave_status = \"unavailable\"\n                grave_reason = f\"GRAVE を自動照合できません。境界流出率は欠測（NaN）です。詳細 {error}\"\n    else:\n        grave_status, grave_reason = \"csv\", \"確認済みの消滅記録CSVを使用。\"\n    verified = grave_status != \"unavailable\"\n    graves = _grave_cohorts(grave_events if grave_events is not None else (), cfg, releases, codes, boundary_tolerance_grid)\n    death_times = {key: [event[0] for event in events] for key, events in graves.items()}\n    rows, scatter = [], {}\n\n    for time in range(max(start, releases[0]), min(end, max(paths)) + 1, interval):\n        snapshot = membership = None\n        if time in paths:\n            snapshot = read_snapshot(paths[time], shape_zyx=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y,\n                                     z_interfaces=dataset.z_interfaces)\n            membership = assign_release(time, snapshot.age_s, releases, cfg.model_step_seconds)\n            invalid = (membership == 0) & np.isin(snapshot.category, list(codes.values()))\n            if invalid.any():\n                raise ValueError(f\"{paths[time]}: {invalid.sum()} particle AGE values cannot be matched to a release\")\n        for release, began in enumerate(releases, 1):\n            if time < began:\n                break\n            elapsed = time - began\n            for name, code in codes.items():\n                group = (release, code)\n                cursor = bisect_right(death_times.get(group, ()), time)\n                deaths = graves.get(group, ())[:cursor]\n                selected = (membership == release) & (snapshot.category == code) if snapshot is not None else None\n                rows.append(_cohort_row(snapshot, selected, elapsed=elapsed, release=release, start=began,\n                                        category=name, count=counts[release - 1][code], mouth_y=mouth_y,\n                                        salt_threshold=salt_threshold, deaths=deaths, grave_verified=verified))\n                rows[-1].update(grave_status=grave_status, grave_reason=grave_reason)\n                if elapsed in requested and snapshot is not None:\n                    scatter[requested[elapsed], release, name] = snapshot.coordinates_m[selected]\n    return ParticleReleaseResult(cfg, releases, categories, rows, scatter,\n                                 dataset.read_wet_mask()[-1].copy(), verified,\n                                 float(dataset.z_interfaces[0]), salt_threshold, grave_status, grave_reason)\n\n\ndef demo_releases(elapsed_hours, categories):\n    \"\"\"Return a small manufactured scene so the notebook can draw without case files.\"\"\"\n    from types import SimpleNamespace\n\n    config = SimpleNamespace(shape_zyx=(2, 60, 100), delta_x=100., delta_y=100.,\n                             open_s=True, open_n=True, open_w=False, open_e=True)\n    categories = tuple(categories)\n    times = sorted({0, *(round(hours * 3600) for hours in elapsed_hours)})\n    rows, scatter = [], {}\n    for time in times:\n        for category in categories:\n            code = CATEGORY_CODES[category]\n            y = 19.5 + (time / 3600) * code\n            grid = np.array([[73.5, y, 1.5]])\n            coords = np.array([[7350., y * config.delta_y, -.5]])\n            snapshot = ParticleSnapshot(np.array([code]), grid, coords, np.array([code]),\n                                        np.array([time]), np.array([30. + time / 7200]), np.zeros((1, 3)))\n            row = _cohort_row(snapshot, np.array([True]), elapsed=time, release=1, start=0,\n                              category=category, count=1, mouth_y=20., salt_threshold=32.,\n                              deaths=(), grave_verified=True)\n            rows.append(row)\n            scatter[time / 3600, 1, category] = coords\n    return ParticleReleaseResult(config, (0,), categories, rows, scatter,\n                                 np.ones(config.shape_zyx[1:], dtype=bool), True, -2., 32.,\n                                 \"empty\", \"合成データには流出がありません。\")\n\n\ndef release_colors(release_seconds):\n    \"\"\"Assign the same color to the same model hour across case and control.\"\"\"\n    import matplotlib.pyplot as plt\n\n    times = sorted(set(release_seconds))\n    return dict(zip(times, plt.get_cmap(\"turbo\")(np.linspace(.08, .92, len(times)))))\n\n\ndef add_release_legend(fig, axis, *, scatter=False, missing=()):\n    \"\"\"Put one release legend at the figure right, keeping the panel widths.\"\"\"\n    handles, labels = axis.get_legend_handles_labels()\n    if not handles:\n        return\n    labels = [f\"{label} (missing)\" if label in missing else label for label in labels]\n    height = fig.get_figheight()\n    rows_per_column = min(10, max(1, int((height - .85) * 72 / 12)))\n    columns = (len(handles) + rows_per_column - 1) // rows_per_column\n    legend = fig.legend(handles, labels, title=axis_label(\"release_time\"),\n                        loc=\"outside right center\", fontsize=8, ncols=columns,\n                        markerscale=3.5 if scatter else 1)\n    for handle in legend.legend_handles:\n        if scatter:\n            handle.set_alpha(1)\n        else:\n            handle.set_linewidth(2.5)\n    legend_width = legend.get_window_extent().width / fig.dpi\n    fig.set_figwidth(fig.get_figwidth() + legend_width + .18)\n\n\ndef plot_release_fractions(result, case_label, *, colors=None):\n    \"\"\"Plot three fractions versus time since release, keeping a common [0, 1] scale.\"\"\"\n    import matplotlib.pyplot as plt\n\n    if result.grave_verified:\n        offshore = (\"offshore_or_exit_fraction\", axis_label(\"offshore_or_exit_fraction\"))\n    else:\n        offshore = (\"offshore_observed_fraction\", axis_label(\"offshore_observed_fraction\"))\n    fresh_label = axis_label(\"fresh_released_fraction\")\n    metrics = (\n        offshore,\n        (\"fresh_released_fraction\", f\"{fresh_label} ($S_b={result.salt_threshold:g}$ psu)\"),\n        (\"open_exit_fraction\", axis_label(\"open_exit_fraction\")),\n    )\n    colors = release_colors(result.release_seconds) if colors is None else colors\n    by_cohort = defaultdict(list)\n    for row in result.rows:\n        by_cohort[row[\"release\"], row[\"category\"]].append(row)\n    fig, axes = plt.subplots(3, len(result.categories), figsize=(5.5 * len(result.categories), 8),\n                             squeeze=False, sharex=True, sharey=True, layout=\"constrained\")\n    for column, category in enumerate(result.categories):\n        axes[0, column].set_title(category)\n        for (key, title), axis in zip(metrics, axes[:, column]):\n            axis.set(ylabel=title, ylim=(0., 1.))\n            axis.grid(alpha=.25)\n            if key == \"open_exit_fraction\" and not result.grave_verified:\n                axis.text(.5, .5, \"Verified GRAVE unavailable\", transform=axis.transAxes, ha=\"center\")\n                continue\n            for release, began in enumerate(result.release_seconds, 1):\n                color = colors[began]\n                rows = by_cohort[release, category]\n                axis.plot([row[\"elapsed_hours\"] for row in rows], [row[key] for row in rows],\n                          color=color, label=f\"{began / 3600:g} h\")\n        axes[-1, column].set_xlabel(axis_label(\"release_age\"))\n    add_release_legend(fig, axes[0, 0])\n    fig.suptitle(case_label)\n    return fig\n\n",
       "docstring": "KINACO particle snapshots and release-cohort diagnostics.",
       "imports": [
         [
@@ -75,7 +75,9 @@
         "plume.particles.release_schedule",
         "plume.particles.NoParticleSnapshots",
         "plume.particles.select_particle_cases",
+        "plume.particles.grave_archive_status",
         "plume.particles.empty_grave_status",
+        "plume.particles._particle_files",
         "plume.particles._particle_paths",
         "plume.particles._snapshots",
         "plume.particles.GraveEvent",
@@ -88,9 +90,8 @@
         "plume.particles.analyze_releases",
         "plume.particles.demo_releases",
         "plume.particles.release_colors",
-        "plume.particles.plot_release_positions",
-        "plume.particles.plot_release_fractions",
-        "plume.particles.plot_boundary_exits"
+        "plume.particles.add_release_legend",
+        "plume.particles.plot_release_fractions"
       ],
       "notes": {
         "summary": [
@@ -106,7 +107,7 @@
       "start": 27,
       "end": 35,
       "code": "@dataclass(frozen=True)\nclass ParticleSnapshot:\n    ids: np.ndarray\n    coordinates_grid: np.ndarray  # (particle, x/y/z)\n    coordinates_m: np.ndarray     # z is negative below the reference surface\n    category: np.ndarray\n    age_s: np.ndarray\n    probe_s: np.ndarray\n    probe_velocity_m_s: np.ndarray",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L27-L35",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L27-L35",
       "docstring": null,
       "decorators": [
         "dataclass(frozen=True)"
@@ -148,7 +149,7 @@
       "start": 38,
       "end": 61,
       "code": "def read_snapshot(path, *, shape_zyx, dx, dy, z_interfaces):\n    \"\"\"Decode one raw snapshot and convert 1-based cell positions to grid/metre coordinates.\"\"\"\n    path = Path(path)\n    records, remainder = divmod(path.stat().st_size, PARTICLE_DTYPE.itemsize)\n    if remainder:\n        raise ValueError(f\"{path}: expected a multiple of {PARTICLE_DTYPE.itemsize} bytes\")\n    data = np.fromfile(path, dtype=PARTICLE_DTYPE)\n    if data.size != records:\n        raise ValueError(f\"{path}: file size changed during read\")\n    indices = data[\"cell\"] - 1\n    offsets = data[\"position\"].astype(float)\n    if (np.any(indices < 0) or np.any(indices >= np.asarray(shape_zyx[::-1]))\n            or not np.isfinite(offsets).all() or np.any((offsets < 0) | (offsets > 1))):\n        raise ValueError(f\"{path}: invalid cell indices or fractional coordinates\")\n    if np.unique(data[\"id\"]).size != records:\n        raise ValueError(f\"{path}: duplicate particle IDs\")\n    grid = indices + offsets\n    z = indices[:, 2]\n    edges = np.asarray(z_interfaces, dtype=float)\n    coordinates = np.column_stack((grid[:, 0] * dx, grid[:, 1] * dy,\n                                   edges[z] + offsets[:, 2] * (edges[z + 1] - edges[z])))\n    properties = data[\"property\"].astype(float)\n    return ParticleSnapshot(data[\"id\"], grid, coordinates, data[\"category\"],\n                            properties[:, 0], properties[:, 2], properties[:, 3:6])",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L38-L61",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L38-L61",
       "docstring": "Decode one raw snapshot and convert 1-based cell positions to grid/metre coordinates.",
       "decorators": [],
       "internal": false,
@@ -194,7 +195,7 @@
       "start": 64,
       "end": 81,
       "code": "def assign_release(snapshot_seconds, age_s, release_seconds, tolerance_s):\n    \"\"\"Return one-based release numbers, with 0 for unmatched or ambiguous ages.\"\"\"\n    release_seconds = np.asarray(release_seconds, dtype=float)\n    if (release_seconds.ndim != 1 or not release_seconds.size\n            or not np.isfinite(release_seconds).all() or np.any(np.diff(release_seconds) <= 0)\n            or not np.isfinite(tolerance_s) or tolerance_s < 0):\n        raise ValueError(\"Expected sorted, distinct releases and a finite nonnegative tolerance\")\n    age = np.asarray(age_s, dtype=float)\n    birth = snapshot_seconds - age\n    right = np.clip(np.searchsorted(release_seconds, birth), 0, len(release_seconds) - 1)\n    left = np.maximum(0, right - 1)\n    left_gap = np.abs(birth - release_seconds[left])\n    right_gap = np.abs(birth - release_seconds[right])\n    nearest = np.where(left_gap < right_gap, left, right)\n    tied = (left != right) & (left_gap == right_gap)\n    valid = np.isfinite(age) & (age >= 0) & (np.minimum(left_gap, right_gap) <= tolerance_s) & ~tied\n    # A nearest release in the future is never valid, even within one step.\n    return np.where(valid & (release_seconds[nearest] <= snapshot_seconds), nearest + 1, 0)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L64-L81",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L64-L81",
       "docstring": "Return one-based release numbers, with 0 for unmatched or ambiguous ages.",
       "decorators": [],
       "internal": false,
@@ -239,7 +240,7 @@
       "start": 84,
       "end": 97,
       "code": "def _category_counts(path):\n    counts = Counter()\n    with path.open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n        for row in csv.reader(stream):\n            if not row or not any(value.strip() for value in row):\n                continue\n            if row[0].strip().lower() == \"id\":\n                continue\n            if len(row) < 5:\n                raise ValueError(f\"{path}: expected ID,x,y,z,category particle input\")\n            counts[int(row[4])] += 1\n    if not counts:\n        raise ValueError(f\"{path}: no particles\")\n    return counts",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L84-L97",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L84-L97",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -274,7 +275,7 @@
       "start": 100,
       "end": 102,
       "code": "def _particle_groups(namelist, name):\n    group = namelist.get(name, [])\n    return group if isinstance(group, list) else [group]",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L100-L102",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L100-L102",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -306,7 +307,7 @@
       "start": 105,
       "end": 129,
       "code": "def release_schedule(namelist, config):\n    \"\"\"Return ordered seconds since model start and the CSV counts for each BURST.\"\"\"\n    releases = {}\n    groups = _particle_groups(namelist, \"particle_input\")\n    for group in groups:\n        rate = group.get(\"rate\")\n        if str(group.get(\"mode\", \"\")).upper() != \"BURST\" or not group.get(\"rate_relative\") or rate not in (1, [1]):\n            raise ValueError(\"Particle release counts require BURST with RATE_RELATIVE and RATE(0)=1\")\n        filename = group[\"filename\"]\n        if isinstance(filename, list):\n            filename = next(value for value in filename if value is not None)\n        path = config.case_dir / group.get(\"inputdir\", str(config.input_dir)) / filename\n        counts = _category_counts(path)\n        start = stamp_to_seconds(group[\"start\"], start_stamp=config.start_stamp)\n        end = stamp_to_seconds(group[\"end\"], start_stamp=config.start_stamp)\n        interval = _interval_seconds(group[\"interval\"])\n        run_end = stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp)\n        if interval <= 0 or end < start or start > run_end:\n            raise ValueError(\"Invalid PARTICLE_INPUT schedule\")\n        for time in range(start, min(end, run_end) + 1, interval):\n            releases.setdefault(time, Counter()).update(counts)\n    if not releases:\n        raise ValueError(\"RUNINFO has no supported particle releases\")\n    seconds = tuple(sorted(releases))\n    return seconds, [releases[time] for time in seconds]",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L105-L129",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L105-L129",
       "docstring": "Return ordered seconds since model start and the CSV counts for each BURST.",
       "decorators": [],
       "internal": false,
@@ -358,7 +359,7 @@
       "start": 132,
       "end": 133,
       "code": "class NoParticleSnapshots(FileNotFoundError):\n    \"\"\"The selected case lacks usable particle outputs.\"\"\"",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L132-L133",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L132-L133",
       "docstring": "The selected case lacks usable particle outputs.",
       "decorators": [],
       "internal": false,
@@ -386,7 +387,7 @@
       "start": 136,
       "end": 148,
       "code": "def select_particle_cases(series_dir, case_number, case_numbers, control_case, *, saved=False):\n    \"\"\"A batch overrides the single case; add the control once and process in numeric order.\"\"\"\n    if case_numbers is not None and (not isinstance(case_numbers, (tuple, list)) or not case_numbers):\n        raise ValueError(\"CASE_NUMBERS は None またはケース番号を1つ以上含むタプルにしてください。\")\n    try:\n        numbers = [int(_case_id(n)) for n in ((case_number,) if case_numbers is None else case_numbers)]\n        if control_case is not None:\n            control = int(_case_id(control_case))\n            if control not in numbers:\n                numbers.append(control)\n        return resolve_case_selection(series_dir, case_numbers=numbers, saved=saved)\n    except ValueError as error:\n        raise ValueError(\"ケース番号は 1〜8、定常対照は 0 または const とし、重複なく指定してください。\") from error",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L136-L148",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L136-L148",
       "docstring": "A batch overrides the single case; add the control once and process in numeric order.",
       "decorators": [],
       "internal": false,
@@ -394,7 +395,8 @@
       "returns": null,
       "hash": "10fd1c1b1d00178c5ff82a0ab1965423231ec61043bed958d000e59034dc63e5",
       "calledBy": [
-        "plume.analysis_preview._resolve_cases"
+        "plume.analysis_preview._resolve_cases",
+        "plume.particle_animation.animation_cases"
       ],
       "calls": [
         "plume.fr_paths._case_id",
@@ -404,12 +406,12 @@
         {
           "file": "analysis/particle_release_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_release_analysis.ipynb"
         },
         {
           "file": "analysis/particle_release_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_release_analysis.ipynb"
         }
       ],
       "notes": {
@@ -433,70 +435,121 @@
         ]
       }
     },
-    "plume.particles.empty_grave_status": {
-      "name": "plume.particles.empty_grave_status",
+    "plume.particles.grave_archive_status": {
+      "name": "plume.particles.grave_archive_status",
       "kind": "function",
       "start": 151,
       "end": 174,
-      "code": "def empty_grave_status(config, output):\n    \"\"\"Verify an empty archive by matching file metadata to the full output schedule.\"\"\"\n    if not output.get(\"gravefile\"):\n        return False, \"RUNINFO の GRAVEFILE が無効です。\"\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=config.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=config.start_stamp)\n    run_end = stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp)\n    if interval <= 0 or start != 0 or end < run_end - run_end % interval:\n        return False, \"消滅記録の出力設定が実行期間全体をカバーしていません。\"\n    # The release run's first interval ends at the first positive output tick.\n    expected = set(range(interval, min(end, run_end) + 1, interval))\n    observed = set()\n    for directory in (config.output_dir, config.output_dir / \"PARTICLE_GRAVE\"):\n        for path in directory.glob(\"PARTICLE_GRAVE.*\"):\n            stamp = path.name.removeprefix(\"PARTICLE_GRAVE.\")\n            if not path.is_file() or not re.fullmatch(r\"\\d{7}_\\d{6}\", stamp):\n                continue\n            if path.stat().st_size != 0:\n                return False, \"中身のある GRAVE があり、確認済みCSVが未指定です。\"\n            observed.add(stamp_to_seconds(stamp, start_stamp=config.start_stamp))\n    if not expected or not expected.issubset(observed):\n        return False, f\"実行期間全体の GRAVE を確認できません（予定 {len(expected)} 時刻、確認 {len(expected & observed)} 時刻）。\"\n    return True, f\"GRAVE が空（実行期間の全 {len(expected)} 出力時刻を確認）。\"",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L151-L174",
-      "docstring": "Verify an empty archive by matching file metadata to the full output schedule.",
+      "code": "def grave_archive_status(config, output, *, auto_convert):\n    \"\"\"Plan native GRAVE handling from filenames and sizes without decoding records.\"\"\"\n    if type(auto_convert) is not bool:\n        raise ValueError(\"GRAVE_AUTO_CONVERT は True または False を指定してください。\")\n    if not output.get(\"gravefile\"):\n        return \"unavailable\", \"RUNINFO の GRAVEFILE が無効です。\"\n    observed = set()\n    for path in _particle_files(config, \"PARTICLE_GRAVE\"):\n        if path.stat().st_size:\n            if auto_convert:\n                return \"auto\", \"中身のある GRAVE を自動で読み、最終 PARTICLES と照合します。\"\n            return \"unavailable\", \"中身のある GRAVE があります。GRAVE_AUTO_CONVERT=True にするか確認済みCSVを指定してください。\"\n        observed.add(stamp_to_seconds(path.name.removeprefix(\"PARTICLE_GRAVE.\"), start_stamp=config.start_stamp))\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=config.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=config.start_stamp)\n    run_end = stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp)\n    if interval <= 0 or start != 0 or end < run_end - run_end % interval:\n        return \"unavailable\", \"消滅記録の出力設定が実行期間全体をカバーしていません。\"\n    # The release run's first interval ends at the first positive output tick.\n    expected = set(range(interval, min(end, run_end) + 1, interval))\n    if not expected or not expected.issubset(observed):\n        return \"unavailable\", f\"実行期間全体の GRAVE を確認できません（予定 {len(expected)} 時刻、確認 {len(expected & observed)} 時刻）。\"\n    return \"empty\", f\"GRAVE が空（実行期間の全 {len(expected)} 出力時刻を確認）。\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L151-L174",
+      "docstring": "Plan native GRAVE handling from filenames and sizes without decoding records.",
       "decorators": [],
       "internal": false,
-      "signature": "(config, output)",
+      "signature": "(config, output, *, auto_convert)",
       "returns": null,
-      "hash": "7d9c92bfec0df7ff6f8782632cf547cb0ff46e076e5c08df3512759cc23c9b79",
+      "hash": "b65dec02e3cff6c4f2b5bc95e7b5f262d8408c6ddb030a709668be678cb1e088",
       "calledBy": [
         "plume.analysis_preview._particles",
+        "plume.particles.empty_grave_status",
         "plume.particles.analyze_releases"
       ],
       "calls": [
+        "plume.particles._particle_files",
         "plume.salinity_budget_io._interval_seconds",
         "plume.salinity_budget_io.stamp_to_seconds"
       ],
       "notes": {
         "summary": [
-          "ケース設定と粒子出力の namelist 設定を受け取り、期待される実行期間の GRAVE 時刻を求めます。",
-          "対応する GRAVE が全予定時刻で存在して空なら True と確認結果を返し、GRAVE が無効、日程が不完全、欠落時刻や中身のある記録がある場合は False と理由を返します。"
+          "RUNINFO と GRAVE ファイルの名前・サイズを使い、予定期間全体の消滅記録が揃うかを照合します。",
+          "記録ありなら自動変換の設定を確認し、空・自動変換・利用不可の状態と理由を返します。"
         ],
-        "translation": "ファイルのメタデータを全出力予定と照合し、空のアーカイブを検証します。"
+        "translation": "レコードを復号する前に、ファイル名とサイズで KINACO の GRAVE の扱いを決めます。"
       }
     },
-    "plume.particles._particle_paths": {
-      "name": "plume.particles._particle_paths",
+    "plume.particles.empty_grave_status": {
+      "name": "plume.particles.empty_grave_status",
       "kind": "function",
       "start": 177,
-      "end": 189,
-      "code": "def _particle_paths(config, variable):\n    directories = (config.output_dir, config.output_dir / variable)\n    paths = {}\n    for directory in directories:\n        for path in sorted(directory.glob(f\"{variable}.*\")):\n            stamp = path.name.removeprefix(f\"{variable}.\")\n            if not path.is_file() or not re.fullmatch(r\"\\d{7}_\\d{6}\", stamp):\n                continue\n            time = stamp_to_seconds(stamp, start_stamp=config.start_stamp)\n            if time in paths and paths[time].resolve() != path.resolve():\n                raise ValueError(f\"Duplicate snapshot at {stamp}: {paths[time]} and {path}\")\n            paths[time] = path\n    return paths",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L177-L189",
+      "end": 180,
+      "code": "def empty_grave_status(config, output):\n    \"\"\"Verify that the entire GRAVE archive is present and empty.\"\"\"\n    status, reason = grave_archive_status(config, output, auto_convert=False)\n    return status == \"empty\", reason",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L177-L180",
+      "docstring": "Verify that the entire GRAVE archive is present and empty.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(config, output)",
+      "returns": null,
+      "hash": "6e3b9fb2518fd10284a7853d1f7e5953452d70ebaad70e6887eace76460c7d93",
+      "calls": [
+        "plume.particles.grave_archive_status"
+      ],
+      "notes": {
+        "summary": [
+          "GRAVE ファイルを自動変換しない設定で、アーカイブの状態を調べます。",
+          "期間全体のファイルが揃い記録が空であることを真偽値にし、判定理由とともに返します。"
+        ],
+        "translation": "GRAVE アーカイブが全期間にわたり揃っていて空であることを確認します。"
+      }
+    },
+    "plume.particles._particle_files": {
+      "name": "plume.particles._particle_files",
+      "kind": "function",
+      "start": 183,
+      "end": 188,
+      "code": "def _particle_files(config, variable):\n    for directory in (config.output_dir, config.output_dir / variable):\n        for path in sorted(directory.glob(f\"{variable}.*\")):\n            stamp = path.name.removeprefix(f\"{variable}.\")\n            if path.is_file() and re.fullmatch(r\"\\d{7}_\\d{6}\", stamp):\n                yield path",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L183-L188",
       "docstring": null,
       "decorators": [],
       "internal": true,
       "signature": "(config, variable)",
       "returns": null,
-      "hash": "2aefb77b4618b7c7522c348191831afd0dc9fe470c64022e9f395300ecb460de",
+      "hash": "48bcf0a2bc7ec462540a448563cb1cbcf70722fd3d4c13eee6327e95ecc3799c",
+      "calledBy": [
+        "plume.particle_saved.calculate_releases",
+        "plume.particles.grave_archive_status",
+        "plume.particles._particle_paths"
+      ],
+      "notes": {
+        "summary": [
+          "出力フォルダと変数別のサブフォルダから粒子ファイルを探します。",
+          "対象の接頭辞に続く時刻が所定の形式を持つファイルを返します。"
+        ]
+      }
+    },
+    "plume.particles._particle_paths": {
+      "name": "plume.particles._particle_paths",
+      "kind": "function",
+      "start": 191,
+      "end": 199,
+      "code": "def _particle_paths(config, variable):\n    paths = {}\n    for path in _particle_files(config, variable):\n        stamp = path.name.removeprefix(f\"{variable}.\")\n        time = stamp_to_seconds(stamp, start_stamp=config.start_stamp)\n        if time in paths and paths[time].resolve() != path.resolve():\n            raise ValueError(f\"Duplicate snapshot at {stamp}: {paths[time]} and {path}\")\n        paths[time] = path\n    return paths",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L191-L199",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(config, variable)",
+      "returns": null,
+      "hash": "61ad276a5c9c73fbdd34b03b97a261e6ea5da792828407153c9b129adcfe1e7f",
       "calledBy": [
         "plume.particle_grave.read_complete_graves",
-        "plume.particle_saved.calculate_releases",
         "plume.particles._snapshots"
       ],
       "calls": [
+        "plume.particles._particle_files",
         "plume.salinity_budget_io.stamp_to_seconds"
       ],
       "notes": {
         "summary": [
-          "ケース設定と粒子出力名を受け取り、出力ディレクトリの直下および出力名のサブディレクトリを検索します。",
-          "規定の時刻形式の実ファイルを、モデル開始からの秒をキーとする辞書にまとめます。同じ時刻に別の実体を指すファイルがあれば ValueError を送出します。"
+          "対象の粒子出力ファイルを列挙し、スタンプをモデル開始からの経過秒に変換します。",
+          "経過秒からパスへの辞書を返し、異なるパスで同じ時刻に当たる場合は ValueError を出します。"
         ]
       }
     },
     "plume.particles._snapshots": {
       "name": "plume.particles._snapshots",
       "kind": "function",
-      "start": 192,
-      "end": 196,
+      "start": 202,
+      "end": 206,
       "code": "def _snapshots(config):\n    paths = _particle_paths(config, \"PARTICLES\")\n    if not paths:\n        raise NoParticleSnapshots(f\"{config.output_dir} に PARTICLES.<時刻> がありません。\")\n    return paths",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L192-L196",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L202-L206",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -523,10 +576,10 @@
     "plume.particles.GraveEvent": {
       "name": "plume.particles.GraveEvent",
       "kind": "class",
-      "start": 199,
-      "end": 206,
+      "start": 209,
+      "end": 216,
       "code": "@dataclass(frozen=True)\nclass GraveEvent:\n    seconds: float\n    particle_id: int\n    category: int\n    age_s: float\n    x_grid: float\n    y_grid: float",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L199-L206",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L209-L216",
       "docstring": null,
       "decorators": [
         "dataclass(frozen=True)"
@@ -553,8 +606,8 @@
         ],
         "sections": [
           [
-            199,
-            206,
+            209,
+            216,
             "時刻と位置を数値で持ち、粒子 ID と分類コードで粒子の追跡と集計に使える。"
           ]
         ]
@@ -563,10 +616,10 @@
     "plume.particles.read_grave_events": {
       "name": "plume.particles.read_grave_events",
       "kind": "function",
-      "start": 209,
-      "end": 215,
+      "start": 219,
+      "end": 225,
       "code": "def read_grave_events(path, verified_decoder):\n    \"\"\"Read a native grave file using a decoder verified against the installed KINACO.\n\n    The decoder must yield GraveEvent values with event time in seconds since\n    model start. No native headers or event timestamp semantics are inferred here.\n    \"\"\"\n    return tuple(verified_decoder(Path(path)))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L209-L215",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L219-L225",
       "docstring": "Read a native grave file using a decoder verified against the installed KINACO.\n\nThe decoder must yield GraveEvent values with event time in seconds since\nmodel start. No native headers or event timestamp semantics are inferred here.",
       "decorators": [],
       "internal": false,
@@ -581,8 +634,8 @@
         "translation": "導入済みの KINACO に対して検証したデコーダーを使い、ネイティブ形式の GRAVE ファイルを読み込む。\n\nデコーダーは、イベント時刻をモデル開始からの秒で表した GraveEvent を生成する必要がある。この関数はネイティブ形式のヘッダーやイベント時刻の意味を推定しない。",
         "sections": [
           [
-            209,
-            215,
+            219,
+            225,
             "検証済みデコーダーに Path を渡し、生成されたイベントを読み切ってタプルにする。"
           ]
         ]
@@ -591,10 +644,10 @@
     "plume.particles.read_grave_csv": {
       "name": "plume.particles.read_grave_csv",
       "kind": "function",
-      "start": 218,
-      "end": 227,
+      "start": 228,
+      "end": 237,
       "code": "def read_grave_csv(path):\n    \"\"\"Read a normalized export from a verified KINACO grave reader.\"\"\"\n    columns = (\"seconds\", \"id\", \"category\", \"age_s\", \"x_grid\", \"y_grid\")\n    with Path(path).open(encoding=\"utf-8-sig\", newline=\"\") as stream:\n        reader = csv.DictReader(stream)\n        if not set(columns) <= set(reader.fieldnames or ()):\n            raise ValueError(f\"{path}: expected columns {', '.join(columns)}\")\n        for row in reader:\n            yield GraveEvent(float(row[\"seconds\"]), int(row[\"id\"]), int(row[\"category\"]),\n                             float(row[\"age_s\"]), float(row[\"x_grid\"]), float(row[\"y_grid\"]))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L218-L227",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L228-L237",
       "docstring": "Read a normalized export from a verified KINACO grave reader.",
       "decorators": [],
       "internal": false,
@@ -615,13 +668,13 @@
         "translation": "検証済みの KINACO の GRAVE 読み取り処理から得た、形式をそろえたエクスポートを読み込む。",
         "sections": [
           [
-            220,
-            224,
+            230,
+            234,
             "必要な 6 列を定義し、BOM に対応した UTF-8 で CSV を開いて、ヘッダーにすべての列があることを確認する。"
           ],
           [
-            225,
-            227,
+            235,
+            237,
             "ID と分類コードを整数に、イベント時刻・経過秒・格子座標を浮動小数点数に変換し、GraveEvent を一件ずつ生成する。"
           ]
         ]
@@ -630,10 +683,10 @@
     "plume.particles.exit_boundary": {
       "name": "plume.particles.exit_boundary",
       "kind": "function",
-      "start": 230,
-      "end": 243,
+      "start": 240,
+      "end": 253,
       "code": "def exit_boundary(event, config, *, tolerance_grid=1e-4):\n    \"\"\"Classify a uniquely identifiable open face, leaving other deaths unclassified.\"\"\"\n    _, ny, nx = config.shape_zyx\n    x, y = event.x_grid, event.y_grid\n    if not np.isfinite([x, y]).all():\n        return None\n    on_face = (\n        (\"north\", config.open_n and y >= ny - tolerance_grid and -tolerance_grid <= x <= nx + tolerance_grid),\n        (\"east\", config.open_e and x >= nx - tolerance_grid and -tolerance_grid <= y <= ny + tolerance_grid),\n        (\"south\", config.open_s and y <= tolerance_grid and -tolerance_grid <= x <= nx + tolerance_grid),\n        (\"west\", config.open_w and x <= tolerance_grid and -tolerance_grid <= y <= ny + tolerance_grid),\n    )\n    matches = [name for name, touches in on_face if touches]\n    return matches[0] if len(matches) == 1 else None",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L230-L243",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L240-L253",
       "docstring": "Classify a uniquely identifiable open face, leaving other deaths unclassified.",
       "decorators": [],
       "internal": false,
@@ -651,13 +704,13 @@
         "translation": "一意に特定できる開放境界面に分類し、それ以外の消失は未分類のままにする。",
         "sections": [
           [
-            232,
-            235,
+            242,
+            245,
             "格子形状から水平セル数を取り、イベントの x・y のどちらかが非有限なら None を返す。"
           ],
           [
-            236,
-            243,
+            246,
+            253,
             "境界が開いているかと、座標が各面の判定条件を満たすかを調べる。一致数が 1 のときだけ面の名前を返す。"
           ]
         ]
@@ -666,10 +719,10 @@
     "plume.particles._grave_cohorts": {
       "name": "plume.particles._grave_cohorts",
       "kind": "function",
-      "start": 246,
-      "end": 260,
+      "start": 256,
+      "end": 270,
       "code": "def _grave_cohorts(events, config, releases, categories, tolerance_grid):\n    grouped = defaultdict(list)\n    seen = set()\n    for event in events:\n        if event.category not in categories.values():\n            continue\n        if event.particle_id in seen or not np.isfinite(event.seconds):\n            raise ValueError(\"Verified GRAVE contains a duplicate ID or invalid event time\")\n        seen.add(event.particle_id)\n        release = assign_release(event.seconds, [event.age_s], releases, config.model_step_seconds)[0]\n        if release == 0:\n            raise ValueError(f\"GRAVE ID {event.particle_id}: AGE does not match any configured release\")\n        grouped[release, event.category].append((event.seconds, event.particle_id,\n                                                exit_boundary(event, config, tolerance_grid=tolerance_grid)))\n    return {key: sorted(events) for key, events in grouped.items()}",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L246-L260",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L256-L270",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -691,13 +744,13 @@
         ],
         "sections": [
           [
-            247,
             257,
+            267,
             "対象コード以外のイベントを飛ばし、粒子 ID と時刻を検証する。モデルの 1 時間ステップを許容差にして AGE から放流番号を求める。"
           ],
           [
-            258,
-            260,
+            268,
+            270,
             "イベントを放流番号・分類コードの組でまとめ、時刻順に並べて返す。"
           ]
         ]
@@ -706,10 +759,10 @@
     "plume.particles._cohort_row": {
       "name": "plume.particles._cohort_row",
       "kind": "function",
-      "start": 263,
-      "end": 301,
+      "start": 273,
+      "end": 311,
       "code": "def _cohort_row(snapshot, selected, *, elapsed, release, start, category, count, mouth_y,\n                salt_threshold, deaths, grave_verified):\n    observed = snapshot is not None\n    row = dict(release=release, release_seconds=start, elapsed_hours=elapsed / 3600,\n               category=category, n_released=count, snapshot_available=observed,\n               grave_verified=grave_verified)\n    row.update(dict.fromkeys((\"n_present\", \"n_offshore\", \"n_fresh\", \"n_finite_salinity\",\n                             \"offshore_observed_fraction\", \"fresh_present_fraction\", \"fresh_released_fraction\",\n                             \"offshore_or_exit_fraction\", \"centroid_x_m\", \"centroid_y_m\", \"mean_depth_m\"), np.nan))\n    exits = {name: set() for name in BOUNDARIES}\n    unknown = set()\n    for _, particle_id, boundary in deaths:\n        (unknown if boundary is None else exits[boundary]).add(particle_id)\n    exited = set().union(*exits.values())\n    row[\"n_grave_unclassified\"] = len(unknown) if grave_verified else np.nan\n    row[\"open_exit_fraction\"] = len(exited) / count if grave_verified else np.nan\n    for boundary, ids in exits.items():\n        row[f\"exit_{boundary}_fraction\"] = len(ids) / count if grave_verified else np.nan\n    if len(exited | unknown) > count:\n        raise ValueError(f\"Release {release}, {category}: GRAVE exceeds the released population\")\n    if observed:\n        ids = snapshot.ids[selected]\n        offshore = set(ids[snapshot.coordinates_grid[selected, 1] > mouth_y])\n        salinity = snapshot.probe_s[selected]\n        fresh = int(np.count_nonzero(np.isfinite(salinity) & (salinity < salt_threshold)))\n        present = ids.size\n        if len(set(ids) | exited | unknown) > count:\n            raise ValueError(f\"Release {release}, {category}: observed IDs exceed the released population\")\n        row.update(n_present=present, n_offshore=len(offshore), n_fresh=fresh,\n                   n_finite_salinity=int(np.count_nonzero(np.isfinite(salinity))),\n                   offshore_observed_fraction=len(offshore) / count,\n                   fresh_present_fraction=fresh / present if present else np.nan,\n                   fresh_released_fraction=fresh / count)\n        if grave_verified:\n            row[\"offshore_or_exit_fraction\"] = len(offshore | exited) / count\n        if present:\n            x, y, z = snapshot.coordinates_m[selected].mean(axis=0)\n            row.update(centroid_x_m=x, centroid_y_m=y, mean_depth_m=-z)\n    return row",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L263-L301",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L273-L311",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -728,18 +781,18 @@
         ],
         "sections": [
           [
-            265,
-            271,
+            275,
+            281,
             "放流番号、経過時間、粒子分類、放流数を記録し、観測数・割合・平均位置を既定で NaN にする。"
           ],
           [
-            272,
             282,
+            292,
             "粒子 ID を境界別と未分類に振り分け、検証済み GRAVE があれば開放境界の流出率などを求める。消失 ID の総数が放流数を超えないことを確認する。"
           ],
           [
-            283,
-            301,
+            293,
+            311,
             "観測粒子について沖側と低塩分を数える。検証済み GRAVE があれば沖側・流出粒子の和集合から割合を出し、観測粒子がいれば平均座標と正の向きで表す水深を求める。"
           ]
         ]
@@ -748,10 +801,10 @@
     "plume.particles.ParticleReleaseResult": {
       "name": "plume.particles.ParticleReleaseResult",
       "kind": "class",
-      "start": 304,
-      "end": 316,
+      "start": 314,
+      "end": 326,
       "code": "@dataclass(frozen=True)\nclass ParticleReleaseResult:\n    config: RunConfig\n    release_seconds: tuple[int, ...]\n    categories: tuple[str, ...]\n    rows: list[dict]\n    scatter_m: dict   # (elapsed hours, release number, category) -> (particle, x/y/z)\n    surface_wet: np.ndarray\n    grave_verified: bool\n    bottom_z_m: float\n    salt_threshold: float\n    grave_status: str\n    grave_reason: str",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L304-L316",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L314-L326",
       "docstring": null,
       "decorators": [
         "dataclass(frozen=True)"
@@ -788,20 +841,21 @@
     "plume.particles.analyze_releases": {
       "name": "plume.particles.analyze_releases",
       "kind": "function",
-      "start": 319,
-      "end": 404,
-      "code": "def analyze_releases(case_dir, *, elapsed_hours=(2, 4, 6), categories=(\"ADV\", \"ADV_DIFF\"),\n                     mouth_y=20., salt_threshold=32., grave_events=None, boundary_tolerance_grid=1e-4,\n                     model_version=\"see case RUNINFO\"):\n    \"\"\"Analyze one case in a streaming pass; retain only summaries and chosen scatter coordinates.\"\"\"\n    import f90nml\n\n    categories = tuple(categories)\n    if not categories or len(set(categories)) != len(categories) or any(c not in CATEGORY_CODES for c in categories):\n        raise ValueError(\"Select distinct categories from ADV and ADV_DIFF\")\n    codes = {name: CATEGORY_CODES[name] for name in categories}\n    elapsed_hours = tuple(elapsed_hours)\n    if (not elapsed_hours or len(set(elapsed_hours)) != len(elapsed_hours)\n            or not np.isfinite(elapsed_hours).all() or min(elapsed_hours) < 0):\n        raise ValueError(\"Select distinct, nonnegative scatter elapsed hours\")\n    if not np.isfinite(boundary_tolerance_grid) or not 0 <= boundary_tolerance_grid < .5:\n        raise ValueError(\"Boundary tolerance must be in [0, 0.5) grid cells\")\n\n    dataset = FixedReferenceCase.open(case_dir, model_version=model_version, acknowledge_ssh_omission=True)\n    cfg = dataset.config\n    if not np.isfinite(mouth_y) or not 0 < mouth_y < cfg.shape_zyx[1] or not np.isfinite(salt_threshold):\n        raise ValueError(\"Set a mouth inside the domain and a finite salinity threshold\")\n    nml = f90nml.read(cfg.runinfo_path)\n    output = nml[\"particles\"]\n    if not output.get(\"use_particles\") or output.get(\"initialfile\", \"$NONE\") != \"$NONE\":\n        raise ValueError(\"Release analysis requires particle tracking without pre-existing particles\")\n    declared = {g[\"category_code\"]: g for g in _particle_groups(nml, \"particle_category\")}\n    for name, code in codes.items():\n        group = declared.get(code, {})\n        if (group.get(\"category_name\") != name or group.start_index.get(\"property_name\") != [1]\n                or group.get(\"property_name\", [None] * 6) != [\"AGE\", None, \"PROBE_S\", \"PROBE_U\", \"PROBE_V\", \"PROBE_W\"]):\n            raise ValueError(f\"{name}: verify CATEGORY_CODE and AGE/PROBE_S/PROBE_U/V/W in RUNINFO\")\n\n    releases, counts = release_schedule(nml, cfg)\n    for number, release_counts in enumerate(counts, 1):\n        if any(release_counts[code] <= 0 for code in codes.values()):\n            raise ValueError(f\"Release {number}: input CSV lacks a selected category\")\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=cfg.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=cfg.start_stamp)\n    requested = {round(hours * 3600): hours for hours in elapsed_hours}\n    if (interval <= 0 or end < start or any(not np.isclose(hours * 3600, sec, atol=1e-6, rtol=0)\n                                            or sec % interval for sec, hours in requested.items())\n            or any((time - start) % interval for time in releases)):\n        raise ValueError(\"Scatter times and releases must align with PARTICLES output cadence\")\n\n    paths = _snapshots(cfg)\n    if any(time < start or time > end or (time - start) % interval for time in paths):\n        raise ValueError(\"A PARTICLES timestamp is outside the configured output cadence\")\n    if max(paths) < releases[0]:\n        raise NoParticleSnapshots(\"最初の投入以降の PARTICLES 出力がありません。\")\n    if grave_events is None:\n        verified, grave_reason = empty_grave_status(cfg, output)\n        grave_status = \"empty\" if verified else \"unavailable\"\n    else:\n        verified, grave_status, grave_reason = True, \"csv\", \"確認済みの消滅記録CSVを使用。\"\n    graves = _grave_cohorts(grave_events if grave_events is not None else (), cfg, releases, codes, boundary_tolerance_grid)\n    death_times = {key: [event[0] for event in events] for key, events in graves.items()}\n    rows, scatter = [], {}\n\n    for time in range(max(start, releases[0]), min(end, max(paths)) + 1, interval):\n        snapshot = membership = None\n        if time in paths:\n            snapshot = read_snapshot(paths[time], shape_zyx=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y,\n                                     z_interfaces=dataset.z_interfaces)\n            membership = assign_release(time, snapshot.age_s, releases, cfg.model_step_seconds)\n            invalid = (membership == 0) & np.isin(snapshot.category, list(codes.values()))\n            if invalid.any():\n                raise ValueError(f\"{paths[time]}: {invalid.sum()} particle AGE values cannot be matched to a release\")\n        for release, began in enumerate(releases, 1):\n            if time < began:\n                break\n            elapsed = time - began\n            for name, code in codes.items():\n                group = (release, code)\n                cursor = bisect_right(death_times.get(group, ()), time)\n                deaths = graves.get(group, ())[:cursor]\n                selected = (membership == release) & (snapshot.category == code) if snapshot is not None else None\n                rows.append(_cohort_row(snapshot, selected, elapsed=elapsed, release=release, start=began,\n                                        category=name, count=counts[release - 1][code], mouth_y=mouth_y,\n                                        salt_threshold=salt_threshold, deaths=deaths, grave_verified=verified))\n                rows[-1].update(grave_status=grave_status, grave_reason=grave_reason)\n                if elapsed in requested and snapshot is not None:\n                    scatter[requested[elapsed], release, name] = snapshot.coordinates_m[selected]\n    return ParticleReleaseResult(cfg, releases, categories, rows, scatter,\n                                 dataset.read_wet_mask()[-1].copy(), verified,\n                                 float(dataset.z_interfaces[0]), salt_threshold, grave_status, grave_reason)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L319-L404",
+      "start": 329,
+      "end": 422,
+      "code": "def analyze_releases(case_dir, *, elapsed_hours=(2, 4, 6), categories=(\"ADV\", \"ADV_DIFF\"),\n                     mouth_y=20., salt_threshold=32., grave_events=None, boundary_tolerance_grid=1e-4,\n                     model_version=\"see case RUNINFO\", grave_auto_convert=True):\n    \"\"\"Analyze one case in a streaming pass; retain only summaries and chosen scatter coordinates.\"\"\"\n    import f90nml\n\n    categories = tuple(categories)\n    if not categories or len(set(categories)) != len(categories) or any(c not in CATEGORY_CODES for c in categories):\n        raise ValueError(\"Select distinct categories from ADV and ADV_DIFF\")\n    codes = {name: CATEGORY_CODES[name] for name in categories}\n    elapsed_hours = tuple(elapsed_hours)\n    if (not elapsed_hours or len(set(elapsed_hours)) != len(elapsed_hours)\n            or not np.isfinite(elapsed_hours).all() or min(elapsed_hours) < 0):\n        raise ValueError(\"Select distinct, nonnegative scatter elapsed hours\")\n    if not np.isfinite(boundary_tolerance_grid) or not 0 <= boundary_tolerance_grid < .5:\n        raise ValueError(\"Boundary tolerance must be in [0, 0.5) grid cells\")\n\n    dataset = FixedReferenceCase.open(case_dir, model_version=model_version, acknowledge_ssh_omission=True)\n    cfg = dataset.config\n    if not np.isfinite(mouth_y) or not 0 < mouth_y < cfg.shape_zyx[1] or not np.isfinite(salt_threshold):\n        raise ValueError(\"Set a mouth inside the domain and a finite salinity threshold\")\n    nml = f90nml.read(cfg.runinfo_path)\n    output = nml[\"particles\"]\n    if not output.get(\"use_particles\") or output.get(\"initialfile\", \"$NONE\") != \"$NONE\":\n        raise ValueError(\"Release analysis requires particle tracking without pre-existing particles\")\n    declared = {g[\"category_code\"]: g for g in _particle_groups(nml, \"particle_category\")}\n    for name, code in codes.items():\n        group = declared.get(code, {})\n        if (group.get(\"category_name\") != name or group.start_index.get(\"property_name\") != [1]\n                or group.get(\"property_name\", [None] * 6) != [\"AGE\", None, \"PROBE_S\", \"PROBE_U\", \"PROBE_V\", \"PROBE_W\"]):\n            raise ValueError(f\"{name}: verify CATEGORY_CODE and AGE/PROBE_S/PROBE_U/V/W in RUNINFO\")\n\n    releases, counts = release_schedule(nml, cfg)\n    for number, release_counts in enumerate(counts, 1):\n        if any(release_counts[code] <= 0 for code in codes.values()):\n            raise ValueError(f\"Release {number}: input CSV lacks a selected category\")\n    interval = _interval_seconds(output[\"output_interval\"])\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=cfg.start_stamp)\n    end = stamp_to_seconds(output[\"output_end\"], start_stamp=cfg.start_stamp)\n    requested = {round(hours * 3600): hours for hours in elapsed_hours}\n    if (interval <= 0 or end < start or any(not np.isclose(hours * 3600, sec, atol=1e-6, rtol=0)\n                                            or sec % interval for sec, hours in requested.items())\n            or any((time - start) % interval for time in releases)):\n        raise ValueError(\"Scatter times and releases must align with PARTICLES output cadence\")\n\n    paths = _snapshots(cfg)\n    if any(time < start or time > end or (time - start) % interval for time in paths):\n        raise ValueError(\"A PARTICLES timestamp is outside the configured output cadence\")\n    if max(paths) < releases[0]:\n        raise NoParticleSnapshots(\"最初の投入以降の PARTICLES 出力がありません。\")\n    if grave_events is None:\n        grave_status, grave_reason = grave_archive_status(cfg, output, auto_convert=grave_auto_convert)\n        if grave_status == \"auto\":\n            from .particle_grave import read_complete_graves\n\n            try:\n                grave_events, grave_reason = read_complete_graves(case_dir)\n            except (ValueError, OSError) as error:\n                grave_status = \"unavailable\"\n                grave_reason = f\"GRAVE を自動照合できません。境界流出率は欠測（NaN）です。詳細 {error}\"\n    else:\n        grave_status, grave_reason = \"csv\", \"確認済みの消滅記録CSVを使用。\"\n    verified = grave_status != \"unavailable\"\n    graves = _grave_cohorts(grave_events if grave_events is not None else (), cfg, releases, codes, boundary_tolerance_grid)\n    death_times = {key: [event[0] for event in events] for key, events in graves.items()}\n    rows, scatter = [], {}\n\n    for time in range(max(start, releases[0]), min(end, max(paths)) + 1, interval):\n        snapshot = membership = None\n        if time in paths:\n            snapshot = read_snapshot(paths[time], shape_zyx=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y,\n                                     z_interfaces=dataset.z_interfaces)\n            membership = assign_release(time, snapshot.age_s, releases, cfg.model_step_seconds)\n            invalid = (membership == 0) & np.isin(snapshot.category, list(codes.values()))\n            if invalid.any():\n                raise ValueError(f\"{paths[time]}: {invalid.sum()} particle AGE values cannot be matched to a release\")\n        for release, began in enumerate(releases, 1):\n            if time < began:\n                break\n            elapsed = time - began\n            for name, code in codes.items():\n                group = (release, code)\n                cursor = bisect_right(death_times.get(group, ()), time)\n                deaths = graves.get(group, ())[:cursor]\n                selected = (membership == release) & (snapshot.category == code) if snapshot is not None else None\n                rows.append(_cohort_row(snapshot, selected, elapsed=elapsed, release=release, start=began,\n                                        category=name, count=counts[release - 1][code], mouth_y=mouth_y,\n                                        salt_threshold=salt_threshold, deaths=deaths, grave_verified=verified))\n                rows[-1].update(grave_status=grave_status, grave_reason=grave_reason)\n                if elapsed in requested and snapshot is not None:\n                    scatter[requested[elapsed], release, name] = snapshot.coordinates_m[selected]\n    return ParticleReleaseResult(cfg, releases, categories, rows, scatter,\n                                 dataset.read_wet_mask()[-1].copy(), verified,\n                                 float(dataset.z_interfaces[0]), salt_threshold, grave_status, grave_reason)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L329-L422",
       "docstring": "Analyze one case in a streaming pass; retain only summaries and chosen scatter coordinates.",
       "decorators": [],
       "internal": false,
-      "signature": "(case_dir, *, elapsed_hours=(2, 4, 6), categories=('ADV', 'ADV_DIFF'), mouth_y=20.0, salt_threshold=32.0, grave_events=None, boundary_tolerance_grid=0.0001, model_version='see case RUNINFO')",
+      "signature": "(case_dir, *, elapsed_hours=(2, 4, 6), categories=('ADV', 'ADV_DIFF'), mouth_y=20.0, salt_threshold=32.0, grave_events=None, boundary_tolerance_grid=0.0001, model_version='see case RUNINFO', grave_auto_convert=True)",
       "returns": null,
-      "hash": "fb80b86985cf7b83106e05249da604c683758737fed610f96514c7faba4c04a1",
+      "hash": "ec991300cbeb0fa23a00f6066f1d7856cb2e8f9e94f7843688385a9cc80d195f",
       "calledBy": [
         "plume.particle_saved.calculate_releases"
       ],
       "calls": [
+        "plume.particle_grave.read_complete_graves",
         "plume.particles.NoParticleSnapshots",
         "plume.particles.ParticleReleaseResult",
         "plume.particles._cohort_row",
@@ -809,7 +863,7 @@
         "plume.particles._particle_groups",
         "plume.particles._snapshots",
         "plume.particles.assign_release",
-        "plume.particles.empty_grave_status",
+        "plume.particles.grave_archive_status",
         "plume.particles.read_snapshot",
         "plume.particles.release_schedule",
         "plume.salinity_budget_io.FixedReferenceCase.open",
@@ -818,10 +872,8 @@
       ],
       "notes": {
         "summary": [
-          "ケース、対象カテゴリー、保存する投入後の描画時刻、河口位置や塩分閾値、任意の GRAVE イベントを受け取ります。",
-          "スナップショットを一巡し、AGE で識別した投入回とカテゴリーごとに、沖側・低塩分・流出等の粒子数と割合を集計します。",
-          "欠落時刻の集計行や GRAVE 確認情報も記録し、選択時刻の座標を含む ParticleReleaseResult を返します。",
-          "設定、出力間隔、粒子の投入割り当てが不正なら ValueError、有効な粒子出力がない場合は NoParticleSnapshots を送出します。"
+          "粒子出力を時刻順に読み、選んだ投入回や粒子種別の沖側到達・淡水域・境界流出の割合を集計します。",
+          "確認済みの消滅記録 CSV または自動検証した GRAVE を使い、流出を確認できない場合は該当する割合を欠測にします。"
         ],
         "translation": "一つのケースを一時刻ずつ読みながら一巡して解析し、集計結果と選んだ散布図用座標だけを保持する。"
       }
@@ -829,10 +881,10 @@
     "plume.particles.demo_releases": {
       "name": "plume.particles.demo_releases",
       "kind": "function",
-      "start": 407,
-      "end": 431,
+      "start": 425,
+      "end": 449,
       "code": "def demo_releases(elapsed_hours, categories):\n    \"\"\"Return a small manufactured scene so the notebook can draw without case files.\"\"\"\n    from types import SimpleNamespace\n\n    config = SimpleNamespace(shape_zyx=(2, 60, 100), delta_x=100., delta_y=100.,\n                             open_s=True, open_n=True, open_w=False, open_e=True)\n    categories = tuple(categories)\n    times = sorted({0, *(round(hours * 3600) for hours in elapsed_hours)})\n    rows, scatter = [], {}\n    for time in times:\n        for category in categories:\n            code = CATEGORY_CODES[category]\n            y = 19.5 + (time / 3600) * code\n            grid = np.array([[73.5, y, 1.5]])\n            coords = np.array([[7350., y * config.delta_y, -.5]])\n            snapshot = ParticleSnapshot(np.array([code]), grid, coords, np.array([code]),\n                                        np.array([time]), np.array([30. + time / 7200]), np.zeros((1, 3)))\n            row = _cohort_row(snapshot, np.array([True]), elapsed=time, release=1, start=0,\n                              category=category, count=1, mouth_y=20., salt_threshold=32.,\n                              deaths=(), grave_verified=True)\n            rows.append(row)\n            scatter[time / 3600, 1, category] = coords\n    return ParticleReleaseResult(config, (0,), categories, rows, scatter,\n                                 np.ones(config.shape_zyx[1:], dtype=bool), True, -2., 32.,\n                                 \"empty\", \"合成データには流出がありません。\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L407-L431",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L425-L449",
       "docstring": "Return a small manufactured scene so the notebook can draw without case files.",
       "decorators": [],
       "internal": false,
@@ -848,12 +900,12 @@
         {
           "file": "analysis/particle_release_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_release_analysis.ipynb"
         },
         {
           "file": "analysis/particle_release_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_release_analysis.ipynb"
         }
       ],
       "notes": {
@@ -864,13 +916,13 @@
         "translation": "ケースファイルがなくてもノートブックで描画できるよう、小さな合成データを返します。",
         "sections": [
           [
-            407,
-            415,
+            425,
+            433,
             "全域を水域とするデモ格子を用意し、描画時刻を秒に丸めた一覧に投入時刻の 0 秒を加えます。"
           ],
           [
-            416,
-            431,
+            434,
+            449,
             "時刻・カテゴリーごとに一粒子の位置と塩分から集計行を作ります。散布座標と流出なしの確認情報を付けて解析結果を返します。"
           ]
         ]
@@ -879,10 +931,10 @@
     "plume.particles.release_colors": {
       "name": "plume.particles.release_colors",
       "kind": "function",
-      "start": 434,
-      "end": 439,
+      "start": 452,
+      "end": 457,
       "code": "def release_colors(release_seconds):\n    \"\"\"Assign the same color to the same model hour across case and control.\"\"\"\n    import matplotlib.pyplot as plt\n\n    times = sorted(set(release_seconds))\n    return dict(zip(times, plt.get_cmap(\"turbo\")(np.linspace(.08, .92, len(times)))))",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L434-L439",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L452-L457",
       "docstring": "Assign the same color to the same model hour across case and control.",
       "decorators": [],
       "internal": false,
@@ -892,15 +944,13 @@
       "calledBy": [
         "plume.fr2_summary._particle_release_figures",
         "plume.particle_dilution.plot_dilution_curves",
-        "plume.particles.plot_release_positions",
-        "plume.particles.plot_release_fractions",
-        "plume.particles.plot_boundary_exits"
+        "plume.particles.plot_release_fractions"
       ],
       "notebooks": [
         {
           "file": "analysis/particle_release_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_release_analysis.ipynb"
         }
       ],
       "notes": {
@@ -911,27 +961,56 @@
         "translation": "ケースと対照の間で、モデル内の同じ時刻に同じ色を割り当てる。",
         "sections": [
           [
-            436,
-            439,
+            454,
+            457,
             "重複を除いた時刻を並べ、turbo カラーマップの 0.08～0.92 を時刻数だけ等間隔に標本化し、時刻と色を対応付ける。"
           ]
         ]
       }
     },
-    "plume.particles.plot_release_positions": {
-      "name": "plume.particles.plot_release_positions",
+    "plume.particles.add_release_legend": {
+      "name": "plume.particles.add_release_legend",
       "kind": "function",
-      "start": 442,
-      "end": 484,
-      "code": "def plot_release_positions(result, hours, *, view, case_label, mouth_y=20.,\n                           xy_window_grid=((60, 90), (15, 55)), colors=None):\n    \"\"\"Plot positions at one common elapsed time, with one panel per category.\"\"\"\n    import matplotlib.pyplot as plt\n\n    if view not in {\"xy\", \"yz\"}:\n        raise ValueError(\"Choose xy or yz\")\n    cfg = result.config\n    _, ny, nx = cfg.shape_zyx\n    colors = release_colors(result.release_seconds) if colors is None else colors\n    fig, axes = plt.subplots(1, len(result.categories), figsize=(6 * len(result.categories), 5),\n                             squeeze=False, sharex=True, sharey=True, layout=\"constrained\")\n    for axis, category in zip(axes.flat, result.categories):\n        if view == \"xy\":\n            land = np.ma.masked_where(result.surface_wet, np.ones((ny, nx)))\n            axis.pcolormesh(np.arange(nx + 1) * cfg.delta_x, np.arange(ny + 1) * cfg.delta_y,\n                            land, cmap=\"Greys\", vmin=0., vmax=1.6, shading=\"flat\")\n            if xy_window_grid is None:\n                axis.set(xlim=(0, nx * cfg.delta_x), ylim=(0, ny * cfg.delta_y))\n            else:\n                (x0, x1), (y0, y1) = xy_window_grid\n                axis.set(xlim=(x0 * cfg.delta_x, x1 * cfg.delta_x), ylim=(y0 * cfg.delta_y, y1 * cfg.delta_y))\n            axis.axhline(mouth_y * cfg.delta_y, color=\"0.45\", linestyle=\":\")\n            axis.set(xlabel=axis_label(\"x\"), ylabel=axis_label(\"y\"), aspect=\"equal\")\n            horizontal, vertical = 0, 1\n        else:\n            axis.axvline(mouth_y * cfg.delta_y, color=\"0.45\", linestyle=\":\")\n            axis.set(xlabel=axis_label(\"y\"), ylabel=axis_label(\"reference_z\"),\n                     xlim=(0, ny * cfg.delta_y), ylim=(result.bottom_z_m, 0))\n            horizontal, vertical = 1, 2\n        for release, began in enumerate(result.release_seconds, 1):\n            color = colors[began]\n            coordinates = result.scatter_m.get((hours, release, category))\n            label = f\"{began / 3600:g} h\"\n            if coordinates is None:\n                axis.scatter([], [], s=5, color=color, label=f\"{label} (missing)\")\n            else:\n                axis.scatter(coordinates[:, horizontal], coordinates[:, vertical], s=3, alpha=.65,\n                             color=color, label=label)\n        axis.set_title(category)\n    axes[0, -1].legend(title=\"Release (model h)\", loc=\"best\", fontsize=8)\n    fig.suptitle(f\"{case_label} · {hours:g} h since release\")\n    return fig",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L442-L484",
-      "docstring": "Plot positions at one common elapsed time, with one panel per category.",
+      "start": 460,
+      "end": 478,
+      "code": "def add_release_legend(fig, axis, *, scatter=False, missing=()):\n    \"\"\"Put one release legend at the figure right, keeping the panel widths.\"\"\"\n    handles, labels = axis.get_legend_handles_labels()\n    if not handles:\n        return\n    labels = [f\"{label} (missing)\" if label in missing else label for label in labels]\n    height = fig.get_figheight()\n    rows_per_column = min(10, max(1, int((height - .85) * 72 / 12)))\n    columns = (len(handles) + rows_per_column - 1) // rows_per_column\n    legend = fig.legend(handles, labels, title=axis_label(\"release_time\"),\n                        loc=\"outside right center\", fontsize=8, ncols=columns,\n                        markerscale=3.5 if scatter else 1)\n    for handle in legend.legend_handles:\n        if scatter:\n            handle.set_alpha(1)\n        else:\n            handle.set_linewidth(2.5)\n    legend_width = legend.get_window_extent().width / fig.dpi\n    fig.set_figwidth(fig.get_figwidth() + legend_width + .18)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L460-L478",
+      "docstring": "Put one release legend at the figure right, keeping the panel widths.",
       "decorators": [],
       "internal": false,
-      "signature": "(result, hours, *, view, case_label, mouth_y=20.0, xy_window_grid=((60, 90), (15, 55)), colors=None)",
+      "signature": "(fig, axis, *, scatter=False, missing=())",
       "returns": null,
-      "hash": "22a74fd6975f123c6e4d8657293c310189363251bcaf5fb148ff220dece9858f",
+      "hash": "29827e953e70d614bbab5f6bdd4f502a289dad688ecfdbba6eee0f3f6b4fdf74",
+      "calledBy": [
+        "plume.particle_dilution.plot_dilution_curves",
+        "plume.particles.plot_release_fractions"
+      ],
       "calls": [
+        "plume.plot_labels.axis_label"
+      ],
+      "notes": {
+        "summary": [
+          "投入時刻の共通凡例を図の右側に配置します。",
+          "図の高さで列数を決め、欠測注記やマーカーを整えて、パネル幅を維持するために図を広げます。"
+        ],
+        "translation": "パネル幅を維持しながら、図の右側に投入時刻の凡例を一つ置きます。"
+      }
+    },
+    "plume.particles.plot_release_fractions": {
+      "name": "plume.particles.plot_release_fractions",
+      "kind": "function",
+      "start": 481,
+      "end": 517,
+      "code": "def plot_release_fractions(result, case_label, *, colors=None):\n    \"\"\"Plot three fractions versus time since release, keeping a common [0, 1] scale.\"\"\"\n    import matplotlib.pyplot as plt\n\n    if result.grave_verified:\n        offshore = (\"offshore_or_exit_fraction\", axis_label(\"offshore_or_exit_fraction\"))\n    else:\n        offshore = (\"offshore_observed_fraction\", axis_label(\"offshore_observed_fraction\"))\n    fresh_label = axis_label(\"fresh_released_fraction\")\n    metrics = (\n        offshore,\n        (\"fresh_released_fraction\", f\"{fresh_label} ($S_b={result.salt_threshold:g}$ psu)\"),\n        (\"open_exit_fraction\", axis_label(\"open_exit_fraction\")),\n    )\n    colors = release_colors(result.release_seconds) if colors is None else colors\n    by_cohort = defaultdict(list)\n    for row in result.rows:\n        by_cohort[row[\"release\"], row[\"category\"]].append(row)\n    fig, axes = plt.subplots(3, len(result.categories), figsize=(5.5 * len(result.categories), 8),\n                             squeeze=False, sharex=True, sharey=True, layout=\"constrained\")\n    for column, category in enumerate(result.categories):\n        axes[0, column].set_title(category)\n        for (key, title), axis in zip(metrics, axes[:, column]):\n            axis.set(ylabel=title, ylim=(0., 1.))\n            axis.grid(alpha=.25)\n            if key == \"open_exit_fraction\" and not result.grave_verified:\n                axis.text(.5, .5, \"Verified GRAVE unavailable\", transform=axis.transAxes, ha=\"center\")\n                continue\n            for release, began in enumerate(result.release_seconds, 1):\n                color = colors[began]\n                rows = by_cohort[release, category]\n                axis.plot([row[\"elapsed_hours\"] for row in rows], [row[key] for row in rows],\n                          color=color, label=f\"{began / 3600:g} h\")\n        axes[-1, column].set_xlabel(axis_label(\"release_age\"))\n    add_release_legend(fig, axes[0, 0])\n    fig.suptitle(case_label)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particles.py#L481-L517",
+      "docstring": "Plot three fractions versus time since release, keeping a common [0, 1] scale.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(result, case_label, *, colors=None)",
+      "returns": null,
+      "hash": "f5ff9128535a318191435f82abd6df3aa196771588c8ded4941b85da562e92c9",
+      "calls": [
+        "plume.particles.add_release_legend",
         "plume.particles.release_colors",
         "plume.plot_labels.axis_label"
       ],
@@ -939,125 +1018,25 @@
         {
           "file": "analysis/particle_release_analysis.ipynb",
           "cell": 4,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
-        },
-        {
-          "file": "analysis/particle_release_analysis.ipynb",
-          "cell": 5,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_release_analysis.ipynb"
         }
       ],
       "notes": {
         "summary": [
-          "解析結果と放流後の経過時間を受け取り、粒子分類ごとの位置を散布図にして Matplotlib の Figure を返す。",
-          "view=xy は沿岸・沖向きの平面図、view=yz は沖向き・鉛直の断面図を描く。この 2 種類以外では ValueError を出す。",
-          "指定時刻の座標が保存されていない放流・分類の組は、凡例に missing と表示する。"
+          "粒子種別と投入後の時刻ごとに、沖側到達、淡水域、境界流出の割合を共通の縦軸で描きます。",
+          "消滅記録の確認状況に応じて沖側到達の定義を選び、投入時刻の共通凡例を図の右に置きます。"
         ],
-        "translation": "放流後の共通する一時刻の粒子位置を、分類ごとに一つのパネルで描く。",
+        "translation": "投入後の時間に対する三つの割合を、共通の 0〜1 の軸で描きます。",
         "sections": [
           [
-            442,
-            454,
-            "表示方向を検証し、投入時刻ごとの色とカテゴリー別の横並びパネルを用意します。"
+            481,
+            502,
+            "消滅記録に応じて沖側到達率の定義を選び、パネルと投入回別の色を用意します。"
           ],
           [
-            455,
-            471,
-            "xy では陸域と河口を描いて格子範囲をメートルに換算します。yz では河口と基準水面までの鉛直範囲を示します。"
-          ],
-          [
-            472,
-            484,
-            "各投入の指定時刻の座標を散布図に描き、座標が無ければ凡例に missing と記載して Figure を返します。"
-          ]
-        ]
-      }
-    },
-    "plume.particles.plot_release_fractions": {
-      "name": "plume.particles.plot_release_fractions",
-      "kind": "function",
-      "start": 487,
-      "end": 523,
-      "code": "def plot_release_fractions(result, case_label, *, colors=None):\n    \"\"\"Plot three fractions versus time since release, keeping a common [0, 1] scale.\"\"\"\n    import matplotlib.pyplot as plt\n\n    if result.grave_verified:\n        offshore = (\"offshore_or_exit_fraction\", axis_label(\"offshore_or_exit_fraction\", compact=True))\n    else:\n        offshore = (\"offshore_observed_fraction\", axis_label(\"offshore_observed_fraction\", compact=True))\n    fresh_label = axis_label(\"fresh_released_fraction\", compact=True)\n    metrics = (\n        offshore,\n        (\"fresh_released_fraction\", f\"{fresh_label} ($S_b={result.salt_threshold:g}$ psu)\"),\n        (\"open_exit_fraction\", axis_label(\"open_exit_fraction\", compact=True)),\n    )\n    colors = release_colors(result.release_seconds) if colors is None else colors\n    by_cohort = defaultdict(list)\n    for row in result.rows:\n        by_cohort[row[\"release\"], row[\"category\"]].append(row)\n    fig, axes = plt.subplots(3, len(result.categories), figsize=(5.5 * len(result.categories), 8),\n                             squeeze=False, sharex=True, sharey=True, layout=\"constrained\")\n    for column, category in enumerate(result.categories):\n        axes[0, column].set_title(category)\n        for (key, title), axis in zip(metrics, axes[:, column]):\n            axis.set(ylabel=title, ylim=(0., 1.))\n            axis.grid(alpha=.25)\n            if key == \"open_exit_fraction\" and not result.grave_verified:\n                axis.text(.5, .5, \"Verified GRAVE unavailable\", transform=axis.transAxes, ha=\"center\")\n                continue\n            for release, began in enumerate(result.release_seconds, 1):\n                color = colors[began]\n                rows = by_cohort[release, category]\n                axis.plot([row[\"elapsed_hours\"] for row in rows], [row[key] for row in rows],\n                          color=color, label=f\"{began / 3600:g} h\")\n        axes[-1, column].set_xlabel(axis_label(\"release_age\"))\n    axes[0, -1].legend(title=\"Release (model h)\", loc=\"best\", fontsize=8)\n    fig.suptitle(case_label)\n    return fig",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L487-L523",
-      "docstring": "Plot three fractions versus time since release, keeping a common [0, 1] scale.",
-      "decorators": [],
-      "internal": false,
-      "signature": "(result, case_label, *, colors=None)",
-      "returns": null,
-      "hash": "aa7e6777fd9734be5ac426695fd646046a19e0ec2f9798d64fafe4fd2b9bb0f8",
-      "calls": [
-        "plume.particles.release_colors",
-        "plume.plot_labels.axis_label"
-      ],
-      "notebooks": [
-        {
-          "file": "analysis/particle_release_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
-        }
-      ],
-      "notes": {
-        "summary": [
-          "放流グループ別の集計結果とケースの表示名を受け取り、分類ごとに 3 種類の割合を時系列で描いた Figure を返す。",
-          "放流数を分母にした沖側の割合、低塩分粒子の割合、開放境界の流出率を同じ 0～1 の縦軸で表示する。",
-          "検証済み GRAVE がある場合は沖側または流出した粒子を沖側の指標に含める。GRAVE がなければ観測された沖側粒子を使い、流出率のパネルにその旨を表示する。"
-        ],
-        "translation": "放流後の時間を横軸にして 3 種類の割合を描く。縦軸はすべて 0～1 にそろえる。",
-        "sections": [
-          [
-            487,
-            506,
-            "GRAVE の検証状態で沖側の指標を選び、低塩分の割合と開放境界流出率を合わせて三行のパネルを作ります。"
-          ],
-          [
-            507,
-            523,
-            "カテゴリーと投入回ごとの線を 0～1 の範囲に描き、GRAVE が未検証なら流出率の欄にその旨を表示します。"
-          ]
-        ]
-      }
-    },
-    "plume.particles.plot_boundary_exits": {
-      "name": "plume.particles.plot_boundary_exits",
-      "kind": "function",
-      "start": 526,
-      "end": 554,
-      "code": "def plot_boundary_exits(result, case_label, *, colors=None):\n    \"\"\"Plot cumulative boundary-specific fractions when verified events were provided.\"\"\"\n    import matplotlib.pyplot as plt\n\n    by_cohort = defaultdict(list)\n    for row in result.rows:\n        by_cohort[row[\"release\"], row[\"category\"]].append(row)\n    open_sides = [side for side in BOUNDARIES if getattr(result.config, f\"open_{side[0]}\")]\n    if not result.grave_verified or not open_sides:\n        return None\n    colors = release_colors(result.release_seconds) if colors is None else colors\n    fig, axes = plt.subplots(len(open_sides), len(result.categories),\n                             figsize=(5.5 * len(result.categories), 2.4 * len(open_sides)),\n                             squeeze=False, sharex=True, sharey=True, layout=\"constrained\")\n    for column, category in enumerate(result.categories):\n        axes[0, column].set_title(category)\n        for side, axis in zip(open_sides, axes[:, column]):\n            axis.set(ylabel=axis_label(f\"{side}_exit\"), ylim=(0, 1))\n            axis.grid(alpha=.25)\n            for release, began in enumerate(result.release_seconds, 1):\n                color = colors[began]\n                rows = by_cohort[release, category]\n                axis.plot([row[\"elapsed_hours\"] for row in rows],\n                          [row[f\"exit_{side}_fraction\"] for row in rows], color=color,\n                          label=f\"{began / 3600:g} h\")\n        axes[-1, column].set_xlabel(axis_label(\"release_age\"))\n    axes[0, -1].legend(title=\"Release (model h)\", loc=\"best\", fontsize=8)\n    fig.suptitle(f\"{case_label} · cumulative boundary exits\")\n    return fig",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/particles.py#L526-L554",
-      "docstring": "Plot cumulative boundary-specific fractions when verified events were provided.",
-      "decorators": [],
-      "internal": false,
-      "signature": "(result, case_label, *, colors=None)",
-      "returns": null,
-      "hash": "215b09f625f5f1d8f600c858406d96b23b6e4731f480a293746f02fc201aaf91",
-      "calls": [
-        "plume.particles.release_colors",
-        "plume.plot_labels.axis_label"
-      ],
-      "notebooks": [
-        {
-          "file": "analysis/particle_release_analysis.ipynb",
-          "cell": 7,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
-        }
-      ],
-      "notes": {
-        "summary": [
-          "検証済みの GRAVE を含む粒子解析結果から、開放境界ごとの累積流出数を放流数で割った割合の時系列を描く。",
-          "行を開放境界、列を粒子分類として、放流ごとの線を描いた Figure を返す。GRAVE が未検証か開放境界がない場合は None を返す。"
-        ],
-        "translation": "検証済みのイベントが渡された場合に、境界別の累積割合を描く。",
-        "sections": [
-          [
-            526,
-            539,
-            "投入回とカテゴリーごとに集計行をまとめ、開いている境界を選びます。GRAVE が未検証か開放境界がなければ None を返します。"
-          ],
-          [
-            540,
-            554,
-            "開放境界とカテゴリーの組ごとに、投入回別の累積流出割合を 0～1 の範囲で描き、凡例を付けて Figure を返します。"
+            503,
+            517,
+            "三つの割合を同じ軸範囲で描き、共通の投入時刻凡例を付けます。"
           ]
         ]
       }

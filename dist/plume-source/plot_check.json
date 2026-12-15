@@ -1,0 +1,183 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.plot_check": {
+      "name": "plume.plot_check",
+      "kind": "module",
+      "start": 1,
+      "end": 120,
+      "file": "analysis/src/plume/plot_check.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_check.py#L1-L120",
+      "code": "\"\"\"Check figure readability in rendered display coordinates.\"\"\"\n\nfrom itertools import combinations\n\nimport numpy as np\nfrom matplotlib.artist import Artist\nfrom matplotlib.collections import PathCollection\nfrom matplotlib.text import Annotation\nfrom matplotlib.transforms import Bbox\n\n\ndef _touches(first, second):\n    overlap = Bbox.intersection(first, second)\n    return overlap is not None and overlap.width > 1 and overlap.height > 1\n\n\ndef _inside(inner, outer, margin=0):\n    return (outer.x0 - margin <= inner.x0 <= inner.x1 <= outer.x1 + margin\n            and outer.y0 - margin <= inner.y0 <= inner.y1 <= outer.y1 + margin)\n\n\ndef _data_vertices(axis):\n    points = [line.get_transform().transform(line.get_xydata()) for line in axis.lines\n              if line.get_visible() and line.get_transform() == axis.transData]\n    points += [cloud.get_offset_transform().transform(np.ma.filled(cloud.get_offsets(), np.nan))\n               for cloud in axis.collections if isinstance(cloud, PathCollection) and cloud.get_visible()]\n    for values in points:\n        bounds = axis.bbox\n        valid = (np.isfinite(values).all(axis=1) & (bounds.x0 <= values[:, 0]) & (values[:, 0] <= bounds.x1)\n                 & (bounds.y0 <= values[:, 1]) & (values[:, 1] <= bounds.y1))\n        yield values[valid]\n\n\ndef check_plot_layout(fig, *, legend_data_threshold=.02):\n    \"\"\"Return problems in labels, figure bounds, and legend coverage after drawing.\"\"\"\n    if not hasattr(fig.canvas, \"get_renderer\"):\n        # Closed figures and bare Figure() objects keep a FigureCanvasBase\n        # (Matplotlib 3.11), which cannot render. Attach Agg to inspect them.\n        from matplotlib.backends.backend_agg import FigureCanvasAgg\n\n        FigureCanvasAgg(fig)\n    fig.canvas.draw()\n    renderer = fig.canvas.get_renderer()\n    containers = [fig, *fig.subfigs]\n    legends = [legend for container in containers for legend in container.legends]\n    labels = [text for container in containers for text in container.texts]\n    axes = [ax for ax in fig.axes if ax.get_visible()]\n    for axis in axes:\n        if axis.get_legend() is not None:\n            legends.append(axis.get_legend())\n        labels.extend((axis.title, axis._left_title, axis._right_title,\n                       axis.xaxis.label, axis.yaxis.label, axis.xaxis.offsetText, axis.yaxis.offsetText))\n        # Matplotlib creates extra tick Text objects beyond the view. Only its\n        # draw-time ticks participate in collisions.\n        for coordinate in (axis.xaxis, axis.yaxis):\n            if coordinate.get_visible():\n                for tick in coordinate._update_ticks():\n                    labels.extend((tick.label1, tick.label2))\n        labels.extend(text for text in axis.texts if isinstance(text, Annotation))\n    boxes = [(repr(text.get_text()), text.get_window_extent(renderer)) for text in labels\n             if text.get_visible() and text.get_text().strip()]\n    legend_boxes = [(legend, legend.get_window_extent(renderer)) for legend in legends if legend.get_visible()]\n    boxes.extend((\"legend\", box) for _, box in legend_boxes)\n    issues = [f\"outside: {label}\" for label, box in boxes if not _inside(box, fig.bbox, margin=1)]\n    issues.extend(f\"overlap: {a} / {b}\" for (a, first), (b, second) in combinations(boxes, 2)\n                  if _touches(first, second))\n    for legend, box in legend_boxes:\n        vertices = [p for ax in axes if _touches(ax.bbox, box) for p in _data_vertices(ax)]\n        count = sum(len(p) for p in vertices)\n        if count:\n            covered = sum(np.count_nonzero((box.x0 <= p[:, 0]) & (p[:, 0] <= box.x1)\n                                           & (box.y0 <= p[:, 1]) & (p[:, 1] <= box.y1)) for p in vertices)\n            if covered / count > legend_data_threshold:\n                issues.append(f\"legend covers {covered}/{count} data vertices\")\n    return issues\n\n\ndef annotate_case_points(axis, points):\n    \"\"\"Place case labels near their markers, within the axes and clear of other labels.\"\"\"\n    if not points:\n        return\n    labels = [axis.annotate(str(case) if case else \"const\", (x, y), xytext=(6, 6),\n                            textcoords=\"offset points\", va=\"center\", ha=\"left\", fontsize=8,\n                            annotation_clip=True, zorder=4)\n              for case, x, y in points]\n    axis.margins(x=.12, y=.15)\n\n    class LabelPositions(Artist):\n        def draw(self, renderer):\n            pixels = np.asarray(axis.transData.transform([(x, y) for _, x, y in points]))\n            occupied = [Bbox.from_bounds(x - 4, y - 4, 8, 8) for x, y in pixels]\n            if axis.get_legend() is not None:\n                occupied.append(axis.get_legend().get_window_extent(renderer))\n            for (case, _, _), text in zip(points, labels):\n                direction = -1 if case and case % 2 == 0 else 1\n                offsets = [(sx * dx, sy * direction * dy)\n                           for dx, dy in ((6, 7), (6, 15), (6, 25), (15, 7), (15, 23), (25, 13))\n                           for sy in (1, -1) for sx in (1, -1)]\n                fallback = None\n                for dx, dy in offsets:\n                    text.set_position((dx, dy))\n                    text.set_ha(\"left\" if dx > 0 else \"right\")\n                    box = text.get_window_extent(renderer)\n                    if not _inside(box.expanded(1.03, 1.1), axis.bbox):\n                        continue\n                    if fallback is None:\n                        fallback = (dx, dy)\n                    if not any(_touches(box.expanded(1.06, 1.25), item) for item in occupied):\n                        break\n                else:\n                    dx, dy = fallback or offsets[0]\n                    text.set_position((dx, dy))\n                    text.set_ha(\"left\" if dx > 0 else \"right\")\n                    box = text.get_window_extent(renderer)\n                occupied.append(box)\n\n    placer = LabelPositions()\n    placer.set_zorder(3.9)\n    placer.set_in_layout(False)\n    axis.add_artist(placer)\n",
+      "docstring": "Check figure readability in rendered display coordinates.",
+      "imports": [
+        [
+          3,
+          "from itertools import combinations"
+        ],
+        [
+          5,
+          "import numpy as np"
+        ],
+        [
+          6,
+          "from matplotlib.artist import Artist"
+        ],
+        [
+          7,
+          "from matplotlib.collections import PathCollection"
+        ],
+        [
+          8,
+          "from matplotlib.text import Annotation"
+        ],
+        [
+          9,
+          "from matplotlib.transforms import Bbox"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.plot_check._touches",
+        "plume.plot_check._inside",
+        "plume.plot_check._data_vertices",
+        "plume.plot_check.check_plot_layout",
+        "plume.plot_check.annotate_case_points"
+      ],
+      "notes": {
+        "summary": [
+          "描画後の画面座標で文字や凡例の配置を調べます。",
+          "ケース番号を点の付近に置き、図の境界や他の注記との重なりを抑えます。"
+        ],
+        "translation": "描画後の画面座標で図の読みやすさを確認します。"
+      }
+    },
+    "plume.plot_check._touches": {
+      "name": "plume.plot_check._touches",
+      "kind": "function",
+      "start": 12,
+      "end": 14,
+      "code": "def _touches(first, second):\n    overlap = Bbox.intersection(first, second)\n    return overlap is not None and overlap.width > 1 and overlap.height > 1",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_check.py#L12-L14",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(first, second)",
+      "returns": null,
+      "hash": "8a9cee00c7f3ccf08c4fa8498b74f5579b9490dd188f97d227465d4fdaef9d2a",
+      "calledBy": [
+        "plume.plot_check.check_plot_layout",
+        "plume.plot_check.annotate_case_points"
+      ],
+      "notes": {
+        "summary": [
+          "二つの外接矩形の共通部分を求めます。",
+          "共通部分が縦横とも 1 ピクセルより広い場合に真を返します。"
+        ]
+      }
+    },
+    "plume.plot_check._inside": {
+      "name": "plume.plot_check._inside",
+      "kind": "function",
+      "start": 17,
+      "end": 19,
+      "code": "def _inside(inner, outer, margin=0):\n    return (outer.x0 - margin <= inner.x0 <= inner.x1 <= outer.x1 + margin\n            and outer.y0 - margin <= inner.y0 <= inner.y1 <= outer.y1 + margin)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_check.py#L17-L19",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(inner, outer, margin=0)",
+      "returns": null,
+      "hash": "0127be06e6a74c6a3ff9ef677311eebce07d41514e3c85df092214ecd8675735",
+      "calledBy": [
+        "plume.plot_check.check_plot_layout",
+        "plume.plot_check.annotate_case_points"
+      ],
+      "notes": {
+        "summary": [
+          "内側の矩形の全辺を、指定の余裕を加えた外側の矩形と比較します。",
+          "全辺がその範囲に収まる場合に真を返します。"
+        ]
+      }
+    },
+    "plume.plot_check._data_vertices": {
+      "name": "plume.plot_check._data_vertices",
+      "kind": "function",
+      "start": 22,
+      "end": 31,
+      "code": "def _data_vertices(axis):\n    points = [line.get_transform().transform(line.get_xydata()) for line in axis.lines\n              if line.get_visible() and line.get_transform() == axis.transData]\n    points += [cloud.get_offset_transform().transform(np.ma.filled(cloud.get_offsets(), np.nan))\n               for cloud in axis.collections if isinstance(cloud, PathCollection) and cloud.get_visible()]\n    for values in points:\n        bounds = axis.bbox\n        valid = (np.isfinite(values).all(axis=1) & (bounds.x0 <= values[:, 0]) & (values[:, 0] <= bounds.x1)\n                 & (bounds.y0 <= values[:, 1]) & (values[:, 1] <= bounds.y1))\n        yield values[valid]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_check.py#L22-L31",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(axis)",
+      "returns": null,
+      "hash": "3cf46646edca2172624e54b636cd0df816c9516180d0464ef326f85deb2b39d1",
+      "calledBy": [
+        "plume.plot_check.check_plot_layout"
+      ],
+      "notes": {
+        "summary": [
+          "描画が有効な線と散布図の座標を画面座標へ変換します。",
+          "各系列から、軸の枠に入る有限な点だけを返します。"
+        ]
+      }
+    },
+    "plume.plot_check.check_plot_layout": {
+      "name": "plume.plot_check.check_plot_layout",
+      "kind": "function",
+      "start": 34,
+      "end": 75,
+      "code": "def check_plot_layout(fig, *, legend_data_threshold=.02):\n    \"\"\"Return problems in labels, figure bounds, and legend coverage after drawing.\"\"\"\n    if not hasattr(fig.canvas, \"get_renderer\"):\n        # Closed figures and bare Figure() objects keep a FigureCanvasBase\n        # (Matplotlib 3.11), which cannot render. Attach Agg to inspect them.\n        from matplotlib.backends.backend_agg import FigureCanvasAgg\n\n        FigureCanvasAgg(fig)\n    fig.canvas.draw()\n    renderer = fig.canvas.get_renderer()\n    containers = [fig, *fig.subfigs]\n    legends = [legend for container in containers for legend in container.legends]\n    labels = [text for container in containers for text in container.texts]\n    axes = [ax for ax in fig.axes if ax.get_visible()]\n    for axis in axes:\n        if axis.get_legend() is not None:\n            legends.append(axis.get_legend())\n        labels.extend((axis.title, axis._left_title, axis._right_title,\n                       axis.xaxis.label, axis.yaxis.label, axis.xaxis.offsetText, axis.yaxis.offsetText))\n        # Matplotlib creates extra tick Text objects beyond the view. Only its\n        # draw-time ticks participate in collisions.\n        for coordinate in (axis.xaxis, axis.yaxis):\n            if coordinate.get_visible():\n                for tick in coordinate._update_ticks():\n                    labels.extend((tick.label1, tick.label2))\n        labels.extend(text for text in axis.texts if isinstance(text, Annotation))\n    boxes = [(repr(text.get_text()), text.get_window_extent(renderer)) for text in labels\n             if text.get_visible() and text.get_text().strip()]\n    legend_boxes = [(legend, legend.get_window_extent(renderer)) for legend in legends if legend.get_visible()]\n    boxes.extend((\"legend\", box) for _, box in legend_boxes)\n    issues = [f\"outside: {label}\" for label, box in boxes if not _inside(box, fig.bbox, margin=1)]\n    issues.extend(f\"overlap: {a} / {b}\" for (a, first), (b, second) in combinations(boxes, 2)\n                  if _touches(first, second))\n    for legend, box in legend_boxes:\n        vertices = [p for ax in axes if _touches(ax.bbox, box) for p in _data_vertices(ax)]\n        count = sum(len(p) for p in vertices)\n        if count:\n            covered = sum(np.count_nonzero((box.x0 <= p[:, 0]) & (p[:, 0] <= box.x1)\n                                           & (box.y0 <= p[:, 1]) & (p[:, 1] <= box.y1)) for p in vertices)\n            if covered / count > legend_data_threshold:\n                issues.append(f\"legend covers {covered}/{count} data vertices\")\n    return issues",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_check.py#L34-L75",
+      "docstring": "Return problems in labels, figure bounds, and legend coverage after drawing.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(fig, *, legend_data_threshold=0.02)",
+      "returns": null,
+      "hash": "7e30643b8fbde0ab47876e3f63500253edbca56d4f88bb5994f46744850055b5",
+      "calls": [
+        "plume.plot_check._data_vertices",
+        "plume.plot_check._inside",
+        "plume.plot_check._touches"
+      ],
+      "notes": {
+        "summary": [
+          "図を描画して、ラベルと凡例の外接矩形を取得します。",
+          "図の外へのはみ出し、重なり、凡例に覆われる点の割合が閾値を超える箇所を報告します。"
+        ],
+        "translation": "描画後のラベル、図の境界、凡例による被覆の問題を返します。"
+      }
+    },
+    "plume.plot_check.annotate_case_points": {
+      "name": "plume.plot_check.annotate_case_points",
+      "kind": "function",
+      "start": 78,
+      "end": 120,
+      "code": "def annotate_case_points(axis, points):\n    \"\"\"Place case labels near their markers, within the axes and clear of other labels.\"\"\"\n    if not points:\n        return\n    labels = [axis.annotate(str(case) if case else \"const\", (x, y), xytext=(6, 6),\n                            textcoords=\"offset points\", va=\"center\", ha=\"left\", fontsize=8,\n                            annotation_clip=True, zorder=4)\n              for case, x, y in points]\n    axis.margins(x=.12, y=.15)\n\n    class LabelPositions(Artist):\n        def draw(self, renderer):\n            pixels = np.asarray(axis.transData.transform([(x, y) for _, x, y in points]))\n            occupied = [Bbox.from_bounds(x - 4, y - 4, 8, 8) for x, y in pixels]\n            if axis.get_legend() is not None:\n                occupied.append(axis.get_legend().get_window_extent(renderer))\n            for (case, _, _), text in zip(points, labels):\n                direction = -1 if case and case % 2 == 0 else 1\n                offsets = [(sx * dx, sy * direction * dy)\n                           for dx, dy in ((6, 7), (6, 15), (6, 25), (15, 7), (15, 23), (25, 13))\n                           for sy in (1, -1) for sx in (1, -1)]\n                fallback = None\n                for dx, dy in offsets:\n                    text.set_position((dx, dy))\n                    text.set_ha(\"left\" if dx > 0 else \"right\")\n                    box = text.get_window_extent(renderer)\n                    if not _inside(box.expanded(1.03, 1.1), axis.bbox):\n                        continue\n                    if fallback is None:\n                        fallback = (dx, dy)\n                    if not any(_touches(box.expanded(1.06, 1.25), item) for item in occupied):\n                        break\n                else:\n                    dx, dy = fallback or offsets[0]\n                    text.set_position((dx, dy))\n                    text.set_ha(\"left\" if dx > 0 else \"right\")\n                    box = text.get_window_extent(renderer)\n                occupied.append(box)\n\n    placer = LabelPositions()\n    placer.set_zorder(3.9)\n    placer.set_in_layout(False)\n    axis.add_artist(placer)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_check.py#L78-L120",
+      "docstring": "Place case labels near their markers, within the axes and clear of other labels.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(axis, points)",
+      "returns": null,
+      "hash": "321e811a7ef4210d4204c678d68f8fabd0e76578f16ce969b09fbe2b74840306",
+      "calledBy": [
+        "plume.fr2_design.plot_peak_series",
+        "plume.transient.comparison_figures",
+        "plume.transient.primary_response_figures"
+      ],
+      "calls": [
+        "plume.plot_check._inside",
+        "plume.plot_check._touches"
+      ],
+      "notes": {
+        "summary": [
+          "ケース番号または const を対応する点の近くに注記します。",
+          "描画時に点・凡例・先に置いた注記との重なりを避け、軸内に収まる位置を探します。"
+        ],
+        "translation": "ケースのラベルをマーカーの近くに、軸の内側で他のラベルを避けて配置します。"
+      }
+    }
+  }
+}

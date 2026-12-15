@@ -1,0 +1,155 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.vertical_mixing_maps": {
+      "name": "plume.vertical_mixing_maps",
+      "kind": "module",
+      "start": 1,
+      "end": 154,
+      "file": "analysis/src/plume/vertical_mixing_maps.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/vertical_mixing_maps.py#L1-L154",
+      "code": "\"\"\"Where the vertical mixing happens, and where the layer flow is supercritical.\n\nTwo figures from the saved salt-budget period maps (``exchange_maps.npz``) and\nthe saved layer Froude snapshots (``layer_fr.<stamp>.npz``); no KINACO field is\nread again. Every map is on the whole model grid, river channel included\n(the ``full_*`` maps, ``exchange_map.full_grid_view``; user 2026-12-11), not\non the budget REGION.\n\n1. Period maps of the vertically averaged entrainment E_h and the base\n   diffusion F_z(b) with a contour of the columns where the layer Fr exceeded\n   1 in at least ``level`` of the period's layer-Fr outputs.\n2. The ratio of the horizontal to the vertical part of the upper-layer mean\n   salinity budget, column by column (period means):\n\n       h ∂S̄/∂t = H + V,\n       H = −∇_h·∫_b^0 u_h S dz + S̄ ∇_h·∫_b^0 u_h dz   (``mean_horizontal_salinity``)\n       V = (S_b − S̄) E_h + F_z(b)                      (``mean_entrainment_salinity`` + ``mean_diffusive_flux``)\n\n   shown as log10(|H̄| / |V̄|): positive where the horizontal exchange changes\n   the layer salinity more than the vertical mixing. Only the magnitudes of\n   the period means are compared, so a term that changes sign within the\n   period counts by its net effect. Columns where both are zero (no upper layer\n   in the period) are left gray; |V̄| = 0 with H̄ ≠ 0 shows as the upper end.\n\nThe supercritical fraction is the share of layer-Fr outputs inside the period\n(inclusive ends) with Fr > 1; columns without a layer (Fr NaN) count as not\nsupercritical. It is a fraction of output times, not a time integral.\n\"\"\"\n\nimport numpy as np\n\nRATIO_DECADES = 2.0\nDEFAULT_LEVEL = 0.5\nMAP_KEYS = (\"mean_layer_entrainment\", \"mean_diffusive_flux\")\nRATIO_KEY = \"mixing_ratio_hv\"\nOVERLAY_COLOR = \"#ffe45c\"\n\n\ndef region_indices(x_m, y_m, dx, dy):\n    \"\"\"Whole-grid column indices of the map cell centers ``x_m``, ``y_m`` (all of them for a whole-grid map).\"\"\"\n    ix = np.rint(np.asarray(x_m, dtype=float) / dx - .5).astype(int)\n    iy = np.rint(np.asarray(y_m, dtype=float) / dy - .5).astype(int)\n    if not (np.allclose((ix + .5) * dx, x_m) and np.allclose((iy + .5) * dy, y_m)):\n        raise ValueError(\"地図の格子中心が層内 Fr の格子と合いません。\")\n    return iy, ix\n\n\ndef supercritical_fraction(snapshots, starts, ends, iy, ix):\n    \"\"\"Share of outputs with Fr > 1 per period and map column.\n\n    ``snapshots`` yields (seconds, froude) with ``froude`` on the whole grid\n    (y, x). Returns (period, y, x) fractions (NaN for a period with no output)\n    and the number of outputs used per period.\n    \"\"\"\n    starts, ends = np.asarray(starts, dtype=float), np.asarray(ends, dtype=float)\n    hits = np.zeros((starts.size, iy.size, ix.size))\n    counts = np.zeros(starts.size, dtype=int)\n    for seconds, froude in snapshots:\n        inside = (starts <= seconds) & (seconds <= ends)\n        if not inside.any():\n            continue\n        local = np.asarray(froude, dtype=float)[np.ix_(iy, ix)]\n        with np.errstate(invalid=\"ignore\"):\n            super_ = np.where(np.isfinite(local), local > 1, False)\n        hits[inside] += super_\n        counts[inside] += 1\n    with np.errstate(invalid=\"ignore\", divide=\"ignore\"):\n        fraction = hits / counts[:, None, None]\n    fraction[counts == 0] = np.nan\n    return fraction, counts\n\n\ndef mixing_ratio(maps):\n    \"\"\"log10(|H̄| / |V̄|) per period and column (see the module docstring).\"\"\"\n    horizontal = np.abs(np.asarray(maps[\"mean_horizontal_salinity\"], dtype=float))\n    vertical = np.abs(np.asarray(maps[\"mean_entrainment_salinity\"], dtype=float)\n                      + np.asarray(maps[\"mean_diffusive_flux\"], dtype=float))\n    with np.errstate(divide=\"ignore\", invalid=\"ignore\"):\n        ratio = np.log10(horizontal / vertical)\n    ratio[(horizontal == 0) & (vertical == 0)] = np.nan\n    # One side exactly zero: keep the column at the end of the color scale instead of gray.\n    return np.where(np.isinf(ratio), np.sign(ratio) * (RATIO_DECADES + 1), ratio)\n\n\ndef comparison_figure(maps_by_number, period, key, *, series=None, peaks=None, fractions=None,\n                      level=DEFAULT_LEVEL):\n    \"\"\"One period, every case: ``key`` (a saved map or ``RATIO_KEY``) with the Fr > 1 contour.\n\n    ``fractions`` maps a case number to the (period, y, x) supercritical\n    fraction aligned with its maps; cases without one get no contour.\n    Returns None when no case has the period.\n    \"\"\"\n    from matplotlib.colors import Normalize\n    from matplotlib.lines import Line2D\n\n    from .exchange_map_plots import FIELD_KEYS, _case_title, _draw, _layout, _period_index, period_text, signed_norm\n    from .plot_colors import signed_colorbar_ticks\n    from .plot_labels import LABELS, axis_label, symbol\n\n    panels, reference = {}, None\n    for number, maps in maps_by_number.items():\n        index = _period_index(maps, period)\n        if index is None:\n            panels[number] = None, None\n            continue\n        values = mixing_ratio(maps)[index] if key == RATIO_KEY else maps[key][index]\n        fraction = None if fractions is None or fractions.get(number) is None else fractions[number][index]\n        panels[number] = values, fraction\n        reference = reference or (maps, index)\n    if reference is None:\n        return None\n    if key == RATIO_KEY:\n        norm, extend = Normalize(-RATIO_DECADES, RATIO_DECADES), \"both\"\n        label_key, ticks = RATIO_KEY, {}\n    else:\n        norm, extend = signed_norm(values for values, _ in panels.values())\n        label_key, ticks = FIELD_KEYS[key], signed_colorbar_ticks(norm)\n    fig, positions, spare = _layout(tuple(maps_by_number), series)\n    for axis in spare:\n        axis.set_axis_off()\n    mesh, contoured = None, False\n    for number, axis in positions.items():\n        axis.set_title(_case_title(number, series, peaks), fontsize=10)\n        axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"))\n        values, fraction = panels.get(number, (None, None))\n        if values is None:\n            x_km, y_km = reference[0][\"x_m\"] / 1000, reference[0][\"y_m\"] / 1000\n            axis.set(xlim=(x_km.min(), x_km.max()), ylim=(y_km.min(), y_km.max()), aspect=\"equal\")\n            axis.text(.5, .5, \"No such period\", ha=\"center\", va=\"center\", fontsize=9, transform=axis.transAxes)\n            continue\n        maps = maps_by_number[number]\n        mesh = _draw(axis, maps, values, norm)\n        if fraction is not None and np.nanmax(np.nan_to_num(fraction, nan=0.)) >= level:\n            axis.contour(maps[\"x_m\"] / 1000, maps[\"y_m\"] / 1000, np.nan_to_num(fraction, nan=0.),\n                         levels=[level], colors=OVERLAY_COLOR, linewidths=1.2)\n            contoured = True\n    fig.colorbar(mesh, ax=list(positions.values()), label=axis_label(label_key, wrap=True),\n                 extend=extend, shrink=.8, **ticks)\n    has_fr = any(fraction is not None for _, fraction in panels.values())\n    if contoured or has_fr:\n        where = spare[0] if spare else fig\n        handle = Line2D([], [], color=OVERLAY_COLOR, linewidth=1.5)\n        text = f\"Layer Fr > 1 in ≥{level:.0%}\\nof the period's outputs\"\n        if not contoured:  # Layer Fr was read but no column reached the level: say so instead of a line.\n            handle = Line2D([], [], color=\"none\")\n            text = f\"No column with layer Fr > 1\\nin ≥{level:.0%} of the period's outputs\"\n        if spare:\n            where.legend([handle], [text], loc=\"center\", frameon=False)\n        else:\n            fig.legend([handle], [text], loc=\"lower right\", frameon=False)\n    maps, index = reference\n    fig.suptitle(f\"{series or 'Cases'} | {LABELS[label_key][1]} {symbol(label_key)} | \"\n                 f\"{period_text(maps['period_names'], maps['period_kinds'], maps['start_seconds'], maps['end_seconds'], index)}\")\n    return fig\n",
+      "docstring": "Where the vertical mixing happens, and where the layer flow is supercritical.\n\nTwo figures from the saved salt-budget period maps (``exchange_maps.npz``) and\nthe saved layer Froude snapshots (``layer_fr.<stamp>.npz``); no KINACO field is\nread again. Every map is on the whole model grid, river channel included\n(the ``full_*`` maps, ``exchange_map.full_grid_view``; user 2026-12-11), not\non the budget REGION.\n\n1. Period maps of the vertically averaged entrainment E_h and the base\n   diffusion F_z(b) with a contour of the columns where the layer Fr exceeded\n   1 in at least ``level`` of the period's layer-Fr outputs.\n2. The ratio of the horizontal to the vertical part of the upper-layer mean\n   salinity budget, column by column (period means):\n\n       h ∂S̄/∂t = H + V,\n       H = −∇_h·∫_b^0 u_h S dz + S̄ ∇_h·∫_b^0 u_h dz   (``mean_horizontal_salinity``)\n       V = (S_b − S̄) E_h + F_z(b)                      (``mean_entrainment_salinity`` + ``mean_diffusive_flux``)\n\n   shown as log10(|H̄| / |V̄|): positive where the horizontal exchange changes\n   the layer salinity more than the vertical mixing. Only the magnitudes of\n   the period means are compared, so a term that changes sign within the\n   period counts by its net effect. Columns where both are zero (no upper layer\n   in the period) are left gray; |V̄| = 0 with H̄ ≠ 0 shows as the upper end.\n\nThe supercritical fraction is the share of layer-Fr outputs inside the period\n(inclusive ends) with Fr > 1; columns without a layer (Fr NaN) count as not\nsupercritical. It is a fraction of output times, not a time integral.",
+      "imports": [
+        [
+          30,
+          "import numpy as np"
+        ]
+      ],
+      "constants": [
+        [
+          32,
+          "RATIO_DECADES = 2.0"
+        ],
+        [
+          33,
+          "DEFAULT_LEVEL = 0.5"
+        ],
+        [
+          34,
+          "MAP_KEYS = (\"mean_layer_entrainment\", \"mean_diffusive_flux\")"
+        ],
+        [
+          35,
+          "RATIO_KEY = \"mixing_ratio_hv\""
+        ],
+        [
+          36,
+          "OVERLAY_COLOR = \"#ffe45c\""
+        ]
+      ],
+      "members": [
+        "plume.vertical_mixing_maps.region_indices",
+        "plume.vertical_mixing_maps.supercritical_fraction",
+        "plume.vertical_mixing_maps.mixing_ratio",
+        "plume.vertical_mixing_maps.comparison_figure"
+      ],
+      "notes": {
+        "summary": [
+          "保存済みの塩分収支地図と層 Fr スナップショットから、全格子での基底交換と拡散、水平・鉛直寄与の比を比較します。",
+          "期間内の出力で層 Fr が 1 を上回った割合を集計し、指定割合の等値線を地図に重ねます。"
+        ],
+        "translation": "鉛直混合の位置と上層の射流域を、保存済みの塩分収支地図と層 Fr スナップショットから調べます。対象は河道を含む全格子です。図には期間平均の取り込み速度 E_h と基底拡散 F_z(b)、および上層平均塩分収支の水平項 H と鉛直項 V の期間平均の絶対値の比 log10(|H̄| / |V̄|) を示します。H は水平の塩分フラックスと体積フラックスの発散から求め、V は基底での取り込みの寄与と拡散の和です。両者が 0 の列は灰色で示します。等値線は出力時刻のうち層 Fr が 1 を超えた割合を使い、層 Fr が欠測の列は超過しなかったものとして数えます。"
+      }
+    },
+    "plume.vertical_mixing_maps.region_indices": {
+      "name": "plume.vertical_mixing_maps.region_indices",
+      "kind": "function",
+      "start": 39,
+      "end": 45,
+      "code": "def region_indices(x_m, y_m, dx, dy):\n    \"\"\"Whole-grid column indices of the map cell centers ``x_m``, ``y_m`` (all of them for a whole-grid map).\"\"\"\n    ix = np.rint(np.asarray(x_m, dtype=float) / dx - .5).astype(int)\n    iy = np.rint(np.asarray(y_m, dtype=float) / dy - .5).astype(int)\n    if not (np.allclose((ix + .5) * dx, x_m) and np.allclose((iy + .5) * dy, y_m)):\n        raise ValueError(\"地図の格子中心が層内 Fr の格子と合いません。\")\n    return iy, ix",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/vertical_mixing_maps.py#L39-L45",
+      "docstring": "Whole-grid column indices of the map cell centers ``x_m``, ``y_m`` (all of them for a whole-grid map).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(x_m, y_m, dx, dy)",
+      "returns": null,
+      "hash": "ac2f0114d359d68038a7cbfb510cf2806e09ee17a515bc79ddba2b18dbb9a562",
+      "notes": {
+        "summary": [
+          "地図のセル中心座標と格子幅から全格子での行・列の添字を逆算します。",
+          "座標が格子中心に一致することを検証して、y と x の順で添字を返します。"
+        ],
+        "translation": "地図のセル中心 x_m、y_m に対応する全格子上の列の添字です。全格子の地図では全添字を返します。"
+      }
+    },
+    "plume.vertical_mixing_maps.supercritical_fraction": {
+      "name": "plume.vertical_mixing_maps.supercritical_fraction",
+      "kind": "function",
+      "start": 48,
+      "end": 70,
+      "code": "def supercritical_fraction(snapshots, starts, ends, iy, ix):\n    \"\"\"Share of outputs with Fr > 1 per period and map column.\n\n    ``snapshots`` yields (seconds, froude) with ``froude`` on the whole grid\n    (y, x). Returns (period, y, x) fractions (NaN for a period with no output)\n    and the number of outputs used per period.\n    \"\"\"\n    starts, ends = np.asarray(starts, dtype=float), np.asarray(ends, dtype=float)\n    hits = np.zeros((starts.size, iy.size, ix.size))\n    counts = np.zeros(starts.size, dtype=int)\n    for seconds, froude in snapshots:\n        inside = (starts <= seconds) & (seconds <= ends)\n        if not inside.any():\n            continue\n        local = np.asarray(froude, dtype=float)[np.ix_(iy, ix)]\n        with np.errstate(invalid=\"ignore\"):\n            super_ = np.where(np.isfinite(local), local > 1, False)\n        hits[inside] += super_\n        counts[inside] += 1\n    with np.errstate(invalid=\"ignore\", divide=\"ignore\"):\n        fraction = hits / counts[:, None, None]\n    fraction[counts == 0] = np.nan\n    return fraction, counts",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/vertical_mixing_maps.py#L48-L70",
+      "docstring": "Share of outputs with Fr > 1 per period and map column.\n\n``snapshots`` yields (seconds, froude) with ``froude`` on the whole grid\n(y, x). Returns (period, y, x) fractions (NaN for a period with no output)\nand the number of outputs used per period.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(snapshots, starts, ends, iy, ix)",
+      "returns": null,
+      "hash": "4ce9e607fbcad09d370264f872ee4960053dd2f9efebdb02d9eb9706e31a616c",
+      "notes": {
+        "summary": [
+          "期間の両端を含む層 Fr 出力を、地図対象の列で比較します。",
+          "Fr が 1 を超えた出力の割合と出力数を期間別に返し、出力がない期間の割合は NaN にします。"
+        ],
+        "translation": "期間と地図の列ごとに Fr が 1 を超えた出力の割合を求めます。snapshots は時刻秒と全格子の層 Fr を返します。割合の形状は (period, y, x) で、出力がない期間は NaN とし、期間ごとの出力数も返します。"
+      }
+    },
+    "plume.vertical_mixing_maps.mixing_ratio": {
+      "name": "plume.vertical_mixing_maps.mixing_ratio",
+      "kind": "function",
+      "start": 73,
+      "end": 82,
+      "code": "def mixing_ratio(maps):\n    \"\"\"log10(|H̄| / |V̄|) per period and column (see the module docstring).\"\"\"\n    horizontal = np.abs(np.asarray(maps[\"mean_horizontal_salinity\"], dtype=float))\n    vertical = np.abs(np.asarray(maps[\"mean_entrainment_salinity\"], dtype=float)\n                      + np.asarray(maps[\"mean_diffusive_flux\"], dtype=float))\n    with np.errstate(divide=\"ignore\", invalid=\"ignore\"):\n        ratio = np.log10(horizontal / vertical)\n    ratio[(horizontal == 0) & (vertical == 0)] = np.nan\n    # One side exactly zero: keep the column at the end of the color scale instead of gray.\n    return np.where(np.isinf(ratio), np.sign(ratio) * (RATIO_DECADES + 1), ratio)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/vertical_mixing_maps.py#L73-L82",
+      "docstring": "log10(|H̄| / |V̄|) per period and column (see the module docstring).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps)",
+      "returns": null,
+      "hash": "ae34818cb133e650478b72d4524d56c801b81e568c0ea99381ce755a34fe2ab7",
+      "calledBy": [
+        "plume.vertical_mixing_maps.comparison_figure"
+      ],
+      "notes": {
+        "summary": [
+          "水平項と、基底取り込み・拡散を合わせた鉛直項の期間平均を絶対値にします。",
+          "比の常用対数を返し、両方が 0 なら NaN、片方だけ 0 なら表示範囲の端へ送る値を使います。"
+        ],
+        "translation": "各期間・各列について log10(|H̄| / |V̄|) を求めます。"
+      }
+    },
+    "plume.vertical_mixing_maps.comparison_figure": {
+      "name": "plume.vertical_mixing_maps.comparison_figure",
+      "kind": "function",
+      "start": 85,
+      "end": 154,
+      "code": "def comparison_figure(maps_by_number, period, key, *, series=None, peaks=None, fractions=None,\n                      level=DEFAULT_LEVEL):\n    \"\"\"One period, every case: ``key`` (a saved map or ``RATIO_KEY``) with the Fr > 1 contour.\n\n    ``fractions`` maps a case number to the (period, y, x) supercritical\n    fraction aligned with its maps; cases without one get no contour.\n    Returns None when no case has the period.\n    \"\"\"\n    from matplotlib.colors import Normalize\n    from matplotlib.lines import Line2D\n\n    from .exchange_map_plots import FIELD_KEYS, _case_title, _draw, _layout, _period_index, period_text, signed_norm\n    from .plot_colors import signed_colorbar_ticks\n    from .plot_labels import LABELS, axis_label, symbol\n\n    panels, reference = {}, None\n    for number, maps in maps_by_number.items():\n        index = _period_index(maps, period)\n        if index is None:\n            panels[number] = None, None\n            continue\n        values = mixing_ratio(maps)[index] if key == RATIO_KEY else maps[key][index]\n        fraction = None if fractions is None or fractions.get(number) is None else fractions[number][index]\n        panels[number] = values, fraction\n        reference = reference or (maps, index)\n    if reference is None:\n        return None\n    if key == RATIO_KEY:\n        norm, extend = Normalize(-RATIO_DECADES, RATIO_DECADES), \"both\"\n        label_key, ticks = RATIO_KEY, {}\n    else:\n        norm, extend = signed_norm(values for values, _ in panels.values())\n        label_key, ticks = FIELD_KEYS[key], signed_colorbar_ticks(norm)\n    fig, positions, spare = _layout(tuple(maps_by_number), series)\n    for axis in spare:\n        axis.set_axis_off()\n    mesh, contoured = None, False\n    for number, axis in positions.items():\n        axis.set_title(_case_title(number, series, peaks), fontsize=10)\n        axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"))\n        values, fraction = panels.get(number, (None, None))\n        if values is None:\n            x_km, y_km = reference[0][\"x_m\"] / 1000, reference[0][\"y_m\"] / 1000\n            axis.set(xlim=(x_km.min(), x_km.max()), ylim=(y_km.min(), y_km.max()), aspect=\"equal\")\n            axis.text(.5, .5, \"No such period\", ha=\"center\", va=\"center\", fontsize=9, transform=axis.transAxes)\n            continue\n        maps = maps_by_number[number]\n        mesh = _draw(axis, maps, values, norm)\n        if fraction is not None and np.nanmax(np.nan_to_num(fraction, nan=0.)) >= level:\n            axis.contour(maps[\"x_m\"] / 1000, maps[\"y_m\"] / 1000, np.nan_to_num(fraction, nan=0.),\n                         levels=[level], colors=OVERLAY_COLOR, linewidths=1.2)\n            contoured = True\n    fig.colorbar(mesh, ax=list(positions.values()), label=axis_label(label_key, wrap=True),\n                 extend=extend, shrink=.8, **ticks)\n    has_fr = any(fraction is not None for _, fraction in panels.values())\n    if contoured or has_fr:\n        where = spare[0] if spare else fig\n        handle = Line2D([], [], color=OVERLAY_COLOR, linewidth=1.5)\n        text = f\"Layer Fr > 1 in ≥{level:.0%}\\nof the period's outputs\"\n        if not contoured:  # Layer Fr was read but no column reached the level: say so instead of a line.\n            handle = Line2D([], [], color=\"none\")\n            text = f\"No column with layer Fr > 1\\nin ≥{level:.0%} of the period's outputs\"\n        if spare:\n            where.legend([handle], [text], loc=\"center\", frameon=False)\n        else:\n            fig.legend([handle], [text], loc=\"lower right\", frameon=False)\n    maps, index = reference\n    fig.suptitle(f\"{series or 'Cases'} | {LABELS[label_key][1]} {symbol(label_key)} | \"\n                 f\"{period_text(maps['period_names'], maps['period_kinds'], maps['start_seconds'], maps['end_seconds'], index)}\")\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/vertical_mixing_maps.py#L85-L154",
+      "docstring": "One period, every case: ``key`` (a saved map or ``RATIO_KEY``) with the Fr > 1 contour.\n\n``fractions`` maps a case number to the (period, y, x) supercritical\nfraction aligned with its maps; cases without one get no contour.\nReturns None when no case has the period.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps_by_number, period, key, *, series=None, peaks=None, fractions=None, level=DEFAULT_LEVEL)",
+      "returns": null,
+      "hash": "133ba8edacf0375c65aec1ff30bb6e908af2bbb00ca4f4d4c39ba553837547d4",
+      "calls": [
+        "plume.exchange_map_plots._case_title",
+        "plume.exchange_map_plots._draw",
+        "plume.exchange_map_plots._layout",
+        "plume.exchange_map_plots._period_index",
+        "plume.exchange_map_plots.period_text",
+        "plume.exchange_map_plots.signed_norm",
+        "plume.plot_colors.signed_colorbar_ticks",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.symbol",
+        "plume.vertical_mixing_maps.mixing_ratio"
+      ],
+      "notes": {
+        "summary": [
+          "期間と地図の項目を指定し、同じ色範囲で複数ケースを比較します。",
+          "層 Fr の超過割合があれば等値線を重ね、指定期間が全ケースで欠けていれば None を返します。"
+        ],
+        "translation": "一つの期間の全ケースについて、保存済みの項目または水平・鉛直項の比を描き、層 Fr > 1 の割合の等値線を重ねます。fractions はケース番号に対応する (period, y, x) 配列を持ち、省略されたケースには等値線を描きません。指定期間を持つケースがなければ None を返します。"
+      }
+    }
+  }
+}

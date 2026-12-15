@@ -285,7 +285,7 @@ addFrResearchLogicPath("research-labels", "図の軸と凡例に数式を書く"
     ],
     "source": "plume.plot_labels.axis_label",
     "additionalSource": "plume.plot_labels.legend_label",
-    "rule": "ひとつの量に対し、記号、短い説明、単位を辞書に入れます。軸では短い説明と単位まで見せ、凡例の標準形では記号を使います。",
+    "rule": "ひとつの量に対し、記号、短い説明、単位を辞書に入れます。軸では短い説明と単位まで見せます。練習の凡例では記号だけを表示し、現行の研究コードで同じ形にするには explain=False を渡します。",
     "compare": "見本の辞書には沿岸方向の流速 U だけを入れています。研究コードは全変数の記号を一カ所に持ち、compact や explain で添える文字を切り替えます。",
     "trace": "U で辞書を読み出すと ('u', 'Alongshore velocity', 'm/s') です。u を半角ドル記号で囲んだ $u$ は、Matplotlibが数式として読む部分です。軸の結果は 'Alongshore velocity $u$ [m/s]'、凡例の結果は '$u$' です。",
     "task": "labels(rows, key) を作り、(軸ラベル, 凡例ラベル) を返してください。辞書の V から 'Cross-shore velocity $v$ [m/s]' と '$v$' を作ります。単位が空文字の場合は角括弧を付けません。",

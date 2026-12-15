@@ -1,19 +1,19 @@
 {
-  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
   "entries": {
     "plume.inflow_preview": {
       "name": "plume.inflow_preview",
       "kind": "module",
       "start": 1,
-      "end": 202,
+      "end": 335,
       "file": "analysis/src/plume/inflow_preview.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L1-L202",
-      "code": "\"\"\"Compare the prescribed southern inflow across every case in an Fr series.\"\"\"\n\nfrom dataclasses import dataclass\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\n\nimport numpy as np\nimport pandas as pd\n\nfrom .analysis_settings import load_analysis_settings\nfrom .fr_comparison import case_style\nfrom .fr2_design import fr2_label\nfrom .fr_forcing import _seconds, configured_mouth, mouth_inflow_series\nfrom .fr_paths import resolve_fr_dir, saved_result_path\nfrom .plot_labels import axis_label\nfrom .salinity_budget_io import FixedReferenceCase, read_run_config\n\n\n@dataclass\nclass InflowPreview:\n    series: str\n    lines: dict\n    table: pd.DataFrame\n    warnings: list[str]\n    run_end_s: float\n    base_spans: list[tuple]\n    root: Path | None\n    case_colors: tuple | list | None = None\n\n\ndef _switch_row(label, config, seconds, speeds, schedule):\n    row = dict(case=label, end_h=np.nan, last_series_m_s=np.nan, after_end_m_s=np.nan,\n               difference_m_s=np.nan, after_end_source=\"—\")\n    candidates = [\n        i for i, span in enumerate(schedule)\n        if span[4] == \"RUNINFO\" and span[5].get(\"end\")\n        and _seconds(config, span[5][\"end\"]) <= schedule[-1][1]\n    ]\n    if not candidates:\n        return row\n    index = next((i for i in reversed(candidates) if schedule[i][3] == \"LINEAR\"), candidates[-1])\n    start, end, *_ = schedule[index]\n    at_end = np.flatnonzero(seconds == end)\n    before_end = np.flatnonzero((seconds >= start) & (seconds < end))\n    if not len(at_end) and not len(before_end):\n        return row\n    last = at_end[0] if len(at_end) else before_end[-1]\n    row.update(end_h=end / 3600, last_series_m_s=speeds[last])\n    if index + 1 < len(schedule):\n        next_start, _, _, _, source, _ = schedule[index + 1]\n        after = speeds[seconds == next_start][-1]\n        row.update(after_end_m_s=after, difference_m_s=after - row[\"last_series_m_s\"],\n                   after_end_source={\"base file after END\": \"基準ファイル\", \"RUNINFO\": \"RUNINFO\",\n                                     \"missing\": \"見つからない\"}[source] if np.isfinite(after)\n                                    else \"見つからない\")\n    return row\n\n\ndef _collect(root, series, *, mouth_y, river_salinity, model_version):\n    lines, rows, warnings, base_spans = {}, [], [], []\n    run_end = 0.\n    for number in range(9):\n        label = str(number) if number else \"const\"\n        path = root / label\n        if not path.is_dir():\n            continue\n        try:\n            config = read_run_config(path)\n            try:\n                case = FixedReferenceCase.open(\n                    path, model_version=model_version, acknowledge_ssh_omission=True,\n                )\n                wet = configured_mouth(case, mouth_y=mouth_y, river_salinity=river_salinity).wet_zx\n            except (OSError, ValueError, KeyError, TypeError) as error:\n                wet = None\n                warnings.append(f\"ケース {label} の河口マスクを作れません。全コマで一度でも 0 でない\"\n                                f\"セルの和集合を使います。詳細 {error}\")\n            seconds, speeds, schedule = mouth_inflow_series(config, wet)\n            if not np.isfinite(speeds).any():\n                raise ValueError(\"平均を取れる V_SOUTH の値がありません\")\n        except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:\n            warnings.append(f\"ケース {label} の RUNINFO または V_SOUTH を読めません。\"\n                            f\"このケースを飛ばします。詳細 {error}\")\n            continue\n        lines[number] = seconds, speeds\n        run_end = max(run_end, schedule[-1][1])\n        base_spans.extend((start, end) for start, end, _, _, source, _ in schedule\n                          if source == \"base file after END\")\n        row = _switch_row(label, config, seconds, speeds, schedule)\n        rows.append(row)\n        before, after = row[\"last_series_m_s\"], row[\"after_end_m_s\"]\n        if row[\"after_end_source\"] == \"見つからない\":\n            warnings.append(f\"ケース {label} の END 後の V_SOUTH が見つかりません。\"\n                            \"RUNINFO の END と基準 V_SOUTH ファイルを確かめてください。\")\n        elif np.isfinite(before) and np.isfinite(after) and before != after:\n            threshold = .01 * abs(before)\n            change = abs(after - before)\n            if change >= threshold or np.isclose(change, threshold, rtol=1e-5, atol=0):\n                warnings.append(f\"ケース {label} は系列の終わり（{row['end_h']:g} h）で\"\n                                f\"流入が {before:.6g} → {after:.6g} m/s に変わります。\"\n                                \"RUNINFO の END と基準 V_SOUTH ファイルを確かめてください。\")\n    return InflowPreview(series, lines, pd.DataFrame(rows), warnings, run_end, base_spans, root)\n\n\ndef preview_inflow_all_cases(*, overrides=None, demo=False):\n    \"\"\"Resolve the shared series, ignoring the selected analysis, case and time filters.\"\"\"\n    names = {\"SERIES\", \"FR_DIR\", \"MOUTH_Y\", \"RIVER_SALINITY\"}\n    settings = load_analysis_settings(\"freshwater_transport_analysis\", show=False,\n                                      overrides={k: v for k, v in (overrides or {}).items() if k in names})\n    if demo:\n        with TemporaryDirectory(prefix=\"plume-inflow-demo-\") as directory:\n            root = Path(directory)\n            _write_demo(root)\n            preview = _collect(root, \"DEMO\", mouth_y=1, river_salinity=20., model_version=\"demo\")\n            preview.root = None\n            return preview\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"])\n    preview = _collect(root, settings[\"SERIES\"] or root.name, mouth_y=settings[\"MOUTH_Y\"],\n                       river_salinity=settings[\"RIVER_SALINITY\"], model_version=settings[\"MODEL_VERSION\"])\n    if preview.series == \"Fr_2\":\n        preview.case_colors = load_analysis_settings(\"mouth_fr_analysis\", show=False, overrides={\n            k: v for k, v in (overrides or {}).items() if k == \"CASE_COLORS\"\n        })[\"CASE_COLORS\"]\n    return preview\n\n\ndef plot_inflow_all_cases(preview, axis):\n    \"\"\"Plot native input times in hours with END markers and the assumed base spans.\"\"\"\n    for number, (seconds, speeds) in preview.lines.items():\n        label = fr2_label(number) if preview.series == \"Fr_2\" else (str(number) if number else \"const\")\n        style = case_style(number, preview.case_colors, series=preview.series)\n        if \"marker\" in style:\n            style[\"markevery\"] = max(1, len(seconds) // 12)\n        axis.plot(seconds / 3600, speeds, label=label, zorder=2 if number else 3, **style)\n    if not preview.table.empty:\n        ends = preview.table[\"end_h\"].dropna()\n        if len(ends) and ends.nunique() == 1:\n            axis.axvline(ends.iloc[0], color=\"#555555\", linestyle=\":\", label=\"RUNINFO END\")\n        else:\n            for index, end in ends.items():\n                label = preview.table.at[index, \"case\"]\n                axis.axvline(end, color=case_style(0 if label == \"const\" else int(label), preview.case_colors, series=preview.series)[\"color\"],\n                             linestyle=\":\", label=f\"RUNINFO END ({label})\")\n    if preview.base_spans:\n        # Merge overlapping assumptions to keep the hatch opacity uniform.\n        spans = []\n        for start, end in sorted(preview.base_spans):\n            if spans and start <= spans[-1][1]:\n                spans[-1][1] = max(spans[-1][1], end)\n            else:\n                spans.append([start, end])\n        for start, end in spans:\n            axis.axvspan(start / 3600, end / 3600, facecolor=\"#eeeeee\", edgecolor=\"#cccccc\",\n                         hatch=\"//\", alpha=.4, zorder=0)\n        axis.text(.99, .94, \"Hatched: assumes base V_SOUTH file\\n(unverified in KINACO)\",\n                  ha=\"right\", va=\"top\", transform=axis.transAxes, fontsize=\"small\",\n                  bbox=dict(facecolor=\"white\", edgecolor=\"none\", alpha=.9))\n    axis.set(xlabel=axis_label(\"time\"), ylabel=axis_label(\"mouth_inflow\"),\n             title=f\"Prescribed river inflow | {preview.series}\")\n    if preview.run_end_s:\n        axis.set_xlim(0, preview.run_end_s / 3600)\n    if preview.lines:\n        axis.legend()\n    return axis\n\n\ndef save_inflow_preview(preview, figure):\n    \"\"\"Save the two series-level products. DEMO only displays its synthetic results.\"\"\"\n    if preview.root is None or not preview.lines:\n        return ()\n    base = preview.root / \"analysis_results\" / \"settings_preview\" / f\"inflow_all_cases_{preview.series}\"\n    png = saved_result_path(base.with_suffix(\".png\"), None)\n    csv = saved_result_path(base.with_suffix(\".csv\"), None)\n    figure.savefig(png, dpi=150)\n    preview.table.to_csv(csv, index=False)\n    return png, csv\n\n\ndef _write_demo(root):\n    for label in (\"const\", \"1\", \"7\"):\n        case = root / label\n        case.mkdir()\n        spinup = .30\n        after = .21 if label == \"7\" else .30\n        forcing = \"&INPUT varname='V_SOUTH', filename='V_SOUTH', mode='CONSTANT' /\"\n        if label != \"const\":\n            forcing = \"\"\"&INPUT varname='V_SOUTH', filename='frame.$n', mode='LINEAR',\n                        periods=5, interval='0000000_060000', end='0000001_000001' /\"\"\"\n            peak = .8 if label == \"1\" else 1.9\n            for index, value in enumerate((spinup, spinup, peak, spinup, spinup)):\n                np.array([[0., value, value, 0.]], dtype=\">f4\").tofile(case / f\"frame.{index}\")\n        (case / \"RUNINFO\").write_text(f\"\"\"\n&RUNINFO start_date='0000000_000000', end_date='0000001_180000', dtime=10 /\n&GEOMETRY dimx=4, dimy=2, dimz=1, delta_x=100, delta_y=100, delta_z=1,\n topomask='TOPOMASK', metric_z='METRIC_Z', open_s=.true. /\n&INPUT varname='S_SOUTH', filename='S_SOUTH', mode='CONSTANT' /\n{forcing}\n\"\"\")\n        np.array([[[0, 1, 1, 0], [1, 1, 1, 1]]], dtype=\"i1\").tofile(case / \"TOPOMASK\")\n        np.ones(1, dtype=\">f8\").tofile(case / \"METRIC_Z\")\n        np.array([[35., 20., 20., 35.]], dtype=\">f4\").tofile(case / \"S_SOUTH\")\n        np.array([[0., after, after, 0.]], dtype=\">f4\").tofile(case / \"V_SOUTH\")\n",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L1-L335",
+      "code": "\"\"\"Compare the prescribed southern inflow across every case in an Fr series.\"\"\"\n\nfrom dataclasses import dataclass, field\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\n\nimport numpy as np\nimport pandas as pd\n\nfrom .analysis_settings import load_analysis_settings\nfrom .fr_comparison import case_style\nfrom .fr2_design import PEAK_HOUR, figure_peaks, fr2_label\nfrom .fr_forcing import _seconds, configured_mouth, mouth_inflow_series\nfrom .fr_paths import resolve_fr_dir, saved_result_path\nfrom .plot_labels import axis_label\nfrom .salinity_budget_io import FixedReferenceCase, read_run_config\n\n\n@dataclass\nclass InflowPreview:\n    series: str\n    lines: dict\n    table: pd.DataFrame\n    warnings: list[str]\n    run_end_s: float\n    base_spans: list[tuple]\n    root: Path | None\n    case_colors: tuple | list | None = None\n    periods: list = field(default_factory=list)  # [(row label, [(name, start_h, end_h), ...]), ...]\n    output_times: dict = field(default_factory=dict)  # case number → OutputTime tuple (S outputs)\n    budget_span_h: tuple | None = None  # (first, last) selected output time of the salinity budget [h]\n\n\ndef _switch_row(label, config, seconds, speeds, schedule):\n    row = dict(case=label, end_h=np.nan, last_series_m_s=np.nan, after_end_m_s=np.nan,\n               difference_m_s=np.nan, after_end_source=\"—\")\n    candidates = [\n        i for i, span in enumerate(schedule)\n        if span[4] == \"RUNINFO\" and span[5].get(\"end\")\n        and _seconds(config, span[5][\"end\"]) <= schedule[-1][1]\n    ]\n    if not candidates:\n        return row\n    index = next((i for i in reversed(candidates) if schedule[i][3] == \"LINEAR\"), candidates[-1])\n    start, end, *_ = schedule[index]\n    at_end = np.flatnonzero(seconds == end)\n    before_end = np.flatnonzero((seconds >= start) & (seconds < end))\n    if not len(at_end) and not len(before_end):\n        return row\n    last = at_end[0] if len(at_end) else before_end[-1]\n    row.update(end_h=end / 3600, last_series_m_s=speeds[last])\n    if index + 1 < len(schedule):\n        next_start, _, _, _, source, _ = schedule[index + 1]\n        after = speeds[seconds == next_start][-1]\n        row.update(after_end_m_s=after, difference_m_s=after - row[\"last_series_m_s\"],\n                   after_end_source={\"base file after END\": \"基準ファイル\", \"RUNINFO\": \"RUNINFO\",\n                                     \"missing\": \"見つからない\"}[source] if np.isfinite(after)\n                                    else \"見つからない\")\n    return row\n\n\ndef _collect(root, series, *, mouth_y, river_salinity, model_version):\n    lines, rows, warnings, base_spans, outputs = {}, [], [], [], {}\n    run_end = 0.\n    for number in range(9):\n        label = str(number) if number else \"const\"\n        path = root / label\n        if not path.is_dir():\n            continue\n        try:\n            config = read_run_config(path)\n            try:\n                case = FixedReferenceCase.open(\n                    path, model_version=model_version, acknowledge_ssh_omission=True,\n                )\n                wet = configured_mouth(case, mouth_y=mouth_y, river_salinity=river_salinity).wet_zx\n                try:\n                    outputs[number] = case.output_times()\n                except (OSError, ValueError):\n                    pass  # no S outputs yet: the period bars stay as written, with one warning later\n            except (OSError, ValueError, KeyError, TypeError) as error:\n                wet = None\n                warnings.append(f\"ケース {label} の河口マスクを作れません。全コマで一度でも 0 でない\"\n                                f\"セルの和集合を使います。詳細 {error}\")\n            seconds, speeds, schedule = mouth_inflow_series(config, wet)\n            if not np.isfinite(speeds).any():\n                raise ValueError(\"平均を取れる V_SOUTH の値がありません\")\n        except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:\n            warnings.append(f\"ケース {label} の RUNINFO または V_SOUTH を読めません。\"\n                            f\"このケースを飛ばします。詳細 {error}\")\n            continue\n        lines[number] = seconds, speeds\n        run_end = max(run_end, schedule[-1][1])\n        base_spans.extend((start, end) for start, end, _, _, source, _ in schedule\n                          if source == \"base file after END\")\n        row = _switch_row(label, config, seconds, speeds, schedule)\n        rows.append(row)\n        before, after = row[\"last_series_m_s\"], row[\"after_end_m_s\"]\n        if row[\"after_end_source\"] == \"見つからない\":\n            warnings.append(f\"ケース {label} の END 後の V_SOUTH が見つかりません。\"\n                            \"RUNINFO の END と基準 V_SOUTH ファイルを確かめてください。\")\n        elif np.isfinite(before) and np.isfinite(after) and before != after:\n            threshold = .01 * abs(before)\n            change = abs(after - before)\n            if change >= threshold or np.isclose(change, threshold, rtol=1e-5, atol=0):\n                warnings.append(f\"ケース {label} は系列の終わり（{row['end_h']:g} h）で\"\n                                f\"流入が {before:.6g} → {after:.6g} m/s に変わります。\"\n                                \"RUNINFO の END と基準 V_SOUTH ファイルを確かめてください。\")\n    return InflowPreview(series, lines, pd.DataFrame(rows), warnings, run_end, base_spans, root,\n                         output_times={n: times for n, times in outputs.items() if n in lines and times})\n\n\ndef _period_rows(preview, *, overrides=None, events=None):\n    \"\"\"Period bars [h] to draw under the inflow: the salinity budget's EVENTS.\n\n    The salt budget and all its maps (E_h, the budget terms, the vertical-mixing\n    maps, the primary metrics) integrate over these same periods. They are\n    resolved exactly as salinity_budget_analysis does (``select_budget_events``\n    on the cases' S outputs after TIME_SELECTION; EVENTS=None is ``all`` over\n    the shared outputs). Without output times the windows are drawn as written,\n    with a warning. ``events`` (the selected analysis' EVENTS) gets its own row\n    only when it differs from the budget's.\n    \"\"\"\n    from .exchange_map import event_map_periods\n    from .salinity_budget_io import select_budget_events\n\n    names = {\"EVENTS\", \"TIME_SELECTION\", \"CASE_NUMBER\", \"CASE_NUMBERS\"}\n    budget = load_analysis_settings(\"salinity_budget_analysis\", show=False,\n                                    overrides={k: v for k, v in (overrides or {}).items() if k in names})\n    requested = budget[\"EVENTS\"]\n    rows = []\n    if requested is None or requested:\n        wanted = budget[\"CASE_NUMBERS\"] if budget[\"CASE_NUMBER\"] is None else (budget[\"CASE_NUMBER\"],)\n        wanted = {0 if n in (\"const\", 0) else int(n) for n in (wanted or ())}\n        numbers = [n for n in preview.lines if n in wanted] or list(preview.lines)\n        available = {n: preview.output_times[n] for n in numbers if n in preview.output_times}\n        resolved = selections = None\n        if len(available) == len(numbers) and available:\n            try:\n                resolved, selections = select_budget_events(available, requested, budget[\"TIME_SELECTION\"])\n            except ValueError as error:\n                preview.warnings.append(f\"塩分収支の EVENTS・TIME_SELECTION で時刻を選べません。期間の帯は設定の値のまま描きます。詳細 {error}\")\n        elif preview.output_times or preview.root is not None:\n            preview.warnings.append(\"出力時刻が読めないケースがあるので、期間の帯は塩分収支の出力の時刻と照合せず、設定の値のまま描きます。\")\n        if resolved is None:\n            resolved = {\"all\": (0., preview.run_end_s)} if requested is None else requested\n        rows.append((\"EVENTS\", [(p.name, p.start / 3600, p.end / 3600) for p in event_map_periods(resolved)]))\n        if selections:\n            spans = [(s[0].seconds / 3600, s[-1].seconds / 3600) for s in selections.values() if len(s) >= 2]\n            if spans:\n                preview.budget_span_h = (min(a for a, _ in spans), max(b for _, b in spans))\n    if isinstance(events, dict) and events and events != requested:\n        rows.append((\"EVENTS (selected analysis)\",\n                     [(name, start / 3600, stop / 3600) for name, (start, stop) in events.items()]))\n    return rows\n\n\ndef preview_inflow_all_cases(*, overrides=None, demo=False, events=None):\n    \"\"\"Resolve the shared series, ignoring the selected analysis, case and time filters.\n\n    The salinity budget's EVENTS (the periods of the budget and of its maps),\n    and ``events`` (the selected analysis' EVENTS, seconds) when it differs,\n    are kept in ``periods`` to be drawn as bars under the inflow.\n    \"\"\"\n    names = {\"SERIES\", \"FR_DIR\", \"MOUTH_Y\", \"RIVER_SALINITY\"}\n    settings = load_analysis_settings(\"freshwater_transport_analysis\", show=False,\n                                      overrides={k: v for k, v in (overrides or {}).items() if k in names})\n    if demo:\n        with TemporaryDirectory(prefix=\"plume-inflow-demo-\") as directory:\n            root = Path(directory)\n            _write_demo(root)\n            preview = _collect(root, \"DEMO\", mouth_y=1, river_salinity=20., model_version=\"demo\")\n            preview.root = None\n            preview.periods = _period_rows(preview, overrides=overrides, events=events)\n            return preview\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"])\n    preview = _collect(root, settings[\"SERIES\"] or root.name, mouth_y=settings[\"MOUTH_Y\"],\n                       river_salinity=settings[\"RIVER_SALINITY\"], model_version=settings[\"MODEL_VERSION\"])\n    if preview.series == \"Fr_2\":\n        preview.case_colors = load_analysis_settings(\"mouth_fr_analysis\", show=False, overrides={\n            k: v for k, v in (overrides or {}).items() if k == \"CASE_COLORS\"\n        })[\"CASE_COLORS\"]\n    preview.periods = _period_rows(preview, overrides=overrides, events=events)\n    return preview\n\n\ndef plot_inflow_all_cases(preview, axis, period_axis=None):\n    \"\"\"Plot native input times in hours with END markers and the assumed base spans.\n\n    With ``period_axis``, draw ``preview.periods`` there as one row of bars per setting.\n    \"\"\"\n    peaks = figure_peaks(preview.root) if preview.series == \"Fr_2\" else {}\n    for number, (seconds, speeds) in preview.lines.items():\n        label = fr2_label(number, peaks) if preview.series == \"Fr_2\" else (str(number) if number else \"const\")\n        style = case_style(number, preview.case_colors, series=preview.series)\n        if \"marker\" in style:\n            style[\"markevery\"] = max(1, len(seconds) // 12)\n        axis.plot(seconds / 3600, speeds, label=label, zorder=2 if number else 3, **style)\n    if not preview.table.empty:\n        ends = preview.table[\"end_h\"].dropna()\n        if len(ends) and ends.nunique() == 1:\n            axis.axvline(ends.iloc[0], color=\"#555555\", linestyle=\":\", label=\"RUNINFO END\")\n        else:\n            for index, end in ends.items():\n                label = preview.table.at[index, \"case\"]\n                axis.axvline(end, color=case_style(0 if label == \"const\" else int(label), preview.case_colors, series=preview.series)[\"color\"],\n                             linestyle=\":\", label=f\"RUNINFO END ({label})\")\n    if preview.base_spans:\n        # Merge overlapping assumptions to keep the hatch opacity uniform.\n        spans = []\n        for start, end in sorted(preview.base_spans):\n            if spans and start <= spans[-1][1]:\n                spans[-1][1] = max(spans[-1][1], end)\n            else:\n                spans.append([start, end])\n        for start, end in spans:\n            axis.axvspan(start / 3600, end / 3600, facecolor=\"#eeeeee\", edgecolor=\"#cccccc\",\n                         hatch=\"//\", alpha=.4, zorder=0)\n        axis.text(.99, .94, \"Hatched: assumes base V_SOUTH file\\n(unverified in KINACO)\",\n                  ha=\"right\", va=\"top\", transform=axis.transAxes, fontsize=\"small\",\n                  bbox=dict(facecolor=\"white\", edgecolor=\"none\", alpha=.9))\n    axis.set(xlabel=axis_label(\"time\"), ylabel=axis_label(\"mouth_inflow\"),\n             title=f\"Prescribed river inflow | {preview.series}\")\n    if preview.run_end_s:\n        axis.set_xlim(0, preview.run_end_s / 3600)\n    if preview.lines:\n        axis.legend()\n    shade_inflow_periods(preview, axis)\n    if period_axis is not None:\n        axis.set_xlabel(\"\")\n        plot_inflow_periods(preview, period_axis)\n    return axis\n\n\ndef _lanes(bars):\n    \"\"\"Lane index per bar so that overlapping windows (e.g. \"all\") sit in separate sub-rows.\"\"\"\n    ends, lanes = [], []\n    for _, start, end in bars:\n        lane = next((k for k, last in enumerate(ends) if start >= last - 1e-9), len(ends))\n        if lane == len(ends):\n            ends.append(end)\n        else:\n            ends[lane] = end\n        lanes.append(lane)\n    return lanes, max(1, len(ends))\n\n\nPERIOD_COLORS = (\"#9467bd\", \"#8c564b\", \"#e377c2\", \"#bcbd22\", \"#17becf\", \"#7f7f7f\")\n\n\ndef shade_inflow_periods(preview, axis):\n    \"\"\"Shade the salinity budget's EVENTS directly behind the inflow lines.\n\n    A window covering the whole budget span (\"all\") is not shaded. Names are\n    written along the top edge.\n    \"\"\"\n    rows = dict(preview.periods)\n    label = \"EVENTS\"\n    first, last = preview.budget_span_h or (0., preview.run_end_s / 3600)\n    # Same color per period as in the bars below (index in the EVENTS row, \"all\" included).\n    bars = [(k, bar) for k, bar in enumerate(rows.get(label, [])) if not (bar[1] <= first and bar[2] >= last)]\n    for k, (name, start, end) in bars:\n        color = PERIOD_COLORS[k % len(PERIOD_COLORS)]\n        axis.axvspan(start, end, color=color, alpha=.12, zorder=0, linewidth=0)\n        axis.text(.5 * (start + end), .985, name, ha=\"center\", va=\"top\", fontsize=8, color=color,\n                  fontweight=\"bold\", transform=axis.get_xaxis_transform(), clip_on=True)\n    if bars:\n        axis.text(.005, .985, label, ha=\"left\", va=\"top\", fontsize=7, color=\"#555555\",\n                  transform=axis.transAxes)\n    return [bar for _, bar in bars]\n\n\ndef plot_inflow_periods(preview, axis):\n    \"\"\"One row per setting (the budget's EVENTS, and the selected analysis' when different), bars in hours.\"\"\"\n    colors = PERIOD_COLORS\n    labels = [label for label, _ in preview.periods]\n    for row, (label, bars) in enumerate(preview.periods):\n        lanes, count = _lanes(bars)\n        height = .8 / count\n        for k, ((name, start, end), lane) in enumerate(zip(bars, lanes)):\n            low = row - .4 + (count - 1 - lane) * height\n            axis.broken_barh([(start, end - start)], (low, height), facecolors=colors[k % len(colors)],\n                             alpha=.8, edgecolor=\"white\")\n            axis.text(.5 * (start + end), low + .5 * height, name, ha=\"center\", va=\"center\",\n                      fontsize=7, color=\"white\", clip_on=True)\n    axis.axvline(PEAK_HOUR, color=\"#d62728\", linewidth=.8)\n    if preview.budget_span_h is not None:\n        first, last = preview.budget_span_h\n        for start, end in ((0, first), (last, preview.run_end_s / 3600)):\n            if end > start:\n                axis.axvspan(start, end, facecolor=\"#dddddd\", edgecolor=\"#bbbbbb\", hatch=\"xx\", alpha=.5, zorder=0)\n        axis.text(.995, .02, f\"Budget outputs {first:.3g}–{last:.3g} h (gray: outside)\", ha=\"right\", va=\"bottom\",\n                  transform=axis.transAxes, fontsize=7, color=\"#555555\")\n    axis.set_yticks(range(len(labels)), labels, fontsize=8)\n    axis.set(xlabel=axis_label(\"time\"), ylim=(len(labels) - .5, -.5),\n             title=\"Periods of the salinity budget and its maps: EVENTS (red: peak 12 h)\")\n    return axis\n\n\ndef save_inflow_preview(preview, figure):\n    \"\"\"Save the two series-level products. DEMO only displays its synthetic results.\"\"\"\n    if preview.root is None or not preview.lines:\n        return ()\n    base = preview.root / \"analysis_results\" / \"settings_preview\" / f\"inflow_all_cases_{preview.series}\"\n    png = saved_result_path(base.with_suffix(\".png\"), None)\n    csv = saved_result_path(base.with_suffix(\".csv\"), None)\n    figure.savefig(png, dpi=150)\n    preview.table.to_csv(csv, index=False)\n    return png, csv\n\n\ndef _write_demo(root):\n    for label in (\"const\", \"1\", \"7\"):\n        case = root / label\n        case.mkdir()\n        spinup = .30\n        after = .21 if label == \"7\" else .30\n        forcing = \"&INPUT varname='V_SOUTH', filename='V_SOUTH', mode='CONSTANT' /\"\n        if label != \"const\":\n            forcing = \"\"\"&INPUT varname='V_SOUTH', filename='frame.$n', mode='LINEAR',\n                        periods=5, interval='0000000_060000', end='0000001_000001' /\"\"\"\n            peak = .8 if label == \"1\" else 1.9\n            for index, value in enumerate((spinup, spinup, peak, spinup, spinup)):\n                np.array([[0., value, value, 0.]], dtype=\">f4\").tofile(case / f\"frame.{index}\")\n        (case / \"RUNINFO\").write_text(f\"\"\"\n&RUNINFO start_date='0000000_000000', end_date='0000001_180000', dtime=10 /\n&GEOMETRY dimx=4, dimy=2, dimz=1, delta_x=100, delta_y=100, delta_z=1,\n topomask='TOPOMASK', metric_z='METRIC_Z', open_s=.true. /\n&INPUT varname='S_SOUTH', filename='S_SOUTH', mode='CONSTANT' /\n{forcing}\n\"\"\")\n        np.array([[[0, 1, 1, 0], [1, 1, 1, 1]]], dtype=\"i1\").tofile(case / \"TOPOMASK\")\n        np.ones(1, dtype=\">f8\").tofile(case / \"METRIC_Z\")\n        np.array([[35., 20., 20., 35.]], dtype=\">f4\").tofile(case / \"S_SOUTH\")\n        np.array([[0., after, after, 0.]], dtype=\">f4\").tofile(case / \"V_SOUTH\")\n",
       "docstring": "Compare the prescribed southern inflow across every case in an Fr series.",
       "imports": [
         [
           3,
-          "from dataclasses import dataclass"
+          "from dataclasses import dataclass, field"
         ],
         [
           4,
@@ -41,7 +41,7 @@
         ],
         [
           12,
-          "from .fr2_design import fr2_label"
+          "from .fr2_design import PEAK_HOUR, figure_peaks, fr2_label"
         ],
         [
           13,
@@ -60,13 +60,22 @@
           "from .salinity_budget_io import FixedReferenceCase, read_run_config"
         ]
       ],
-      "constants": [],
+      "constants": [
+        [
+          248,
+          "PERIOD_COLORS = (\"#9467bd\", \"#8c564b\", \"#e377c2\", \"#bcbd22\", \"#17becf\", \"#7f7f7f\")"
+        ]
+      ],
       "members": [
         "plume.inflow_preview.InflowPreview",
         "plume.inflow_preview._switch_row",
         "plume.inflow_preview._collect",
+        "plume.inflow_preview._period_rows",
         "plume.inflow_preview.preview_inflow_all_cases",
         "plume.inflow_preview.plot_inflow_all_cases",
+        "plume.inflow_preview._lanes",
+        "plume.inflow_preview.shade_inflow_periods",
+        "plume.inflow_preview.plot_inflow_periods",
         "plume.inflow_preview.save_inflow_preview",
         "plume.inflow_preview._write_demo"
       ],
@@ -81,9 +90,9 @@
       "name": "plume.inflow_preview.InflowPreview",
       "kind": "class",
       "start": 19,
-      "end": 28,
-      "code": "@dataclass\nclass InflowPreview:\n    series: str\n    lines: dict\n    table: pd.DataFrame\n    warnings: list[str]\n    run_end_s: float\n    base_spans: list[tuple]\n    root: Path | None\n    case_colors: tuple | list | None = None",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L19-L28",
+      "end": 31,
+      "code": "@dataclass\nclass InflowPreview:\n    series: str\n    lines: dict\n    table: pd.DataFrame\n    warnings: list[str]\n    run_end_s: float\n    base_spans: list[tuple]\n    root: Path | None\n    case_colors: tuple | list | None = None\n    periods: list = field(default_factory=list)  # [(row label, [(name, start_h, end_h), ...]), ...]\n    output_times: dict = field(default_factory=dict)  # case number → OutputTime tuple (S outputs)\n    budget_span_h: tuple | None = None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L19-L31",
       "docstring": null,
       "decorators": [
         "dataclass"
@@ -98,7 +107,10 @@
         "run_end_s: float",
         "base_spans: list[tuple]",
         "root: Path | None",
-        "case_colors: tuple | list | None = None"
+        "case_colors: tuple | list | None = None",
+        "periods: list = field(default_factory=list)",
+        "output_times: dict = field(default_factory=dict)",
+        "budget_span_h: tuple | None = None"
       ],
       "members": [],
       "calledBy": [
@@ -113,10 +125,10 @@
     "plume.inflow_preview._switch_row": {
       "name": "plume.inflow_preview._switch_row",
       "kind": "function",
-      "start": 31,
-      "end": 56,
+      "start": 34,
+      "end": 59,
       "code": "def _switch_row(label, config, seconds, speeds, schedule):\n    row = dict(case=label, end_h=np.nan, last_series_m_s=np.nan, after_end_m_s=np.nan,\n               difference_m_s=np.nan, after_end_source=\"—\")\n    candidates = [\n        i for i, span in enumerate(schedule)\n        if span[4] == \"RUNINFO\" and span[5].get(\"end\")\n        and _seconds(config, span[5][\"end\"]) <= schedule[-1][1]\n    ]\n    if not candidates:\n        return row\n    index = next((i for i in reversed(candidates) if schedule[i][3] == \"LINEAR\"), candidates[-1])\n    start, end, *_ = schedule[index]\n    at_end = np.flatnonzero(seconds == end)\n    before_end = np.flatnonzero((seconds >= start) & (seconds < end))\n    if not len(at_end) and not len(before_end):\n        return row\n    last = at_end[0] if len(at_end) else before_end[-1]\n    row.update(end_h=end / 3600, last_series_m_s=speeds[last])\n    if index + 1 < len(schedule):\n        next_start, _, _, _, source, _ = schedule[index + 1]\n        after = speeds[seconds == next_start][-1]\n        row.update(after_end_m_s=after, difference_m_s=after - row[\"last_series_m_s\"],\n                   after_end_source={\"base file after END\": \"基準ファイル\", \"RUNINFO\": \"RUNINFO\",\n                                     \"missing\": \"見つからない\"}[source] if np.isfinite(after)\n                                    else \"見つからない\")\n    return row",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L31-L56",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L34-L59",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -138,16 +150,16 @@
     "plume.inflow_preview._collect": {
       "name": "plume.inflow_preview._collect",
       "kind": "function",
-      "start": 59,
-      "end": 102,
-      "code": "def _collect(root, series, *, mouth_y, river_salinity, model_version):\n    lines, rows, warnings, base_spans = {}, [], [], []\n    run_end = 0.\n    for number in range(9):\n        label = str(number) if number else \"const\"\n        path = root / label\n        if not path.is_dir():\n            continue\n        try:\n            config = read_run_config(path)\n            try:\n                case = FixedReferenceCase.open(\n                    path, model_version=model_version, acknowledge_ssh_omission=True,\n                )\n                wet = configured_mouth(case, mouth_y=mouth_y, river_salinity=river_salinity).wet_zx\n            except (OSError, ValueError, KeyError, TypeError) as error:\n                wet = None\n                warnings.append(f\"ケース {label} の河口マスクを作れません。全コマで一度でも 0 でない\"\n                                f\"セルの和集合を使います。詳細 {error}\")\n            seconds, speeds, schedule = mouth_inflow_series(config, wet)\n            if not np.isfinite(speeds).any():\n                raise ValueError(\"平均を取れる V_SOUTH の値がありません\")\n        except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:\n            warnings.append(f\"ケース {label} の RUNINFO または V_SOUTH を読めません。\"\n                            f\"このケースを飛ばします。詳細 {error}\")\n            continue\n        lines[number] = seconds, speeds\n        run_end = max(run_end, schedule[-1][1])\n        base_spans.extend((start, end) for start, end, _, _, source, _ in schedule\n                          if source == \"base file after END\")\n        row = _switch_row(label, config, seconds, speeds, schedule)\n        rows.append(row)\n        before, after = row[\"last_series_m_s\"], row[\"after_end_m_s\"]\n        if row[\"after_end_source\"] == \"見つからない\":\n            warnings.append(f\"ケース {label} の END 後の V_SOUTH が見つかりません。\"\n                            \"RUNINFO の END と基準 V_SOUTH ファイルを確かめてください。\")\n        elif np.isfinite(before) and np.isfinite(after) and before != after:\n            threshold = .01 * abs(before)\n            change = abs(after - before)\n            if change >= threshold or np.isclose(change, threshold, rtol=1e-5, atol=0):\n                warnings.append(f\"ケース {label} は系列の終わり（{row['end_h']:g} h）で\"\n                                f\"流入が {before:.6g} → {after:.6g} m/s に変わります。\"\n                                \"RUNINFO の END と基準 V_SOUTH ファイルを確かめてください。\")\n    return InflowPreview(series, lines, pd.DataFrame(rows), warnings, run_end, base_spans, root)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L59-L102",
+      "start": 62,
+      "end": 110,
+      "code": "def _collect(root, series, *, mouth_y, river_salinity, model_version):\n    lines, rows, warnings, base_spans, outputs = {}, [], [], [], {}\n    run_end = 0.\n    for number in range(9):\n        label = str(number) if number else \"const\"\n        path = root / label\n        if not path.is_dir():\n            continue\n        try:\n            config = read_run_config(path)\n            try:\n                case = FixedReferenceCase.open(\n                    path, model_version=model_version, acknowledge_ssh_omission=True,\n                )\n                wet = configured_mouth(case, mouth_y=mouth_y, river_salinity=river_salinity).wet_zx\n                try:\n                    outputs[number] = case.output_times()\n                except (OSError, ValueError):\n                    pass  # no S outputs yet: the period bars stay as written, with one warning later\n            except (OSError, ValueError, KeyError, TypeError) as error:\n                wet = None\n                warnings.append(f\"ケース {label} の河口マスクを作れません。全コマで一度でも 0 でない\"\n                                f\"セルの和集合を使います。詳細 {error}\")\n            seconds, speeds, schedule = mouth_inflow_series(config, wet)\n            if not np.isfinite(speeds).any():\n                raise ValueError(\"平均を取れる V_SOUTH の値がありません\")\n        except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:\n            warnings.append(f\"ケース {label} の RUNINFO または V_SOUTH を読めません。\"\n                            f\"このケースを飛ばします。詳細 {error}\")\n            continue\n        lines[number] = seconds, speeds\n        run_end = max(run_end, schedule[-1][1])\n        base_spans.extend((start, end) for start, end, _, _, source, _ in schedule\n                          if source == \"base file after END\")\n        row = _switch_row(label, config, seconds, speeds, schedule)\n        rows.append(row)\n        before, after = row[\"last_series_m_s\"], row[\"after_end_m_s\"]\n        if row[\"after_end_source\"] == \"見つからない\":\n            warnings.append(f\"ケース {label} の END 後の V_SOUTH が見つかりません。\"\n                            \"RUNINFO の END と基準 V_SOUTH ファイルを確かめてください。\")\n        elif np.isfinite(before) and np.isfinite(after) and before != after:\n            threshold = .01 * abs(before)\n            change = abs(after - before)\n            if change >= threshold or np.isclose(change, threshold, rtol=1e-5, atol=0):\n                warnings.append(f\"ケース {label} は系列の終わり（{row['end_h']:g} h）で\"\n                                f\"流入が {before:.6g} → {after:.6g} m/s に変わります。\"\n                                \"RUNINFO の END と基準 V_SOUTH ファイルを確かめてください。\")\n    return InflowPreview(series, lines, pd.DataFrame(rows), warnings, run_end, base_spans, root,\n                         output_times={n: times for n, times in outputs.items() if n in lines and times})",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L62-L110",
       "docstring": null,
       "decorators": [],
       "internal": true,
       "signature": "(root, series, *, mouth_y, river_salinity, model_version)",
       "returns": null,
-      "hash": "e6b3e36e96b0887fbd921db8f90b35ac46225e99f4601c607b462e1df8fcc225",
+      "hash": "729e846d22baf66a0c838e80c787840ab0ae66f4be140f69e6e28c5625540ee3",
       "calls": [
         "plume.fr_forcing.configured_mouth",
         "plume.fr_forcing.mouth_inflow_series",
@@ -161,56 +173,83 @@
       ],
       "notes": {
         "summary": [
-          "ルートにある const と 1～8 を順に調べ、指定の河口位置・河川塩分・モデル版で V_SOUTH の平均時系列を集めます。河口マスクを作れないときは全コマで一度でも非ゼロのセルを用い、入力を読めないケースや有限値がないケースは警告して省きます。END 後に入力がない場合や流速が約 1% 以上変わる場合も警告し、切り替え表と基準ファイル使用区間を含む InflowPreview を返します。"
+          "存在するケースの RUNINFO から流入速度を集め、基準ファイルを使う区間と警告を記録します。",
+          "ケースの出力時刻が読める場合は、イベント期間を決めるために保持します。"
         ]
+      }
+    },
+    "plume.inflow_preview._period_rows": {
+      "name": "plume.inflow_preview._period_rows",
+      "kind": "function",
+      "start": 113,
+      "end": 155,
+      "code": "def _period_rows(preview, *, overrides=None, events=None):\n    \"\"\"Period bars [h] to draw under the inflow: the salinity budget's EVENTS.\n\n    The salt budget and all its maps (E_h, the budget terms, the vertical-mixing\n    maps, the primary metrics) integrate over these same periods. They are\n    resolved exactly as salinity_budget_analysis does (``select_budget_events``\n    on the cases' S outputs after TIME_SELECTION; EVENTS=None is ``all`` over\n    the shared outputs). Without output times the windows are drawn as written,\n    with a warning. ``events`` (the selected analysis' EVENTS) gets its own row\n    only when it differs from the budget's.\n    \"\"\"\n    from .exchange_map import event_map_periods\n    from .salinity_budget_io import select_budget_events\n\n    names = {\"EVENTS\", \"TIME_SELECTION\", \"CASE_NUMBER\", \"CASE_NUMBERS\"}\n    budget = load_analysis_settings(\"salinity_budget_analysis\", show=False,\n                                    overrides={k: v for k, v in (overrides or {}).items() if k in names})\n    requested = budget[\"EVENTS\"]\n    rows = []\n    if requested is None or requested:\n        wanted = budget[\"CASE_NUMBERS\"] if budget[\"CASE_NUMBER\"] is None else (budget[\"CASE_NUMBER\"],)\n        wanted = {0 if n in (\"const\", 0) else int(n) for n in (wanted or ())}\n        numbers = [n for n in preview.lines if n in wanted] or list(preview.lines)\n        available = {n: preview.output_times[n] for n in numbers if n in preview.output_times}\n        resolved = selections = None\n        if len(available) == len(numbers) and available:\n            try:\n                resolved, selections = select_budget_events(available, requested, budget[\"TIME_SELECTION\"])\n            except ValueError as error:\n                preview.warnings.append(f\"塩分収支の EVENTS・TIME_SELECTION で時刻を選べません。期間の帯は設定の値のまま描きます。詳細 {error}\")\n        elif preview.output_times or preview.root is not None:\n            preview.warnings.append(\"出力時刻が読めないケースがあるので、期間の帯は塩分収支の出力の時刻と照合せず、設定の値のまま描きます。\")\n        if resolved is None:\n            resolved = {\"all\": (0., preview.run_end_s)} if requested is None else requested\n        rows.append((\"EVENTS\", [(p.name, p.start / 3600, p.end / 3600) for p in event_map_periods(resolved)]))\n        if selections:\n            spans = [(s[0].seconds / 3600, s[-1].seconds / 3600) for s in selections.values() if len(s) >= 2]\n            if spans:\n                preview.budget_span_h = (min(a for a, _ in spans), max(b for _, b in spans))\n    if isinstance(events, dict) and events and events != requested:\n        rows.append((\"EVENTS (selected analysis)\",\n                     [(name, start / 3600, stop / 3600) for name, (start, stop) in events.items()]))\n    return rows",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L113-L155",
+      "docstring": "Period bars [h] to draw under the inflow: the salinity budget's EVENTS.\n\nThe salt budget and all its maps (E_h, the budget terms, the vertical-mixing\nmaps, the primary metrics) integrate over these same periods. They are\nresolved exactly as salinity_budget_analysis does (``select_budget_events``\non the cases' S outputs after TIME_SELECTION; EVENTS=None is ``all`` over\nthe shared outputs). Without output times the windows are drawn as written,\nwith a warning. ``events`` (the selected analysis' EVENTS) gets its own row\nonly when it differs from the budget's.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(preview, *, overrides=None, events=None)",
+      "returns": null,
+      "hash": "d69ee9be624d0874b97596a97af0cbce8b0fb5fd7eee4f81159419ea303a603b",
+      "calls": [
+        "plume.analysis_settings.load_analysis_settings",
+        "plume.exchange_map.event_map_periods",
+        "plume.salinity_budget_io.select_budget_events"
+      ],
+      "calledBy": [
+        "plume.inflow_preview.preview_inflow_all_cases"
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支と同じ出力範囲から集計期間を決め、流入図に重ねる時間単位の帯を作ります。",
+          "選んだ解析の期間が収支と異なる場合はその期間を別行に追加します。"
+        ],
+        "translation": "塩分収支の EVENTS を流入図の時間単位の帯にする。出力があれば TIME_SELECTION 適用後の共通時刻で収支と同じように期間を確定し、出力がなければ警告とともに指定値を使う。選択した解析の期間が異なるときは別行に表示する。"
       }
     },
     "plume.inflow_preview.preview_inflow_all_cases": {
       "name": "plume.inflow_preview.preview_inflow_all_cases",
       "kind": "function",
-      "start": 105,
-      "end": 124,
-      "code": "def preview_inflow_all_cases(*, overrides=None, demo=False):\n    \"\"\"Resolve the shared series, ignoring the selected analysis, case and time filters.\"\"\"\n    names = {\"SERIES\", \"FR_DIR\", \"MOUTH_Y\", \"RIVER_SALINITY\"}\n    settings = load_analysis_settings(\"freshwater_transport_analysis\", show=False,\n                                      overrides={k: v for k, v in (overrides or {}).items() if k in names})\n    if demo:\n        with TemporaryDirectory(prefix=\"plume-inflow-demo-\") as directory:\n            root = Path(directory)\n            _write_demo(root)\n            preview = _collect(root, \"DEMO\", mouth_y=1, river_salinity=20., model_version=\"demo\")\n            preview.root = None\n            return preview\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"])\n    preview = _collect(root, settings[\"SERIES\"] or root.name, mouth_y=settings[\"MOUTH_Y\"],\n                       river_salinity=settings[\"RIVER_SALINITY\"], model_version=settings[\"MODEL_VERSION\"])\n    if preview.series == \"Fr_2\":\n        preview.case_colors = load_analysis_settings(\"mouth_fr_analysis\", show=False, overrides={\n            k: v for k, v in (overrides or {}).items() if k == \"CASE_COLORS\"\n        })[\"CASE_COLORS\"]\n    return preview",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L105-L124",
-      "docstring": "Resolve the shared series, ignoring the selected analysis, case and time filters.",
+      "start": 158,
+      "end": 184,
+      "code": "def preview_inflow_all_cases(*, overrides=None, demo=False, events=None):\n    \"\"\"Resolve the shared series, ignoring the selected analysis, case and time filters.\n\n    The salinity budget's EVENTS (the periods of the budget and of its maps),\n    and ``events`` (the selected analysis' EVENTS, seconds) when it differs,\n    are kept in ``periods`` to be drawn as bars under the inflow.\n    \"\"\"\n    names = {\"SERIES\", \"FR_DIR\", \"MOUTH_Y\", \"RIVER_SALINITY\"}\n    settings = load_analysis_settings(\"freshwater_transport_analysis\", show=False,\n                                      overrides={k: v for k, v in (overrides or {}).items() if k in names})\n    if demo:\n        with TemporaryDirectory(prefix=\"plume-inflow-demo-\") as directory:\n            root = Path(directory)\n            _write_demo(root)\n            preview = _collect(root, \"DEMO\", mouth_y=1, river_salinity=20., model_version=\"demo\")\n            preview.root = None\n            preview.periods = _period_rows(preview, overrides=overrides, events=events)\n            return preview\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"])\n    preview = _collect(root, settings[\"SERIES\"] or root.name, mouth_y=settings[\"MOUTH_Y\"],\n                       river_salinity=settings[\"RIVER_SALINITY\"], model_version=settings[\"MODEL_VERSION\"])\n    if preview.series == \"Fr_2\":\n        preview.case_colors = load_analysis_settings(\"mouth_fr_analysis\", show=False, overrides={\n            k: v for k, v in (overrides or {}).items() if k == \"CASE_COLORS\"\n        })[\"CASE_COLORS\"]\n    preview.periods = _period_rows(preview, overrides=overrides, events=events)\n    return preview",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L158-L184",
+      "docstring": "Resolve the shared series, ignoring the selected analysis, case and time filters.\n\nThe salinity budget's EVENTS (the periods of the budget and of its maps),\nand ``events`` (the selected analysis' EVENTS, seconds) when it differs,\nare kept in ``periods`` to be drawn as bars under the inflow.",
       "decorators": [],
       "internal": false,
-      "signature": "(*, overrides=None, demo=False)",
+      "signature": "(*, overrides=None, demo=False, events=None)",
       "returns": null,
-      "hash": "4491b3f15c456b181de7fa403910bde1a57eaa219c85ead45d5623394a09b3ed",
+      "hash": "0f7b359811e82b45d45dc1e112608fdf8d9b3460340aa0f362f162f40ae8fd15",
       "calls": [
         "plume.analysis_settings.load_analysis_settings",
         "plume.fr_paths.resolve_fr_dir",
         "plume.inflow_preview._collect",
+        "plume.inflow_preview._period_rows",
         "plume.inflow_preview._write_demo"
       ],
       "notebooks": [
         {
           "file": "analysis/settings_preview.ipynb",
           "cell": 11,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/settings_preview.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/settings_preview.ipynb"
         }
       ],
       "notes": {
         "summary": [
-          "overrides のうちシリーズ、Fr ディレクトリ、河口位置、河川塩分の指定を使い、存在する全ケースを読み取ります。demo=True では一時ディレクトリに合成ケースを作り、保存先を持たない InflowPreview を返します。実データの Fr_2 では河口 Fr 解析のケース色も読み取ります。"
+          "系列内の全ケースについて、実験設定から流入時系列のプレビューを作ります。",
+          "塩分収支の集計期間と、選択した解析で異なる期間を保持します。"
         ],
-        "translation": "選択された解析、ケース、時刻のフィルターを適用せず、共通設定からシリーズを解決します。",
+        "translation": "系列内の全ケースについて、実験設定から流入時系列のプレビューを作ります。塩分収支の集計期間と、選択した解析で異なる期間を保持します。",
         "sections": [
           [
-            107,
-            109,
-            "SERIES、FR_DIR、MOUTH_Y、RIVER_SALINITY だけを共通の解析設定の上書きに適用します。"
+            165,
+            175,
+            "系列や河口に関する共通設定を読み、デモでは合成ケースからイベントの帯を組み立てます。"
           ],
           [
-            110,
-            116,
-            "デモでは 3 ケースの入力を一時領域に書き、河口位置 1・河川塩分 20 で集計します。戻り値の root を None にして、保存を無効にします。"
-          ],
-          [
-            117,
-            124,
-            "実データは設定からルートを解決して読み込み、Fr_2 の場合に限って CASE_COLORS も取得します。"
+            176,
+            184,
+            "実ケースの流入を集め、Fr_2 のケース色と図に重ねる期間を決めます。"
           ]
         ]
       }
@@ -218,64 +257,139 @@
     "plume.inflow_preview.plot_inflow_all_cases": {
       "name": "plume.inflow_preview.plot_inflow_all_cases",
       "kind": "function",
-      "start": 127,
-      "end": 164,
-      "code": "def plot_inflow_all_cases(preview, axis):\n    \"\"\"Plot native input times in hours with END markers and the assumed base spans.\"\"\"\n    for number, (seconds, speeds) in preview.lines.items():\n        label = fr2_label(number) if preview.series == \"Fr_2\" else (str(number) if number else \"const\")\n        style = case_style(number, preview.case_colors, series=preview.series)\n        if \"marker\" in style:\n            style[\"markevery\"] = max(1, len(seconds) // 12)\n        axis.plot(seconds / 3600, speeds, label=label, zorder=2 if number else 3, **style)\n    if not preview.table.empty:\n        ends = preview.table[\"end_h\"].dropna()\n        if len(ends) and ends.nunique() == 1:\n            axis.axvline(ends.iloc[0], color=\"#555555\", linestyle=\":\", label=\"RUNINFO END\")\n        else:\n            for index, end in ends.items():\n                label = preview.table.at[index, \"case\"]\n                axis.axvline(end, color=case_style(0 if label == \"const\" else int(label), preview.case_colors, series=preview.series)[\"color\"],\n                             linestyle=\":\", label=f\"RUNINFO END ({label})\")\n    if preview.base_spans:\n        # Merge overlapping assumptions to keep the hatch opacity uniform.\n        spans = []\n        for start, end in sorted(preview.base_spans):\n            if spans and start <= spans[-1][1]:\n                spans[-1][1] = max(spans[-1][1], end)\n            else:\n                spans.append([start, end])\n        for start, end in spans:\n            axis.axvspan(start / 3600, end / 3600, facecolor=\"#eeeeee\", edgecolor=\"#cccccc\",\n                         hatch=\"//\", alpha=.4, zorder=0)\n        axis.text(.99, .94, \"Hatched: assumes base V_SOUTH file\\n(unverified in KINACO)\",\n                  ha=\"right\", va=\"top\", transform=axis.transAxes, fontsize=\"small\",\n                  bbox=dict(facecolor=\"white\", edgecolor=\"none\", alpha=.9))\n    axis.set(xlabel=axis_label(\"time\"), ylabel=axis_label(\"mouth_inflow\"),\n             title=f\"Prescribed river inflow | {preview.series}\")\n    if preview.run_end_s:\n        axis.set_xlim(0, preview.run_end_s / 3600)\n    if preview.lines:\n        axis.legend()\n    return axis",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L127-L164",
-      "docstring": "Plot native input times in hours with END markers and the assumed base spans.",
+      "start": 187,
+      "end": 232,
+      "code": "def plot_inflow_all_cases(preview, axis, period_axis=None):\n    \"\"\"Plot native input times in hours with END markers and the assumed base spans.\n\n    With ``period_axis``, draw ``preview.periods`` there as one row of bars per setting.\n    \"\"\"\n    peaks = figure_peaks(preview.root) if preview.series == \"Fr_2\" else {}\n    for number, (seconds, speeds) in preview.lines.items():\n        label = fr2_label(number, peaks) if preview.series == \"Fr_2\" else (str(number) if number else \"const\")\n        style = case_style(number, preview.case_colors, series=preview.series)\n        if \"marker\" in style:\n            style[\"markevery\"] = max(1, len(seconds) // 12)\n        axis.plot(seconds / 3600, speeds, label=label, zorder=2 if number else 3, **style)\n    if not preview.table.empty:\n        ends = preview.table[\"end_h\"].dropna()\n        if len(ends) and ends.nunique() == 1:\n            axis.axvline(ends.iloc[0], color=\"#555555\", linestyle=\":\", label=\"RUNINFO END\")\n        else:\n            for index, end in ends.items():\n                label = preview.table.at[index, \"case\"]\n                axis.axvline(end, color=case_style(0 if label == \"const\" else int(label), preview.case_colors, series=preview.series)[\"color\"],\n                             linestyle=\":\", label=f\"RUNINFO END ({label})\")\n    if preview.base_spans:\n        # Merge overlapping assumptions to keep the hatch opacity uniform.\n        spans = []\n        for start, end in sorted(preview.base_spans):\n            if spans and start <= spans[-1][1]:\n                spans[-1][1] = max(spans[-1][1], end)\n            else:\n                spans.append([start, end])\n        for start, end in spans:\n            axis.axvspan(start / 3600, end / 3600, facecolor=\"#eeeeee\", edgecolor=\"#cccccc\",\n                         hatch=\"//\", alpha=.4, zorder=0)\n        axis.text(.99, .94, \"Hatched: assumes base V_SOUTH file\\n(unverified in KINACO)\",\n                  ha=\"right\", va=\"top\", transform=axis.transAxes, fontsize=\"small\",\n                  bbox=dict(facecolor=\"white\", edgecolor=\"none\", alpha=.9))\n    axis.set(xlabel=axis_label(\"time\"), ylabel=axis_label(\"mouth_inflow\"),\n             title=f\"Prescribed river inflow | {preview.series}\")\n    if preview.run_end_s:\n        axis.set_xlim(0, preview.run_end_s / 3600)\n    if preview.lines:\n        axis.legend()\n    shade_inflow_periods(preview, axis)\n    if period_axis is not None:\n        axis.set_xlabel(\"\")\n        plot_inflow_periods(preview, period_axis)\n    return axis",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L187-L232",
+      "docstring": "Plot native input times in hours with END markers and the assumed base spans.\n\nWith ``period_axis``, draw ``preview.periods`` there as one row of bars per setting.",
       "decorators": [],
       "internal": false,
-      "signature": "(preview, axis)",
+      "signature": "(preview, axis, period_axis=None)",
       "returns": null,
-      "hash": "7e53b90ff8fdd84d532deb0059200471a7f0615971be8fdfbc2d3ecce3b30e03",
+      "hash": "619c464af3ecccdac54f941599ed006234216edef6d3178e82a96e5557fce8a7",
       "calls": [
+        "plume.fr2_design.figure_peaks",
         "plume.fr2_design.fr2_label",
         "plume.fr_comparison.case_style",
+        "plume.inflow_preview.plot_inflow_periods",
+        "plume.inflow_preview.shade_inflow_periods",
         "plume.plot_labels.axis_label"
       ],
       "notebooks": [
         {
           "file": "analysis/settings_preview.ipynb",
           "cell": 11,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/settings_preview.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/settings_preview.ipynb"
         }
       ],
       "notes": {
         "summary": [
-          "InflowPreview の流速を、時刻を秒から時間に換算して渡された Axes に描きます。END が全行で同じなら縦線を共用し、異なる場合はケース別に示します。END 後に基準ファイルを仮定した重複区間を統合して網掛けし、描画した Axes を返します。"
+          "流入速度を時刻どおりに時間軸へ描き、END と基準ファイルを使う区間を示します。",
+          "塩分収支の期間を背景に重ね、別軸が指定されていれば設定別の期間帯も描きます。"
         ],
-        "translation": "入力本来の時刻を時間単位で描き、END の目印と基準ファイルを仮定した区間を示します。",
+        "translation": "流入速度を時刻どおりに時間軸へ描き、END と基準ファイルを使う区間を示します。塩分収支の期間を背景に重ね、別軸が指定されていれば設定別の期間帯も描きます。",
         "sections": [
           [
-            129,
-            134,
-            "ケースごとの色と凡例を決め、入力値を時間単位で描きます。マーカーを持つスタイルでは描画間隔を調整します。"
+            192,
+            207,
+            "ケース別の流入速度を時間軸に描き、共通の END は一つの縦線にまとめます。"
           ],
           [
-            135,
-            143,
-            "表から有効な END 時刻を拾い、共通の END は 1 本にまとめ、異なる END はケースごとの縦線にします。"
+            208,
+            221,
+            "基準ファイルを仮定した区間を結合し、網掛けします。"
           ],
           [
-            144,
-            157,
-            "重なった基準ファイル区間を結合して網掛けし、その扱いが KINACO で未確認である旨を図中に記します。"
-          ],
-          [
-            158,
-            164,
-            "軸名とタイトルを設定し、終了時刻があれば x 軸の範囲を調整します。データがあれば凡例を表示します。"
+            222,
+            232,
+            "凡例、範囲、収支の期間帯を付け、別軸を受け取ったときはその軸にも期間を並べます。"
           ]
         ]
+      }
+    },
+    "plume.inflow_preview._lanes": {
+      "name": "plume.inflow_preview._lanes",
+      "kind": "function",
+      "start": 235,
+      "end": 245,
+      "code": "def _lanes(bars):\n    \"\"\"Lane index per bar so that overlapping windows (e.g. \"all\") sit in separate sub-rows.\"\"\"\n    ends, lanes = [], []\n    for _, start, end in bars:\n        lane = next((k for k, last in enumerate(ends) if start >= last - 1e-9), len(ends))\n        if lane == len(ends):\n            ends.append(end)\n        else:\n            ends[lane] = end\n        lanes.append(lane)\n    return lanes, max(1, len(ends))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L235-L245",
+      "docstring": "Lane index per bar so that overlapping windows (e.g. \"all\") sit in separate sub-rows.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(bars)",
+      "returns": null,
+      "hash": "97934f7143734e7758f9cf9668fa07bda6914312cd41c4376e50af7015e5c35f",
+      "calledBy": [
+        "plume.inflow_preview.plot_inflow_periods"
+      ],
+      "notes": {
+        "summary": [
+          "期間の帯が互いに重ならないよう、各帯の段を決めます。",
+          "空いている段を先に使い、必要に応じて段を追加します。"
+        ],
+        "translation": "期間の帯が互いに重ならないよう、各帯の段を決めます。空いている段を先に使い、必要に応じて段を追加します。"
+      }
+    },
+    "plume.inflow_preview.shade_inflow_periods": {
+      "name": "plume.inflow_preview.shade_inflow_periods",
+      "kind": "function",
+      "start": 251,
+      "end": 270,
+      "code": "def shade_inflow_periods(preview, axis):\n    \"\"\"Shade the salinity budget's EVENTS directly behind the inflow lines.\n\n    A window covering the whole budget span (\"all\") is not shaded. Names are\n    written along the top edge.\n    \"\"\"\n    rows = dict(preview.periods)\n    label = \"EVENTS\"\n    first, last = preview.budget_span_h or (0., preview.run_end_s / 3600)\n    # Same color per period as in the bars below (index in the EVENTS row, \"all\" included).\n    bars = [(k, bar) for k, bar in enumerate(rows.get(label, [])) if not (bar[1] <= first and bar[2] >= last)]\n    for k, (name, start, end) in bars:\n        color = PERIOD_COLORS[k % len(PERIOD_COLORS)]\n        axis.axvspan(start, end, color=color, alpha=.12, zorder=0, linewidth=0)\n        axis.text(.5 * (start + end), .985, name, ha=\"center\", va=\"top\", fontsize=8, color=color,\n                  fontweight=\"bold\", transform=axis.get_xaxis_transform(), clip_on=True)\n    if bars:\n        axis.text(.005, .985, label, ha=\"left\", va=\"top\", fontsize=7, color=\"#555555\",\n                  transform=axis.transAxes)\n    return [bar for _, bar in bars]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L251-L270",
+      "docstring": "Shade the salinity budget's EVENTS directly behind the inflow lines.\n\nA window covering the whole budget span (\"all\") is not shaded. Names are\nwritten along the top edge.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(preview, axis)",
+      "returns": null,
+      "hash": "23b05c824ce9e3807169436b7b58a45993baa58179253009744e593acb34c027",
+      "calledBy": [
+        "plume.inflow_preview.plot_inflow_all_cases"
+      ],
+      "notes": {
+        "summary": [
+          "流入線の背後に塩分収支の集計期間を半透明で描きます。",
+          "全範囲を覆う期間を除き、上端に期間名を添えます。"
+        ],
+        "translation": "流入線の背後に塩分収支の集計期間を半透明で描きます。全範囲を覆う期間を除き、上端に期間名を添えます。"
+      }
+    },
+    "plume.inflow_preview.plot_inflow_periods": {
+      "name": "plume.inflow_preview.plot_inflow_periods",
+      "kind": "function",
+      "start": 273,
+      "end": 297,
+      "code": "def plot_inflow_periods(preview, axis):\n    \"\"\"One row per setting (the budget's EVENTS, and the selected analysis' when different), bars in hours.\"\"\"\n    colors = PERIOD_COLORS\n    labels = [label for label, _ in preview.periods]\n    for row, (label, bars) in enumerate(preview.periods):\n        lanes, count = _lanes(bars)\n        height = .8 / count\n        for k, ((name, start, end), lane) in enumerate(zip(bars, lanes)):\n            low = row - .4 + (count - 1 - lane) * height\n            axis.broken_barh([(start, end - start)], (low, height), facecolors=colors[k % len(colors)],\n                             alpha=.8, edgecolor=\"white\")\n            axis.text(.5 * (start + end), low + .5 * height, name, ha=\"center\", va=\"center\",\n                      fontsize=7, color=\"white\", clip_on=True)\n    axis.axvline(PEAK_HOUR, color=\"#d62728\", linewidth=.8)\n    if preview.budget_span_h is not None:\n        first, last = preview.budget_span_h\n        for start, end in ((0, first), (last, preview.run_end_s / 3600)):\n            if end > start:\n                axis.axvspan(start, end, facecolor=\"#dddddd\", edgecolor=\"#bbbbbb\", hatch=\"xx\", alpha=.5, zorder=0)\n        axis.text(.995, .02, f\"Budget outputs {first:.3g}–{last:.3g} h (gray: outside)\", ha=\"right\", va=\"bottom\",\n                  transform=axis.transAxes, fontsize=7, color=\"#555555\")\n    axis.set_yticks(range(len(labels)), labels, fontsize=8)\n    axis.set(xlabel=axis_label(\"time\"), ylim=(len(labels) - .5, -.5),\n             title=\"Periods of the salinity budget and its maps: EVENTS (red: peak 12 h)\")\n    return axis",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L273-L297",
+      "docstring": "One row per setting (the budget's EVENTS, and the selected analysis' when different), bars in hours.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(preview, axis)",
+      "returns": null,
+      "hash": "7a3032ed3b9f4d6a0dc94a4d7b0f10d4b06cabb4926d6bcfd96c6b63719acbe4",
+      "calledBy": [
+        "plume.inflow_preview.plot_inflow_all_cases"
+      ],
+      "calls": [
+        "plume.inflow_preview._lanes",
+        "plume.plot_labels.axis_label"
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支と対象解析の期間を経過時間の帯で示します。",
+          "重なる期間には同じ設定行の中で別々の段を割り当てます。"
+        ],
+        "translation": "塩分収支と対象解析の期間を経過時間の帯で示します。重なる期間には同じ設定行の中で別々の段を割り当てます。"
       }
     },
     "plume.inflow_preview.save_inflow_preview": {
       "name": "plume.inflow_preview.save_inflow_preview",
       "kind": "function",
-      "start": 167,
-      "end": 176,
+      "start": 300,
+      "end": 309,
       "code": "def save_inflow_preview(preview, figure):\n    \"\"\"Save the two series-level products. DEMO only displays its synthetic results.\"\"\"\n    if preview.root is None or not preview.lines:\n        return ()\n    base = preview.root / \"analysis_results\" / \"settings_preview\" / f\"inflow_all_cases_{preview.series}\"\n    png = saved_result_path(base.with_suffix(\".png\"), None)\n    csv = saved_result_path(base.with_suffix(\".csv\"), None)\n    figure.savefig(png, dpi=150)\n    preview.table.to_csv(csv, index=False)\n    return png, csv",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L167-L176",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L300-L309",
       "docstring": "Save the two series-level products. DEMO only displays its synthetic results.",
       "decorators": [],
       "internal": false,
@@ -289,7 +403,7 @@
         {
           "file": "analysis/settings_preview.ipynb",
           "cell": 11,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/settings_preview.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/settings_preview.ipynb"
         }
       ],
       "notes": {
@@ -299,13 +413,13 @@
         "translation": "シリーズ単位の成果物を 2 点保存します。DEMO では合成結果の表示だけを行います。",
         "sections": [
           [
-            169,
-            173,
+            302,
+            306,
             "保存できるプレビューであることを確認し、inflow_all_cases_ にシリーズ名を加えたファイル名を組み立てます。"
           ],
           [
-            174,
-            176,
+            307,
+            309,
             "図と END 比較表を書き出し、PNG と CSV のパスを返します。"
           ]
         ]
@@ -314,10 +428,10 @@
     "plume.inflow_preview._write_demo": {
       "name": "plume.inflow_preview._write_demo",
       "kind": "function",
-      "start": 179,
-      "end": 202,
+      "start": 312,
+      "end": 335,
       "code": "def _write_demo(root):\n    for label in (\"const\", \"1\", \"7\"):\n        case = root / label\n        case.mkdir()\n        spinup = .30\n        after = .21 if label == \"7\" else .30\n        forcing = \"&INPUT varname='V_SOUTH', filename='V_SOUTH', mode='CONSTANT' /\"\n        if label != \"const\":\n            forcing = \"\"\"&INPUT varname='V_SOUTH', filename='frame.$n', mode='LINEAR',\n                        periods=5, interval='0000000_060000', end='0000001_000001' /\"\"\"\n            peak = .8 if label == \"1\" else 1.9\n            for index, value in enumerate((spinup, spinup, peak, spinup, spinup)):\n                np.array([[0., value, value, 0.]], dtype=\">f4\").tofile(case / f\"frame.{index}\")\n        (case / \"RUNINFO\").write_text(f\"\"\"\n&RUNINFO start_date='0000000_000000', end_date='0000001_180000', dtime=10 /\n&GEOMETRY dimx=4, dimy=2, dimz=1, delta_x=100, delta_y=100, delta_z=1,\n topomask='TOPOMASK', metric_z='METRIC_Z', open_s=.true. /\n&INPUT varname='S_SOUTH', filename='S_SOUTH', mode='CONSTANT' /\n{forcing}\n\"\"\")\n        np.array([[[0, 1, 1, 0], [1, 1, 1, 1]]], dtype=\"i1\").tofile(case / \"TOPOMASK\")\n        np.ones(1, dtype=\">f8\").tofile(case / \"METRIC_Z\")\n        np.array([[35., 20., 20., 35.]], dtype=\">f4\").tofile(case / \"S_SOUTH\")\n        np.array([[0., after, after, 0.]], dtype=\">f4\").tofile(case / \"V_SOUTH\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/inflow_preview.py#L179-L202",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/inflow_preview.py#L312-L335",
       "docstring": null,
       "decorators": [],
       "internal": true,

@@ -87,7 +87,7 @@ function lookupDictionaryDoc(name) {
 function lookupLessonShard(cache, directory, key) {
   const shard = Number(key) % 32;
   if (!cache.has(shard)) {
-    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=38`).catch(error => {
+    cache.set(shard, loadDictionaryJson(`${directory}/${shard}.json?v=39`).catch(error => {
       cache.delete(shard);
       throw error;
     }));
@@ -645,6 +645,8 @@ function appendApiDocs(panel, note, guide, record) {
 
 function apiPreparation(name, category, notes) {
   const root = name.split(".")[0];
+  if (category === "parameter") return "使う関数の丸括弧の中に、引数名、=、渡す値の順に書きます。";
+  if (category === "syntax") return "レッスンで、この書き方を置く行と使う環境を確認できます。";
   if (root === "kinaco") return "KINACOをインストールしたPythonで、項目を定義しているモジュールを読み込みます。";
   if (category === "method") {
     if (root === "builtins") return "import は不要です。先に対象の値を作り、その値や、値を入れた変数をドットの左に書きます。このページの見本で準備する値を確認できます。";
@@ -692,7 +694,7 @@ function renderApiDictionary(panel, lesson, searchIndex, openResearchEditor) {
     practice.href = "index.html?lesson=" + plumePracticeId;
     panel.append(practice);
   }
-  if (researchTool) {
+  if (researchTool?.id) {
     const practice = dictionaryElement("a", "基礎編のレッスンで入力・結果・練習を見る");
     practice.href = "index.html?lesson=fundamentals-" + researchTool.id;
     panel.append(practice);

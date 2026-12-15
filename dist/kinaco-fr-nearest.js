@@ -1,3 +1,4 @@
+/* research-history: plume.interface_band */
 const frNearestBandFixture = `import numpy as np
 
 def nearest_salinity_cells(salt, threshold):

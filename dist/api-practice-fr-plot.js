@@ -1,8 +1,9 @@
+/* research-history: turbulence_analysis.ipynb, plume.interface_band */
 const frAnalysisPlotPractices = {
   "matplotlib.colors.ListedColormap": {
     kind: "class",
     purpose: "色の名前を順に並べ、その並びを数値から色へ変換するために使います。",
-    intro: "plume.interface_band の plot_interface_check では、陸用に lightgray だけを入れた色の表、選ばれた境界セル用に deepskyblue だけを入れた色の表を作ります。各色の表を pcolormesh の cmap に渡して、印の付いたセルを色分けします。",
+    intro: "2026年12月10日に研究コードから削除された旧版の近傍帯モジュールの plot_interface_check では、陸用に lightgray だけを入れた色の表、選ばれた境界セル用に deepskyblue だけを入れた色の表を作ります。各色の表を pcolormesh の cmap に渡して、印の付いたセルを色分けします。",
     inputs: [
       ["colors", "使う色を順に並べたリストです。['lightgray', 'deepskyblue'] なら、色番号0は薄い灰色、色番号1は空色です。"],
       ["cmap=色の表", "pcolormesh に渡すと、配列の値を色へ変換するときに使われます。例題は vmin=0、vmax=1 とし、数値の0と1に表の最初と最後の色を当てます。"]
@@ -20,7 +21,7 @@ const frAnalysisPlotPractices = {
   "matplotlib.patches.Patch": {
     kind: "class",
     purpose: "塗りつぶした形が持つ色や名前を設定できます。凡例に渡すと、その色の四角い見本と名前を表示できます。",
-    intro: "plume.interface_band の plot_interface_check では、deepskyblue で塗った境界セルの意味を、Patch を使って凡例に示します。凡例は、図に使う色と意味を並べた説明欄です。",
+    intro: "2026年12月10日に研究コードから削除された旧版の近傍帯モジュールの plot_interface_check では、deepskyblue で塗った境界セルの意味を、Patch を使って凡例に示します。凡例は、図に使う色と意味を並べた説明欄です。",
     inputs: [
       ["facecolor", "四角い見本の中を塗る色です。例題は deepskyblue です。"],
       ["label", "色の横に表示する名前です。例題は Selected cell です。"],
@@ -39,7 +40,7 @@ const frAnalysisPlotPractices = {
   "matplotlib.lines.Line2D": {
     kind: "class",
     purpose: "面上の座標を結ぶ線を表す部品を作り、色、太さ、名前を設定します。座標が空の線も、色と名前の見本として凡例に使えます。",
-    intro: "plume.fr_comparison の compare_salinity では実験ごとの線の色、plume.interface_band の plot_interface_check では基準塩分の線の色を説明するため、x と y の座標を空のリストにした線を凡例に渡しています。研究コードでは Line2D で凡例用の線を作ります。",
+    intro: "plume.fr_comparison の compare_salinity では実験ごとの線の色、2026年12月10日に研究コードから削除された旧版の近傍帯モジュールの plot_interface_check では基準塩分の線の色を説明するため、x と y の座標を空のリストにした線を凡例に渡しています。研究コードでは Line2D で凡例用の線を作ります。",
     inputs: [
       ["xdata, ydata", "線の横座標と縦座標です。[] と [] なら線を描く点が0個になり、凡例の見本として使えます。"],
       ["color, linewidth, label", "線の色、太さ、名前です。例えば color='red', linewidth=2, label='S = 32 psu' は凡例に見える赤い線、太さ2、横に添える文字を指定します。"]
@@ -57,7 +58,7 @@ const frAnalysisPlotPractices = {
   "matplotlib.axes.Axes.set_axisbelow": {
     kind: "method",
     purpose: "目盛りと格子線を、描いた線や棒などの前後どちらに重ねるかを決めます。",
-    intro: "plume.interface_band の plot_interface_profile では、フラックスの合計を棒で示します。先に ax.grid で横向きの格子線を表示し、set_axisbelow(True) によって目盛りと格子線を棒の後ろへ置きます。",
+    intro: "2026年12月10日に研究コードから削除された旧版の近傍帯モジュールの plot_interface_profile では、フラックスの合計を棒で示します。先に ax.grid で横向きの格子線を表示し、set_axisbelow(True) によって目盛りと格子線を棒の後ろへ置きます。",
     inputs: [
       ["b=True", "目盛りと格子線を、標準設定の棒や線より後ろへ置きます。"],
       ["b=False", "目盛りと格子線を、標準設定の棒や線より前へ置きます。"],
@@ -76,7 +77,7 @@ const frAnalysisPlotPractices = {
   "matplotlib.colorbar.Colorbar.update_ticks": {
     kind: "method",
     purpose: "カラーバーに設定した目盛りの位置と文字の書式を、実際に表示される軸へ再び反映します。",
-    intro: "turbulence_analysis.ipynb のセル10では、色と数値の対応を見せるカラーバーを作ります。10の累乗に目盛りを固定し、同じく10の累乗で文字を書く設定をしてから update_ticks() を呼びます。プロパティの代入だけでも設定が反映される版があります。この見本では軸へ直接別の目盛りを書き、それを保存済みの設定に戻す様子を比べます。",
+    intro: "研究で2026年12月10日に使わなくなった乱流解析ノートのセル10では、色と数値の対応を見せるカラーバーを作ります。10の累乗に目盛りを固定し、同じく10の累乗で文字を書く設定をしてから update_ticks() を呼びます。プロパティの代入だけでも設定が反映される版があります。この見本では軸へ直接別の目盛りを書き、それを保存済みの設定に戻す様子を比べます。",
     inputs: [
       ["bar.locator", "目盛りの場所を決める値です。FixedLocator([1, 10, 100]) なら、この3つの値に固定します。"],
       ["bar.formatter", "目盛りに添える文字を決める値です。LogFormatterMathtext(base=10) は10の累乗を使います。"],

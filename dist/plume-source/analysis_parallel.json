@@ -1,5 +1,5 @@
 {
-  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
   "entries": {
     "plume.analysis_parallel": {
       "name": "plume.analysis_parallel",
@@ -7,7 +7,7 @@
       "start": 1,
       "end": 144,
       "file": "analysis/src/plume/analysis_parallel.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L1-L144",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L1-L144",
       "code": "\"\"\"Bounded process pools and elapsed-time summaries for analysis notebooks.\"\"\"\n\nfrom concurrent.futures import ProcessPoolExecutor\nfrom contextlib import contextmanager, redirect_stdout\nfrom io import StringIO\nfrom itertools import islice\nfrom multiprocessing import get_context\nimport os\nfrom pathlib import Path\nfrom time import perf_counter\n\n\nSECTION_BYTES = 500_000_000\nVOLUME_BYTES = 1_500_000_000\nTHREAD_SETTINGS = (\"OMP_NUM_THREADS\", \"OPENBLAS_NUM_THREADS\", \"MKL_NUM_THREADS\",\n                   \"NUMEXPR_NUM_THREADS\", \"VECLIB_MAXIMUM_THREADS\")\n\n\ndef available_memory_bytes():\n    \"\"\"Read MemAvailable in bytes on Linux, when the OS exposes it.\"\"\"\n    try:\n        for line in Path(\"/proc/meminfo\").read_text().splitlines():\n            if line.startswith(\"MemAvailable:\"):\n                return int(line.split()[1]) * 1024\n    except OSError:\n        pass\n    return None\n\n\ndef validate_parallel(cases, frames=1, *, case_bytes):\n    if any(type(value) is not int or value < 1 for value in (cases, frames)):\n        raise ValueError(\"PARALLEL_CASES と PARALLEL_FRAMES は 1 以上の整数を指定してください。\")\n    cpu = os.cpu_count() or 1\n    active = cases + frames if cases > 1 and frames > 1 else max(cases, frames)\n    if active > cpu:\n        raise ValueError(f\"PARALLEL_CASES と PARALLEL_FRAMES の並列数 {active} が利用できる CPU 数 {cpu} を超えます。\")\n    if active > 1:\n        memory = available_memory_bytes()\n        estimate = max(cases * case_bytes, frames * SECTION_BYTES)\n        if memory is not None and estimate > .7 * memory:\n            raise ValueError(f\"並列処理のメモリ見込み {estimate / 1e9:.2f} GB が利用可能な \"\n                             f\"{memory / 1e9:.2f} GB の7割を超えます。並列数を下げてください。\")\n\n\nclass Timing:\n    def __init__(self):\n        self.seconds = dict.fromkeys((\"read\", \"calculate\", \"draw\"), 0.)\n\n    @contextmanager\n    def measure(self, phase):\n        start = perf_counter()\n        try:\n            yield\n        finally:\n            self.seconds[phase] += perf_counter() - start\n\n    def report(self, label):\n        values = self.seconds\n        print(f\"{label} 読み込み {values['read']:.2f} 秒 / \"\n              f\"計算・保存 {values['calculate']:.2f} 秒 / 描画（PNG/GIF） {values['draw']:.2f} 秒\")\n\n\ndef _initialize_plot_worker():\n    import matplotlib\n\n    matplotlib.use(\"Agg\")\n\n\n@contextmanager\ndef _pool(workers):\n    original = {name: os.environ.get(name) for name in THREAD_SETTINGS}\n    try:\n        for name in THREAD_SETTINGS:\n            os.environ[name] = \"1\"\n        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context(\"spawn\"),\n                                 initializer=_initialize_plot_worker) as executor:\n            yield executor\n    finally:\n        for name, value in original.items():\n            if value is None:\n                os.environ.pop(name, None)\n            else:\n                os.environ[name] = value\n\n\ndef _case_job(worker, args):\n    log = StringIO()\n    with redirect_stdout(log):\n        result = worker(*args)\n    return result, log.getvalue()\n\n\ndef run_case_jobs(worker, jobs, workers):\n    \"\"\"Return (case, result) in submission order, after all workers have exited.\"\"\"\n    if workers == 1:\n        return [(case, worker(*args)) for case, args in jobs]\n    jobs = tuple(jobs)\n    if not jobs:\n        return []\n    results, errors = [], []\n    with _pool(min(workers, len(jobs))) as executor:\n        pending = [(case, executor.submit(_case_job, worker, args)) for case, args in jobs]\n        for case, future in pending:\n            try:\n                result, log = future.result()\n                print(log, end=\"\")\n                results.append((case, result))\n            except Exception as error:\n                errors.append((case, error))\n    if errors:\n        detail = \"\\n\".join(f\"ケース {case}: {type(error).__name__}: {error}\" for case, error in errors)\n        raise RuntimeError(f\"ケースの計算に失敗しました。\\n{detail}\") from errors[0][1]\n    return results\n\n\ndef ordered_frames(worker, items, workers):\n    \"\"\"Return frames in order, bounding the pending RGB payloads by a small batch.\"\"\"\n    with _pool(workers) as executor:\n        items = iter(items)\n        while batch := tuple(islice(items, 2 * workers)):\n            yield from executor.map(worker, batch)\n\n\nclass TimedDataset:\n    \"\"\"Delegate data access while retaining elapsed time for full field reads.\"\"\"\n\n    def __init__(self, dataset, timing):\n        self.dataset = dataset\n        self.timing = timing\n\n    def read_salinity(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_salinity(*args, **kwargs)\n\n    def read_field(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_field(*args, **kwargs)\n\n    def read_wet_mask(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_wet_mask(*args, **kwargs)\n\n    def __getattr__(self, name):\n        return getattr(self.dataset, name)\n",
       "docstring": "Bounded process pools and elapsed-time summaries for analysis notebooks.",
       "imports": [
@@ -83,7 +83,7 @@
       "start": 19,
       "end": 27,
       "code": "def available_memory_bytes():\n    \"\"\"Read MemAvailable in bytes on Linux, when the OS exposes it.\"\"\"\n    try:\n        for line in Path(\"/proc/meminfo\").read_text().splitlines():\n            if line.startswith(\"MemAvailable:\"):\n                return int(line.split()[1]) * 1024\n    except OSError:\n        pass\n    return None",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L19-L27",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L19-L27",
       "docstring": "Read MemAvailable in bytes on Linux, when the OS exposes it.",
       "decorators": [],
       "internal": false,
@@ -107,7 +107,7 @@
       "start": 30,
       "end": 42,
       "code": "def validate_parallel(cases, frames=1, *, case_bytes):\n    if any(type(value) is not int or value < 1 for value in (cases, frames)):\n        raise ValueError(\"PARALLEL_CASES と PARALLEL_FRAMES は 1 以上の整数を指定してください。\")\n    cpu = os.cpu_count() or 1\n    active = cases + frames if cases > 1 and frames > 1 else max(cases, frames)\n    if active > cpu:\n        raise ValueError(f\"PARALLEL_CASES と PARALLEL_FRAMES の並列数 {active} が利用できる CPU 数 {cpu} を超えます。\")\n    if active > 1:\n        memory = available_memory_bytes()\n        estimate = max(cases * case_bytes, frames * SECTION_BYTES)\n        if memory is not None and estimate > .7 * memory:\n            raise ValueError(f\"並列処理のメモリ見込み {estimate / 1e9:.2f} GB が利用可能な \"\n                             f\"{memory / 1e9:.2f} GB の7割を超えます。並列数を下げてください。\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L30-L42",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L30-L42",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -120,28 +120,16 @@
       "calledBy": [
         "plume.fr_comparison.FrComparisonSettings.__post_init__",
         "plume.fr_comparison.analyze_layer_froude",
-        "plume.section_views.SectionViews.__post_init__"
+        "plume.particle_animation.prepare_animation",
+        "plume.salt_run.prepare_salt_run",
+        "plume.section_views.SectionViews.__post_init__",
+        "plume.transient_run.compute_transient_run"
       ],
       "notebooks": [
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "analysis/salinity_budget_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
-        },
-        {
-          "file": "analysis/transient_response_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
-        },
-        {
-          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
-          "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         }
       ],
       "notes": {
@@ -169,7 +157,7 @@
       "start": 45,
       "end": 60,
       "code": "class Timing:\n    def __init__(self):\n        self.seconds = dict.fromkeys((\"read\", \"calculate\", \"draw\"), 0.)\n\n    @contextmanager\n    def measure(self, phase):\n        start = perf_counter()\n        try:\n            yield\n        finally:\n            self.seconds[phase] += perf_counter() - start\n\n    def report(self, label):\n        values = self.seconds\n        print(f\"{label} 読み込み {values['read']:.2f} 秒 / \"\n              f\"計算・保存 {values['calculate']:.2f} 秒 / 描画（PNG/GIF） {values['draw']:.2f} 秒\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L45-L60",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L45-L60",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -181,18 +169,10 @@
         "plume.analysis_parallel.Timing.report"
       ],
       "calledBy": [
-        "plume.flux_case.write_case_flux",
-        "plume.flux_case.plot_case_flux",
-        "plume.flux_case._flux_frame",
         "plume.fr_comparison._draw_salinity",
         "plume.fr_comparison._salinity_frame",
         "plume.fr_comparison._layer_froude_job",
         "plume.freshwater_case.process_case",
-        "plume.interface_band._profile_frame",
-        "plume.interface_band._draw_profiles",
-        "plume.interface_band._saved_interface_frame",
-        "plume.interface_band.draw_saved_profiles",
-        "plume.richardson_analysis.process_richardson",
         "plume.salt_case.compute_salt_case",
         "plume.section_views.SectionViews.draw_saved_variable",
         "plume.section_views.SectionViews._write_frames",
@@ -203,17 +183,17 @@
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 10,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         },
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 11,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         },
         {
           "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
         }
       ],
       "notes": {
@@ -229,7 +209,7 @@
       "start": 46,
       "end": 47,
       "code": "    def __init__(self):\n        self.seconds = dict.fromkeys((\"read\", \"calculate\", \"draw\"), 0.)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L46-L47",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L46-L47",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -249,7 +229,7 @@
       "start": 49,
       "end": 55,
       "code": "    @contextmanager\n    def measure(self, phase):\n        start = perf_counter()\n        try:\n            yield\n        finally:\n            self.seconds[phase] += perf_counter() - start",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L49-L55",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L49-L55",
       "docstring": null,
       "decorators": [
         "contextmanager"
@@ -259,17 +239,10 @@
       "returns": null,
       "hash": "63f2af993ee7c9114119b8b84dbc7b8bce9a53c7ba22bc8e0986118d39f4afca",
       "calledBy": [
-        "plume.flux_case.write_case_flux",
-        "plume.flux_case.plot_case_flux",
-        "plume.flux_case._flux_frame",
         "plume.fr_comparison._draw_salinity",
         "plume.fr_comparison._salinity_frame",
         "plume.fr_comparison._layer_froude_job",
         "plume.freshwater_case.process_case",
-        "plume.interface_band._profile_frame",
-        "plume.interface_band._saved_interface_frame",
-        "plume.interface_band.draw_saved_profiles",
-        "plume.richardson_analysis.process_richardson",
         "plume.salt_case.compute_salt_case",
         "plume.section_views.SectionViews.draw_saved_variable",
         "plume.section_views.SectionViews._write_frames",
@@ -279,7 +252,7 @@
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 11,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         }
       ],
       "notes": {
@@ -307,7 +280,7 @@
       "start": 57,
       "end": 60,
       "code": "    def report(self, label):\n        values = self.seconds\n        print(f\"{label} 読み込み {values['read']:.2f} 秒 / \"\n              f\"計算・保存 {values['calculate']:.2f} 秒 / 描画（PNG/GIF） {values['draw']:.2f} 秒\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L57-L60",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L57-L60",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -315,13 +288,9 @@
       "returns": null,
       "hash": "daf2ddcc0c1af2e61e1f0ee0e38a9f6c6a57c66ac5b483a868ab65f1c29eebea",
       "calledBy": [
-        "plume.flux_case.write_case_flux",
-        "plume.flux_case.plot_case_flux",
         "plume.fr_comparison._draw_salinity",
         "plume.fr_comparison._layer_froude_job",
         "plume.freshwater_case.process_case",
-        "plume.interface_band.draw_saved_profiles",
-        "plume.richardson_analysis.process_richardson",
         "plume.salt_case.compute_salt_case",
         "plume.section_views.SectionViews.draw_saved_variable",
         "plume.section_views.SectionViews._write_frames",
@@ -331,17 +300,17 @@
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 10,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         },
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 11,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         },
         {
           "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
         }
       ],
       "notes": {
@@ -364,7 +333,7 @@
       "start": 63,
       "end": 66,
       "code": "def _initialize_plot_worker():\n    import matplotlib\n\n    matplotlib.use(\"Agg\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L63-L66",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L63-L66",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -384,7 +353,7 @@
       "start": 69,
       "end": 83,
       "code": "@contextmanager\ndef _pool(workers):\n    original = {name: os.environ.get(name) for name in THREAD_SETTINGS}\n    try:\n        for name in THREAD_SETTINGS:\n            os.environ[name] = \"1\"\n        with ProcessPoolExecutor(max_workers=workers, mp_context=get_context(\"spawn\"),\n                                 initializer=_initialize_plot_worker) as executor:\n            yield executor\n    finally:\n        for name, value in original.items():\n            if value is None:\n                os.environ.pop(name, None)\n            else:\n                os.environ[name] = value",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L69-L83",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L69-L83",
       "docstring": null,
       "decorators": [
         "contextmanager"
@@ -410,7 +379,7 @@
       "start": 86,
       "end": 90,
       "code": "def _case_job(worker, args):\n    log = StringIO()\n    with redirect_stdout(log):\n        result = worker(*args)\n    return result, log.getvalue()",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L86-L90",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L86-L90",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -430,7 +399,7 @@
       "start": 93,
       "end": 113,
       "code": "def run_case_jobs(worker, jobs, workers):\n    \"\"\"Return (case, result) in submission order, after all workers have exited.\"\"\"\n    if workers == 1:\n        return [(case, worker(*args)) for case, args in jobs]\n    jobs = tuple(jobs)\n    if not jobs:\n        return []\n    results, errors = [], []\n    with _pool(min(workers, len(jobs))) as executor:\n        pending = [(case, executor.submit(_case_job, worker, args)) for case, args in jobs]\n        for case, future in pending:\n            try:\n                result, log = future.result()\n                print(log, end=\"\")\n                results.append((case, result))\n            except Exception as error:\n                errors.append((case, error))\n    if errors:\n        detail = \"\\n\".join(f\"ケース {case}: {type(error).__name__}: {error}\" for case, error in errors)\n        raise RuntimeError(f\"ケースの計算に失敗しました。\\n{detail}\") from errors[0][1]\n    return results",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L93-L113",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L93-L113",
       "docstring": "Return (case, result) in submission order, after all workers have exited.",
       "decorators": [],
       "internal": false,
@@ -442,33 +411,16 @@
       ],
       "calledBy": [
         "plume.fr_comparison.analyze_layer_froude",
-        "plume.section_views.SectionViews.process_cases"
+        "plume.particle_animation.run_animation",
+        "plume.salt_run.compute_salt_run",
+        "plume.section_views.SectionViews.process_cases",
+        "plume.transient_run.compute_transient_run"
       ],
       "notebooks": [
         {
-          "file": "analysis/Richardson_analysis.ipynb",
-          "cell": 12,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/Richardson_analysis.ipynb"
-        },
-        {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 9,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "analysis/salinity_budget_analysis.ipynb",
-          "cell": 9,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
-        },
-        {
-          "file": "analysis/transient_response_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
-        },
-        {
-          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
-          "cell": 13,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         }
       ],
       "notes": {
@@ -503,7 +455,7 @@
       "start": 116,
       "end": 121,
       "code": "def ordered_frames(worker, items, workers):\n    \"\"\"Return frames in order, bounding the pending RGB payloads by a small batch.\"\"\"\n    with _pool(workers) as executor:\n        items = iter(items)\n        while batch := tuple(islice(items, 2 * workers)):\n            yield from executor.map(worker, batch)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L116-L121",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L116-L121",
       "docstring": "Return frames in order, bounding the pending RGB payloads by a small batch.",
       "decorators": [],
       "internal": false,
@@ -514,10 +466,7 @@
         "plume.analysis_parallel._pool"
       ],
       "calledBy": [
-        "plume.flux_case.plot_case_flux",
         "plume.fr_comparison._draw_salinity",
-        "plume.interface_band._draw_profiles",
-        "plume.interface_band.draw_saved_profiles",
         "plume.section_views.SectionViews.draw_saved_variable"
       ],
       "notes": {
@@ -534,7 +483,7 @@
       "start": 124,
       "end": 144,
       "code": "class TimedDataset:\n    \"\"\"Delegate data access while retaining elapsed time for full field reads.\"\"\"\n\n    def __init__(self, dataset, timing):\n        self.dataset = dataset\n        self.timing = timing\n\n    def read_salinity(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_salinity(*args, **kwargs)\n\n    def read_field(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_field(*args, **kwargs)\n\n    def read_wet_mask(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_wet_mask(*args, **kwargs)\n\n    def __getattr__(self, name):\n        return getattr(self.dataset, name)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L124-L144",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L124-L144",
       "docstring": "Delegate data access while retaining elapsed time for full field reads.",
       "decorators": [],
       "internal": false,
@@ -566,7 +515,7 @@
       "start": 127,
       "end": 129,
       "code": "    def __init__(self, dataset, timing):\n        self.dataset = dataset\n        self.timing = timing",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L127-L129",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L127-L129",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -586,7 +535,7 @@
       "start": 131,
       "end": 133,
       "code": "    def read_salinity(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_salinity(*args, **kwargs)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L131-L133",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L131-L133",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -606,7 +555,7 @@
       "start": 135,
       "end": 137,
       "code": "    def read_field(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_field(*args, **kwargs)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L135-L137",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L135-L137",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -626,7 +575,7 @@
       "start": 139,
       "end": 141,
       "code": "    def read_wet_mask(self, *args, **kwargs):\n        with self.timing.measure(\"read\"):\n            return self.dataset.read_wet_mask(*args, **kwargs)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L139-L141",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L139-L141",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -649,7 +598,7 @@
       "start": 143,
       "end": 144,
       "code": "    def __getattr__(self, name):\n        return getattr(self.dataset, name)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_parallel.py#L143-L144",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_parallel.py#L143-L144",
       "docstring": null,
       "decorators": [],
       "internal": true,

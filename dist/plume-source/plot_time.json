@@ -1,0 +1,154 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.plot_time": {
+      "name": "plume.plot_time",
+      "kind": "module",
+      "start": 1,
+      "end": 40,
+      "file": "analysis/src/plume/plot_time.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_time.py#L1-L40",
+      "code": "\"\"\"Elapsed-time text for figure titles and time axes.\"\"\"\n\nfrom functools import lru_cache\nfrom pathlib import Path\n\nfrom .salinity_budget_io import _clock_seconds\n\n\n@lru_cache(maxsize=None)\ndef _start_from_file(path):\n    import f90nml\n\n    start = f90nml.read(path).get(\"runinfo\", {}).get(\"start_date\")\n    return None if start is None else str(start)\n\n\ndef run_start_stamp(case_dir):\n    \"\"\"RUNINFO start_date, or None when the case has no readable RUNINFO.\"\"\"\n    if case_dir is None:\n        return None\n    path = Path(case_dir) / \"RUNINFO\"\n    return _start_from_file(str(path.resolve())) if path.is_file() else None\n\n\ndef elapsed_hours(stamp, start=None):\n    \"\"\"Hours from RUNINFO start_date. Without a start, the Fr stamp itself counts from 0.\n\n    Returns None for a stamp that is not in the Fr 0000ddd_HHMMSS form.\n    \"\"\"\n    try:\n        seconds = _clock_seconds(str(stamp)) - (_clock_seconds(str(start)) if start else 0)\n    except ValueError:\n        return None\n    return seconds / 3600\n\n\ndef time_text(stamp, start=None):\n    \"\"\"``t = 21.17 h`` with a fixed number of decimals; the raw stamp if it cannot be read.\"\"\"\n    hours = elapsed_hours(stamp, start)\n    return str(stamp) if hours is None else f\"$t$ = {hours:.2f} h\"\n",
+      "docstring": "Elapsed-time text for figure titles and time axes.",
+      "imports": [
+        [
+          3,
+          "from functools import lru_cache"
+        ],
+        [
+          4,
+          "from pathlib import Path"
+        ],
+        [
+          6,
+          "from .salinity_budget_io import _clock_seconds"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.plot_time._start_from_file",
+        "plume.plot_time.run_start_stamp",
+        "plume.plot_time.elapsed_hours",
+        "plume.plot_time.time_text"
+      ],
+      "notes": {
+        "summary": [
+          "図題や時間軸に使う経過時間を扱います。",
+          "RUNINFO から開始時刻を取得できれば、その時刻を基準にモデル出力の時刻を時間単位に変換します。"
+        ],
+        "translation": "図題や時間軸に使う経過時間の文字列を作ります。"
+      }
+    },
+    "plume.plot_time._start_from_file": {
+      "name": "plume.plot_time._start_from_file",
+      "kind": "function",
+      "start": 9,
+      "end": 14,
+      "code": "@lru_cache(maxsize=None)\ndef _start_from_file(path):\n    import f90nml\n\n    start = f90nml.read(path).get(\"runinfo\", {}).get(\"start_date\")\n    return None if start is None else str(start)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_time.py#L9-L14",
+      "docstring": null,
+      "decorators": [
+        "lru_cache(maxsize=None)"
+      ],
+      "internal": true,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "545343747aeda1caa2075d7386d42a836a0c567f1c5947ca4486fd4a7e5d77fa",
+      "calledBy": [
+        "plume.plot_time.run_start_stamp"
+      ],
+      "notes": {
+        "summary": [
+          "RUNINFO の runinfo グループから start_date を読みます。",
+          "設定があれば文字列に変換し、ファイルパスをキーとして結果をキャッシュします。"
+        ]
+      }
+    },
+    "plume.plot_time.run_start_stamp": {
+      "name": "plume.plot_time.run_start_stamp",
+      "kind": "function",
+      "start": 17,
+      "end": 22,
+      "code": "def run_start_stamp(case_dir):\n    \"\"\"RUNINFO start_date, or None when the case has no readable RUNINFO.\"\"\"\n    if case_dir is None:\n        return None\n    path = Path(case_dir) / \"RUNINFO\"\n    return _start_from_file(str(path.resolve())) if path.is_file() else None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_time.py#L17-L22",
+      "docstring": "RUNINFO start_date, or None when the case has no readable RUNINFO.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir)",
+      "returns": null,
+      "hash": "b35c552996e8b7d7374c18b2ec51d3d13c6c43f24519d04853b5ddcf5e24b5c4",
+      "calledBy": [
+        "plume.fr_comparison._salinity_frame",
+        "plume.froude._mouth_case_starts",
+        "plume.section_views.SectionViews.geometry",
+        "plume.section_views.SectionViews.draw_saved_variable"
+      ],
+      "calls": [
+        "plume.plot_time._start_from_file"
+      ],
+      "notes": {
+        "summary": [
+          "ケースディレクトリを受け取り、RUNINFO の開始時刻を調べます。",
+          "読み取れる開始時刻を返し、取得できない場合は None を返します。"
+        ],
+        "translation": "RUNINFO の start_date を返します。ケースの RUNINFO を読み取れない場合は None を返します。"
+      }
+    },
+    "plume.plot_time.elapsed_hours": {
+      "name": "plume.plot_time.elapsed_hours",
+      "kind": "function",
+      "start": 25,
+      "end": 34,
+      "code": "def elapsed_hours(stamp, start=None):\n    \"\"\"Hours from RUNINFO start_date. Without a start, the Fr stamp itself counts from 0.\n\n    Returns None for a stamp that is not in the Fr 0000ddd_HHMMSS form.\n    \"\"\"\n    try:\n        seconds = _clock_seconds(str(stamp)) - (_clock_seconds(str(start)) if start else 0)\n    except ValueError:\n        return None\n    return seconds / 3600",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_time.py#L25-L34",
+      "docstring": "Hours from RUNINFO start_date. Without a start, the Fr stamp itself counts from 0.\n\nReturns None for a stamp that is not in the Fr 0000ddd_HHMMSS form.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(stamp, start=None)",
+      "returns": null,
+      "hash": "c310d7aac675aaf6e38c0cbc475eef86b394566de2a9c7ddd7469865237cf7da",
+      "calledBy": [
+        "plume.froude._after_spinup",
+        "plume.plot_time.time_text"
+      ],
+      "calls": [
+        "plume.salinity_budget_io._clock_seconds"
+      ],
+      "notes": {
+        "summary": [
+          "出力スタンプと任意の開始スタンプを、時間単位の経過時間に変換します。",
+          "開始時刻がなければスタンプ自身を 0 から数え、Fr 形式に合わない出力は None とします。"
+        ],
+        "translation": "RUNINFO の start_date からの時間数を返します。開始時刻がなければ Fr スタンプは 0 から数えます。0000ddd_HHMMSS 形式に合わない場合は None を返します。"
+      }
+    },
+    "plume.plot_time.time_text": {
+      "name": "plume.plot_time.time_text",
+      "kind": "function",
+      "start": 37,
+      "end": 40,
+      "code": "def time_text(stamp, start=None):\n    \"\"\"``t = 21.17 h`` with a fixed number of decimals; the raw stamp if it cannot be read.\"\"\"\n    hours = elapsed_hours(stamp, start)\n    return str(stamp) if hours is None else f\"$t$ = {hours:.2f} h\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_time.py#L37-L40",
+      "docstring": "``t = 21.17 h`` with a fixed number of decimals; the raw stamp if it cannot be read.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(stamp, start=None)",
+      "returns": null,
+      "hash": "bed9e9f0e69676b2831c4654994e6187f3136c7467790f0b6661a1365f5a2799",
+      "calledBy": [
+        "plume.fr_comparison._salinity_frame",
+        "plume.section_views.SectionViews.draw_frame"
+      ],
+      "calls": [
+        "plume.plot_time.elapsed_hours"
+      ],
+      "notes": {
+        "summary": [
+          "モデル時刻を経過時間に変換し、小数点以下 2 桁の文字列にします。",
+          "時刻を読み取れないときは入力のスタンプをそのまま返します。"
+        ],
+        "translation": "経過時間を t = 21.17 h のように一定の小数桁数で表し、解釈できないスタンプはそのまま返します。"
+      }
+    }
+  }
+}

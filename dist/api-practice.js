@@ -1,6 +1,6 @@
 const apiKindLabels = {
   function: "関数", method: "メソッド", class: "クラス", module: "モジュール",
-  attribute: "属性", callable: "呼び出せる値"
+  attribute: "属性", callable: "呼び出せる値", parameter: "引数", syntax: "書き方"
 };
 
 const apiKindExplanations = {

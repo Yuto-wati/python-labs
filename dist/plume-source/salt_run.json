@@ -1,0 +1,388 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.salt_run": {
+      "name": "plume.salt_run",
+      "kind": "module",
+      "start": 1,
+      "end": 430,
+      "file": "analysis/src/plume/salt_run.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salt_run.py#L1-L430",
+      "code": "\"\"\"塩分収支の計算の入口（ケースの準備 → 全ケースの計算と保存 → 全水柱の検算）。\n\nsalinity_budget_analysis.ipynb の計算セルと、端末から回す analysis/tools/salinity_budget/run.py が\n同じ関数を呼ぶ。描画は Notebook の図のセル（保存済みの CSV・npz から描く）と tools の各スクリプト。\n\n    run = prepare_salt_run(settings)   # ケース・基準格子・時刻（数秒〜数分）\n    compute_salt_run(run)              # 全ケースの収支を計算して保存（数分以上）\n    compute_salt_columns(run)          # COLUMN_MODE の全水柱の検算（数分以上）\n\nsettings は load_analysis_settings(\"salinity_budget_analysis\") の値（Notebook の設定セルと同じ）。\n\"\"\"\n\nfrom dataclasses import asdict, dataclass, field\nfrom datetime import datetime, timezone\nfrom functools import partial\nimport json\nfrom pathlib import Path\nfrom types import SimpleNamespace\nfrom uuid import uuid4\n\nimport numpy as np\n\nfrom plume.analysis_parallel import VOLUME_BYTES, run_case_jobs, validate_parallel\nfrom plume.analysis_settings import SETTING_NAMES\nfrom plume.budget_runs import find_budget_bundle, retire_label_results\nfrom plume.column_saved import calculate_column\nfrom plume.column_transport import ColumnRun, configured_boundary_salinity, detect_mouth\nfrom plume.exchange_map import MAP_FILE, event_map_periods, region_axes, save_exchange_maps, validate_compare_terms\nfrom plume.fr_paths import (\n    analysis_result_dir, analysis_result_path, comparison_case_tag, resolve_case_selection, resolve_fr_dir,\n    result_folder_label, select_figure_cases,\n)\nfrom plume.intermediate import describe_run, manifest_path, publish_intermediate\nfrom plume.mouth_distance import distance_masks\nfrom plume.salinity_budget import Region, load_transport, write_rows\nfrom plume.salinity_budget_io import FixedReferenceCase, OutputTime, select_budget_events\nfrom plume.salinity_saved import ANALYSIS, salt_case_record, salt_case_tables, salt_descriptor\nfrom plume.salt_case import compute_salt_case, demo_inputs\n\n\ndef salt_settings(values):\n    \"\"\"塩分収支が使う設定だけを取り出す（Notebook の salinity_settings() と同じ名前の集まり）。\"\"\"\n    missing = [name for name in SETTING_NAMES[ANALYSIS] if name not in values]\n    if missing:\n        raise KeyError(f\"塩分収支の設定がありません: {missing}\")\n    return {name: values[name] for name in SETTING_NAMES[ANALYSIS]}\n\n\n@dataclass\nclass SaltRun:\n    \"\"\"準備・計算の途中の値。Notebook では names() を globals() に入れて図のセルが使う。\"\"\"\n\n    settings: dict\n    cases: dict\n    metadata: dict\n    series_name: str | None\n    series_dir: Path | None\n    case_dirs: dict\n    datasets: dict\n    events: dict\n    selections: dict\n    analyze_plume: bool\n    layer_targets: tuple\n    layer_mouth_by_case: dict\n    case_zones: dict\n    map_periods: dict\n    map_axes: dict\n    figure_labels: tuple = ()\n    histories: dict = field(default_factory=dict)\n    summary: list = field(default_factory=list)\n    case_outputs: dict = field(default_factory=dict)\n    exchange_maps_by_label: dict = field(default_factory=dict)\n    condition: str | None = None\n    explicit_output: Path | None = None\n\n    def names(self):\n        \"\"\"Notebook の図のセルと全水柱の検算セルが読む名前。\"\"\"\n        return {name: getattr(self, name) for name in self.__dataclass_fields__ if name != \"settings\"}\n\n\ndef prepare_salt_run(settings):\n    \"\"\"ケース・基準格子・時刻を準備する（数秒〜数分）。KINACO の S はまだ読まない。\"\"\"\n    settings = salt_settings(settings)\n    s = SimpleNamespace(**settings)\n    datasets, case_dirs, series_dir, selections = {}, {}, None, {}\n    validate_parallel(s.PARALLEL_CASES, case_bytes=VOLUME_BYTES)\n    cases = {}\n    metadata = {}\n    series_name = None\n    analyze_plume = s.DEMO if s.DO_PLUME is None else s.DO_PLUME\n    layer_targets = (s.TARGET,) if s.TARGETS is None else tuple(s.TARGETS)\n    if not layer_targets or len(layer_targets) != len(set(layer_targets)) or not np.isfinite(layer_targets).all():\n        raise ValueError(\"TARGETS must be distinct finite salinities\")\n    if analyze_plume and s.TRANSPORT_ROOT is not None and len(layer_targets) > 1 and not s.DEMO:\n        raise ValueError(\"For multiple targets, omit TRANSPORT_ROOT until target-specific side bases are verified\")\n    layer_mouth_by_case = {}\n    case_zones = {}\n    reference_mouth = None\n    if s.INTERFACE_EDGE_SLOPE not in (\"central\", \"one_sided\"):\n        raise ValueError('INTERFACE_EDGE_SLOPE は \"central\" または \"one_sided\" を指定してください。')\n    validate_compare_terms(s.SALT_MAP_COMPARE)\n    if not isinstance(s.BOX_E_MAPS, bool):\n        raise ValueError(\"BOX_E_MAPS は True か False で指定してください（初期値 False：箱の中だけの E の地図は作らない）。\")\n    if s.RUN_LABEL in s.BUDGET_ZONES:\n        print(f\"RUN_LABEL={s.RUN_LABEL!r} は塩分収支の区間です。REGION はこの区間の箱 {s.REGION} を使います（BUDGET_ZONES）。\")\n    map_periods = {}  # ケース → 地図の期間（収支の EVENTS と同じ）\n    map_axes = {}  # ケース → (x_m, y_m) 範囲のセル中心\n    if s.DEMO:\n        demo_cases = {number: demo_inputs(number) for number in (1, 2)}\n        available_by_case = {\n            number: tuple(OutputTime(stamp, int(seconds)) for stamp, seconds in zip(inputs[0], inputs[1]))\n            for number, (inputs, _) in demo_cases.items()\n        }\n        requested_events = s.EVENTS\n        if s.EVENTS is None and s.TIME_SELECTION == slice(None):\n            requested_events = {\"all\": (0, 360), \"early\": (0, 100), \"late\": (100, 360)}\n        events, selections = select_budget_events(available_by_case, requested_events, s.TIME_SELECTION)\n        for number, (inputs, region) in demo_cases.items():\n            if not events:\n                print(f\"demo-{number} 出力時刻 (経過秒)\",\n                      [(entry.stamp, entry.seconds) for entry in available_by_case[number]])\n                continue\n            selected = selections[number]\n            label = f\"demo-{number}\"\n            gap = 150 if s.MAX_GAP_SECONDS is None else s.MAX_GAP_SECONDS\n            cases[label] = (\n                tuple(entry.stamp for entry in selected), [entry.seconds for entry in selected],\n                *inputs[2:], gap,\n            )\n            if analyze_plume and s.DISTANCE_ZONE_KINDS and s.DISTANCE_CUTS_M:\n                dx, dy = inputs[4:6]\n                nx, ny = region.x1-region.x0, region.y1-region.y0\n                layer_mouth_by_case[label] = (nx*dx/2, 0.)  # Center of the synthetic south face.\n                case_zones[label] = distance_masks((ny, nx), dx, dy, layer_mouth_by_case[label],\n                                                   s.DISTANCE_CUTS_M, s.DISTANCE_ZONE_KINDS)\n            metadata[label] = {\n                \"case_number\": number, \"bounds\": asdict(region),\n                \"model_version\": \"synthetic\", \"max_gap_seconds\": gap,\n            }\n            if analyze_plume:\n                # 地図の期間は収支の EVENTS と同じ。\n                map_periods[label] = event_map_periods(events)\n                map_axes[label] = region_axes(region, *inputs[4:6])\n    else:\n        series_dir = resolve_fr_dir(s.FR_DIR, series=s.SERIES)\n        series_name = series_dir.name if series_dir.name in (\"Fr\", \"Fr_1\") else (s.SERIES or series_dir.name)\n        if s.LAYER_RAW_TRANSPORT and (not analyze_plume or s.TRANSPORT_ROOT is not None):\n            raise ValueError(\"Enable DO_PLUME and omit TRANSPORT_ROOT to reconstruct layer transport\")\n        case_dirs = resolve_case_selection(series_dir, case_number=s.CASE_NUMBER, case_numbers=s.CASE_NUMBERS)\n        datasets = {}\n        available_by_case = {}\n        for number, case_dir in case_dirs.items():\n            dataset = FixedReferenceCase.open(\n                case_dir, model_version=s.MODEL_VERSION,\n                acknowledge_ssh_omission=s.ACKNOWLEDGE_FIXED_GRID,\n            )\n            datasets[number] = dataset\n            available_by_case[number] = dataset.output_times()\n            if s.EVENTS == {}:\n                print(dataset.config.case_dir, \"出力時刻 (経過秒)\",\n                      [(entry.stamp, entry.seconds) for entry in available_by_case[number]])\n\n        events, selections = select_budget_events(available_by_case, s.EVENTS, s.TIME_SELECTION)\n        if events and s.TRANSPORT_ROOT is not None and not s.TRANSPORT_PROVENANCE.strip():\n            raise ValueError(\"TRANSPORT_PROVENANCEに補助入力の由来と検証内容を記録してください\")\n        reference = None\n        for number, dataset in datasets.items():\n            if not events:\n                continue\n            case_name = \"const\" if number == 0 else str(number)\n            label = f\"{series_name}-{number}\"\n            cfg = dataset.config\n            if s.TRANSPORT_ROOT is not None and cfg.horizontal_diffusivity not in (None, 0):\n                raise ValueError(\"この収支は水平拡散なしを前提とします。実RUNINFOのDIFF_Hを確認してください\")\n            nz, ny, nx = cfg.shape_zyx\n            region = Region(0, nx, 0, ny) if s.REGION is None else s.REGION\n            y_slice, x_slice, core = region.with_halo(ny, nx)\n            if (analyze_plume and (s.TRANSPORT_ROOT is not None or s.LAYER_RAW_TRANSPORT)\n                    and (region.x0 == 0 or region.x1 == nx or region.y0 == 0 or region.y1 == ny)):\n                if s.INTERFACE_EDGE_SLOPE == \"central\":\n                    raise ValueError('中央差分にはモデル端から1格子内側の REGION を指定してください。片側差分は INTERFACE_EDGE_SLOPE=\"one_sided\" です。')\n                if s.LAYER_RAW_TRANSPORT:\n                    print(f\"{label}: モデル外の界面位置は不明のため、その開境界の上層側面輸送は欠測になります。\")\n            dx, dy = cfg.delta_x, cfg.delta_y\n            grid_check = (cfg.start_stamp, dx, dy, dataset.z_interfaces,\n                          dataset.read_wet_mask(x_slice=x_slice, y_slice=y_slice))\n            if reference is not None and not all(\n                np.array_equal(current, first) for current, first in zip(grid_check, reference)\n            ):\n                raise ValueError(\"ケース間で開始時刻または選択領域の基準格子・マスクが異なります\")\n            reference = grid_check\n            selected = selections[number]\n            read_salt = partial(dataset.read_salinity, x_slice=x_slice, y_slice=y_slice)\n            if analyze_plume:\n                import f90nml\n                namelist = f90nml.read(cfg.runinfo_path)\n                south = configured_boundary_salinity(cfg, namelist, \"SOUTH\", (nz, nx))\n                if south is not None:\n                    mouth = detect_mouth(dataset.read_wet_mask(), south, mouth_y=s.MOUTH_Y,\n                                         river_salinity=s.RIVER_SALINITY)\n                    layer_mouth_by_case[label] = mouth.local_xy(region.x0, region.y0, dx, dy)\n                mouth_xy = layer_mouth_by_case.get(label)\n                if reference_mouth is not None and mouth_xy != reference_mouth:\n                    raise ValueError(\"ケース間で河口の位置が異なります\")\n                reference_mouth = mouth_xy\n                case_zones[label] = distance_masks((region.y1-region.y0, region.x1-region.x0), dx, dy,\n                                                   mouth_xy, s.DISTANCE_CUTS_M, s.DISTANCE_ZONE_KINDS)\n            read_flux = None\n            directory = None\n            if s.TRANSPORT_ROOT is not None:\n                root = Path(s.TRANSPORT_ROOT).expanduser()\n                locations = [root / series_name / case_name, root / case_name]\n                if number == 0:\n                    locations.extend((root / series_name / \"0\", root / \"0\"))\n                directory = next((path for path in locations if path.is_dir()), None)\n                if directory is None:\n                    raise FileNotFoundError(f\"{label} の補助入力がありません: {locations}\")\n                read_flux = partial(load_transport, directory, region=region)\n            elif s.LAYER_RAW_TRANSPORT:\n                raw_transport = ColumnRun(dataset, s.FACE_SIDES, mouth_y=s.MOUTH_Y, river_salinity=s.RIVER_SALINITY)\n                # E の地図を作るときは、同じ読み込みで全領域の鉛直平均の E（層の体積収支）の材料も作る。\n                full_layer = (layer_targets[0], s.LAYER_FACE_BASE_METHOD or \"centered\")\n                read_flux = partial(raw_transport.layer_transport, region=region, diffusivity_position=s.DIFFT_POSITION,\n                                    allow_exterior=s.INTERFACE_EDGE_SLOPE == \"one_sided\", full_layer=full_layer)\n            gap = cfg.output_interval_seconds if s.MAX_GAP_SECONDS is None else s.MAX_GAP_SECONDS\n            if gap is None:\n                raise ValueError(\"出力間の最大許容秒を MAX_GAP_SECONDS に指定してください\")\n            cases[label] = (\n                tuple(entry.stamp for entry in selected), [entry.seconds for entry in selected],\n                read_salt, dataset.z_interfaces, dx, dy, core, read_flux, gap,\n            )\n            if analyze_plume:\n                # 地図の期間は収支の EVENTS と同じ（全ケース共通の秒。EVENTS=None は共通の最初〜最後の all）。\n                map_periods[label] = event_map_periods(events)\n                if not s.LAYER_RAW_TRANSPORT and s.TRANSPORT_ROOT is None:\n                    print(f\"{label}: 輸送が無いため E の地図は作りません（LAYER_RAW_TRANSPORT=True が必要）。\")\n                map_axes[label] = region_axes(region, dx, dy)\n            metadata[label] = {\n                \"case_number\": number, \"runinfo\": asdict(cfg), \"bounds\": asdict(region), \"max_gap_seconds\": gap,\n                \"model_version\": dataset.model_version, \"z_interfaces_m\": dataset.z_interfaces.tolist(),\n                \"transport_directory\": directory if read_flux is not None else None,\n            }\n    if cases and not s.DEMO:\n        del reference, grid_check\n    return SaltRun(\n        settings=settings, cases=cases, metadata=metadata, series_name=series_name, series_dir=series_dir,\n        case_dirs=case_dirs, datasets=datasets, events=events, selections=selections,\n        analyze_plume=analyze_plume, layer_targets=layer_targets, layer_mouth_by_case=layer_mouth_by_case,\n        case_zones=case_zones, map_periods=map_periods, map_axes=map_axes,\n    )\n\n\ndef compute_salt_run(run):\n    \"\"\"全ケースの塩分収支を計算して CSV・npz・設定を保存する（数分以上）。結果は run に入れて返す。\"\"\"\n    settings = run.settings\n    s = SimpleNamespace(**settings)\n    cases, metadata, events, datasets = run.cases, run.metadata, run.events, run.datasets\n    series_name, series_dir = run.series_name, run.series_dir\n    analyze_plume, layer_targets = run.analyze_plume, run.layer_targets\n    layer_mouth_by_case, case_zones = run.layer_mouth_by_case, run.case_zones\n    map_periods, map_axes = run.map_periods, run.map_axes\n\n    def save_settings(directory, tag, case_metadata):\n        settings = {\n            \"demo\": s.DEMO, \"series\": series_name, \"cases\": case_metadata,\n            **({\"run_label\": s.RUN_LABEL, \"requested_region\": asdict(s.REGION) if s.REGION is not None else None}\n               if s.RUN_LABEL is not None else {}),\n            \"events_seconds_from_run_start\": events, \"plume_enabled\": analyze_plume, \"layer_targets\": layer_targets,\n            \"layer_distance_cuts_m\": s.DISTANCE_CUTS_M if any(case_zones.values()) else (),\n            \"layer_s_ref_psu\": s.LAYER_S_REF,\n            **({\"distance_zone_kinds\": s.DISTANCE_ZONE_KINDS} if any(case_zones.values()) else {}),\n            \"target_psu\": layer_targets[0], \"time_selection\": repr(s.TIME_SELECTION),\n            \"layer_raw_transport\": s.LAYER_RAW_TRANSPORT,\n            **({\"interface_edge_slope\": s.INTERFACE_EDGE_SLOPE} if s.INTERFACE_EDGE_SLOPE != \"central\" else {}),\n            \"layer_face_base_method\": s.LAYER_FACE_BASE_METHOD,\n            \"layer_face_sides\": s.FACE_SIDES if s.LAYER_RAW_TRANSPORT else None,\n            **({\"diffusivity_position\": s.DIFFT_POSITION} if s.LAYER_RAW_TRANSPORT and not s.DEMO else {}),\n            \"geometry\": \"fixed reference z, SSH omitted\",\n            \"assumed_boundary_terms\": \"impermeable bed/surface, zero net diffusive flux there, zero horizontal diffusion\",\n            \"sampling\": \"instantaneous; signed trapezoidal integration\",\n            \"transport_provenance\": \"synthetic\" if s.DEMO else s.TRANSPORT_PROVENANCE,\n        }\n        analysis_result_path(directory, \"settings.json\", tag).write_text(\n            json.dumps(settings, default=str, ensure_ascii=False, indent=2) + \"\\n\", encoding=\"utf-8\",\n        )\n\n\n    def prepare_output(label=None):\n        if explicit_output is not None:\n            return explicit_output\n        if condition is None:\n            return None\n        root = series_dir if label is None else metadata[label][\"runinfo\"][\"case_dir\"]\n        output = analysis_result_dir(root, \"salinity_budget\", condition)\n        # 実際の保存先は analysis_results/<拡張子>/salinity_budget/<条件>/。同じ条件名の結果は上書きしない。\n        if condition != s.RUN_LABEL and any(Path(root, \"analysis_results\").glob(f\"*/salinity_budget/{condition}\")):\n            raise FileExistsError(f\"{condition} は保存済みです\")\n        return output\n\n\n    def retire_salt_output(root, output):\n        if s.SAVE_DIR is None:\n            for old in retire_label_results(root, \"salinity_budget\", s.RUN_LABEL, keep=output.name):\n                print(f\"{Path(root).name}: 同じラベル {s.RUN_LABEL!r} の前の結果を _old に移しました: {old}\")\n    figure_labels = select_figure_cases({label: metadata[label][\"case_number\"] for label in cases},\n                                        s.FIGURE_CASES, representative=next(iter(cases), None)) if cases else ()\n    if not analyze_plume:\n        print(\"DO_PLUME が無効のため、層平均塩分変化の図は作成しません。\")\n    elif not figure_labels:\n        print(\"FIGURE_CASES の対象がないため、層平均塩分変化の図は作成しません。\")\n    explicit_output = None\n    condition = None\n    if s.SAVE_RESULTS and cases and (s.SAVE_DIR is not None or not s.DEMO):\n        method = \"plume\" if analyze_plume else \"full_column\"\n        area_label = \"full_grid\" if not s.DEMO and s.REGION is None else \"region\"\n        period_label = \"all_times\" if s.EVENTS is None and s.TIME_SELECTION == slice(None) else \"selected_times\"\n        timestamp = datetime.now(timezone.utc).strftime(\"%Y%m%dT%H%M%SZ\")\n        # RUN_LABEL があればラベルのフォルダにそのまま保存する（例: salinity_budget/near/）。回し直すと、\n        # 同じケースの前のファイルはそのフォルダの _old/<時刻>/ へ移る。RUN_LABEL=None は従来の条件名。\n        condition = s.RUN_LABEL if s.RUN_LABEL is not None else f\"{method}_{area_label}_{period_label}_{timestamp}-{uuid4().hex[:8]}\"\n        if s.SAVE_DIR is not None:\n            explicit_output = analysis_result_dir(Path(s.SAVE_DIR).expanduser().resolve(), \"salinity_budget\", condition)\n            if s.RUN_LABEL is None and any(Path(s.SAVE_DIR).expanduser().resolve().glob(f\"analysis_results/*/salinity_budget/{condition}\")):\n                raise FileExistsError(f\"{condition} は保存済みです\")\n\n    histories, case_outputs = {}, {}\n    exchange_maps_by_label = {}  # 保存しない実行（DEMO など）で E の地図の図に渡す\n    # settings は run.settings（Notebook の salinity_settings() と同じ値）\n    summary = []\n    cached, sources, jobs = {}, {}, []\n    for label, case in cases.items():\n        stamps = case[0]\n        root = descriptor = None\n        number = metadata[label][\"case_number\"]\n        if condition:\n            root = Path(s.SAVE_DIR).expanduser().resolve() if s.SAVE_DIR is not None else metadata[label][\"runinfo\"][\"case_dir\"]\n            descriptor = salt_descriptor(settings, None if s.DEMO else datasets[number],\n                                         stamps, metadata[label].get(\"transport_directory\"), events)\n            saved = None if s.INTERMEDIATE_REUSE == \"recompute\" else find_budget_bundle(\n                root, ANALYSIS, number, settings, descriptor=descriptor, required=s.INTERMEDIATE_REUSE == \"saved_only\",\n            )\n            if saved is not None:\n                cached[label] = saved\n                continue\n        elif s.INTERMEDIATE_REUSE == \"saved_only\":\n            raise ValueError(\"保存結果だけを使う場合は、設定と図のセルを実行してください。\")\n        sources[label] = (root, descriptor)\n        if s.DEMO:\n            stamps, seconds, _, edges, dx, dy, core, _, gap = case\n            case = stamps, seconds, None, edges, dx, dy, core, None, gap\n        jobs.append((label, (label, number, case, events, layer_targets, analyze_plume,\n                            layer_mouth_by_case.get(label), case_zones.get(label), settings,\n                            map_periods.get(label, ()))))\n\n    computed = dict(run_case_jobs(compute_salt_case, jobs, s.PARALLEL_CASES))\n    for label in cases:\n        number = metadata[label][\"case_number\"]\n        if label in cached:\n            output = cached[label]\n            history, case_summary = salt_case_tables(output, number, label)\n            metadata[label] = salt_case_record(output, number)[\"cases\"][label]\n            histories[label] = history\n            summary.extend(case_summary)\n            case_outputs[label] = output\n            continue\n        root, descriptor = sources[label]\n        history, case_summary, case_maps = computed[label]\n        histories[label] = history\n        if case_maps is not None:\n            exchange_maps_by_label[label] = case_maps\n        summary.extend(case_summary)\n\n        output = prepare_output(label)\n        if output is not None:\n            metadata[label][\"result_directory\"] = output\n            with publish_intermediate(output, descriptor, tag=number) as stage:\n                write_rows(analysis_result_path(stage, f\"{label}_history.csv\", number), history)\n                write_rows(analysis_result_path(stage, \"events.csv\", number), case_summary)\n                if case_maps is not None:\n                    save_exchange_maps(analysis_result_path(stage, MAP_FILE, number), case_maps,\n                                       x_m=map_axes[label][0], y_m=map_axes[label][1], case_number=number,\n                                       target=layer_targets[0], area_m2=case[4] * case[5])\n                save_settings(stage, number, {label: metadata[label]})\n            retire_salt_output(root, output)\n            case_outputs[label] = output\n            print(f\"{label} 保存完了: {result_folder_label(output)}\")\n\n    if len(case_outputs) > 1:\n        root = Path(s.SAVE_DIR).expanduser().resolve() if s.SAVE_DIR is not None else series_dir\n        tags = {label: metadata[label][\"case_number\"] for label in case_outputs}\n        tag = comparison_case_tag(tuple(tags.values()))\n        descriptor = describe_run(ANALYSIS, settings, inputs=(), stamps=(),\n                                  upstream=[manifest_path(folder, tags[label]) for label, folder in case_outputs.items()])\n        if s.INTERMEDIATE_REUSE == \"recompute\" or find_budget_bundle(\n            root, ANALYSIS, tag, settings, descriptor=descriptor, required=False,\n        ) is None:\n            output = prepare_output()\n            with publish_intermediate(output, descriptor, tag=tag) as stage:\n                write_rows(analysis_result_path(stage, \"events.csv\", tag), summary)\n                save_settings(stage, tag, metadata)\n            retire_salt_output(root, output)\n    run.figure_labels, run.histories, run.summary = figure_labels, histories, summary\n    run.case_outputs, run.exchange_maps_by_label = case_outputs, exchange_maps_by_label\n    run.condition, run.explicit_output = condition, explicit_output\n    return run\n\n\ndef compute_salt_columns(run):\n    \"\"\"全水柱の検算（COLUMN_MODE）を計算して保存する（数分以上）。\"\"\"\n    s = SimpleNamespace(**run.settings)\n    events, case_dirs, selections = run.events, run.case_dirs, run.selections\n    series_name, case_outputs = run.series_name, run.case_outputs\n    if s.COLUMN_MODE not in (None, \"diagnose\", \"budget\"):\n        raise ValueError(\"COLUMN_MODE は None、'diagnose'、'budget' のいずれかです。\")\n\n    zone_run = s.RUN_LABEL in s.BUDGET_ZONES\n    if zone_run and s.COLUMN_MODE is not None:\n        print(f\"RUN_LABEL={s.RUN_LABEL!r} は区間の実行なので、全水柱の検算（COLUMN_REGION の箱）は省きます。\"\n              \"検算は RUN_LABEL=\\\"full\\\" の実行で行います。区間の全水柱の収支はイベント収支の図・CSV にあります。\")\n    if not s.DEMO and s.COLUMN_MODE is not None and events and not zone_run:\n        for number, case_dir in case_dirs.items():\n            label = f'{series_name}-{number}'\n            stamps = [entry.stamp for entry in selections[number]]\n            if not stamps:\n                continue\n            dataset = FixedReferenceCase.open(\n                case_dir, model_version=s.MODEL_VERSION, acknowledge_ssh_omission=True,\n            )\n            calculate_column(ANALYSIS, run.settings, dataset, number, stamps, events,\n                             output=case_outputs.get(label), s_ref=35.0)\n",
+      "docstring": "塩分収支の計算の入口（ケースの準備 → 全ケースの計算と保存 → 全水柱の検算）。\n\nsalinity_budget_analysis.ipynb の計算セルと、端末から回す analysis/tools/salinity_budget/run.py が\n同じ関数を呼ぶ。描画は Notebook の図のセル（保存済みの CSV・npz から描く）と tools の各スクリプト。\n\n    run = prepare_salt_run(settings)   # ケース・基準格子・時刻（数秒〜数分）\n    compute_salt_run(run)              # 全ケースの収支を計算して保存（数分以上）\n    compute_salt_columns(run)          # COLUMN_MODE の全水柱の検算（数分以上）\n\nsettings は load_analysis_settings(\"salinity_budget_analysis\") の値（Notebook の設定セルと同じ）。",
+      "imports": [
+        [
+          13,
+          "from dataclasses import asdict, dataclass, field"
+        ],
+        [
+          14,
+          "from datetime import datetime, timezone"
+        ],
+        [
+          15,
+          "from functools import partial"
+        ],
+        [
+          16,
+          "import json"
+        ],
+        [
+          17,
+          "from pathlib import Path"
+        ],
+        [
+          18,
+          "from types import SimpleNamespace"
+        ],
+        [
+          19,
+          "from uuid import uuid4"
+        ],
+        [
+          21,
+          "import numpy as np"
+        ],
+        [
+          23,
+          "from plume.analysis_parallel import VOLUME_BYTES, run_case_jobs, validate_parallel"
+        ],
+        [
+          24,
+          "from plume.analysis_settings import SETTING_NAMES"
+        ],
+        [
+          25,
+          "from plume.budget_runs import find_budget_bundle, retire_label_results"
+        ],
+        [
+          26,
+          "from plume.column_saved import calculate_column"
+        ],
+        [
+          27,
+          "from plume.column_transport import ColumnRun, configured_boundary_salinity, detect_mouth"
+        ],
+        [
+          28,
+          "from plume.exchange_map import MAP_FILE, event_map_periods, region_axes, save_exchange_maps, validate_compare_terms"
+        ],
+        [
+          29,
+          "from plume.fr_paths import (\n    analysis_result_dir, analysis_result_path, comparison_case_tag, resolve_case_selection, resolve_fr_dir,\n    result_folder_label, select_figure_cases,\n)"
+        ],
+        [
+          33,
+          "from plume.intermediate import describe_run, manifest_path, publish_intermediate"
+        ],
+        [
+          34,
+          "from plume.mouth_distance import distance_masks"
+        ],
+        [
+          35,
+          "from plume.salinity_budget import Region, load_transport, write_rows"
+        ],
+        [
+          36,
+          "from plume.salinity_budget_io import FixedReferenceCase, OutputTime, select_budget_events"
+        ],
+        [
+          37,
+          "from plume.salinity_saved import ANALYSIS, salt_case_record, salt_case_tables, salt_descriptor"
+        ],
+        [
+          38,
+          "from plume.salt_case import compute_salt_case, demo_inputs"
+        ]
+      ],
+      "constants": [],
+      "members": [
+        "plume.salt_run.salt_settings",
+        "plume.salt_run.SaltRun",
+        "plume.salt_run.prepare_salt_run",
+        "plume.salt_run.compute_salt_run",
+        "plume.salt_run.compute_salt_columns"
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支のケース、固定基準格子、時刻を準備します。",
+          "全ケースの実行・保存と全水柱の検算を、Notebook と端末の両方から呼び出せます。"
+        ]
+      }
+    },
+    "plume.salt_run.salt_settings": {
+      "name": "plume.salt_run.salt_settings",
+      "kind": "function",
+      "start": 41,
+      "end": 46,
+      "code": "def salt_settings(values):\n    \"\"\"塩分収支が使う設定だけを取り出す（Notebook の salinity_settings() と同じ名前の集まり）。\"\"\"\n    missing = [name for name in SETTING_NAMES[ANALYSIS] if name not in values]\n    if missing:\n        raise KeyError(f\"塩分収支の設定がありません: {missing}\")\n    return {name: values[name] for name in SETTING_NAMES[ANALYSIS]}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salt_run.py#L41-L46",
+      "docstring": "塩分収支が使う設定だけを取り出す（Notebook の salinity_settings() と同じ名前の集まり）。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(values)",
+      "returns": null,
+      "hash": "34d9f289ab3113d3e988b6ed12de5b6edc37eff247e9a5ed72f27714a5f616f3",
+      "calledBy": [
+        "plume.salt_run.prepare_salt_run"
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支で使う設定名を照合します。",
+          "必要な設定だけを返し、欠けている名前があれば KeyError を出します。"
+        ]
+      }
+    },
+    "plume.salt_run.SaltRun": {
+      "name": "plume.salt_run.SaltRun",
+      "kind": "class",
+      "start": 49,
+      "end": 78,
+      "code": "@dataclass\nclass SaltRun:\n    \"\"\"準備・計算の途中の値。Notebook では names() を globals() に入れて図のセルが使う。\"\"\"\n\n    settings: dict\n    cases: dict\n    metadata: dict\n    series_name: str | None\n    series_dir: Path | None\n    case_dirs: dict\n    datasets: dict\n    events: dict\n    selections: dict\n    analyze_plume: bool\n    layer_targets: tuple\n    layer_mouth_by_case: dict\n    case_zones: dict\n    map_periods: dict\n    map_axes: dict\n    figure_labels: tuple = ()\n    histories: dict = field(default_factory=dict)\n    summary: list = field(default_factory=list)\n    case_outputs: dict = field(default_factory=dict)\n    exchange_maps_by_label: dict = field(default_factory=dict)\n    condition: str | None = None\n    explicit_output: Path | None = None\n\n    def names(self):\n        \"\"\"Notebook の図のセルと全水柱の検算セルが読む名前。\"\"\"\n        return {name: getattr(self, name) for name in self.__dataclass_fields__ if name != \"settings\"}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salt_run.py#L49-L78",
+      "docstring": "準備・計算の途中の値。Notebook では names() を globals() に入れて図のセルが使う。",
+      "decorators": [
+        "dataclass"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "settings: dict",
+        "cases: dict",
+        "metadata: dict",
+        "series_name: str | None",
+        "series_dir: Path | None",
+        "case_dirs: dict",
+        "datasets: dict",
+        "events: dict",
+        "selections: dict",
+        "analyze_plume: bool",
+        "layer_targets: tuple",
+        "layer_mouth_by_case: dict",
+        "case_zones: dict",
+        "map_periods: dict",
+        "map_axes: dict",
+        "figure_labels: tuple = ()",
+        "histories: dict = field(default_factory=dict)",
+        "summary: list = field(default_factory=list)",
+        "case_outputs: dict = field(default_factory=dict)",
+        "exchange_maps_by_label: dict = field(default_factory=dict)",
+        "condition: str | None = None",
+        "explicit_output: Path | None = None"
+      ],
+      "members": [
+        "plume.salt_run.SaltRun.names"
+      ],
+      "calledBy": [
+        "plume.salt_run.prepare_salt_run"
+      ],
+      "notes": {
+        "summary": [
+          "ケース・格子・時刻やイベントの準備情報と収支結果を保持します。",
+          "図のセルや全水柱検算に渡す値は names() で取り出せます。"
+        ]
+      }
+    },
+    "plume.salt_run.SaltRun.names": {
+      "name": "plume.salt_run.SaltRun.names",
+      "kind": "method",
+      "start": 76,
+      "end": 78,
+      "code": "    def names(self):\n        \"\"\"Notebook の図のセルと全水柱の検算セルが読む名前。\"\"\"\n        return {name: getattr(self, name) for name in self.__dataclass_fields__ if name != \"settings\"}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salt_run.py#L76-L78",
+      "docstring": "Notebook の図のセルと全水柱の検算セルが読む名前。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "033239f072da592774f80c4e7876e201f59d43497b0d5469edf2d6d14cb90912",
+      "notes": {
+        "summary": [
+          "実行データのデータクラス項目を走査します。",
+          "settings を除く項目名と値を辞書にして、後続の Notebook セルに渡します。"
+        ]
+      }
+    },
+    "plume.salt_run.prepare_salt_run": {
+      "name": "plume.salt_run.prepare_salt_run",
+      "kind": "function",
+      "start": 81,
+      "end": 250,
+      "code": "def prepare_salt_run(settings):\n    \"\"\"ケース・基準格子・時刻を準備する（数秒〜数分）。KINACO の S はまだ読まない。\"\"\"\n    settings = salt_settings(settings)\n    s = SimpleNamespace(**settings)\n    datasets, case_dirs, series_dir, selections = {}, {}, None, {}\n    validate_parallel(s.PARALLEL_CASES, case_bytes=VOLUME_BYTES)\n    cases = {}\n    metadata = {}\n    series_name = None\n    analyze_plume = s.DEMO if s.DO_PLUME is None else s.DO_PLUME\n    layer_targets = (s.TARGET,) if s.TARGETS is None else tuple(s.TARGETS)\n    if not layer_targets or len(layer_targets) != len(set(layer_targets)) or not np.isfinite(layer_targets).all():\n        raise ValueError(\"TARGETS must be distinct finite salinities\")\n    if analyze_plume and s.TRANSPORT_ROOT is not None and len(layer_targets) > 1 and not s.DEMO:\n        raise ValueError(\"For multiple targets, omit TRANSPORT_ROOT until target-specific side bases are verified\")\n    layer_mouth_by_case = {}\n    case_zones = {}\n    reference_mouth = None\n    if s.INTERFACE_EDGE_SLOPE not in (\"central\", \"one_sided\"):\n        raise ValueError('INTERFACE_EDGE_SLOPE は \"central\" または \"one_sided\" を指定してください。')\n    validate_compare_terms(s.SALT_MAP_COMPARE)\n    if not isinstance(s.BOX_E_MAPS, bool):\n        raise ValueError(\"BOX_E_MAPS は True か False で指定してください（初期値 False：箱の中だけの E の地図は作らない）。\")\n    if s.RUN_LABEL in s.BUDGET_ZONES:\n        print(f\"RUN_LABEL={s.RUN_LABEL!r} は塩分収支の区間です。REGION はこの区間の箱 {s.REGION} を使います（BUDGET_ZONES）。\")\n    map_periods = {}  # ケース → 地図の期間（収支の EVENTS と同じ）\n    map_axes = {}  # ケース → (x_m, y_m) 範囲のセル中心\n    if s.DEMO:\n        demo_cases = {number: demo_inputs(number) for number in (1, 2)}\n        available_by_case = {\n            number: tuple(OutputTime(stamp, int(seconds)) for stamp, seconds in zip(inputs[0], inputs[1]))\n            for number, (inputs, _) in demo_cases.items()\n        }\n        requested_events = s.EVENTS\n        if s.EVENTS is None and s.TIME_SELECTION == slice(None):\n            requested_events = {\"all\": (0, 360), \"early\": (0, 100), \"late\": (100, 360)}\n        events, selections = select_budget_events(available_by_case, requested_events, s.TIME_SELECTION)\n        for number, (inputs, region) in demo_cases.items():\n            if not events:\n                print(f\"demo-{number} 出力時刻 (経過秒)\",\n                      [(entry.stamp, entry.seconds) for entry in available_by_case[number]])\n                continue\n            selected = selections[number]\n            label = f\"demo-{number}\"\n            gap = 150 if s.MAX_GAP_SECONDS is None else s.MAX_GAP_SECONDS\n            cases[label] = (\n                tuple(entry.stamp for entry in selected), [entry.seconds for entry in selected],\n                *inputs[2:], gap,\n            )\n            if analyze_plume and s.DISTANCE_ZONE_KINDS and s.DISTANCE_CUTS_M:\n                dx, dy = inputs[4:6]\n                nx, ny = region.x1-region.x0, region.y1-region.y0\n                layer_mouth_by_case[label] = (nx*dx/2, 0.)  # Center of the synthetic south face.\n                case_zones[label] = distance_masks((ny, nx), dx, dy, layer_mouth_by_case[label],\n                                                   s.DISTANCE_CUTS_M, s.DISTANCE_ZONE_KINDS)\n            metadata[label] = {\n                \"case_number\": number, \"bounds\": asdict(region),\n                \"model_version\": \"synthetic\", \"max_gap_seconds\": gap,\n            }\n            if analyze_plume:\n                # 地図の期間は収支の EVENTS と同じ。\n                map_periods[label] = event_map_periods(events)\n                map_axes[label] = region_axes(region, *inputs[4:6])\n    else:\n        series_dir = resolve_fr_dir(s.FR_DIR, series=s.SERIES)\n        series_name = series_dir.name if series_dir.name in (\"Fr\", \"Fr_1\") else (s.SERIES or series_dir.name)\n        if s.LAYER_RAW_TRANSPORT and (not analyze_plume or s.TRANSPORT_ROOT is not None):\n            raise ValueError(\"Enable DO_PLUME and omit TRANSPORT_ROOT to reconstruct layer transport\")\n        case_dirs = resolve_case_selection(series_dir, case_number=s.CASE_NUMBER, case_numbers=s.CASE_NUMBERS)\n        datasets = {}\n        available_by_case = {}\n        for number, case_dir in case_dirs.items():\n            dataset = FixedReferenceCase.open(\n                case_dir, model_version=s.MODEL_VERSION,\n                acknowledge_ssh_omission=s.ACKNOWLEDGE_FIXED_GRID,\n            )\n            datasets[number] = dataset\n            available_by_case[number] = dataset.output_times()\n            if s.EVENTS == {}:\n                print(dataset.config.case_dir, \"出力時刻 (経過秒)\",\n                      [(entry.stamp, entry.seconds) for entry in available_by_case[number]])\n\n        events, selections = select_budget_events(available_by_case, s.EVENTS, s.TIME_SELECTION)\n        if events and s.TRANSPORT_ROOT is not None and not s.TRANSPORT_PROVENANCE.strip():\n            raise ValueError(\"TRANSPORT_PROVENANCEに補助入力の由来と検証内容を記録してください\")\n        reference = None\n        for number, dataset in datasets.items():\n            if not events:\n                continue\n            case_name = \"const\" if number == 0 else str(number)\n            label = f\"{series_name}-{number}\"\n            cfg = dataset.config\n            if s.TRANSPORT_ROOT is not None and cfg.horizontal_diffusivity not in (None, 0):\n                raise ValueError(\"この収支は水平拡散なしを前提とします。実RUNINFOのDIFF_Hを確認してください\")\n            nz, ny, nx = cfg.shape_zyx\n            region = Region(0, nx, 0, ny) if s.REGION is None else s.REGION\n            y_slice, x_slice, core = region.with_halo(ny, nx)\n            if (analyze_plume and (s.TRANSPORT_ROOT is not None or s.LAYER_RAW_TRANSPORT)\n                    and (region.x0 == 0 or region.x1 == nx or region.y0 == 0 or region.y1 == ny)):\n                if s.INTERFACE_EDGE_SLOPE == \"central\":\n                    raise ValueError('中央差分にはモデル端から1格子内側の REGION を指定してください。片側差分は INTERFACE_EDGE_SLOPE=\"one_sided\" です。')\n                if s.LAYER_RAW_TRANSPORT:\n                    print(f\"{label}: モデル外の界面位置は不明のため、その開境界の上層側面輸送は欠測になります。\")\n            dx, dy = cfg.delta_x, cfg.delta_y\n            grid_check = (cfg.start_stamp, dx, dy, dataset.z_interfaces,\n                          dataset.read_wet_mask(x_slice=x_slice, y_slice=y_slice))\n            if reference is not None and not all(\n                np.array_equal(current, first) for current, first in zip(grid_check, reference)\n            ):\n                raise ValueError(\"ケース間で開始時刻または選択領域の基準格子・マスクが異なります\")\n            reference = grid_check\n            selected = selections[number]\n            read_salt = partial(dataset.read_salinity, x_slice=x_slice, y_slice=y_slice)\n            if analyze_plume:\n                import f90nml\n                namelist = f90nml.read(cfg.runinfo_path)\n                south = configured_boundary_salinity(cfg, namelist, \"SOUTH\", (nz, nx))\n                if south is not None:\n                    mouth = detect_mouth(dataset.read_wet_mask(), south, mouth_y=s.MOUTH_Y,\n                                         river_salinity=s.RIVER_SALINITY)\n                    layer_mouth_by_case[label] = mouth.local_xy(region.x0, region.y0, dx, dy)\n                mouth_xy = layer_mouth_by_case.get(label)\n                if reference_mouth is not None and mouth_xy != reference_mouth:\n                    raise ValueError(\"ケース間で河口の位置が異なります\")\n                reference_mouth = mouth_xy\n                case_zones[label] = distance_masks((region.y1-region.y0, region.x1-region.x0), dx, dy,\n                                                   mouth_xy, s.DISTANCE_CUTS_M, s.DISTANCE_ZONE_KINDS)\n            read_flux = None\n            directory = None\n            if s.TRANSPORT_ROOT is not None:\n                root = Path(s.TRANSPORT_ROOT).expanduser()\n                locations = [root / series_name / case_name, root / case_name]\n                if number == 0:\n                    locations.extend((root / series_name / \"0\", root / \"0\"))\n                directory = next((path for path in locations if path.is_dir()), None)\n                if directory is None:\n                    raise FileNotFoundError(f\"{label} の補助入力がありません: {locations}\")\n                read_flux = partial(load_transport, directory, region=region)\n            elif s.LAYER_RAW_TRANSPORT:\n                raw_transport = ColumnRun(dataset, s.FACE_SIDES, mouth_y=s.MOUTH_Y, river_salinity=s.RIVER_SALINITY)\n                # E の地図を作るときは、同じ読み込みで全領域の鉛直平均の E（層の体積収支）の材料も作る。\n                full_layer = (layer_targets[0], s.LAYER_FACE_BASE_METHOD or \"centered\")\n                read_flux = partial(raw_transport.layer_transport, region=region, diffusivity_position=s.DIFFT_POSITION,\n                                    allow_exterior=s.INTERFACE_EDGE_SLOPE == \"one_sided\", full_layer=full_layer)\n            gap = cfg.output_interval_seconds if s.MAX_GAP_SECONDS is None else s.MAX_GAP_SECONDS\n            if gap is None:\n                raise ValueError(\"出力間の最大許容秒を MAX_GAP_SECONDS に指定してください\")\n            cases[label] = (\n                tuple(entry.stamp for entry in selected), [entry.seconds for entry in selected],\n                read_salt, dataset.z_interfaces, dx, dy, core, read_flux, gap,\n            )\n            if analyze_plume:\n                # 地図の期間は収支の EVENTS と同じ（全ケース共通の秒。EVENTS=None は共通の最初〜最後の all）。\n                map_periods[label] = event_map_periods(events)\n                if not s.LAYER_RAW_TRANSPORT and s.TRANSPORT_ROOT is None:\n                    print(f\"{label}: 輸送が無いため E の地図は作りません（LAYER_RAW_TRANSPORT=True が必要）。\")\n                map_axes[label] = region_axes(region, dx, dy)\n            metadata[label] = {\n                \"case_number\": number, \"runinfo\": asdict(cfg), \"bounds\": asdict(region), \"max_gap_seconds\": gap,\n                \"model_version\": dataset.model_version, \"z_interfaces_m\": dataset.z_interfaces.tolist(),\n                \"transport_directory\": directory if read_flux is not None else None,\n            }\n    if cases and not s.DEMO:\n        del reference, grid_check\n    return SaltRun(\n        settings=settings, cases=cases, metadata=metadata, series_name=series_name, series_dir=series_dir,\n        case_dirs=case_dirs, datasets=datasets, events=events, selections=selections,\n        analyze_plume=analyze_plume, layer_targets=layer_targets, layer_mouth_by_case=layer_mouth_by_case,\n        case_zones=case_zones, map_periods=map_periods, map_axes=map_axes,\n    )",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salt_run.py#L81-L250",
+      "docstring": "ケース・基準格子・時刻を準備する（数秒〜数分）。KINACO の S はまだ読まない。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings)",
+      "returns": null,
+      "hash": "89dc93da452028a539a7f7a41605ce3185be79c4a7bac5727b1cb2e740dc7159",
+      "calls": [
+        "plume.analysis_parallel.validate_parallel",
+        "plume.column_transport.ColumnRun",
+        "plume.column_transport.ColumnRun.layer_transport",
+        "plume.column_transport.configured_boundary_salinity",
+        "plume.column_transport.detect_mouth",
+        "plume.exchange_map.event_map_periods",
+        "plume.exchange_map.region_axes",
+        "plume.exchange_map.validate_compare_terms",
+        "plume.fr_paths.resolve_case_selection",
+        "plume.fr_paths.resolve_fr_dir",
+        "plume.mouth_distance.distance_masks",
+        "plume.salinity_budget.Region",
+        "plume.salinity_budget.load_transport",
+        "plume.salinity_budget_io.FixedReferenceCase.open",
+        "plume.salinity_budget_io.OutputTime",
+        "plume.salinity_budget_io.select_budget_events",
+        "plume.salt_case.demo_inputs",
+        "plume.salt_run.SaltRun",
+        "plume.salt_run.salt_settings"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 5,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "デモまたは実ケースの格子、出力時刻、イベントを準備します。",
+          "閾値や輸送設定を検証し、必要なら河口距離区間や地図の軸を求めて SaltRun を返します。"
+        ],
+        "sections": [
+          [
+            81,
+            107,
+            "設定を選び、並列数や閾値、輸送と地図の条件を確認します。"
+          ],
+          [
+            108,
+            143,
+            "デモ入力から時刻とイベントを選び、距離区間と地図の座標を準備します。"
+          ],
+          [
+            144,
+            244,
+            "実ケースの固定基準格子を開き、時刻・イベント・輸送入力とケースごとの領域を準備します。"
+          ],
+          [
+            245,
+            250,
+            "準備したケースと解析条件を SaltRun に格納します。"
+          ]
+        ]
+      }
+    },
+    "plume.salt_run.compute_salt_run": {
+      "name": "plume.salt_run.compute_salt_run",
+      "kind": "function",
+      "start": 253,
+      "end": 405,
+      "code": "def compute_salt_run(run):\n    \"\"\"全ケースの塩分収支を計算して CSV・npz・設定を保存する（数分以上）。結果は run に入れて返す。\"\"\"\n    settings = run.settings\n    s = SimpleNamespace(**settings)\n    cases, metadata, events, datasets = run.cases, run.metadata, run.events, run.datasets\n    series_name, series_dir = run.series_name, run.series_dir\n    analyze_plume, layer_targets = run.analyze_plume, run.layer_targets\n    layer_mouth_by_case, case_zones = run.layer_mouth_by_case, run.case_zones\n    map_periods, map_axes = run.map_periods, run.map_axes\n\n    def save_settings(directory, tag, case_metadata):\n        settings = {\n            \"demo\": s.DEMO, \"series\": series_name, \"cases\": case_metadata,\n            **({\"run_label\": s.RUN_LABEL, \"requested_region\": asdict(s.REGION) if s.REGION is not None else None}\n               if s.RUN_LABEL is not None else {}),\n            \"events_seconds_from_run_start\": events, \"plume_enabled\": analyze_plume, \"layer_targets\": layer_targets,\n            \"layer_distance_cuts_m\": s.DISTANCE_CUTS_M if any(case_zones.values()) else (),\n            \"layer_s_ref_psu\": s.LAYER_S_REF,\n            **({\"distance_zone_kinds\": s.DISTANCE_ZONE_KINDS} if any(case_zones.values()) else {}),\n            \"target_psu\": layer_targets[0], \"time_selection\": repr(s.TIME_SELECTION),\n            \"layer_raw_transport\": s.LAYER_RAW_TRANSPORT,\n            **({\"interface_edge_slope\": s.INTERFACE_EDGE_SLOPE} if s.INTERFACE_EDGE_SLOPE != \"central\" else {}),\n            \"layer_face_base_method\": s.LAYER_FACE_BASE_METHOD,\n            \"layer_face_sides\": s.FACE_SIDES if s.LAYER_RAW_TRANSPORT else None,\n            **({\"diffusivity_position\": s.DIFFT_POSITION} if s.LAYER_RAW_TRANSPORT and not s.DEMO else {}),\n            \"geometry\": \"fixed reference z, SSH omitted\",\n            \"assumed_boundary_terms\": \"impermeable bed/surface, zero net diffusive flux there, zero horizontal diffusion\",\n            \"sampling\": \"instantaneous; signed trapezoidal integration\",\n            \"transport_provenance\": \"synthetic\" if s.DEMO else s.TRANSPORT_PROVENANCE,\n        }\n        analysis_result_path(directory, \"settings.json\", tag).write_text(\n            json.dumps(settings, default=str, ensure_ascii=False, indent=2) + \"\\n\", encoding=\"utf-8\",\n        )\n\n\n    def prepare_output(label=None):\n        if explicit_output is not None:\n            return explicit_output\n        if condition is None:\n            return None\n        root = series_dir if label is None else metadata[label][\"runinfo\"][\"case_dir\"]\n        output = analysis_result_dir(root, \"salinity_budget\", condition)\n        # 実際の保存先は analysis_results/<拡張子>/salinity_budget/<条件>/。同じ条件名の結果は上書きしない。\n        if condition != s.RUN_LABEL and any(Path(root, \"analysis_results\").glob(f\"*/salinity_budget/{condition}\")):\n            raise FileExistsError(f\"{condition} は保存済みです\")\n        return output\n\n\n    def retire_salt_output(root, output):\n        if s.SAVE_DIR is None:\n            for old in retire_label_results(root, \"salinity_budget\", s.RUN_LABEL, keep=output.name):\n                print(f\"{Path(root).name}: 同じラベル {s.RUN_LABEL!r} の前の結果を _old に移しました: {old}\")\n    figure_labels = select_figure_cases({label: metadata[label][\"case_number\"] for label in cases},\n                                        s.FIGURE_CASES, representative=next(iter(cases), None)) if cases else ()\n    if not analyze_plume:\n        print(\"DO_PLUME が無効のため、層平均塩分変化の図は作成しません。\")\n    elif not figure_labels:\n        print(\"FIGURE_CASES の対象がないため、層平均塩分変化の図は作成しません。\")\n    explicit_output = None\n    condition = None\n    if s.SAVE_RESULTS and cases and (s.SAVE_DIR is not None or not s.DEMO):\n        method = \"plume\" if analyze_plume else \"full_column\"\n        area_label = \"full_grid\" if not s.DEMO and s.REGION is None else \"region\"\n        period_label = \"all_times\" if s.EVENTS is None and s.TIME_SELECTION == slice(None) else \"selected_times\"\n        timestamp = datetime.now(timezone.utc).strftime(\"%Y%m%dT%H%M%SZ\")\n        # RUN_LABEL があればラベルのフォルダにそのまま保存する（例: salinity_budget/near/）。回し直すと、\n        # 同じケースの前のファイルはそのフォルダの _old/<時刻>/ へ移る。RUN_LABEL=None は従来の条件名。\n        condition = s.RUN_LABEL if s.RUN_LABEL is not None else f\"{method}_{area_label}_{period_label}_{timestamp}-{uuid4().hex[:8]}\"\n        if s.SAVE_DIR is not None:\n            explicit_output = analysis_result_dir(Path(s.SAVE_DIR).expanduser().resolve(), \"salinity_budget\", condition)\n            if s.RUN_LABEL is None and any(Path(s.SAVE_DIR).expanduser().resolve().glob(f\"analysis_results/*/salinity_budget/{condition}\")):\n                raise FileExistsError(f\"{condition} は保存済みです\")\n\n    histories, case_outputs = {}, {}\n    exchange_maps_by_label = {}  # 保存しない実行（DEMO など）で E の地図の図に渡す\n    # settings は run.settings（Notebook の salinity_settings() と同じ値）\n    summary = []\n    cached, sources, jobs = {}, {}, []\n    for label, case in cases.items():\n        stamps = case[0]\n        root = descriptor = None\n        number = metadata[label][\"case_number\"]\n        if condition:\n            root = Path(s.SAVE_DIR).expanduser().resolve() if s.SAVE_DIR is not None else metadata[label][\"runinfo\"][\"case_dir\"]\n            descriptor = salt_descriptor(settings, None if s.DEMO else datasets[number],\n                                         stamps, metadata[label].get(\"transport_directory\"), events)\n            saved = None if s.INTERMEDIATE_REUSE == \"recompute\" else find_budget_bundle(\n                root, ANALYSIS, number, settings, descriptor=descriptor, required=s.INTERMEDIATE_REUSE == \"saved_only\",\n            )\n            if saved is not None:\n                cached[label] = saved\n                continue\n        elif s.INTERMEDIATE_REUSE == \"saved_only\":\n            raise ValueError(\"保存結果だけを使う場合は、設定と図のセルを実行してください。\")\n        sources[label] = (root, descriptor)\n        if s.DEMO:\n            stamps, seconds, _, edges, dx, dy, core, _, gap = case\n            case = stamps, seconds, None, edges, dx, dy, core, None, gap\n        jobs.append((label, (label, number, case, events, layer_targets, analyze_plume,\n                            layer_mouth_by_case.get(label), case_zones.get(label), settings,\n                            map_periods.get(label, ()))))\n\n    computed = dict(run_case_jobs(compute_salt_case, jobs, s.PARALLEL_CASES))\n    for label in cases:\n        number = metadata[label][\"case_number\"]\n        if label in cached:\n            output = cached[label]\n            history, case_summary = salt_case_tables(output, number, label)\n            metadata[label] = salt_case_record(output, number)[\"cases\"][label]\n            histories[label] = history\n            summary.extend(case_summary)\n            case_outputs[label] = output\n            continue\n        root, descriptor = sources[label]\n        history, case_summary, case_maps = computed[label]\n        histories[label] = history\n        if case_maps is not None:\n            exchange_maps_by_label[label] = case_maps\n        summary.extend(case_summary)\n\n        output = prepare_output(label)\n        if output is not None:\n            metadata[label][\"result_directory\"] = output\n            with publish_intermediate(output, descriptor, tag=number) as stage:\n                write_rows(analysis_result_path(stage, f\"{label}_history.csv\", number), history)\n                write_rows(analysis_result_path(stage, \"events.csv\", number), case_summary)\n                if case_maps is not None:\n                    save_exchange_maps(analysis_result_path(stage, MAP_FILE, number), case_maps,\n                                       x_m=map_axes[label][0], y_m=map_axes[label][1], case_number=number,\n                                       target=layer_targets[0], area_m2=case[4] * case[5])\n                save_settings(stage, number, {label: metadata[label]})\n            retire_salt_output(root, output)\n            case_outputs[label] = output\n            print(f\"{label} 保存完了: {result_folder_label(output)}\")\n\n    if len(case_outputs) > 1:\n        root = Path(s.SAVE_DIR).expanduser().resolve() if s.SAVE_DIR is not None else series_dir\n        tags = {label: metadata[label][\"case_number\"] for label in case_outputs}\n        tag = comparison_case_tag(tuple(tags.values()))\n        descriptor = describe_run(ANALYSIS, settings, inputs=(), stamps=(),\n                                  upstream=[manifest_path(folder, tags[label]) for label, folder in case_outputs.items()])\n        if s.INTERMEDIATE_REUSE == \"recompute\" or find_budget_bundle(\n            root, ANALYSIS, tag, settings, descriptor=descriptor, required=False,\n        ) is None:\n            output = prepare_output()\n            with publish_intermediate(output, descriptor, tag=tag) as stage:\n                write_rows(analysis_result_path(stage, \"events.csv\", tag), summary)\n                save_settings(stage, tag, metadata)\n            retire_salt_output(root, output)\n    run.figure_labels, run.histories, run.summary = figure_labels, histories, summary\n    run.case_outputs, run.exchange_maps_by_label = case_outputs, exchange_maps_by_label\n    run.condition, run.explicit_output = condition, explicit_output\n    return run",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salt_run.py#L253-L405",
+      "docstring": "全ケースの塩分収支を計算して CSV・npz・設定を保存する（数分以上）。結果は run に入れて返す。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(run)",
+      "returns": null,
+      "hash": "52453ec4114207d0806ed08edb49d2d921017eee374d6fb9c0c5131c4e34de57",
+      "calls": [
+        "plume.analysis_parallel.run_case_jobs",
+        "plume.budget_runs.find_budget_bundle",
+        "plume.budget_runs.retire_label_results",
+        "plume.exchange_map.save_exchange_maps",
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.analysis_result_path",
+        "plume.fr_paths.comparison_case_tag",
+        "plume.fr_paths.result_folder_label",
+        "plume.fr_paths.select_figure_cases",
+        "plume.intermediate.describe_run",
+        "plume.intermediate.manifest_path",
+        "plume.intermediate.publish_intermediate",
+        "plume.salinity_budget.write_rows",
+        "plume.salinity_saved.salt_case_record",
+        "plume.salinity_saved.salt_case_tables",
+        "plume.salinity_saved.salt_descriptor"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 7,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "設定に合う保存済みケースを再利用し、必要なケースを並列実行できます。",
+          "履歴・イベント表・地図と設定を必要に応じて保存し、比較集計や保存先を run に追加します。"
+        ],
+        "sections": [
+          [
+            253,
+            325,
+            "実行設定と保存先を決め、設定を書き出す処理を用意します。"
+          ],
+          [
+            326,
+            356,
+            "保存結果の再利用を判定し、未計算ケースを実行します。"
+          ],
+          [
+            357,
+            387,
+            "既存の結果または計算結果を集め、収支表と地図を保存します。"
+          ],
+          [
+            388,
+            405,
+            "複数ケースの結果をまとめ、履歴や保存先を run に反映します。"
+          ]
+        ]
+      }
+    },
+    "plume.salt_run.compute_salt_columns": {
+      "name": "plume.salt_run.compute_salt_columns",
+      "kind": "function",
+      "start": 408,
+      "end": 430,
+      "code": "def compute_salt_columns(run):\n    \"\"\"全水柱の検算（COLUMN_MODE）を計算して保存する（数分以上）。\"\"\"\n    s = SimpleNamespace(**run.settings)\n    events, case_dirs, selections = run.events, run.case_dirs, run.selections\n    series_name, case_outputs = run.series_name, run.case_outputs\n    if s.COLUMN_MODE not in (None, \"diagnose\", \"budget\"):\n        raise ValueError(\"COLUMN_MODE は None、'diagnose'、'budget' のいずれかです。\")\n\n    zone_run = s.RUN_LABEL in s.BUDGET_ZONES\n    if zone_run and s.COLUMN_MODE is not None:\n        print(f\"RUN_LABEL={s.RUN_LABEL!r} は区間の実行なので、全水柱の検算（COLUMN_REGION の箱）は省きます。\"\n              \"検算は RUN_LABEL=\\\"full\\\" の実行で行います。区間の全水柱の収支はイベント収支の図・CSV にあります。\")\n    if not s.DEMO and s.COLUMN_MODE is not None and events and not zone_run:\n        for number, case_dir in case_dirs.items():\n            label = f'{series_name}-{number}'\n            stamps = [entry.stamp for entry in selections[number]]\n            if not stamps:\n                continue\n            dataset = FixedReferenceCase.open(\n                case_dir, model_version=s.MODEL_VERSION, acknowledge_ssh_omission=True,\n            )\n            calculate_column(ANALYSIS, run.settings, dataset, number, stamps, events,\n                             output=case_outputs.get(label), s_ref=35.0)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/salt_run.py#L408-L430",
+      "docstring": "全水柱の検算（COLUMN_MODE）を計算して保存する（数分以上）。",
+      "decorators": [],
+      "internal": false,
+      "signature": "(run)",
+      "returns": null,
+      "hash": "b42444e3c8e21ea15c665a415d33961038334f0c62f2a7478e523607959fc635",
+      "calls": [
+        "plume.column_saved.calculate_column",
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 18,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "COLUMN_MODE を検証し、実データで全水柱検算を行う条件を判定します。",
+          "検算対象のケースと選択時刻を使い、診断または収支計算を保存先に書き出します。"
+        ],
+        "sections": [
+          [
+            408,
+            419,
+            "検算モードを検証し、沖合区間の実行なら検算の対象外とします。"
+          ],
+          [
+            420,
+            430,
+            "選択時刻のある実ケースを固定基準格子で開き、全水柱の検算を行います。"
+          ]
+        ]
+      }
+    }
+  }
+}

@@ -822,6 +822,35 @@ function appendApiPreparationLessons(panel, lesson, byName) {
 }
 
 const researchToolPrerequisiteDetails = {
+  "attribute:query": ["query", "URL の ? の後ろの値です。例えば ?case=2 があれば case=2 という文字列を読めます。"],
+  "api:zlib.decompress": ["zlib.decompress(data)", "zlib で圧縮されたバイト列を読み、圧縮前のバイト列に戻します。"],
+  "method:hex": ["hex()", "bytes の各値を16進数2文字で表した文字列へ直します。例では2バイトを0102と表示できます。"],
+  "api:concurrent.futures.Future": ["Future()", "あとから答えが入る処理の値です。この例では別の仕事を起動せず、直接答えを入れます。"],
+  "method:set_result": ["set_result(value)", "用意した Future に指定の戻り値を入れて、完了させます。"],
+  "method:result": ["result()", "処理が完了した Future から答えを返します。ここでは先に入れた done が返ります。"],
+  "attribute:st_mtime": ["st_mtime", "ファイルが最後に更新された時刻です。1970年からの秒数で取れます。"],
+  "library:lab_dec15_labels": ["lab_dec15_labels", "この見本が一時フォルダに作るファイルです。そこから文字列を返す関数を読み込みます。"],
+  "library:lab_dec15_station": ["lab_dec15_station", "この練習で一時フォルダに作るファイルです。読み込み先にフォルダを足すと、このファイルから値を取り出せます。"],
+  "attribute:zones": ["zones", "端末から受け取った複数の区間名です。例えば near と mid を渡すと、その順のリストを読みます。"],
+  "attribute:stations": ["stations", "解析する地点名の一覧です。二つの地点を渡すと、その名前が入力順で入ります。"],
+  "attribute:preview": ["preview", "プレビューの指定を受け取ったかを表します。引数があれば True、無ければ False です。"],
+  "attribute:dry_run": ["dry_run", "確認だけ行う指定が付いた場合は True になる値です。"],
+  "attribute:output": ["output", "書き込み先です。type=Path を指定した場合は、入力文字列から作った Path を受け取ります。"],
+  "attribute:internal": ["internal", "補助設定を受け取る場所です。ヘルプから隠した場合も、指定した値をここから読めます。"],
+  "attribute:legacy": ["legacy", "以前の設定との互換用に用意した入力です。表示しない設定でも、渡した値を読めます。"],
+  "attribute:bbox": ["bbox", "描画する領域の外枠です。x0 と x1 を読むと左右の端の位置が分かります。"],
+  "attribute:label": ["label", "図に表示する名前です。図の部品に付けた数や系列の意味を示せます。"],
+  "attribute:transData": ["transData", "データの位置を画面上の位置へ移す変換です。同じ座標でも軸の表示範囲が変わると変換後の位置が変わります。"],
+  "method:format_help": ["format_help()", "端末の使い方をまとめた文字列を作ります。改行を残すかは指定した表示規則に従います。"],
+  "method:get_width_ratios": ["get_width_ratios()", "列の相対的な幅を、左から順番に返します。例えば [1, 2] なら右の列の幅が左の2倍です。"],
+  "method:get_height_ratios": ["get_height_ratios()", "行の相対的な高さを、上から順番に返します。"],
+  "method:set_yticks": ["set_yticks(positions)", "指定した数を縦軸の目盛り位置に使います。"],
+  "method:get_paths": ["get_paths()", "描画された形の輪郭を一覧で受け取れます。たとえば帯を二本描くと、それぞれの形が入ります。"],
+  "method:norm": ["norm(value)", "値を色の位置へ変換します。範囲0から10なら中央の5は通常0.5に対応します。"],
+  "method:get_facecolors": ["get_facecolors()", "塗りの色の並びを受け取ります。各色は赤、緑、青、不透明さの四つの数で表されます。"],
+  "method:get_alpha": ["get_alpha()", "現在の不透明さを読みます。例えば設定した0.5を読むと半透明を表します。"],
+  "method:get_in_layout": ["get_in_layout()", "図の配置を計算するときに、この部品の大きさを含めるかを読みます。"],
+  "method:text": ["text(x, y, message)", "軸の指定位置へ文字を置き、後で位置や内容を編集できる部品を返します。"],
   "method:writestr": ["writestr(name, data)", "開いたZIPの中に名前を付けて値を入れます。archive.writestr('readings/a.csv', '4') は、ZIPの中の readings/a.csv に文字の4を入れます。"],
   "method:fullmatch": ["fullmatch(text)", "文字列全体が検索の決まりに合うかを調べます。決まりが数字2文字なら '24' は一致し、'24m' は None になります。"],
   "attribute:body": ["body", "ast.parse で読んだコードの中にある文を上から順に並べます。2行とも代入なら、body[0] は1行目の代入、body[1] は2行目の代入です。"],
@@ -860,6 +889,11 @@ function prerequisiteExplanation(key, index) {
       (argumentsList ? "括弧の位置に " + argumentsList + " を渡し、関数の中ではその名前で使います。" : "引数を渡さずに名前と括弧を書いて呼びます。") +
       " return で値を返す関数なら、その値を呼び出し側で受け取れます。"];
   }
+  if (kind === "method") {
+    const research = Object.entries(researchToolApi).find(([api, item]) =>
+      item.kind === "method" && api.endsWith("." + name));
+    if (research) return [name + "()", research[1].purpose];
+  }
   const shortMeaning = {method: prerequisiteMethods, attribute: prerequisiteAttributes, special: prerequisiteSpecial}[kind]?.[name];
   if (shortMeaning) return [kind === "method" ? name + "()" : name, shortMeaning];
   if (kind !== "api") return;
@@ -878,7 +912,7 @@ function prerequisiteExplanation(key, index) {
   const kindInIndex = index?.notes?.[canonical]?.[0] ?? index?.notes?.[name]?.[0];
   const example = !manual && !local?.purpose && !guide?.purpose &&
     getApiLessonPractice(canonical, kindInIndex, guide, local, undefined);
-  const description = manual || researchToolApi[canonical]?.purpose || local?.purpose || guide?.purpose || example?.purpose || beginnerJapanese(raw, canonical) || shared;
+  const description = manual || researchToolApi[canonical]?.purpose || researchToolApi[alternate]?.purpose || local?.purpose || guide?.purpose || example?.purpose || beginnerJapanese(raw, canonical) || shared;
   if (!description) return;
   const detail = !manual && guide?.result && guide.result !== description ? description + " " + guide.result : description;
   const inferredStringMethod = name === "numpy.ndarray." + member && prerequisiteCharArrayMembers.has(member);
@@ -1028,7 +1062,7 @@ function renderLessonPrerequisites(panel, lesson, course, index) {
   }
   panel.hidden = false;
   panel.replaceChildren(dictionaryElement("p", "見本で初めて出てくる項目を読み込み中…"));
-  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=28").catch(error => {
+  prerequisiteRequest ??= loadDictionaryJson("lesson-prerequisites.json?v=29").catch(error => {
     prerequisiteRequest = undefined;
     throw error;
   });

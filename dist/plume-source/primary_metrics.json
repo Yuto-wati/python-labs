@@ -1,0 +1,346 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.primary_metrics": {
+      "name": "plume.primary_metrics",
+      "kind": "module",
+      "start": 1,
+      "end": 335,
+      "file": "analysis/src/plume/primary_metrics.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L1-L335",
+      "code": "\"\"\"Primary indicators per case and period: where the river freshwater went, E and F_z(b).\n\nThe user's main indicators (decided 2026-12-10) are\n\n1. the destination shares of the river freshwater over a period [t0, t1]\n   (R = (S_ref − S_r)/S_ref ∫Q_r dt is the river freshwater input):\n   stayed = ΔV_fw(S<S_b)/R, mixed = (ΔV_fw,all − ΔV_fw(S<S_b))/R,\n   left = 1 − ΔV_fw,all/R (open-boundary outflow plus the SSH omission);\n2. the entrainment into the upper layer ∫∫E dA dt [m³] and the diffusive salt\n   flux at its base ∫∫F_z(b) dA dt [psu m³] (both upward positive, into the\n   upper layer), plus the whole-grid vertically averaged entrainment\n   ∫∫E_h dA dt [m³].\n\nNothing here reads KINACO output. The freshwater shares come from the transient\nsummary (``summary.npz``: ``band_freshwater_m3`` = Σ(1 − S/S_ref)ΔV per\nsalinity band on the whole model grid, river channel included, reference cell\nvolumes) and the RUNINFO river discharge. E, F_z(b) and E_h come from the salt\nbudget's ``exchange_maps.npz`` (period means per column). The periods are the\nbudget's EVENTS as saved in that file (the maps use the budget's own periods,\n2026-12-14), so both indicators use the same start and end times as the\nbudget's events CSV.\n\nRanges differ by construction and are reported in every row:\n- freshwater shares: whole model grid (river channel included);\n- E: the budget REGION columns;\n- E_h and F_z(b): whole model grid, river channel included (``full_*`` maps,\n  only when LAYER_RAW_TRANSPORT=True; salt budget CALC_VERSION ≥ 7 for F_z(b)).\n\nWithin a sub-period the shares are changes, not stocks: freshwater moving from\nS<S_b into S≥S_b during the period makes \"stayed\" negative. The three shares\nalways add up to 1.\n\nA map column that is NaN for a period (land, a base that was undefined at some\ntime) is left out of the area sum; the number of finite columns is recorded.\nA period whose maps are NaN everywhere (a gap longer than MAX_GAP) gives NaN.\n\"\"\"\n\nimport numpy as np\n\nfrom .plume_volume import freshwater_by_salinity, integrate_piecewise\n\n\nSHARES = (\"stayed\", \"mixed\", \"left\")\nCOLUMNS = (\n    \"case\", \"series\", \"peak_fr\", \"peak_fr_source\", \"period\", \"start_h\", \"end_h\",\n    \"river_volume_m3\", \"river_freshwater_m3\", \"freshwater_low_change_m3\", \"freshwater_all_change_m3\",\n    \"fw_stayed_share\", \"fw_mixed_share\", \"fw_left_share\",\n    \"exchange_m3\", \"exchange_over_river\", \"base_advection_psu_m3\", \"base_diffusion_psu_m3\",\n    \"layer_entrainment_m3\", \"layer_entrainment_over_river\",\n    \"layer_entrainment_over_freshwater\", \"base_diffusion_over_freshwater\",\n    \"exchange_finite_columns\", \"diffusion_finite_columns\", \"region_columns\",\n    \"freshwater_range\", \"exchange_range\", \"layer_entrainment_range\",\n)\n\n\ndef period_freshwater(summary, river_seconds, river_discharge, start, end, *, target, s_ref, river_salinity):\n    \"\"\"Freshwater shares over [start, end] seconds from one transient summary.\n\n    The inventories are interpolated linearly between the saved output times.\n    A window outside the saved times returns NaN values and a Japanese note.\n    \"\"\"\n    seconds = np.asarray(summary[\"seconds\"], dtype=float)\n    nan = dict.fromkeys((\"river_volume_m3\", \"river_freshwater_m3\", \"freshwater_low_change_m3\",\n                         \"freshwater_all_change_m3\", *(f\"fw_{name}_share\" for name in SHARES)), np.nan)\n    if not end > start:\n        raise ValueError(\"期間は 開始 < 終了 にしてください。\")\n    tolerance = 1e-6 * max(1., abs(seconds[-1]))\n    if start < seconds[0] - tolerance or end > seconds[-1] + tolerance:\n        return nan, (f\"過渡応答の summary.npz の時刻 {seconds[0]/3600:g}〜{seconds[-1]/3600:g} h が \"\n                     f\"期間 {start/3600:g}〜{end/3600:g} h を含まないので、淡水の行き先は NaN にします。\"\n                     \"過渡応答の TIME_SELECTION を塩分収支とそろえてください。\")\n    low, total = freshwater_by_salinity(summary, target)\n    low0, low1 = np.interp([start, end], seconds, low)\n    all0, all1 = np.interp([start, end], seconds, total)\n    river = float(integrate_piecewise(river_seconds, river_discharge, [end], start)[0])\n    river_fw = (s_ref - river_salinity) / s_ref * river\n    d_low, d_all = low1 - low0, all1 - all0\n    out = {\"river_volume_m3\": river, \"river_freshwater_m3\": river_fw,\n           \"freshwater_low_change_m3\": d_low, \"freshwater_all_change_m3\": d_all}\n    if river_fw > 0:\n        out.update(fw_stayed_share=d_low / river_fw, fw_mixed_share=(d_all - d_low) / river_fw,\n                   fw_left_share=1 - d_all / river_fw)\n        return out, None\n    out.update({f\"fw_{name}_share\": np.nan for name in SHARES})\n    return out, f\"期間 {start/3600:g}〜{end/3600:g} h の河川淡水の流入が 0 以下なので、割合は NaN にします。\"\n\n\ndef _area_integral(mean_map, span, area):\n    \"\"\"Σ over finite columns of (period mean × span) × cell area, and the finite count.\"\"\"\n    values = np.asarray(mean_map, dtype=float) * span\n    finite = np.isfinite(values)\n    if not finite.any():\n        return np.nan, 0\n    return float(values[finite].sum() * area), int(finite.sum())\n\n\ndef period_exchange(maps, index):\n    \"\"\"∫∫E dA dt and S_b∫∫E dA dt (REGION), the whole-grid ∫∫F_z(b) dA dt and ∫∫E_h dA dt for one saved period.\"\"\"\n    span = float(maps[\"end_seconds\"][index] - maps[\"start_seconds\"][index])\n    area = float(maps[\"cell_area_m2\"])\n    target = float(maps[\"target_psu\"])\n    exchange, n_exchange = _area_integral(maps[\"mean_exchange\"][index], span, area)\n    # F_z(b) on the whole grid, like E_h (user 2026-12-11); NaN for an older save without it.\n    diffusion, n_diffusion = np.nan, 0\n    if \"full_mean_diffusive_flux\" in maps:\n        diffusion, n_diffusion = _area_integral(maps[\"full_mean_diffusive_flux\"][index], span, area)\n    out = {\"exchange_m3\": exchange, \"base_advection_psu_m3\": target * exchange,\n           \"base_diffusion_psu_m3\": diffusion, \"exchange_finite_columns\": n_exchange,\n           \"diffusion_finite_columns\": n_diffusion,\n           \"region_columns\": int(np.prod(np.shape(maps[\"mean_exchange\"])[1:]))}\n    if \"full_mean_layer_entrainment\" in maps:\n        out[\"layer_entrainment_m3\"], _ = _area_integral(maps[\"full_mean_layer_entrainment\"][index], span, area)\n    else:\n        out[\"layer_entrainment_m3\"] = np.nan\n    return out\n\n\ndef _edges_km(centers):\n    centers = np.asarray(centers, dtype=float)\n    step = float(np.diff(centers)[0]) if centers.size > 1 else np.nan\n    return (centers[0] - step / 2) / 1000, (centers[-1] + step / 2) / 1000\n\n\ndef map_ranges(maps):\n    \"\"\"Text of the E range (REGION) and the E_h/F_z(b) range (whole grid), in km from the west/south faces.\"\"\"\n    x0, x1 = _edges_km(maps[\"x_m\"])\n    y0, y1 = _edges_km(maps[\"y_m\"])\n    region = f\"REGION x {x0:g}-{x1:g} km, y {y0:g}-{y1:g} km\"\n    if \"full_x_m\" not in maps:\n        return region, \"not saved\"\n    fx0, fx1 = _edges_km(maps[\"full_x_m\"])\n    fy0, fy1 = _edges_km(maps[\"full_y_m\"])\n    return region, f\"whole grid x {fx0:g}-{fx1:g} km, y {fy0:g}-{fy1:g} km\"\n\n\nFRESHWATER_RANGE = \"whole model grid (river channel included)\"\n\n\ndef case_rows(number, series, summary, river_seconds, river_discharge, maps, *, target, s_ref, river_salinity,\n              peak_fr, peak_source, periods=None):\n    \"\"\"Rows of COLUMNS for one case, one per saved map period (or the requested names).\"\"\"\n    names = [str(name) for name in maps[\"period_names\"]]\n    if not np.isclose(float(maps[\"target_psu\"]), target):\n        raise ValueError(f\"ケース {number}: 塩分収支の E の地図は S_b={float(maps['target_psu']):g}、\"\n                         f\"過渡応答は TARGET={target:g} です。同じ値で回し直してください。\")\n    exchange_range, layer_range = map_ranges(maps)\n    rows, notes = [], []\n    for index, name in enumerate(names):\n        if periods is not None and name not in periods:\n            continue\n        start, end = float(maps[\"start_seconds\"][index]), float(maps[\"end_seconds\"][index])\n        fresh, note = period_freshwater(summary, river_seconds, river_discharge, start, end,\n                                        target=target, s_ref=s_ref, river_salinity=river_salinity)\n        if note:\n            notes.append(f\"ケース {number} {name}: {note}\")\n        exchange = period_exchange(maps, index)\n        river, river_fw = fresh[\"river_volume_m3\"], fresh[\"river_freshwater_m3\"]\n        rows.append({\n            \"case\": number, \"series\": series, \"peak_fr\": peak_fr, \"peak_fr_source\": peak_source,\n            \"period\": name, \"start_h\": start / 3600, \"end_h\": end / 3600,\n            **fresh, **exchange,\n            \"exchange_over_river\": exchange[\"exchange_m3\"] / river if river > 0 else np.nan,\n            \"layer_entrainment_over_river\": exchange[\"layer_entrainment_m3\"] / river if river > 0 else np.nan,\n            # Per river freshwater R of the same period (user 2026-12-15): separates \"higher Fr mixes more\"\n            # from \"more freshwater went in\", so series A and B can be checked on one line.\n            \"layer_entrainment_over_freshwater\":\n                exchange[\"layer_entrainment_m3\"] / river_fw if river_fw > 0 else np.nan,\n            \"base_diffusion_over_freshwater\":\n                exchange[\"base_diffusion_psu_m3\"] / river_fw if river_fw > 0 else np.nan,\n            \"freshwater_range\": FRESHWATER_RANGE, \"exchange_range\": exchange_range,\n            \"layer_entrainment_range\": layer_range,\n        })\n    return rows, notes\n\n\ndef write_rows(path, rows):\n    import csv\n\n    with open(path, \"w\", newline=\"\", encoding=\"utf-8\") as stream:\n        writer = csv.DictWriter(stream, fieldnames=COLUMNS)\n        writer.writeheader()\n        for row in rows:\n            writer.writerow({key: (f\"{value:.6g}\" if isinstance(value, float) else value)\n                             for key, value in row.items()})\n\n\nPANELS = (\n    (\"fw_stayed_share\", 100, \"Stayed in $S<S_b$ water\", r\"$\\Delta V_{\\mathrm{fw}}(S<S_b)/R$ [%]\"),\n    (\"fw_mixed_share\", 100, r\"Mixed into $S\\geq S_b$ water\",\n     r\"$(\\Delta V_{\\mathrm{fw,all}}-\\Delta V_{\\mathrm{fw}}(S<S_b))/R$ [%]\"),\n    (\"fw_left_share\", 100, \"Left through open boundaries (+ SSH omission)\", r\"$1-\\Delta V_{\\mathrm{fw,all}}/R$ [%]\"),\n    (\"exchange_m3\", 1e-7, \"Entrainment into the upper layer, REGION\", r\"$\\int\\!\\int E\\,dA\\,dt$ [$10^7$ m³]\"),\n    (\"layer_entrainment_m3\", 1e-7, \"Entrainment from the layer volume, whole grid\",\n     r\"$\\int\\!\\int E_h\\,dA\\,dt$ [$10^7$ m³]\"),\n    (\"base_diffusion_psu_m3\", 1e-7, \"Diffusive salt flux at the base, whole grid\",\n     r\"$\\int\\!\\int F_z(b)\\,dA\\,dt$ [$10^7$ psu m³]\"),\n)\n\n\ndef _period_caption(rows):\n    first = rows[0]\n    return f\"{first['start_h']:g}–{first['end_h']:g} h\"\n\n\ndef comparison_figure(rows, period, *, series=\"\"):\n    \"\"\"Six panels against the peak mouth Fr: three freshwater shares, E, E_h and F_z(b).\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import plot_peak_series\n    from .plot_labels import axis_label\n\n    selected = [row for row in rows if row[\"period\"] == period]\n    if not selected:\n        return None\n    fig, axes = plt.subplots(2, 3, figsize=(15, 8.4), sharex=True, layout=\"constrained\")\n    for axis, (key, scale, title, ylabel) in zip(axes.flat, PANELS):\n        points = [(int(row[\"case\"]), float(row[\"peak_fr\"]), float(row[key]) * scale) for row in selected]\n        plot_peak_series(axis, points, separate_labels=True)\n        if axis is not axes.flat[0] and axis.get_legend() is not None:\n            axis.get_legend().remove()  # One legend (Series A/B, const) for the whole figure.\n        if not any(np.isfinite(value) for _, _, value in points):\n            axis.text(.5, .5, \"not available\", transform=axis.transAxes, ha=\"center\", va=\"center\", color=\"0.4\")\n        axis.axhline(0, color=\"0.7\", lw=.8, zorder=0)\n        axis.set_title(title, fontsize=10)\n        axis.set_ylabel(ylabel)\n    for axis in axes[-1]:\n        axis.set_xlabel(axis_label(\"peak_mouth_fr\"))\n    first = selected[0]\n    measured = sorted(int(r[\"case\"]) for r in selected if r[\"peak_fr_source\"] != \"estimate\")\n    estimated = sorted(int(r[\"case\"]) for r in selected if r[\"peak_fr_source\"] == \"estimate\")\n    names = lambda cases: \", \".join(\"const\" if n == 0 else str(n) for n in cases) or \"—\"\n    fig.suptitle(f\"{series} primary indicators · period {period}: {_period_caption(selected)}\".strip(\" ·\"))\n    fig.supxlabel(\n        f\"R = river freshwater input over the period. Shares are changes over the period (they add up to 100%).\\n\"\n        f\"Freshwater shares: {first['freshwater_range']}. $E$: {first['exchange_range']}. \"\n        f\"$E_h$, $F_z(b)$: {first['layer_entrainment_range']}.\\n\"\n        f\"Solid = series A, dashed = series B. Peak Fr measured: {names(measured)} | estimated: {names(estimated)}\",\n        fontsize=9)\n    return fig\n\n\nPER_FRESHWATER = {\n    \"Eh\": (\"layer_entrainment_over_freshwater\", \"Whole-grid entrainment per river freshwater\",\n           r\"$\\int\\!\\int E_h\\,dA\\,dt\\,/\\,R$ [–]\"),\n    \"Fz\": (\"base_diffusion_over_freshwater\", \"Whole-grid diffusive salt flux at the base per river freshwater\",\n           r\"$\\int\\!\\int F_z(b)\\,dA\\,dt\\,/\\,R$ [psu]\"),\n}\n\n\ndef per_freshwater_figure(rows, quantity, periods, *, series=\"\"):\n    \"\"\"One quantity (E_h/R or F_z(b)/R) against the peak mouth Fr, one panel per period.\n\n    R = (S_ref − S_r)/S_ref ∫Q_r dt over the same period: all river freshwater that entered,\n    the background discharge included (user 2026-12-15).\n    \"\"\"\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import plot_peak_series\n    from .plot_labels import axis_label\n\n    key, title, ylabel = PER_FRESHWATER[quantity]\n    periods = [period for period in periods if any(row[\"period\"] == period for row in rows)]\n    if not periods:\n        return None\n    columns = min(3, len(periods))\n    lines = -(-len(periods) // columns)\n    fig, axes = plt.subplots(lines, columns, figsize=(5 * columns, 3.9 * lines + .9),\n                             squeeze=False, layout=\"constrained\")\n    for axis in axes.flat[len(periods):]:\n        axis.set_visible(False)\n    for number, (axis, period) in enumerate(zip(axes.flat, periods)):\n        selected = [row for row in rows if row[\"period\"] == period]\n        points = [(int(row[\"case\"]), float(row[\"peak_fr\"]), float(row[key])) for row in selected]\n        plot_peak_series(axis, points, separate_labels=True)\n        if number and axis.get_legend() is not None:\n            axis.get_legend().remove()  # One legend (Series A/B, const) for the whole figure.\n        if not any(np.isfinite(value) for _, _, value in points):\n            axis.text(.5, .5, \"not available\", transform=axis.transAxes, ha=\"center\", va=\"center\", color=\"0.4\")\n        axis.axhline(0, color=\"0.7\", lw=.8, zorder=0)\n        axis.set_title(f\"{period}: {_period_caption(selected)}\", fontsize=10)\n        axis.set_ylabel(ylabel)\n        axis.set_xlabel(axis_label(\"peak_mouth_fr\"))\n    first = next(row for row in rows if row[\"period\"] in periods)\n    fig.suptitle(f\"{series} {title}\".strip())\n    fig.supxlabel(\n        \"R = river freshwater input over the same period, $(S_{\\\\mathrm{ref}}-S_r)/S_{\\\\mathrm{ref}}\\\\int Q_r\\\\,dt$ \"\n        \"(background discharge included).\\n\"\n        f\"Range: {first['layer_entrainment_range']}. Solid = series A, dashed = series B.\",\n        fontsize=9)\n    return fig\n\n\ndef demo_inputs(*, events=None):\n    \"\"\"Synthetic summaries, river discharge and maps for const and cases 1–8 with known answers.\n\n    Case n: river Q_r = 100 m³/s; the freshwater in S<S_b grows as 0.6·(1 − n/20)·R(t)\n    and the whole-grid freshwater as 0.9·R(t); E = 1e-6·(1 + n) m/s and\n    E_h = 2e-6·(1 + n) m/s and F_z(b) = 1e-5·(1 + n) psu m/s on every whole-grid column. Output times are unequally spaced.\n    The periods are budget EVENTS in seconds, the same for every case.\n    \"\"\"\n    from .exchange_map import ExchangeMapAccumulator, event_map_periods, layer_map_accumulator\n    from .fr2_design import CASES\n\n    seconds = np.unique(np.r_[np.arange(0., 48.) * 3600, np.arange(10., 14., .25) * 3600, 48 * 3600.])\n    hour = 3600.\n    events = {\"pre\": (2 * hour, 8 * hour), \"rise\": (8 * hour, 12 * hour), \"pulse\": (8 * hour, 16 * hour),\n              \"fall\": (12 * hour, 16 * hour), \"all\": (0., 48 * hour)} if events is None else events\n    periods = event_map_periods(events)\n    dx = dy = 100.\n    region_shape, full_shape = (4, 5), (6, 7)\n    s_ref, river_salinity, target = 35., 20., 32.\n    river_t, river_q = np.array([0., seconds[-1]]), np.array([100., 100.])\n    inputs = {}\n    for number, case in CASES.items():\n        river_fw = (s_ref - river_salinity) / s_ref * 100. * seconds\n        low, total = .6 * (1 - number / 20) * river_fw, .9 * river_fw\n        bands = np.stack([np.zeros_like(low), low, total - low], axis=1)\n        summary = {\"seconds\": seconds, \"salinity_cuts_psu\": np.array([20., 32.]), \"band_freshwater_m3\": bands}\n        gap = float(np.diff(seconds).max())\n        accumulator = ExchangeMapAccumulator(periods, gap, region_shape, target=target)\n        layer = layer_map_accumulator(periods, gap)\n        e, fz, eh = 1e-6 * (1 + number), 1e-5 * (1 + number), 2e-6 * (1 + number)\n        for t in seconds:\n            accumulator.add(t, {\"exchange\": np.full(region_shape, e), \"diffusive_flux\": np.full(region_shape, fz),\n                                \"layer_salt\": np.full(region_shape, 30.)})\n            layer.add(t, {\"layer_thickness\": np.full(full_shape, eh * t), \"layer_volume_out\": np.zeros(full_shape),\n                          \"diffusive_flux\": np.full(full_shape, fz)})\n        maps = accumulator.result()\n        maps.update({f\"full_{key}\": value for key, value in layer.result().items()\n                     if key not in (\"period_names\", \"period_kinds\", \"start_seconds\", \"end_seconds\")})\n        maps.update(x_m=(np.arange(1, 1 + region_shape[1]) + .5) * dx, y_m=(np.arange(1, 1 + region_shape[0]) + .5) * dy,\n                    full_x_m=(np.arange(full_shape[1]) + .5) * dx, full_y_m=(np.arange(full_shape[0]) + .5) * dy,\n                    cell_area_m2=np.array(dx * dy), target_psu=np.array(target), case_number=np.array(number))\n        inputs[number] = (summary, river_t, river_q, maps)\n    return inputs, {\"target\": target, \"s_ref\": s_ref, \"river_salinity\": river_salinity}\n",
+      "docstring": "Primary indicators per case and period: where the river freshwater went, E and F_z(b).\n\nThe user's main indicators (decided 2026-12-10) are\n\n1. the destination shares of the river freshwater over a period [t0, t1]\n   (R = (S_ref − S_r)/S_ref ∫Q_r dt is the river freshwater input):\n   stayed = ΔV_fw(S<S_b)/R, mixed = (ΔV_fw,all − ΔV_fw(S<S_b))/R,\n   left = 1 − ΔV_fw,all/R (open-boundary outflow plus the SSH omission);\n2. the entrainment into the upper layer ∫∫E dA dt [m³] and the diffusive salt\n   flux at its base ∫∫F_z(b) dA dt [psu m³] (both upward positive, into the\n   upper layer), plus the whole-grid vertically averaged entrainment\n   ∫∫E_h dA dt [m³].\n\nNothing here reads KINACO output. The freshwater shares come from the transient\nsummary (``summary.npz``: ``band_freshwater_m3`` = Σ(1 − S/S_ref)ΔV per\nsalinity band on the whole model grid, river channel included, reference cell\nvolumes) and the RUNINFO river discharge. E, F_z(b) and E_h come from the salt\nbudget's ``exchange_maps.npz`` (period means per column). The periods are the\nbudget's EVENTS as saved in that file (the maps use the budget's own periods,\n2026-12-14), so both indicators use the same start and end times as the\nbudget's events CSV.\n\nRanges differ by construction and are reported in every row:\n- freshwater shares: whole model grid (river channel included);\n- E: the budget REGION columns;\n- E_h and F_z(b): whole model grid, river channel included (``full_*`` maps,\n  only when LAYER_RAW_TRANSPORT=True; salt budget CALC_VERSION ≥ 7 for F_z(b)).\n\nWithin a sub-period the shares are changes, not stocks: freshwater moving from\nS<S_b into S≥S_b during the period makes \"stayed\" negative. The three shares\nalways add up to 1.\n\nA map column that is NaN for a period (land, a base that was undefined at some\ntime) is left out of the area sum; the number of finite columns is recorded.\nA period whose maps are NaN everywhere (a gap longer than MAX_GAP) gives NaN.",
+      "imports": [
+        [
+          38,
+          "import numpy as np"
+        ],
+        [
+          40,
+          "from .plume_volume import freshwater_by_salinity, integrate_piecewise"
+        ]
+      ],
+      "constants": [
+        [
+          43,
+          "SHARES = (\"stayed\", \"mixed\", \"left\")"
+        ],
+        [
+          44,
+          "COLUMNS = (\n    \"case\", \"series\", \"peak_fr\", \"peak_fr_source\", \"period\", \"start_h\", \"end_h\",\n    \"river_volume_m3\", \"river_freshwater_m3\", \"freshwater_low_change_m3\", \"freshwater_all_change_m3\",\n    \"fw_stayed_share\", \"fw_mixed_share\", \"fw_left_share\",\n    \"exchange_m3\", \"exchange_over_river\", \"base_advection_psu_m3\", \"base_diffusion_psu_m3\",\n    \"layer_entrainment_m3\", \"layer_entrainment_over_river\",\n    \"layer_entrainment_over_freshwater\", \"base_diffusion_over_freshwater\",\n    \"exchange_finite_columns\", \"diffusion_finite_columns\", \"region_columns\",\n    \"freshwater_range\", \"exchange_range\", \"layer_entrainment_range\",\n)"
+        ],
+        [
+          136,
+          "FRESHWATER_RANGE = \"whole model grid (river channel included)\""
+        ],
+        [
+          187,
+          "PANELS = (\n    (\"fw_stayed_share\", 100, \"Stayed in $S<S_b$ water\", r\"$\\Delta V_{\\mathrm{fw}}(S<S_b)/R$ [%]\"),\n    (\"fw_mixed_share\", 100, r\"Mixed into $S\\geq S_b$ water\",\n     r\"$(\\Delta V_{\\mathrm{fw,all}}-\\Delta V_{\\mathrm{fw}}(S<S_b))/R$ [%]\"),\n    (\"fw_left_share\", 100, \"Left through open boundaries (+ SSH omission)\", r\"$1-\\Delta V_{\\mathrm{fw,all}}/R$ [%]\"),\n    (\"exchange_m3\", 1e-7, \"Entrainment into the upper layer, REGION\", r\"$\\int\\!\\int E\\,dA\\,dt$ [$10^7$ m³]\"),\n    (\"layer_entrainment_m3\", 1e-7, \"Entrainment from the layer volume, whole grid\",\n     r\"$\\int\\!\\int E_h\\,dA\\,dt$ [$10^7$ m³]\"),\n    (\"base_diffusion_psu_m3\", 1e-7, \"Diffusive salt flux at the base, whole grid\",\n     r\"$\\int\\!\\int F_z(b)\\,dA\\,dt$ [$10^7$ psu m³]\"),\n)"
+        ],
+        [
+          242,
+          "PER_FRESHWATER = {\n    \"Eh\": (\"layer_entrainment_over_freshwater\", \"Whole-grid entrainment per river freshwater\",\n           r\"$\\int\\!\\int E_h\\,dA\\,dt\\,/\\,R$ [–]\"),\n    \"Fz\": (\"base_diffusion_over_freshwater\", \"Whole-grid diffusive salt flux at the base per river freshwater\",\n           r\"$\\int\\!\\int F_z(b)\\,dA\\,dt\\,/\\,R$ [psu]\"),\n}"
+        ]
+      ],
+      "members": [
+        "plume.primary_metrics.period_freshwater",
+        "plume.primary_metrics._area_integral",
+        "plume.primary_metrics.period_exchange",
+        "plume.primary_metrics._edges_km",
+        "plume.primary_metrics.map_ranges",
+        "plume.primary_metrics.case_rows",
+        "plume.primary_metrics.write_rows",
+        "plume.primary_metrics._period_caption",
+        "plume.primary_metrics.comparison_figure",
+        "plume.primary_metrics.per_freshwater_figure",
+        "plume.primary_metrics.demo_inputs"
+      ],
+      "notes": {
+        "summary": [
+          "淡水の行き先、交換量 E、鉛直フラックス F_z(b)、鉛直平均連行量 E_h を、ケースと期間ごとに集計します。",
+          "過渡応答の要約、河川流量、塩分収支の保存地図を共通の期間で突き合わせます。"
+        ],
+        "translation": "期間内の河川淡水流入を分母とし、低塩分域の淡水量変化、残りの格子内淡水量変化、格子外への残差を三つの割合で示す。E は収支領域、F_z(b) と E_h は河道を含む全格子で、地図の期間平均にセル面積と期間長を掛けて積分する。期間は塩分収支の EVENTS にそろえる。部分期間の割合は増減を表すため負になり得るが、三つの和は 1 になる。有限値の列だけを合計し、その数を併記する。"
+      }
+    },
+    "plume.primary_metrics.period_freshwater": {
+      "name": "plume.primary_metrics.period_freshwater",
+      "kind": "function",
+      "start": 56,
+      "end": 85,
+      "code": "def period_freshwater(summary, river_seconds, river_discharge, start, end, *, target, s_ref, river_salinity):\n    \"\"\"Freshwater shares over [start, end] seconds from one transient summary.\n\n    The inventories are interpolated linearly between the saved output times.\n    A window outside the saved times returns NaN values and a Japanese note.\n    \"\"\"\n    seconds = np.asarray(summary[\"seconds\"], dtype=float)\n    nan = dict.fromkeys((\"river_volume_m3\", \"river_freshwater_m3\", \"freshwater_low_change_m3\",\n                         \"freshwater_all_change_m3\", *(f\"fw_{name}_share\" for name in SHARES)), np.nan)\n    if not end > start:\n        raise ValueError(\"期間は 開始 < 終了 にしてください。\")\n    tolerance = 1e-6 * max(1., abs(seconds[-1]))\n    if start < seconds[0] - tolerance or end > seconds[-1] + tolerance:\n        return nan, (f\"過渡応答の summary.npz の時刻 {seconds[0]/3600:g}〜{seconds[-1]/3600:g} h が \"\n                     f\"期間 {start/3600:g}〜{end/3600:g} h を含まないので、淡水の行き先は NaN にします。\"\n                     \"過渡応答の TIME_SELECTION を塩分収支とそろえてください。\")\n    low, total = freshwater_by_salinity(summary, target)\n    low0, low1 = np.interp([start, end], seconds, low)\n    all0, all1 = np.interp([start, end], seconds, total)\n    river = float(integrate_piecewise(river_seconds, river_discharge, [end], start)[0])\n    river_fw = (s_ref - river_salinity) / s_ref * river\n    d_low, d_all = low1 - low0, all1 - all0\n    out = {\"river_volume_m3\": river, \"river_freshwater_m3\": river_fw,\n           \"freshwater_low_change_m3\": d_low, \"freshwater_all_change_m3\": d_all}\n    if river_fw > 0:\n        out.update(fw_stayed_share=d_low / river_fw, fw_mixed_share=(d_all - d_low) / river_fw,\n                   fw_left_share=1 - d_all / river_fw)\n        return out, None\n    out.update({f\"fw_{name}_share\": np.nan for name in SHARES})\n    return out, f\"期間 {start/3600:g}〜{end/3600:g} h の河川淡水の流入が 0 以下なので、割合は NaN にします。\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L56-L85",
+      "docstring": "Freshwater shares over [start, end] seconds from one transient summary.\n\nThe inventories are interpolated linearly between the saved output times.\nA window outside the saved times returns NaN values and a Japanese note.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(summary, river_seconds, river_discharge, start, end, *, target, s_ref, river_salinity)",
+      "returns": null,
+      "hash": "385d079355e9d1fae163d412824795cd6e84e180fbd30c65392f225db882c346",
+      "calls": [
+        "plume.plume_volume.freshwater_by_salinity",
+        "plume.plume_volume.integrate_piecewise"
+      ],
+      "calledBy": [
+        "plume.primary_metrics.case_rows"
+      ],
+      "notes": {
+        "summary": [
+          "期間の両端の淡水量を過渡応答の保存時刻から線形補間します。",
+          "期間外や流入量不足を扱いながら、流入淡水がどこへ移ったかを割合で返します。"
+        ],
+        "translation": "過渡応答の要約から開始秒と終了秒の淡水の行き先を割合で計算する。保存時刻の間は淡水量を線形補間し、保存範囲に収まらない期間には NaN と日本語の注記を返す。"
+      }
+    },
+    "plume.primary_metrics._area_integral": {
+      "name": "plume.primary_metrics._area_integral",
+      "kind": "function",
+      "start": 88,
+      "end": 94,
+      "code": "def _area_integral(mean_map, span, area):\n    \"\"\"Σ over finite columns of (period mean × span) × cell area, and the finite count.\"\"\"\n    values = np.asarray(mean_map, dtype=float) * span\n    finite = np.isfinite(values)\n    if not finite.any():\n        return np.nan, 0\n    return float(values[finite].sum() * area), int(finite.sum())",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L88-L94",
+      "docstring": "Σ over finite columns of (period mean × span) × cell area, and the finite count.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(mean_map, span, area)",
+      "returns": null,
+      "hash": "f696b0a7e904027e2719f23015ad1ebec0fcbca54d514378361c25a06c532600",
+      "calledBy": [
+        "plume.primary_metrics.period_exchange"
+      ],
+      "notes": {
+        "summary": [
+          "地図の期間平均に期間長とセル面積を掛けて積分します。",
+          "有限な列だけを合計し、集計に使った列数を返します。"
+        ],
+        "translation": "地図の期間平均に期間長とセル面積を掛けて積分します。有限な列だけを合計し、集計に使った列数を返します。"
+      }
+    },
+    "plume.primary_metrics.period_exchange": {
+      "name": "plume.primary_metrics.period_exchange",
+      "kind": "function",
+      "start": 97,
+      "end": 115,
+      "code": "def period_exchange(maps, index):\n    \"\"\"∫∫E dA dt and S_b∫∫E dA dt (REGION), the whole-grid ∫∫F_z(b) dA dt and ∫∫E_h dA dt for one saved period.\"\"\"\n    span = float(maps[\"end_seconds\"][index] - maps[\"start_seconds\"][index])\n    area = float(maps[\"cell_area_m2\"])\n    target = float(maps[\"target_psu\"])\n    exchange, n_exchange = _area_integral(maps[\"mean_exchange\"][index], span, area)\n    # F_z(b) on the whole grid, like E_h (user 2026-12-11); NaN for an older save without it.\n    diffusion, n_diffusion = np.nan, 0\n    if \"full_mean_diffusive_flux\" in maps:\n        diffusion, n_diffusion = _area_integral(maps[\"full_mean_diffusive_flux\"][index], span, area)\n    out = {\"exchange_m3\": exchange, \"base_advection_psu_m3\": target * exchange,\n           \"base_diffusion_psu_m3\": diffusion, \"exchange_finite_columns\": n_exchange,\n           \"diffusion_finite_columns\": n_diffusion,\n           \"region_columns\": int(np.prod(np.shape(maps[\"mean_exchange\"])[1:]))}\n    if \"full_mean_layer_entrainment\" in maps:\n        out[\"layer_entrainment_m3\"], _ = _area_integral(maps[\"full_mean_layer_entrainment\"][index], span, area)\n    else:\n        out[\"layer_entrainment_m3\"] = np.nan\n    return out",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L97-L115",
+      "docstring": "∫∫E dA dt and S_b∫∫E dA dt (REGION), the whole-grid ∫∫F_z(b) dA dt and ∫∫E_h dA dt for one saved period.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, index)",
+      "returns": null,
+      "hash": "2f3bcfd9fe7d5d92a8c0674e2c675bb7660e8d28a2e57df21d48c9656cd84105",
+      "calls": [
+        "plume.primary_metrics._area_integral"
+      ],
+      "calledBy": [
+        "plume.primary_metrics.case_rows"
+      ],
+      "notes": {
+        "summary": [
+          "指定期間の E と塩分移流を収支領域で面積・時間積分します。",
+          "全格子の F_z(b) と E_h も積分し、使った列数を添えます。"
+        ],
+        "translation": "指定期間の E と塩分移流を収支領域で面積・時間積分します。全格子の F_z(b) と E_h も積分し、使った列数を添えます。"
+      }
+    },
+    "plume.primary_metrics._edges_km": {
+      "name": "plume.primary_metrics._edges_km",
+      "kind": "function",
+      "start": 118,
+      "end": 121,
+      "code": "def _edges_km(centers):\n    centers = np.asarray(centers, dtype=float)\n    step = float(np.diff(centers)[0]) if centers.size > 1 else np.nan\n    return (centers[0] - step / 2) / 1000, (centers[-1] + step / 2) / 1000",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L118-L121",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(centers)",
+      "returns": null,
+      "hash": "b0ce3ac9d6bfce4d85206f1ae8cc7caf3f563fdb8da3a0cce58d670670b2ef96",
+      "calledBy": [
+        "plume.primary_metrics.map_ranges"
+      ],
+      "notes": {
+        "summary": [
+          "一様格子の両端のセル中心を、半セル分ずらして外縁を求めます。",
+          "メートルの座標をキロメートルに変換して返します。"
+        ]
+      }
+    },
+    "plume.primary_metrics.map_ranges": {
+      "name": "plume.primary_metrics.map_ranges",
+      "kind": "function",
+      "start": 124,
+      "end": 133,
+      "code": "def map_ranges(maps):\n    \"\"\"Text of the E range (REGION) and the E_h/F_z(b) range (whole grid), in km from the west/south faces.\"\"\"\n    x0, x1 = _edges_km(maps[\"x_m\"])\n    y0, y1 = _edges_km(maps[\"y_m\"])\n    region = f\"REGION x {x0:g}-{x1:g} km, y {y0:g}-{y1:g} km\"\n    if \"full_x_m\" not in maps:\n        return region, \"not saved\"\n    fx0, fx1 = _edges_km(maps[\"full_x_m\"])\n    fy0, fy1 = _edges_km(maps[\"full_y_m\"])\n    return region, f\"whole grid x {fx0:g}-{fx1:g} km, y {fy0:g}-{fy1:g} km\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L124-L133",
+      "docstring": "Text of the E range (REGION) and the E_h/F_z(b) range (whole grid), in km from the west/south faces.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps)",
+      "returns": null,
+      "hash": "366f3ec3ab9d763c7f1317024cf36f3888eb45c7791a0ff1fb913245f131f2a0",
+      "calls": [
+        "plume.primary_metrics._edges_km"
+      ],
+      "calledBy": [
+        "plume.primary_metrics.case_rows"
+      ],
+      "notes": {
+        "summary": [
+          "地図の西面・南面を基準に、E の収支領域と E_h・F_z(b) の全格子の範囲を表記します。",
+          "それぞれの東西・南北の外縁をキロメートルで記録します。"
+        ],
+        "translation": "地図の西面・南面を基準に、E の収支領域と E_h・F_z(b) の全格子の範囲を表記します。それぞれの東西・南北の外縁をキロメートルで記録します。"
+      }
+    },
+    "plume.primary_metrics.case_rows": {
+      "name": "plume.primary_metrics.case_rows",
+      "kind": "function",
+      "start": 139,
+      "end": 173,
+      "code": "def case_rows(number, series, summary, river_seconds, river_discharge, maps, *, target, s_ref, river_salinity,\n              peak_fr, peak_source, periods=None):\n    \"\"\"Rows of COLUMNS for one case, one per saved map period (or the requested names).\"\"\"\n    names = [str(name) for name in maps[\"period_names\"]]\n    if not np.isclose(float(maps[\"target_psu\"]), target):\n        raise ValueError(f\"ケース {number}: 塩分収支の E の地図は S_b={float(maps['target_psu']):g}、\"\n                         f\"過渡応答は TARGET={target:g} です。同じ値で回し直してください。\")\n    exchange_range, layer_range = map_ranges(maps)\n    rows, notes = [], []\n    for index, name in enumerate(names):\n        if periods is not None and name not in periods:\n            continue\n        start, end = float(maps[\"start_seconds\"][index]), float(maps[\"end_seconds\"][index])\n        fresh, note = period_freshwater(summary, river_seconds, river_discharge, start, end,\n                                        target=target, s_ref=s_ref, river_salinity=river_salinity)\n        if note:\n            notes.append(f\"ケース {number} {name}: {note}\")\n        exchange = period_exchange(maps, index)\n        river, river_fw = fresh[\"river_volume_m3\"], fresh[\"river_freshwater_m3\"]\n        rows.append({\n            \"case\": number, \"series\": series, \"peak_fr\": peak_fr, \"peak_fr_source\": peak_source,\n            \"period\": name, \"start_h\": start / 3600, \"end_h\": end / 3600,\n            **fresh, **exchange,\n            \"exchange_over_river\": exchange[\"exchange_m3\"] / river if river > 0 else np.nan,\n            \"layer_entrainment_over_river\": exchange[\"layer_entrainment_m3\"] / river if river > 0 else np.nan,\n            # Per river freshwater R of the same period (user 2026-12-15): separates \"higher Fr mixes more\"\n            # from \"more freshwater went in\", so series A and B can be checked on one line.\n            \"layer_entrainment_over_freshwater\":\n                exchange[\"layer_entrainment_m3\"] / river_fw if river_fw > 0 else np.nan,\n            \"base_diffusion_over_freshwater\":\n                exchange[\"base_diffusion_psu_m3\"] / river_fw if river_fw > 0 else np.nan,\n            \"freshwater_range\": FRESHWATER_RANGE, \"exchange_range\": exchange_range,\n            \"layer_entrainment_range\": layer_range,\n        })\n    return rows, notes",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L139-L173",
+      "docstring": "Rows of COLUMNS for one case, one per saved map period (or the requested names).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(number, series, summary, river_seconds, river_discharge, maps, *, target, s_ref, river_salinity, peak_fr, peak_source, periods=None)",
+      "returns": null,
+      "hash": "fb3c1609a7724592d0b25d697f6a53280e65901acef9bc0e1e4eac07b30b08d4",
+      "calls": [
+        "plume.primary_metrics.map_ranges",
+        "plume.primary_metrics.period_exchange",
+        "plume.primary_metrics.period_freshwater"
+      ],
+      "notes": {
+        "summary": [
+          "一つのケースについて、地図の保存期間ごとに淡水と交換の指標を一行にまとめます。",
+          "淡水と地図の基準塩分が同じか調べ、指定された期間だけを選ぶこともできます。"
+        ],
+        "translation": "一つのケースについて、地図の保存期間ごとに淡水と交換の指標を一行にまとめます。淡水と地図の基準塩分が同じか調べ、指定された期間だけを選ぶこともできます。"
+      }
+    },
+    "plume.primary_metrics.write_rows": {
+      "name": "plume.primary_metrics.write_rows",
+      "kind": "function",
+      "start": 176,
+      "end": 184,
+      "code": "def write_rows(path, rows):\n    import csv\n\n    with open(path, \"w\", newline=\"\", encoding=\"utf-8\") as stream:\n        writer = csv.DictWriter(stream, fieldnames=COLUMNS)\n        writer.writeheader()\n        for row in rows:\n            writer.writerow({key: (f\"{value:.6g}\" if isinstance(value, float) else value)\n                             for key, value in row.items()})",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L176-L184",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(path, rows)",
+      "returns": null,
+      "hash": "121c5f4fe6ea4c5499f63ac2b28126aa445f40e67d425d370ab63cd406ae5ff4",
+      "notes": {
+        "summary": [
+          "期間別の指標表を既定の列順で UTF-8 の CSV に書き出します。",
+          "浮動小数点値を有効数字 6 桁で整形します。"
+        ]
+      }
+    },
+    "plume.primary_metrics._period_caption": {
+      "name": "plume.primary_metrics._period_caption",
+      "kind": "function",
+      "start": 200,
+      "end": 202,
+      "code": "def _period_caption(rows):\n    first = rows[0]\n    return f\"{first['start_h']:g}–{first['end_h']:g} h\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L200-L202",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows)",
+      "returns": null,
+      "hash": "2558f3dda5484a5e5287e16173a6aaacb2aa0f0a08bdd11b8d035c8444c3f536",
+      "calledBy": [
+        "plume.primary_metrics.comparison_figure",
+        "plume.primary_metrics.per_freshwater_figure"
+      ],
+      "notes": {
+        "summary": [
+          "選んだ期間の開始時刻と終了時刻を取得します。",
+          "期間の見出し用に時間単位の文字列に整えます。"
+        ]
+      }
+    },
+    "plume.primary_metrics.comparison_figure": {
+      "name": "plume.primary_metrics.comparison_figure",
+      "kind": "function",
+      "start": 205,
+      "end": 239,
+      "code": "def comparison_figure(rows, period, *, series=\"\"):\n    \"\"\"Six panels against the peak mouth Fr: three freshwater shares, E, E_h and F_z(b).\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import plot_peak_series\n    from .plot_labels import axis_label\n\n    selected = [row for row in rows if row[\"period\"] == period]\n    if not selected:\n        return None\n    fig, axes = plt.subplots(2, 3, figsize=(15, 8.4), sharex=True, layout=\"constrained\")\n    for axis, (key, scale, title, ylabel) in zip(axes.flat, PANELS):\n        points = [(int(row[\"case\"]), float(row[\"peak_fr\"]), float(row[key]) * scale) for row in selected]\n        plot_peak_series(axis, points, separate_labels=True)\n        if axis is not axes.flat[0] and axis.get_legend() is not None:\n            axis.get_legend().remove()  # One legend (Series A/B, const) for the whole figure.\n        if not any(np.isfinite(value) for _, _, value in points):\n            axis.text(.5, .5, \"not available\", transform=axis.transAxes, ha=\"center\", va=\"center\", color=\"0.4\")\n        axis.axhline(0, color=\"0.7\", lw=.8, zorder=0)\n        axis.set_title(title, fontsize=10)\n        axis.set_ylabel(ylabel)\n    for axis in axes[-1]:\n        axis.set_xlabel(axis_label(\"peak_mouth_fr\"))\n    first = selected[0]\n    measured = sorted(int(r[\"case\"]) for r in selected if r[\"peak_fr_source\"] != \"estimate\")\n    estimated = sorted(int(r[\"case\"]) for r in selected if r[\"peak_fr_source\"] == \"estimate\")\n    names = lambda cases: \", \".join(\"const\" if n == 0 else str(n) for n in cases) or \"—\"\n    fig.suptitle(f\"{series} primary indicators · period {period}: {_period_caption(selected)}\".strip(\" ·\"))\n    fig.supxlabel(\n        f\"R = river freshwater input over the period. Shares are changes over the period (they add up to 100%).\\n\"\n        f\"Freshwater shares: {first['freshwater_range']}. $E$: {first['exchange_range']}. \"\n        f\"$E_h$, $F_z(b)$: {first['layer_entrainment_range']}.\\n\"\n        f\"Solid = series A, dashed = series B. Peak Fr measured: {names(measured)} | estimated: {names(estimated)}\",\n        fontsize=9)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L205-L239",
+      "docstring": "Six panels against the peak mouth Fr: three freshwater shares, E, E_h and F_z(b).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, period, *, series='')",
+      "returns": null,
+      "hash": "fcadc608b3736efca0e6959f5b2b6976762d6888fc588f3cf635d560d0b5ae75",
+      "calls": [
+        "plume.fr2_design.plot_peak_series",
+        "plume.plot_labels.axis_label",
+        "plume.primary_metrics._period_caption"
+      ],
+      "notes": {
+        "summary": [
+          "三つの淡水配分比と E、E_h、F_z(b) を同じ期間について六つのパネルに並べます。",
+          "ケースのピーク河口 Fr を横軸にして各指標を比較します。"
+        ],
+        "translation": "三つの淡水配分比と E、E_h、F_z(b) を同じ期間について六つのパネルに並べます。ケースのピーク河口 Fr を横軸にして各指標を比較します。"
+      }
+    },
+    "plume.primary_metrics.per_freshwater_figure": {
+      "name": "plume.primary_metrics.per_freshwater_figure",
+      "kind": "function",
+      "start": 250,
+      "end": 290,
+      "code": "def per_freshwater_figure(rows, quantity, periods, *, series=\"\"):\n    \"\"\"One quantity (E_h/R or F_z(b)/R) against the peak mouth Fr, one panel per period.\n\n    R = (S_ref − S_r)/S_ref ∫Q_r dt over the same period: all river freshwater that entered,\n    the background discharge included (user 2026-12-15).\n    \"\"\"\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import plot_peak_series\n    from .plot_labels import axis_label\n\n    key, title, ylabel = PER_FRESHWATER[quantity]\n    periods = [period for period in periods if any(row[\"period\"] == period for row in rows)]\n    if not periods:\n        return None\n    columns = min(3, len(periods))\n    lines = -(-len(periods) // columns)\n    fig, axes = plt.subplots(lines, columns, figsize=(5 * columns, 3.9 * lines + .9),\n                             squeeze=False, layout=\"constrained\")\n    for axis in axes.flat[len(periods):]:\n        axis.set_visible(False)\n    for number, (axis, period) in enumerate(zip(axes.flat, periods)):\n        selected = [row for row in rows if row[\"period\"] == period]\n        points = [(int(row[\"case\"]), float(row[\"peak_fr\"]), float(row[key])) for row in selected]\n        plot_peak_series(axis, points, separate_labels=True)\n        if number and axis.get_legend() is not None:\n            axis.get_legend().remove()  # One legend (Series A/B, const) for the whole figure.\n        if not any(np.isfinite(value) for _, _, value in points):\n            axis.text(.5, .5, \"not available\", transform=axis.transAxes, ha=\"center\", va=\"center\", color=\"0.4\")\n        axis.axhline(0, color=\"0.7\", lw=.8, zorder=0)\n        axis.set_title(f\"{period}: {_period_caption(selected)}\", fontsize=10)\n        axis.set_ylabel(ylabel)\n        axis.set_xlabel(axis_label(\"peak_mouth_fr\"))\n    first = next(row for row in rows if row[\"period\"] in periods)\n    fig.suptitle(f\"{series} {title}\".strip())\n    fig.supxlabel(\n        \"R = river freshwater input over the same period, $(S_{\\\\mathrm{ref}}-S_r)/S_{\\\\mathrm{ref}}\\\\int Q_r\\\\,dt$ \"\n        \"(background discharge included).\\n\"\n        f\"Range: {first['layer_entrainment_range']}. Solid = series A, dashed = series B.\",\n        fontsize=9)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L250-L290",
+      "docstring": "One quantity (E_h/R or F_z(b)/R) against the peak mouth Fr, one panel per period.\n\nR = (S_ref − S_r)/S_ref ∫Q_r dt over the same period: all river freshwater that entered,\nthe background discharge included (user 2026-12-15).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, quantity, periods, *, series='')",
+      "returns": null,
+      "hash": "2ff08195b97d60e55518e9df42777552911ffe49f5f9a8568482c748a9106032",
+      "calls": [
+        "plume.fr2_design.plot_peak_series",
+        "plume.plot_labels.axis_label",
+        "plume.primary_metrics._period_caption"
+      ],
+      "notes": {
+        "summary": [
+          "E_h または F_z(b) の期間積分を、その期間に河口へ入った全淡水量で割って比較します。",
+          "背景流量も分母に含め、期間ごとにピーク河口 Fr を横軸に描きます。"
+        ],
+        "translation": "E_h または F_z(b) の期間積分を、その期間に河口へ入った全淡水量で割って比較します。背景流量も分母に含め、期間ごとにピーク河口 Fr を横軸に描きます。"
+      }
+    },
+    "plume.primary_metrics.demo_inputs": {
+      "name": "plume.primary_metrics.demo_inputs",
+      "kind": "function",
+      "start": 293,
+      "end": 335,
+      "code": "def demo_inputs(*, events=None):\n    \"\"\"Synthetic summaries, river discharge and maps for const and cases 1–8 with known answers.\n\n    Case n: river Q_r = 100 m³/s; the freshwater in S<S_b grows as 0.6·(1 − n/20)·R(t)\n    and the whole-grid freshwater as 0.9·R(t); E = 1e-6·(1 + n) m/s and\n    E_h = 2e-6·(1 + n) m/s and F_z(b) = 1e-5·(1 + n) psu m/s on every whole-grid column. Output times are unequally spaced.\n    The periods are budget EVENTS in seconds, the same for every case.\n    \"\"\"\n    from .exchange_map import ExchangeMapAccumulator, event_map_periods, layer_map_accumulator\n    from .fr2_design import CASES\n\n    seconds = np.unique(np.r_[np.arange(0., 48.) * 3600, np.arange(10., 14., .25) * 3600, 48 * 3600.])\n    hour = 3600.\n    events = {\"pre\": (2 * hour, 8 * hour), \"rise\": (8 * hour, 12 * hour), \"pulse\": (8 * hour, 16 * hour),\n              \"fall\": (12 * hour, 16 * hour), \"all\": (0., 48 * hour)} if events is None else events\n    periods = event_map_periods(events)\n    dx = dy = 100.\n    region_shape, full_shape = (4, 5), (6, 7)\n    s_ref, river_salinity, target = 35., 20., 32.\n    river_t, river_q = np.array([0., seconds[-1]]), np.array([100., 100.])\n    inputs = {}\n    for number, case in CASES.items():\n        river_fw = (s_ref - river_salinity) / s_ref * 100. * seconds\n        low, total = .6 * (1 - number / 20) * river_fw, .9 * river_fw\n        bands = np.stack([np.zeros_like(low), low, total - low], axis=1)\n        summary = {\"seconds\": seconds, \"salinity_cuts_psu\": np.array([20., 32.]), \"band_freshwater_m3\": bands}\n        gap = float(np.diff(seconds).max())\n        accumulator = ExchangeMapAccumulator(periods, gap, region_shape, target=target)\n        layer = layer_map_accumulator(periods, gap)\n        e, fz, eh = 1e-6 * (1 + number), 1e-5 * (1 + number), 2e-6 * (1 + number)\n        for t in seconds:\n            accumulator.add(t, {\"exchange\": np.full(region_shape, e), \"diffusive_flux\": np.full(region_shape, fz),\n                                \"layer_salt\": np.full(region_shape, 30.)})\n            layer.add(t, {\"layer_thickness\": np.full(full_shape, eh * t), \"layer_volume_out\": np.zeros(full_shape),\n                          \"diffusive_flux\": np.full(full_shape, fz)})\n        maps = accumulator.result()\n        maps.update({f\"full_{key}\": value for key, value in layer.result().items()\n                     if key not in (\"period_names\", \"period_kinds\", \"start_seconds\", \"end_seconds\")})\n        maps.update(x_m=(np.arange(1, 1 + region_shape[1]) + .5) * dx, y_m=(np.arange(1, 1 + region_shape[0]) + .5) * dy,\n                    full_x_m=(np.arange(full_shape[1]) + .5) * dx, full_y_m=(np.arange(full_shape[0]) + .5) * dy,\n                    cell_area_m2=np.array(dx * dy), target_psu=np.array(target), case_number=np.array(number))\n        inputs[number] = (summary, river_t, river_q, maps)\n    return inputs, {\"target\": target, \"s_ref\": s_ref, \"river_salinity\": river_salinity}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/primary_metrics.py#L293-L335",
+      "docstring": "Synthetic summaries, river discharge and maps for const and cases 1–8 with known answers.\n\nCase n: river Q_r = 100 m³/s; the freshwater in S<S_b grows as 0.6·(1 − n/20)·R(t)\nand the whole-grid freshwater as 0.9·R(t); E = 1e-6·(1 + n) m/s and\nE_h = 2e-6·(1 + n) m/s and F_z(b) = 1e-5·(1 + n) psu m/s on every whole-grid column. Output times are unequally spaced.\nThe periods are budget EVENTS in seconds, the same for every case.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(*, events=None)",
+      "returns": null,
+      "hash": "87b5ce7929b54ff7ec78ffcc980a936a7244d2471a43cc86d5eb32d2db378e94",
+      "calls": [
+        "plume.exchange_map.ExchangeMapAccumulator",
+        "plume.exchange_map.ExchangeMapAccumulator.add",
+        "plume.exchange_map.ExchangeMapAccumulator.result",
+        "plume.exchange_map.event_map_periods",
+        "plume.exchange_map.layer_map_accumulator"
+      ],
+      "notes": {
+        "summary": [
+          "既知の答えが得られる流量、上層交換、鉛直フラックス、淡水量を対照とケース 1～8 に用意します。",
+          "不等間隔の出力とケースで共通のイベント期間を使って集計を検証できます。"
+        ],
+        "translation": "全ケースで河川流量を 100 m³/s とする。ケース n では低塩分域の淡水量が 0.6(1 − n/20)R(t)、全格子では 0.9R(t) に従って増える。E は 10⁻⁶(1 + n) m/s、E_h は 2×10⁻⁶(1 + n) m/s、F_z(b) は 10⁻⁵(1 + n) psu m/s とする。出力は不等間隔で、全ケースが同じ収支期間を使う。"
+      }
+    }
+  }
+}

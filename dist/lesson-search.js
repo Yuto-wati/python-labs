@@ -29,7 +29,7 @@ function searchEntry(title, group, words, data) {
 }
 
 function apiSearchEntry(name, kind, note, japanese = "") {
-  const descriptors = {function: "関数", method: "メソッド", class: "クラス", callable: "関数 呼び出し", attribute: "属性 設定", module: "モジュール ライブラリ"};
+  const descriptors = {function: "関数", method: "メソッド", class: "クラス", callable: "関数 呼び出し", attribute: "属性 設定", module: "モジュール ライブラリ", parameter: "引数 設定", syntax: "書き方 文法"};
   const aliases = name.startsWith("imageio.v2.") ? name.replace("imageio.v2.", "imageio.") : "";
   const library = lessonApiLibrary(name);
   const guide = getBeginnerGuide(name);

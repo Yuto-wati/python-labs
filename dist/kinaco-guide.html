@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- research-history: interface_band_analysis.ipynb -->
 <html lang="ja">
 <head>
 <meta charset="utf-8">
@@ -48,7 +49,7 @@
   </section>
   <section id="fr-research">
     <h2>Fr系列の実解析演習</h2>
-    <p><code>isohaline_comparison_analysis.ipynb</code>、<code>interface_band_analysis.ipynb</code>、<code>layer_froude_analysis.ipynb</code>、<code>mouth_fr_analysis.ipynb</code>、鉛直塩分フラックスのノートブック、共通モジュールで使う処理を、小さな模擬データで再現します。各テーマの最初から順に進むと一度に1つの操作や判断を練習でき、最後にまとめ演習でつなぎます。<a href="https://github.com/Yuto-wati/river-plume-research/tree/2b144190bf3301766eb10240264f320f58894b8c/experiments/Fr/analysis">参照した解析コード</a></p>
+    <p><code>isohaline_comparison_analysis.ipynb</code>、旧版の近傍帯解析（2026年12月10日に削除）、<code>layer_froude_analysis.ipynb</code>、<code>mouth_fr_analysis.ipynb</code>、鉛直塩分フラックスのノートブック、共通モジュールで使う処理を、小さな模擬データで再現します。各テーマの最初から順に進むと一度に1つの操作や判断を練習でき、最後にまとめ演習でつなぎます。<a href="https://github.com/Yuto-wati/river-plume-research/tree/2b144190bf3301766eb10240264f320f58894b8c/experiments/Fr/analysis">参照した解析コード</a></p>
     <div id="fr-learning-overview">
       <div id="fr-learning-topics" class="fr-learning-links" aria-label="Fr演習のテーマ"></div>
       <section id="fr-notebook-settings"></section>
@@ -92,7 +93,7 @@
     </section>
     <p>実コードで使う機能の個別練習にも移動できます。<a href="index.html?lesson=api-lesson&amp;api=PIL.Image.Image.save&amp;kind=method">PillowでGIFを保存する</a>、<a href="index.html?lesson=api-lesson&amp;api=numpy.typing.NDArray&amp;kind=attribute">NumPy配列の型を書く</a>、<a href="index.html?lesson=api-lesson&amp;api=os.stat_result.st_size&amp;kind=attribute">バイナリの長さを調べる</a>。</p>
     <p>設定をまとめるコードは <a href="index.html?lesson=api-lesson&amp;api=dataclasses.dataclass&amp;kind=function">dataclass</a>、時刻をまとめるコードは <a href="index.html?lesson=api-lesson&amp;api=collections.deque&amp;kind=class">deque</a>、表層のつながりを調べるコードは <a href="index.html?lesson=api-lesson&amp;api=numpy.logical_and.accumulate&amp;kind=method">logical_and.accumulate</a> で練習できます。格子数を用意する段階では <a href="index.html?lesson=api-lesson&amp;api=f90nml.read&amp;kind=function">RUNINFOを読む</a>、地形を保存する段階では <a href="index.html?lesson=api-lesson&amp;api=kinaco.Run.write_data&amp;kind=method">配列を入力ファイルに書く</a> を開けます。</p>
-    <p>流速・乱流・リチャードソン数・塩分境界は、上の5本とこのFr演習で順に学べます。鉛直拡散フラックスの共通計算は <code>plume.vertical_flux</code> にあり、<code>vertical_diffusive_flux_reformed-Copy1.ipynb</code> などから呼ばれます。</p>
+    <p>流速・乱流・リチャードソン数・塩分境界は、上の5本とこのFr演習で順に学べます。流速・乱流・リチャードソン数・近傍帯・旧鉛直拡散フラックスの解析は、研究で2026年12月10日の出力整理時に利用を終了したため、ここでは以前の計算を練習します。現在の上層収支の計算は <a href="index.html?lesson=api-lesson&amp;api=plume.salinity_budget">塩分収支モジュール</a>で読めます。</p>
   </section>
   <section id="spec">
     <h2>総合課題の共通仕様</h2>

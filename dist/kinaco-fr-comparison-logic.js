@@ -1,3 +1,4 @@
+/* research-history: plume.interface_band */
 const comparisonFile = "plume/fr_comparison.py";
 const interfaceFile = "plume/interface_band.py";
 const comparisonPython = frComparisonPython.settings + "\n\n" + frComparisonPython.listing;

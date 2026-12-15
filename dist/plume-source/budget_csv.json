@@ -1,5 +1,5 @@
 {
-  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
   "entries": {
     "plume.budget_csv": {
       "name": "plume.budget_csv",
@@ -7,7 +7,7 @@
       "start": 1,
       "end": 25,
       "file": "analysis/src/plume/budget_csv.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_csv.py#L1-L25",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/budget_csv.py#L1-L25",
       "code": "\"\"\"Read typed records from budget CSVs written by the analysis notebooks.\"\"\"\n\nimport csv\nfrom pathlib import Path\n\n\ndef read_budget_rows(path, *, text_fields=(\"case\", \"event\", \"stamp\", \"source\", \"method\")):\n    \"\"\"Parse numeric/boolean fields, using NaN for empty cells and preserving text identifiers.\"\"\"\n    def decode(key, value):\n        if value in (None, \"\"):\n            return float(\"nan\")\n        if key in text_fields:\n            return value\n        if value in (\"True\", \"False\"):\n            return value == \"True\"\n        try:\n            return int(value)\n        except ValueError:\n            try:\n                return float(value)\n            except ValueError:\n                return value\n\n    with Path(path).open(encoding=\"utf-8\", newline=\"\") as stream:\n        return [{key: decode(key, value) for key, value in row.items()} for row in csv.DictReader(stream)]\n",
       "docstring": "Read typed records from budget CSVs written by the analysis notebooks.",
       "imports": [
@@ -37,7 +37,7 @@
       "start": 7,
       "end": 25,
       "code": "def read_budget_rows(path, *, text_fields=(\"case\", \"event\", \"stamp\", \"source\", \"method\")):\n    \"\"\"Parse numeric/boolean fields, using NaN for empty cells and preserving text identifiers.\"\"\"\n    def decode(key, value):\n        if value in (None, \"\"):\n            return float(\"nan\")\n        if key in text_fields:\n            return value\n        if value in (\"True\", \"False\"):\n            return value == \"True\"\n        try:\n            return int(value)\n        except ValueError:\n            try:\n                return float(value)\n            except ValueError:\n                return value\n\n    with Path(path).open(encoding=\"utf-8\", newline=\"\") as stream:\n        return [{key: decode(key, value) for key, value in row.items()} for row in csv.DictReader(stream)]",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/budget_csv.py#L7-L25",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/budget_csv.py#L7-L25",
       "docstring": "Parse numeric/boolean fields, using NaN for empty cells and preserving text identifiers.",
       "decorators": [],
       "internal": false,

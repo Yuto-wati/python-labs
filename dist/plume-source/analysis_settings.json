@@ -1,14 +1,14 @@
 {
-  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
   "entries": {
     "plume.analysis_settings": {
       "name": "plume.analysis_settings",
       "kind": "module",
       "start": 1,
-      "end": 339,
+      "end": 344,
       "file": "analysis/src/plume/analysis_settings.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L1-L339",
-      "code": "\"\"\"Read the shared notebook configuration as values, without executing Python.\"\"\"\n\nimport ast\nfrom dataclasses import dataclass\nfrom difflib import get_close_matches\nimport os\nfrom pathlib import Path\n\nfrom .fr2_design import CASES as FR2_CASES\nfrom .mouth_distance import DEFAULT_DISTANCE_CUTS_M, DEFAULT_DISTANCE_ZONE_KINDS\nfrom .plot_colors import DEFAULT_FRESHWATER_LINTHRESH, SIGNED_CMAP\nfrom .salinity_budget import Region\n\n\nDEFAULT_SETTINGS_PATH = Path(__file__).resolve().parents[2] / \"config/analysis_settings.py\"\n# 個人の設定。git では管理しない（.gitignore）。変えたい値だけを書き、共有ファイルの値に重ねる。\nLOCAL_SETTINGS_PATH = DEFAULT_SETTINGS_PATH.with_name(\"analysis_settings.local.py\")\nSECTION_ALIASES = {\"vertical_diffusive_flux_reformed-Copy1\": \"vertical_diffusive_flux\"}\n\n_ALLOWED_CONSTANTS = {\n    \"FR2_WIDTH_HOURS\": {n: c.width_hours for n, c in FR2_CASES.items() if n},\n    \"FR2_ESTIMATED_FR\": {n: round(c.estimated_peak_fr, 3) for n, c in FR2_CASES.items()},\n    \"SIGNED_CMAP\": SIGNED_CMAP,\n    \"DEFAULT_FRESHWATER_LINTHRESH\": DEFAULT_FRESHWATER_LINTHRESH,\n    \"DEFAULT_DISTANCE_CUTS_M\": DEFAULT_DISTANCE_CUTS_M,\n    \"DEFAULT_DISTANCE_ZONE_KINDS\": DEFAULT_DISTANCE_ZONE_KINDS,\n}\n_CONSTRUCTORS = {\"slice\": slice, \"range\": range, \"tuple\": tuple, \"Region\": Region}\n\n# Exact setting names accepted by each notebook, in the order initially presented.\nSETTING_NAMES = {\n    'fr2_summary_analysis': \"\"\"\n        SERIES FR_DIR DEMO FRESHWATER_CSVS FRESHWATER_HISTORIES SALINITY_EVENTS SALINITY_HISTORIES\n        MOUTH_FR_CSV TRANSIENT_CSV PARTICLE_DILUTION_CSVS PARTICLE_RELEASE_CSVS PARTICLE_ELAPSED_HOUR DPI\n    \"\"\".split(),\n    'S_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS\n    \"\"\".split(),\n    'SSH_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS\n    \"\"\".split(),\n    'velocity_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS MOUTH_X_RANGE MOUTH_Z_RANGE\n        MOUTH_Y_INDEX MOUTH_V_FACE G_PRIME MOUTH_DEPTH\n    \"\"\".split(),\n    'turbulence_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS\n    \"\"\".split(),\n    'Richardson_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS VIEWS\n    \"\"\".split(),\n    'vertical_diffusive_flux_reformed-Copy1': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS OUT_DIR nx ny nz x_idx TIME_SELECTION FLUX_LIMIT\n        LINEAR_THRESHOLD FPS FIGSIZE DPI\n    \"\"\".split(),\n    'interface_band_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR nx ny nz RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE TIME_SELECTION\n        STRICT_TIMES MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE INTERFACE_S BAND_WIDTH\n        SAVE_PROFILE_NPY PROFILE_YLIM TURBULENCE_YLIMS SAVE_INTERFACE_MASKS\n    \"\"\".split(),\n    'isohaline_comparison_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS USE_REFERENCE REFERENCE_LABEL REFERENCE_DIR nx ny nz\n        RAW_DTYPE RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE MOUTH_AVERAGE H\n        MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY G_PRIME USE_LINEAR_EOS TIME_SELECTION STRICT_TIMES\n        MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE CONTOUR_SALINITY SAVE_S_SLICES CASE_COLORS\n        REFERENCE_COLOR CASE_LINEWIDTH REFERENCE_LINEWIDTH LEGEND_COLUMNS SURFACE_XLIM SURFACE_YLIM\n        CROSS_YLIM CROSS_ZLIM\n    \"\"\".split(),\n    'layer_froude_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR TIME_SELECTION DPI\n        SHOW_FIGURES MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY LAYER_FACE_SIDES LAYER_FROUDE_TARGET\n        LAYER_MOUTH_Y RESPONSE_TABLES MOUTH_FR_CSV RESPONSE_LABEL RESPONSE_EVENT RESPONSE_CONDITIONS DEMO\n    \"\"\".split(),\n    'mouth_fr_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR nx ny nz RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE MOUTH_AVERAGE H\n        MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY G_PRIME USE_LINEAR_EOS TIME_SELECTION STRICT_TIMES\n        MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE CONTOUR_SALINITY CASE_COLORS LEGEND_COLUMNS DEMO\n    \"\"\".split(),\n    'particle_release_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CONTROL_CASE ELAPSED_HOURS CATEGORIES MOUTH_Y SALINITY_THRESHOLD\n        XY_WINDOW_GRID GRAVE_CSV_BY_CASE CASE_NUMBERS DEMO\n    \"\"\".split(),\n    'particle_dilution_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS DEMO TIME_SELECTION MODEL_VERSION MOUTH_Y S_OCEAN S_RIVER\n        TAU_BIN_MINUTES TAU_MAX_HOURS SUMMARY_HOURS MIN_PARTICLES PULSE_PEAK_HOURS PULSE_WIDTH_HOURS\n        PEAK_FR_BY_CASE MOUTH_FR_CSV SHOW_FIGURES SAVE_RESULTS DPI\n    \"\"\".split(),\n    'salinity_budget_analysis': \"\"\"\n        FIGURE_CASES\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS TIME_SELECTION DEMO DO_PLUME REGION EVENTS\n        MAX_GAP_SECONDS MODEL_VERSION ACKNOWLEDGE_FIXED_GRID TRANSPORT_ROOT TRANSPORT_PROVENANCE\n        SAVE_RESULTS SAVE_DIR TARGET COLUMN_MODE MOUTH_Y RIVER_SALINITY FACE_SIDES MEAN_FACE_SIDES\n        BOUNDARY_VELOCITY_ROOT COLUMN_REGION RELATIVE_RESIDUAL_LIMIT TARGETS DISTANCE_CUTS_M\n        DISTANCE_ZONE_KINDS LAYER_S_REF LAYER_RAW_TRANSPORT DIFFT_POSITION LAYER_FACE_BASE_METHOD INTERFACE_EDGE_SLOPE RUN_LABEL\n    \"\"\".split(),\n    'transient_response_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS TIME_SELECTION X_INDEX TARGET S_REF SALINITY_CUTS\n        MOUTH_Y RIVER_SALINITY MAKE_MOVING_COORDINATES MAKE_PULSE_SUMMARY INCLUDE_LAYER_FROUDE\n        EXCHANGE_FACE_SIDES DIFFT_POSITION MOUTH_FR_PEAKS MOUTH_FR_PATH EVENT_SECONDS PULSE_WINDOW_WIDTHS MAX_GAP_SECONDS DEMO\n        DPI\n    \"\"\".split(),\n    'freshwater_transport_analysis': \"\"\"\n        FIGURE_CASES\n        DEMO SERIES FR_DIR CASE_NUMBER CASE_NUMBERS AUTO_CONTROL CONTROL_DIR CONTROL_NOTES S_REF\n        ORIGIN_M DOMAIN_M X_CUTS_M Y_CUTS_M RIVER_X_M DEPTH_M SALINITY_EDGES TIME_SELECTION EVENTS\n        MAX_GAP_SECONDS GEOMETRY_BASIS ACKNOWLEDGE_REFERENCE MODEL_VERSION SURFACE_MODE AUX_ROOT\n        AUX_PROVENANCE MIN_EXTRA_INFLOW_M3 SENSITIVITY_STRIDE SAVE_RESULTS SAVE_DIR COLUMN_MODE MOUTH_Y FRESHWATER_LINTHRESH\n        RIVER_SALINITY FACE_SIDES MEAN_FACE_SIDES BOUNDARY_VELOCITY_ROOT COLUMN_REGION\n        RELATIVE_RESIDUAL_LIMIT DIFFT_POSITION FZ_S_DIFF_FACE_SIDE DO_VERTICAL_MIXING MIXING_TARGET\n        DISTANCE_CUTS_M DISTANCE_ZONE_KINDS USE_MOUTH_LAYOUT PRE_PULSE_END_S RUN_LABEL\n    \"\"\".split(),\n}\n\nfor _notebook in (\n    \"S_analysis\", \"SSH_analysis\", \"turbulence_analysis\", \"velocity_analysis\",\n    \"Richardson_analysis\", \"vertical_diffusive_flux_reformed-Copy1\",\n    \"isohaline_comparison_analysis\", \"interface_band_analysis\",\n):\n    SETTING_NAMES[_notebook].extend((\"DEMO\", \"INTERMEDIATE_REUSE\"))\n\n\nfor _notebook in (\"freshwater_transport_analysis\", \"salinity_budget_analysis\",\n                  \"particle_release_analysis\", \"particle_dilution_analysis\"):\n    SETTING_NAMES[_notebook].append(\"INTERMEDIATE_REUSE\")\n\n\nTOOL_SETTING_NAMES = {\n    \"freshwater_aux\": (\"AUX_EXPORT_DIR\", \"AUX_FACE_METHOD\", \"AUX_DIFFT_VERIFIED\"),\n}\n\n\nfor _notebook in (\"S_analysis\", \"SSH_analysis\", \"velocity_analysis\", \"turbulence_analysis\",\n                  \"Richardson_analysis\", \"vertical_diffusive_flux_reformed-Copy1\"):\n    SETTING_NAMES[_notebook].extend((\"PARALLEL_CASES\", \"PARALLEL_FRAMES\"))\nfor _notebook in (\"isohaline_comparison_analysis\", \"interface_band_analysis\"):\n    SETTING_NAMES[_notebook].append(\"PARALLEL_FRAMES\")\nfor _notebook in (\"transient_response_analysis\", \"layer_froude_analysis\",\n                  \"salinity_budget_analysis\", \"freshwater_transport_analysis\"):\n    SETTING_NAMES[_notebook].append(\"PARALLEL_CASES\")\n\n\n@dataclass(frozen=True)\nclass Setting:\n    value: object\n    expression: str\n    origin: str\n    line: int | None = None\n    file: Path | None = None\n\n\ndef _invalid(path, node):\n    return ValueError(f\"{path}:{node.lineno}行目: この設定ファイルに書けるのは値だけです。\")\n\n\ndef _value(node, path):\n    if isinstance(node, ast.Constant) and type(node.value) in (int, float, complex, str, bool, type(None)):\n        return node.value\n    if isinstance(node, ast.Name) and node.id in _ALLOWED_CONSTANTS:\n        value = _ALLOWED_CONSTANTS[node.id]\n        return dict(value) if isinstance(value, dict) else value\n    if isinstance(node, (ast.Tuple, ast.List)):\n        items = [_value(item, path) for item in node.elts]\n        return tuple(items) if isinstance(node, ast.Tuple) else items\n    if isinstance(node, ast.Dict) and all(key is not None for key in node.keys):\n        return {_value(key, path): _value(value, path) for key, value in zip(node.keys, node.values)}\n    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):\n        value = _value(node.operand, path)\n        if type(value) in (int, float, complex):\n            return -value\n    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _CONSTRUCTORS\n            and all(kw.arg is not None for kw in node.keywords)\n            and len({kw.arg for kw in node.keywords}) == len(node.keywords)):\n        args = [_value(arg, path) for arg in node.args]\n        kwargs = {kw.arg: _value(kw.value, path) for kw in node.keywords}\n        try:\n            return _CONSTRUCTORS[node.func.id](*args, **kwargs)\n        except (TypeError, ValueError, OverflowError) as exc:\n            raise _invalid(path, node) from exc\n    raise _invalid(path, node)\n\n\ndef _unknown(origin, name, choices):\n    match = get_close_matches(str(name), sorted(choices), n=1)\n    hint = f\" もしかして `{match[0]}` ですか？\" if match else \"\"\n    return ValueError(f\"{origin}: `{name}` は使えない設定名です。{hint}\")\n\n\ndef _sections(path, *, personal=False):\n    try:\n        source = path.read_text(encoding=\"utf-8-sig\")\n    except (OSError, UnicodeError) as exc:\n        raise ValueError(f\"設定ファイルを読み込めません: {path}。パスと文字コード（UTF-8）を確認してください。\") from exc\n    try:\n        root = ast.parse(source, filename=str(path))\n    except SyntaxError as exc:\n        raise ValueError(f\"{path}:{exc.lineno}行目: この設定ファイルに書けるのは値だけです。構文を確認してください。\") from exc\n    names_by_section = {SECTION_ALIASES.get(nb, nb): allowed for nb, allowed in SETTING_NAMES.items()}\n    names_by_section.update(TOOL_SETTING_NAMES)\n    names_by_section[\"COMMON\"] = set().union(*SETTING_NAMES.values())\n    sections = {}\n    for node in root.body:\n        if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):\n            raise _invalid(path, node)\n        name = node.targets[0].id\n        if name not in names_by_section:\n            raise _unknown(f\"{path}:{node.lineno}行目\", name, names_by_section)\n        if name in sections:\n            raise ValueError(f\"{path}:{node.lineno}行目: `{name}` の節が重複しています。\")\n        section = node.value\n        if (isinstance(section, ast.Call) and isinstance(section.func, ast.Name) and section.func.id == \"dict\"\n                and not section.args and all(kw.arg is not None for kw in section.keywords)):\n            entries = ((kw.arg, kw.value) for kw in section.keywords)\n        elif (isinstance(section, ast.Dict) and\n              all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in section.keys)):\n            entries = ((key.value, value) for key, value in zip(section.keys, section.values))\n        else:\n            raise _invalid(path, section)\n\n        values = {}\n        origin = \"共通\" if name == \"COMMON\" else \"この解析\"\n        if personal:\n            origin += \"（個人設定）\"\n        for key, expression in entries:\n            label = f\"{path}:{expression.lineno}行目（{name}）\"\n            if key not in names_by_section[name]:\n                raise _unknown(label, key, names_by_section[name])\n            if key in values:\n                raise ValueError(f\"{label}: `{key}` が重複しています。\")\n            try:\n                value = _value(expression, path)\n            except TypeError as exc:\n                raise _invalid(path, expression) from exc\n            values[key] = Setting(value, ast.get_source_segment(source, expression), origin, expression.lineno, path)\n        sections[name] = values\n    return sections\n\n\ndef settings_files(path=None):\n    \"\"\"Files read for these settings, in increasing priority.\n\n    An explicit ``path`` or ``PLUME_ANALYSIS_SETTINGS`` names exactly one file.\n    Otherwise the shared file is read, and the git-ignored personal file\n    ``analysis_settings.local.py`` beside it (or ``PLUME_ANALYSIS_LOCAL_SETTINGS``)\n    is layered on top when it exists.\n    \"\"\"\n    if path is None:\n        path = os.environ.get(\"PLUME_ANALYSIS_SETTINGS\")\n        if path is None:\n            files = [DEFAULT_SETTINGS_PATH.resolve()]\n            local = Path(os.environ.get(\"PLUME_ANALYSIS_LOCAL_SETTINGS\", LOCAL_SETTINGS_PATH)).expanduser()\n            if local.is_file():\n                files.append(local.resolve())\n            return files\n    return [Path(path).expanduser().resolve()]\n\n\ndef _layered_sections(files):\n    sections = {}\n    for index, file in enumerate(files):\n        for name, values in _sections(file, personal=index > 0).items():\n            sections[name] = {**sections.get(name, {}), **values}\n    return sections\n\n\ndef resolved_settings(notebook, *, path=None, overrides=None):\n    \"\"\"Return the selected path and ordered values, retaining their source expressions and origins.\"\"\"\n    allowed_settings = {**SETTING_NAMES, **TOOL_SETTING_NAMES}\n    if notebook not in allowed_settings:\n        raise _unknown(\"解析名\", notebook, allowed_settings)\n    files = settings_files(path)\n    path = files[0]\n    sections = _layered_sections(files)\n    names = allowed_settings[notebook]\n    values = {**sections.get(\"COMMON\", {}), **sections.get(SECTION_ALIASES.get(notebook, notebook), {})}\n    for name, value in (overrides or {}).items():\n        if name not in names:\n            raise _unknown(\"OVERRIDES\", name, names)\n        values[name] = Setting(value, repr(value), \"OVERRIDES\")\n    if notebook == \"particle_dilution_analysis\":\n        values.setdefault(\"MOUTH_FR_CSV\", Setting(None, \"None\", \"既定値\"))\n    if notebook == \"freshwater_transport_analysis\" and \"FRESHWATER_LINTHRESH\" not in values:\n        threshold = DEFAULT_FRESHWATER_LINTHRESH\n        values[\"FRESHWATER_LINTHRESH\"] = Setting(threshold, repr(threshold), \"既定値\")\n    missing = [name for name in names if name not in values]\n    if missing:\n        raise ValueError(f\"{path}: {notebook} に必要な設定がありません: {', '.join(missing)}。\"\n                         \"共通（COMMON）またはこの解析の節に追加してください。\")\n    return path, {name: values[name] for name in names}\n\n\ndef hidden_common_settings(notebook, *, path=None, overrides=None):\n    \"\"\"COMMON values replaced by a different value in this notebook's own section.\n\n    A notebook section takes precedence over COMMON by design; a different\n    value written in both places usually means an edit went to the wrong place.\n    Names given in ``overrides`` are left out because OVERRIDES wins anyway.\n    \"\"\"\n    files = settings_files(path)\n    path = files[0]\n    sections = _layered_sections(files)\n    common = sections.get(\"COMMON\", {})\n    own = sections.get(SECTION_ALIASES.get(notebook, notebook), {})\n    hidden = []\n    for name in SETTING_NAMES[notebook]:\n        if name in common and name in own and name not in (overrides or {}):\n            if repr(common[name].value) != repr(own[name].value):\n                hidden.append((name, common[name], own[name]))\n    return path, hidden\n\n\ndef load_analysis_settings(notebook, *, path=None, overrides=None, show=True):\n    \"\"\"Read one notebook's values. Explicit path takes precedence over the environment.\"\"\"\n    files = settings_files(path)\n    path, entries = resolved_settings(notebook, path=path, overrides=overrides)\n    if show:\n        print(f\"使った設定（{notebook}）\\n設定ファイル: {path}\")\n        for extra in files[1:]:\n            print(f\"個人設定ファイル（上の値に重ねる）: {extra}\")\n        print(\"名前 | 値 | 出どころ\")\n        for name, entry in entries.items():\n            print(f\"{name} | {entry.value!r} | {entry.origin}\")\n    result = {name: entry.value for name, entry in entries.items()}\n    if \"INTERMEDIATE_REUSE\" in result:\n        from .intermediate import validate_reuse\n\n        validate_reuse(result[\"INTERMEDIATE_REUSE\"])\n    return result\n",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L1-L344",
+      "code": "\"\"\"Read the shared notebook configuration as values, without executing Python.\"\"\"\n\nimport ast\nfrom dataclasses import dataclass\nfrom difflib import get_close_matches\nimport os\nfrom pathlib import Path\n\nfrom .fr2_design import CASES as FR2_CASES\nfrom .mouth_distance import DEFAULT_DISTANCE_CUTS_M, DEFAULT_DISTANCE_ZONE_KINDS\nfrom .plot_colors import DEFAULT_FRESHWATER_LINTHRESH, SIGNED_CMAP\nfrom .salinity_budget import Region\n\n\nDEFAULT_SETTINGS_PATH = Path(__file__).resolve().parents[2] / \"config/analysis_settings.py\"\n# 個人の設定。git では管理しない（.gitignore）。変えたい値だけを書き、共有ファイルの値に重ねる。\nLOCAL_SETTINGS_PATH = DEFAULT_SETTINGS_PATH.with_name(\"analysis_settings.local.py\")\nSECTION_ALIASES = {}\n# 2026-12-10 に研究の軸に使わないので消した解析の節と設定。個人設定などに残っていても止めずに、読み飛ばしたことを表示する。\nREMOVED_SECTIONS = {\n    \"SSH_analysis\", \"velocity_analysis\", \"turbulence_analysis\", \"Richardson_analysis\",\n    \"vertical_diffusive_flux\", \"interface_band_analysis\",\n}\nREMOVED_KEYS = {\"SHEAR2_MIN\", \"RI_REFERENCE\", \"VIEWS\", \"COLOR_BY\", \"DEPTH_LIMITS\", \"XY_WINDOW_GRID\",\n                # 地図の期間は収支の EVENTS にそろえた（2026-12-14）。\n                \"E_MAP_HOURS\", \"E_MAP_PHASES\"}\n\n_ALLOWED_CONSTANTS = {\n    \"FR2_WIDTH_HOURS\": {n: c.width_hours for n, c in FR2_CASES.items() if n},\n    \"FR2_ESTIMATED_FR\": {n: round(c.estimated_peak_fr, 3) for n, c in FR2_CASES.items()},\n    \"SIGNED_CMAP\": SIGNED_CMAP,\n    \"DEFAULT_FRESHWATER_LINTHRESH\": DEFAULT_FRESHWATER_LINTHRESH,\n    \"DEFAULT_DISTANCE_CUTS_M\": DEFAULT_DISTANCE_CUTS_M,\n    \"DEFAULT_DISTANCE_ZONE_KINDS\": DEFAULT_DISTANCE_ZONE_KINDS,\n}\n_CONSTRUCTORS = {\"slice\": slice, \"range\": range, \"tuple\": tuple, \"Region\": Region}\n\n# Exact setting names accepted by each notebook, in the order initially presented.\nSETTING_NAMES = {\n    'fr2_summary_analysis': \"\"\"\n        SERIES FR_DIR DEMO FRESHWATER_CSVS FRESHWATER_HISTORIES SALINITY_EVENTS SALINITY_HISTORIES\n        MOUTH_FR_CSV TRANSIENT_CSV PARTICLE_DILUTION_CSVS PARTICLE_RELEASE_CSVS PARTICLE_ELAPSED_HOUR DPI\n    \"\"\".split(),\n    'S_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS\n    \"\"\".split(),\n    'isohaline_comparison_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS USE_REFERENCE REFERENCE_LABEL REFERENCE_DIR nx ny nz\n        RAW_DTYPE RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE MOUTH_AVERAGE H\n        MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY G_PRIME USE_LINEAR_EOS TIME_SELECTION STRICT_TIMES\n        MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE CONTOUR_SALINITY SAVE_S_SLICES CASE_COLORS\n        REFERENCE_COLOR CASE_LINEWIDTH REFERENCE_LINEWIDTH LEGEND_COLUMNS SURFACE_XLIM SURFACE_YLIM\n        CROSS_YLIM CROSS_ZLIM CONTOUR_VIEWS\n    \"\"\".split(),\n    'layer_froude_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR TIME_SELECTION DPI\n        SHOW_FIGURES MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY LAYER_FACE_SIDES LAYER_FROUDE_TARGET\n        LAYER_MOUTH_Y RESPONSE_TABLES MOUTH_FR_CSV RESPONSE_LABEL RESPONSE_EVENT RESPONSE_CONDITIONS DEMO\n    \"\"\".split(),\n    'mouth_fr_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR nx ny nz RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE MOUTH_AVERAGE H\n        MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY G_PRIME USE_LINEAR_EOS TIME_SELECTION STRICT_TIMES\n        MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE CONTOUR_SALINITY CASE_COLORS LEGEND_COLUMNS DEMO\n    \"\"\".split(),\n    'particle_release_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CONTROL_CASE ELAPSED_HOURS CATEGORIES MOUTH_Y SALINITY_THRESHOLD\n        GRAVE_CSV_BY_CASE GRAVE_AUTO_CONVERT CASE_NUMBERS DEMO\n    \"\"\".split(),\n    'particle_animation_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS CONTROL_CASE MODEL_VERSION INTERMEDIATE_REUSE SAVE_RESULTS\n        CATEGORIES RELEASE_PHASES PULSE_PEAK_HOURS PULSE_WIDTH_HOURS PULSE_PHASE_HALF_WIDTH\n        XY_WINDOW_GRID YZ_X_RANGE_GRID MOUTH_Y SALINITY_LIMITS TIME_SELECTION\n        FRAME_STEP FPS DPI MARKER_SIZE MAKE_PNG MAKE_GIF DEMO PARALLEL_CASES\n    \"\"\".split(),\n    'particle_dilution_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS DEMO TIME_SELECTION MODEL_VERSION MOUTH_Y S_OCEAN S_RIVER\n        TAU_BIN_MINUTES TAU_MAX_HOURS SUMMARY_HOURS MIN_PARTICLES PULSE_PEAK_HOURS PULSE_WIDTH_HOURS\n        PEAK_FR_BY_CASE MOUTH_FR_CSV SHOW_FIGURES SAVE_RESULTS DPI\n    \"\"\".split(),\n    'salinity_budget_analysis': \"\"\"\n        FIGURE_CASES TENDENCY_YLIM_FROM_HOURS\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS TIME_SELECTION DEMO DO_PLUME REGION EVENTS\n        MAX_GAP_SECONDS MODEL_VERSION ACKNOWLEDGE_FIXED_GRID TRANSPORT_ROOT TRANSPORT_PROVENANCE\n        SAVE_RESULTS SAVE_DIR TARGET COLUMN_MODE MOUTH_Y RIVER_SALINITY FACE_SIDES MEAN_FACE_SIDES\n        BOUNDARY_VELOCITY_ROOT COLUMN_REGION RELATIVE_RESIDUAL_LIMIT TARGETS DISTANCE_CUTS_M\n        DISTANCE_ZONE_KINDS LAYER_S_REF LAYER_RAW_TRANSPORT DIFFT_POSITION LAYER_FACE_BASE_METHOD INTERFACE_EDGE_SLOPE RUN_LABEL\n        SALT_MAP_COMPARE BOX_E_MAPS BUDGET_ZONES\n    \"\"\".split(),\n    'transient_response_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS TIME_SELECTION X_INDEX TARGET S_REF SALINITY_CUTS\n        MOUTH_Y RIVER_SALINITY MAKE_MOVING_COORDINATES MAKE_PULSE_SUMMARY INCLUDE_LAYER_FROUDE\n        EXCHANGE_FACE_SIDES DIFFT_POSITION MOUTH_FR_PEAKS MOUTH_FR_PATH EVENT_SECONDS PULSE_WINDOW_WIDTHS MAX_GAP_SECONDS DEMO\n        DPI\n    \"\"\".split(),\n    'freshwater_transport_analysis': \"\"\"\n        FIGURE_CASES\n        DEMO SERIES FR_DIR CASE_NUMBER CASE_NUMBERS AUTO_CONTROL CONTROL_DIR CONTROL_NOTES S_REF\n        ORIGIN_M DOMAIN_M X_CUTS_M Y_CUTS_M RIVER_X_M DEPTH_M SALINITY_EDGES TIME_SELECTION EVENTS\n        MAX_GAP_SECONDS GEOMETRY_BASIS ACKNOWLEDGE_REFERENCE MODEL_VERSION SURFACE_MODE AUX_ROOT\n        AUX_PROVENANCE MIN_EXTRA_INFLOW_M3 SENSITIVITY_STRIDE SAVE_RESULTS SAVE_DIR COLUMN_MODE MOUTH_Y FRESHWATER_LINTHRESH\n        RIVER_SALINITY FACE_SIDES MEAN_FACE_SIDES BOUNDARY_VELOCITY_ROOT COLUMN_REGION\n        RELATIVE_RESIDUAL_LIMIT DIFFT_POSITION FZ_S_DIFF_FACE_SIDE DO_VERTICAL_MIXING MIXING_TARGET\n        DISTANCE_CUTS_M DISTANCE_ZONE_KINDS USE_MOUTH_LAYOUT PRE_PULSE_END_S RUN_LABEL\n    \"\"\".split(),\n}\n\nfor _notebook in (\"S_analysis\", \"isohaline_comparison_analysis\"):\n    SETTING_NAMES[_notebook].extend((\"DEMO\", \"INTERMEDIATE_REUSE\"))\n\n\nfor _notebook in (\"freshwater_transport_analysis\", \"salinity_budget_analysis\",\n                  \"particle_release_analysis\", \"particle_dilution_analysis\"):\n    SETTING_NAMES[_notebook].append(\"INTERMEDIATE_REUSE\")\n\n\nTOOL_SETTING_NAMES = {\n    \"freshwater_aux\": (\"AUX_EXPORT_DIR\", \"AUX_FACE_METHOD\", \"AUX_DIFFT_VERIFIED\"),\n}\n\n\nSETTING_NAMES[\"S_analysis\"].extend((\"PARALLEL_CASES\", \"PARALLEL_FRAMES\"))\nSETTING_NAMES[\"isohaline_comparison_analysis\"].append(\"PARALLEL_FRAMES\")\nfor _notebook in (\"transient_response_analysis\", \"layer_froude_analysis\",\n                  \"salinity_budget_analysis\", \"freshwater_transport_analysis\"):\n    SETTING_NAMES[_notebook].append(\"PARALLEL_CASES\")\n\nfor _notebook in (\"layer_froude_analysis\", \"particle_dilution_analysis\", \"transient_response_analysis\",\n                  \"freshwater_transport_analysis\", \"isohaline_comparison_analysis\", \"salinity_budget_analysis\",\n                  \"fr2_summary_analysis\"):\n    SETTING_NAMES[_notebook].append(\"AUX_FIGURES\")\n\n\n@dataclass(frozen=True)\nclass Setting:\n    value: object\n    expression: str\n    origin: str\n    line: int | None = None\n    file: Path | None = None\n\n\ndef _invalid(path, node):\n    return ValueError(f\"{path}:{node.lineno}行目: この設定ファイルに書けるのは値だけです。\")\n\n\ndef _value(node, path):\n    if isinstance(node, ast.Constant) and type(node.value) in (int, float, complex, str, bool, type(None)):\n        return node.value\n    if isinstance(node, ast.Name) and node.id in _ALLOWED_CONSTANTS:\n        value = _ALLOWED_CONSTANTS[node.id]\n        return dict(value) if isinstance(value, dict) else value\n    if isinstance(node, (ast.Tuple, ast.List)):\n        items = [_value(item, path) for item in node.elts]\n        return tuple(items) if isinstance(node, ast.Tuple) else items\n    if isinstance(node, ast.Dict) and all(key is not None for key in node.keys):\n        return {_value(key, path): _value(value, path) for key, value in zip(node.keys, node.values)}\n    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):\n        value = _value(node.operand, path)\n        if type(value) in (int, float, complex):\n            return -value\n    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _CONSTRUCTORS\n            and all(kw.arg is not None for kw in node.keywords)\n            and len({kw.arg for kw in node.keywords}) == len(node.keywords)):\n        args = [_value(arg, path) for arg in node.args]\n        kwargs = {kw.arg: _value(kw.value, path) for kw in node.keywords}\n        try:\n            return _CONSTRUCTORS[node.func.id](*args, **kwargs)\n        except (TypeError, ValueError, OverflowError) as exc:\n            raise _invalid(path, node) from exc\n    raise _invalid(path, node)\n\n\ndef _unknown(origin, name, choices):\n    match = get_close_matches(str(name), sorted(choices), n=1)\n    hint = f\" もしかして `{match[0]}` ですか？\" if match else \"\"\n    return ValueError(f\"{origin}: `{name}` は使えない設定名です。{hint}\")\n\n\ndef _sections(path, *, personal=False):\n    try:\n        source = path.read_text(encoding=\"utf-8-sig\")\n    except (OSError, UnicodeError) as exc:\n        raise ValueError(f\"設定ファイルを読み込めません: {path}。パスと文字コード（UTF-8）を確認してください。\") from exc\n    try:\n        root = ast.parse(source, filename=str(path))\n    except SyntaxError as exc:\n        raise ValueError(f\"{path}:{exc.lineno}行目: この設定ファイルに書けるのは値だけです。構文を確認してください。\") from exc\n    names_by_section = {SECTION_ALIASES.get(nb, nb): allowed for nb, allowed in SETTING_NAMES.items()}\n    names_by_section.update(TOOL_SETTING_NAMES)\n    names_by_section[\"COMMON\"] = set().union(*SETTING_NAMES.values())\n    sections = {}\n    for node in root.body:\n        if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):\n            raise _invalid(path, node)\n        name = node.targets[0].id\n        if name in REMOVED_SECTIONS:\n            print(f\"{path}:{node.lineno}行目: `{name}` の解析は消したので、この節は読み飛ばします（消してかまいません）。\")\n            continue\n        if name not in names_by_section:\n            raise _unknown(f\"{path}:{node.lineno}行目\", name, names_by_section)\n        if name in sections:\n            raise ValueError(f\"{path}:{node.lineno}行目: `{name}` の節が重複しています。\")\n        section = node.value\n        if (isinstance(section, ast.Call) and isinstance(section.func, ast.Name) and section.func.id == \"dict\"\n                and not section.args and all(kw.arg is not None for kw in section.keywords)):\n            entries = ((kw.arg, kw.value) for kw in section.keywords)\n        elif (isinstance(section, ast.Dict) and\n              all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in section.keys)):\n            entries = ((key.value, value) for key, value in zip(section.keys, section.values))\n        else:\n            raise _invalid(path, section)\n\n        values = {}\n        origin = \"共通\" if name == \"COMMON\" else \"この解析\"\n        if personal:\n            origin += \"（個人設定）\"\n        for key, expression in entries:\n            label = f\"{path}:{expression.lineno}行目（{name}）\"\n            if key in REMOVED_KEYS and key not in names_by_section[name]:\n                print(f\"{label}: `{key}` は今は使わない設定なので読み飛ばします（消してかまいません）。\")\n                continue\n            if key not in names_by_section[name]:\n                raise _unknown(label, key, names_by_section[name])\n            if key in values:\n                raise ValueError(f\"{label}: `{key}` が重複しています。\")\n            try:\n                value = _value(expression, path)\n            except TypeError as exc:\n                raise _invalid(path, expression) from exc\n            values[key] = Setting(value, ast.get_source_segment(source, expression), origin, expression.lineno, path)\n        sections[name] = values\n    return sections\n\n\ndef settings_files(path=None):\n    \"\"\"Files read for these settings, in increasing priority.\n\n    An explicit ``path`` or ``PLUME_ANALYSIS_SETTINGS`` names exactly one file.\n    Otherwise the shared file is read, and the git-ignored personal file\n    ``analysis_settings.local.py`` beside it (or ``PLUME_ANALYSIS_LOCAL_SETTINGS``)\n    is layered on top when it exists.\n    \"\"\"\n    if path is None:\n        path = os.environ.get(\"PLUME_ANALYSIS_SETTINGS\")\n        if path is None:\n            files = [DEFAULT_SETTINGS_PATH.resolve()]\n            local = Path(os.environ.get(\"PLUME_ANALYSIS_LOCAL_SETTINGS\", LOCAL_SETTINGS_PATH)).expanduser()\n            if local.is_file():\n                files.append(local.resolve())\n            return files\n    return [Path(path).expanduser().resolve()]\n\n\ndef _layered_sections(files):\n    sections = {}\n    for index, file in enumerate(files):\n        for name, values in _sections(file, personal=index > 0).items():\n            sections[name] = {**sections.get(name, {}), **values}\n    return sections\n\n\ndef resolved_settings(notebook, *, path=None, overrides=None):\n    \"\"\"Return the selected path and ordered values, retaining their source expressions and origins.\"\"\"\n    allowed_settings = {**SETTING_NAMES, **TOOL_SETTING_NAMES}\n    if notebook not in allowed_settings:\n        raise _unknown(\"解析名\", notebook, allowed_settings)\n    files = settings_files(path)\n    path = files[0]\n    sections = _layered_sections(files)\n    names = allowed_settings[notebook]\n    values = {**sections.get(\"COMMON\", {}), **sections.get(SECTION_ALIASES.get(notebook, notebook), {})}\n    for name, value in (overrides or {}).items():\n        if name not in names:\n            raise _unknown(\"OVERRIDES\", name, names)\n        values[name] = Setting(value, repr(value), \"OVERRIDES\")\n    if notebook == \"particle_release_analysis\":\n        values.setdefault(\"GRAVE_AUTO_CONVERT\", Setting(True, \"True\", \"既定値\"))\n    if notebook == \"particle_dilution_analysis\":\n        values.setdefault(\"MOUTH_FR_CSV\", Setting(None, \"None\", \"既定値\"))\n    if notebook == \"freshwater_transport_analysis\" and \"FRESHWATER_LINTHRESH\" not in values:\n        threshold = DEFAULT_FRESHWATER_LINTHRESH\n        values[\"FRESHWATER_LINTHRESH\"] = Setting(threshold, repr(threshold), \"既定値\")\n    missing = [name for name in names if name not in values]\n    if missing:\n        raise ValueError(f\"{path}: {notebook} に必要な設定がありません: {', '.join(missing)}。\"\n                         \"共通（COMMON）またはこの解析の節に追加してください。\")\n    if notebook == \"salinity_budget_analysis\":\n        _apply_budget_zone(values)\n    return path, {name: values[name] for name in names}\n\n\ndef _apply_budget_zone(values):\n    \"\"\"RUN_LABEL naming a BUDGET_ZONES entry sets REGION to that zone's box (2026-12-14).\"\"\"\n    zones = values[\"BUDGET_ZONES\"].value\n    if not isinstance(zones, dict) or not zones or not all(\n            isinstance(name, str) and isinstance(box, Region) for name, box in zones.items()):\n        raise ValueError('BUDGET_ZONES は {\"near\": Region(1, 499, 20, 50), …} のように {名前: Region(...)} の辞書にしてください。'\n                         f\"今の値: {zones!r}\")\n    label = values[\"RUN_LABEL\"].value\n    if label in zones:\n        box = zones[label]\n        values[\"REGION\"] = Setting(box, repr(box), f\"BUDGET_ZONES[{label!r}]（RUN_LABEL={label!r}）\")\n\n\ndef hidden_common_settings(notebook, *, path=None, overrides=None):\n    \"\"\"COMMON values replaced by a different value in this notebook's own section.\n\n    A notebook section takes precedence over COMMON by design; a different\n    value written in both places usually means an edit went to the wrong place.\n    Names given in ``overrides`` are left out because OVERRIDES wins anyway.\n    \"\"\"\n    files = settings_files(path)\n    path = files[0]\n    sections = _layered_sections(files)\n    common = sections.get(\"COMMON\", {})\n    own = sections.get(SECTION_ALIASES.get(notebook, notebook), {})\n    hidden = []\n    for name in SETTING_NAMES[notebook]:\n        if name in common and name in own and name not in (overrides or {}):\n            if repr(common[name].value) != repr(own[name].value):\n                hidden.append((name, common[name], own[name]))\n    return path, hidden\n\n\ndef load_analysis_settings(notebook, *, path=None, overrides=None, show=True):\n    \"\"\"Read one notebook's values. Explicit path takes precedence over the environment.\"\"\"\n    files = settings_files(path)\n    path, entries = resolved_settings(notebook, path=path, overrides=overrides)\n    if show:\n        print(f\"使った設定（{notebook}）\\n設定ファイル: {path}\")\n        for extra in files[1:]:\n            print(f\"個人設定ファイル（上の値に重ねる）: {extra}\")\n        print(\"名前 | 値 | 出どころ\")\n        for name, entry in entries.items():\n            print(f\"{name} | {entry.value!r} | {entry.origin}\")\n    result = {name: entry.value for name, entry in entries.items()}\n    if \"INTERMEDIATE_REUSE\" in result:\n        from .intermediate import validate_reuse\n\n        validate_reuse(result[\"INTERMEDIATE_REUSE\"])\n    return result\n",
       "docstring": "Read the shared notebook configuration as values, without executing Python.",
       "imports": [
         [
@@ -59,22 +59,30 @@
         ],
         [
           18,
-          "SECTION_ALIASES = {\"vertical_diffusive_flux_reformed-Copy1\": \"vertical_diffusive_flux\"}"
+          "SECTION_ALIASES = {}"
         ],
         [
           20,
-          "_ALLOWED_CONSTANTS = {\n    \"FR2_WIDTH_HOURS\": {n: c.width_hours for n, c in FR2_CASES.items() if n},\n    \"FR2_ESTIMATED_FR\": {n: round(c.estimated_peak_fr, 3) for n, c in FR2_CASES.items()},\n    \"SIGNED_CMAP\": SIGNED_CMAP,\n    \"DEFAULT_FRESHWATER_LINTHRESH\": DEFAULT_FRESHWATER_LINTHRESH,\n    \"DEFAULT_DISTANCE_CUTS_M\": DEFAULT_DISTANCE_CUTS_M,\n    \"DEFAULT_DISTANCE_ZONE_KINDS\": DEFAULT_DISTANCE_ZONE_KINDS,\n}"
+          "REMOVED_SECTIONS = {\n    \"SSH_analysis\", \"velocity_analysis\", \"turbulence_analysis\", \"Richardson_analysis\",\n    \"vertical_diffusive_flux\", \"interface_band_analysis\",\n}"
+        ],
+        [
+          24,
+          "REMOVED_KEYS = {\"SHEAR2_MIN\", \"RI_REFERENCE\", \"VIEWS\", \"COLOR_BY\", \"DEPTH_LIMITS\", \"XY_WINDOW_GRID\",\n                # 地図の期間は収支の EVENTS にそろえた（2026-12-14）。\n                \"E_MAP_HOURS\", \"E_MAP_PHASES\"}"
         ],
         [
           28,
+          "_ALLOWED_CONSTANTS = {\n    \"FR2_WIDTH_HOURS\": {n: c.width_hours for n, c in FR2_CASES.items() if n},\n    \"FR2_ESTIMATED_FR\": {n: round(c.estimated_peak_fr, 3) for n, c in FR2_CASES.items()},\n    \"SIGNED_CMAP\": SIGNED_CMAP,\n    \"DEFAULT_FRESHWATER_LINTHRESH\": DEFAULT_FRESHWATER_LINTHRESH,\n    \"DEFAULT_DISTANCE_CUTS_M\": DEFAULT_DISTANCE_CUTS_M,\n    \"DEFAULT_DISTANCE_ZONE_KINDS\": DEFAULT_DISTANCE_ZONE_KINDS,\n}"
+        ],
+        [
+          36,
           "_CONSTRUCTORS = {\"slice\": slice, \"range\": range, \"tuple\": tuple, \"Region\": Region}"
         ],
         [
-          31,
-          "SETTING_NAMES = {\n    'fr2_summary_analysis': \"\"\"\n        SERIES FR_DIR DEMO FRESHWATER_CSVS FRESHWATER_HISTORIES SALINITY_EVENTS SALINITY_HISTORIES\n        MOUTH_FR_CSV TRANSIENT_CSV PARTICLE_DILUTION_CSVS PARTICLE_RELEASE_CSVS PARTICLE_ELAPSED_HOUR DPI\n    \"\"\".split(),\n    'S_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS\n    \"\"\".split(),\n    'SSH_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS\n    \"\"\".split(),\n    'velocity_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS MOUTH_X_RANGE MOUTH_Z_RANGE\n        MOUTH_Y_INDEX MOUTH_V_FACE G_PRIME MOUTH_DEPTH\n    \"\"\".split(),\n    'turbulence_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS\n    \"\"\".split(),\n    'Richardson_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC SHEAR2_MIN RI_REFERENCE GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS VIEWS\n    \"\"\".split(),\n    'vertical_diffusive_flux_reformed-Copy1': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS OUT_DIR nx ny nz x_idx TIME_SELECTION FLUX_LIMIT\n        LINEAR_THRESHOLD FPS FIGSIZE DPI\n    \"\"\".split(),\n    'interface_band_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR nx ny nz RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE TIME_SELECTION\n        STRICT_TIMES MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE INTERFACE_S BAND_WIDTH\n        SAVE_PROFILE_NPY PROFILE_YLIM TURBULENCE_YLIMS SAVE_INTERFACE_MASKS\n    \"\"\".split(),\n    'isohaline_comparison_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS USE_REFERENCE REFERENCE_LABEL REFERENCE_DIR nx ny nz\n        RAW_DTYPE RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE MOUTH_AVERAGE H\n        MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY G_PRIME USE_LINEAR_EOS TIME_SELECTION STRICT_TIMES\n        MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE CONTOUR_SALINITY SAVE_S_SLICES CASE_COLORS\n        REFERENCE_COLOR CASE_LINEWIDTH REFERENCE_LINEWIDTH LEGEND_COLUMNS SURFACE_XLIM SURFACE_YLIM\n        CROSS_YLIM CROSS_ZLIM\n    \"\"\".split(),\n    'layer_froude_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR TIME_SELECTION DPI\n        SHOW_FIGURES MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY LAYER_FACE_SIDES LAYER_FROUDE_TARGET\n        LAYER_MOUTH_Y RESPONSE_TABLES MOUTH_FR_CSV RESPONSE_LABEL RESPONSE_EVENT RESPONSE_CONDITIONS DEMO\n    \"\"\".split(),\n    'mouth_fr_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR nx ny nz RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE MOUTH_AVERAGE H\n        MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY G_PRIME USE_LINEAR_EOS TIME_SELECTION STRICT_TIMES\n        MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE CONTOUR_SALINITY CASE_COLORS LEGEND_COLUMNS DEMO\n    \"\"\".split(),\n    'particle_release_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CONTROL_CASE ELAPSED_HOURS CATEGORIES MOUTH_Y SALINITY_THRESHOLD\n        XY_WINDOW_GRID GRAVE_CSV_BY_CASE CASE_NUMBERS DEMO\n    \"\"\".split(),\n    'particle_dilution_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS DEMO TIME_SELECTION MODEL_VERSION MOUTH_Y S_OCEAN S_RIVER\n        TAU_BIN_MINUTES TAU_MAX_HOURS SUMMARY_HOURS MIN_PARTICLES PULSE_PEAK_HOURS PULSE_WIDTH_HOURS\n        PEAK_FR_BY_CASE MOUTH_FR_CSV SHOW_FIGURES SAVE_RESULTS DPI\n    \"\"\".split(),\n    'salinity_budget_analysis': \"\"\"\n        FIGURE_CASES\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS TIME_SELECTION DEMO DO_PLUME REGION EVENTS\n        MAX_GAP_SECONDS MODEL_VERSION ACKNOWLEDGE_FIXED_GRID TRANSPORT_ROOT TRANSPORT_PROVENANCE\n        SAVE_RESULTS SAVE_DIR TARGET COLUMN_MODE MOUTH_Y RIVER_SALINITY FACE_SIDES MEAN_FACE_SIDES\n        BOUNDARY_VELOCITY_ROOT COLUMN_REGION RELATIVE_RESIDUAL_LIMIT TARGETS DISTANCE_CUTS_M\n        DISTANCE_ZONE_KINDS LAYER_S_REF LAYER_RAW_TRANSPORT DIFFT_POSITION LAYER_FACE_BASE_METHOD INTERFACE_EDGE_SLOPE RUN_LABEL\n    \"\"\".split(),\n    'transient_response_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS TIME_SELECTION X_INDEX TARGET S_REF SALINITY_CUTS\n        MOUTH_Y RIVER_SALINITY MAKE_MOVING_COORDINATES MAKE_PULSE_SUMMARY INCLUDE_LAYER_FROUDE\n        EXCHANGE_FACE_SIDES DIFFT_POSITION MOUTH_FR_PEAKS MOUTH_FR_PATH EVENT_SECONDS PULSE_WINDOW_WIDTHS MAX_GAP_SECONDS DEMO\n        DPI\n    \"\"\".split(),\n    'freshwater_transport_analysis': \"\"\"\n        FIGURE_CASES\n        DEMO SERIES FR_DIR CASE_NUMBER CASE_NUMBERS AUTO_CONTROL CONTROL_DIR CONTROL_NOTES S_REF\n        ORIGIN_M DOMAIN_M X_CUTS_M Y_CUTS_M RIVER_X_M DEPTH_M SALINITY_EDGES TIME_SELECTION EVENTS\n        MAX_GAP_SECONDS GEOMETRY_BASIS ACKNOWLEDGE_REFERENCE MODEL_VERSION SURFACE_MODE AUX_ROOT\n        AUX_PROVENANCE MIN_EXTRA_INFLOW_M3 SENSITIVITY_STRIDE SAVE_RESULTS SAVE_DIR COLUMN_MODE MOUTH_Y FRESHWATER_LINTHRESH\n        RIVER_SALINITY FACE_SIDES MEAN_FACE_SIDES BOUNDARY_VELOCITY_ROOT COLUMN_REGION\n        RELATIVE_RESIDUAL_LIMIT DIFFT_POSITION FZ_S_DIFF_FACE_SIDE DO_VERTICAL_MIXING MIXING_TARGET\n        DISTANCE_CUTS_M DISTANCE_ZONE_KINDS USE_MOUTH_LAYOUT PRE_PULSE_END_S RUN_LABEL\n    \"\"\".split(),\n}"
+          39,
+          "SETTING_NAMES = {\n    'fr2_summary_analysis': \"\"\"\n        SERIES FR_DIR DEMO FRESHWATER_CSVS FRESHWATER_HISTORIES SALINITY_EVENTS SALINITY_HISTORIES\n        MOUTH_FR_CSV TRANSIENT_CSV PARTICLE_DILUTION_CSVS PARTICLE_RELEASE_CSVS PARTICLE_ELAPSED_HOUR DPI\n    \"\"\".split(),\n    'S_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS nx ny nz X_INDEX TIME_SELECTION RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC GRID_LAYOUT MAKE_PNG MAKE_GIF SAVE_ARRAYS FPS\n        FIGSIZE DPI CONTOUR_SALINITY ANALYSIS_DIR PLOT_SETTINGS\n    \"\"\".split(),\n    'isohaline_comparison_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS USE_REFERENCE REFERENCE_LABEL REFERENCE_DIR nx ny nz\n        RAW_DTYPE RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE MOUTH_AVERAGE H\n        MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY G_PRIME USE_LINEAR_EOS TIME_SELECTION STRICT_TIMES\n        MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE CONTOUR_SALINITY SAVE_S_SLICES CASE_COLORS\n        REFERENCE_COLOR CASE_LINEWIDTH REFERENCE_LINEWIDTH LEGEND_COLUMNS SURFACE_XLIM SURFACE_YLIM\n        CROSS_YLIM CROSS_ZLIM CONTOUR_VIEWS\n    \"\"\".split(),\n    'layer_froude_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR TIME_SELECTION DPI\n        SHOW_FIGURES MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY LAYER_FACE_SIDES LAYER_FROUDE_TARGET\n        LAYER_MOUTH_Y RESPONSE_TABLES MOUTH_FR_CSV RESPONSE_LABEL RESPONSE_EVENT RESPONSE_CONDITIONS DEMO\n    \"\"\".split(),\n    'mouth_fr_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS REFERENCE_LABEL REFERENCE_DIR nx ny nz RAW_DTYPE\n        RUN_DELTA_INCLUDES_METRIC X_INDEX MOUTH_X MOUTH_Z MOUTH_Y MOUTH_FACE MOUTH_AVERAGE H\n        MOUTH_RIVER_SALINITY MOUTH_OCEAN_SALINITY G_PRIME USE_LINEAR_EOS TIME_SELECTION STRICT_TIMES\n        MAKE_PNG MAKE_GIF SHOW_FIGURES FPS DPI FIGSIZE CONTOUR_SALINITY CASE_COLORS LEGEND_COLUMNS DEMO\n    \"\"\".split(),\n    'particle_release_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CONTROL_CASE ELAPSED_HOURS CATEGORIES MOUTH_Y SALINITY_THRESHOLD\n        GRAVE_CSV_BY_CASE GRAVE_AUTO_CONVERT CASE_NUMBERS DEMO\n    \"\"\".split(),\n    'particle_animation_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS CONTROL_CASE MODEL_VERSION INTERMEDIATE_REUSE SAVE_RESULTS\n        CATEGORIES RELEASE_PHASES PULSE_PEAK_HOURS PULSE_WIDTH_HOURS PULSE_PHASE_HALF_WIDTH\n        XY_WINDOW_GRID YZ_X_RANGE_GRID MOUTH_Y SALINITY_LIMITS TIME_SELECTION\n        FRAME_STEP FPS DPI MARKER_SIZE MAKE_PNG MAKE_GIF DEMO PARALLEL_CASES\n    \"\"\".split(),\n    'particle_dilution_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS DEMO TIME_SELECTION MODEL_VERSION MOUTH_Y S_OCEAN S_RIVER\n        TAU_BIN_MINUTES TAU_MAX_HOURS SUMMARY_HOURS MIN_PARTICLES PULSE_PEAK_HOURS PULSE_WIDTH_HOURS\n        PEAK_FR_BY_CASE MOUTH_FR_CSV SHOW_FIGURES SAVE_RESULTS DPI\n    \"\"\".split(),\n    'salinity_budget_analysis': \"\"\"\n        FIGURE_CASES TENDENCY_YLIM_FROM_HOURS\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS TIME_SELECTION DEMO DO_PLUME REGION EVENTS\n        MAX_GAP_SECONDS MODEL_VERSION ACKNOWLEDGE_FIXED_GRID TRANSPORT_ROOT TRANSPORT_PROVENANCE\n        SAVE_RESULTS SAVE_DIR TARGET COLUMN_MODE MOUTH_Y RIVER_SALINITY FACE_SIDES MEAN_FACE_SIDES\n        BOUNDARY_VELOCITY_ROOT COLUMN_REGION RELATIVE_RESIDUAL_LIMIT TARGETS DISTANCE_CUTS_M\n        DISTANCE_ZONE_KINDS LAYER_S_REF LAYER_RAW_TRANSPORT DIFFT_POSITION LAYER_FACE_BASE_METHOD INTERFACE_EDGE_SLOPE RUN_LABEL\n        SALT_MAP_COMPARE BOX_E_MAPS BUDGET_ZONES\n    \"\"\".split(),\n    'transient_response_analysis': \"\"\"\n        SERIES FR_DIR CASE_NUMBER CASE_NUMBERS TIME_SELECTION X_INDEX TARGET S_REF SALINITY_CUTS\n        MOUTH_Y RIVER_SALINITY MAKE_MOVING_COORDINATES MAKE_PULSE_SUMMARY INCLUDE_LAYER_FROUDE\n        EXCHANGE_FACE_SIDES DIFFT_POSITION MOUTH_FR_PEAKS MOUTH_FR_PATH EVENT_SECONDS PULSE_WINDOW_WIDTHS MAX_GAP_SECONDS DEMO\n        DPI\n    \"\"\".split(),\n    'freshwater_transport_analysis': \"\"\"\n        FIGURE_CASES\n        DEMO SERIES FR_DIR CASE_NUMBER CASE_NUMBERS AUTO_CONTROL CONTROL_DIR CONTROL_NOTES S_REF\n        ORIGIN_M DOMAIN_M X_CUTS_M Y_CUTS_M RIVER_X_M DEPTH_M SALINITY_EDGES TIME_SELECTION EVENTS\n        MAX_GAP_SECONDS GEOMETRY_BASIS ACKNOWLEDGE_REFERENCE MODEL_VERSION SURFACE_MODE AUX_ROOT\n        AUX_PROVENANCE MIN_EXTRA_INFLOW_M3 SENSITIVITY_STRIDE SAVE_RESULTS SAVE_DIR COLUMN_MODE MOUTH_Y FRESHWATER_LINTHRESH\n        RIVER_SALINITY FACE_SIDES MEAN_FACE_SIDES BOUNDARY_VELOCITY_ROOT COLUMN_REGION\n        RELATIVE_RESIDUAL_LIMIT DIFFT_POSITION FZ_S_DIFF_FACE_SIDE DO_VERTICAL_MIXING MIXING_TARGET\n        DISTANCE_CUTS_M DISTANCE_ZONE_KINDS USE_MOUTH_LAYOUT PRE_PULSE_END_S RUN_LABEL\n    \"\"\".split(),\n}"
         ],
         [
-          139,
+          119,
           "TOOL_SETTING_NAMES = {\n    \"freshwater_aux\": (\"AUX_EXPORT_DIR\", \"AUX_FACE_METHOD\", \"AUX_DIFFT_VERIFIED\"),\n}"
         ]
       ],
@@ -87,6 +95,7 @@
         "plume.analysis_settings.settings_files",
         "plume.analysis_settings._layered_sections",
         "plume.analysis_settings.resolved_settings",
+        "plume.analysis_settings._apply_budget_zone",
         "plume.analysis_settings.hidden_common_settings",
         "plume.analysis_settings.load_analysis_settings"
       ],
@@ -101,10 +110,10 @@
     "plume.analysis_settings.Setting": {
       "name": "plume.analysis_settings.Setting",
       "kind": "class",
-      "start": 154,
-      "end": 160,
+      "start": 136,
+      "end": 142,
       "code": "@dataclass(frozen=True)\nclass Setting:\n    value: object\n    expression: str\n    origin: str\n    line: int | None = None\n    file: Path | None = None",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L154-L160",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L136-L142",
       "docstring": null,
       "decorators": [
         "dataclass(frozen=True)"
@@ -121,7 +130,8 @@
       "members": [],
       "calledBy": [
         "plume.analysis_settings._sections",
-        "plume.analysis_settings.resolved_settings"
+        "plume.analysis_settings.resolved_settings",
+        "plume.analysis_settings._apply_budget_zone"
       ],
       "notes": {
         "summary": [
@@ -133,10 +143,10 @@
     "plume.analysis_settings._invalid": {
       "name": "plume.analysis_settings._invalid",
       "kind": "function",
-      "start": 163,
-      "end": 164,
+      "start": 145,
+      "end": 146,
       "code": "def _invalid(path, node):\n    return ValueError(f\"{path}:{node.lineno}行目: この設定ファイルに書けるのは値だけです。\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L163-L164",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L145-L146",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -157,10 +167,10 @@
     "plume.analysis_settings._value": {
       "name": "plume.analysis_settings._value",
       "kind": "function",
-      "start": 167,
-      "end": 191,
+      "start": 149,
+      "end": 173,
       "code": "def _value(node, path):\n    if isinstance(node, ast.Constant) and type(node.value) in (int, float, complex, str, bool, type(None)):\n        return node.value\n    if isinstance(node, ast.Name) and node.id in _ALLOWED_CONSTANTS:\n        value = _ALLOWED_CONSTANTS[node.id]\n        return dict(value) if isinstance(value, dict) else value\n    if isinstance(node, (ast.Tuple, ast.List)):\n        items = [_value(item, path) for item in node.elts]\n        return tuple(items) if isinstance(node, ast.Tuple) else items\n    if isinstance(node, ast.Dict) and all(key is not None for key in node.keys):\n        return {_value(key, path): _value(value, path) for key, value in zip(node.keys, node.values)}\n    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):\n        value = _value(node.operand, path)\n        if type(value) in (int, float, complex):\n            return -value\n    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _CONSTRUCTORS\n            and all(kw.arg is not None for kw in node.keywords)\n            and len({kw.arg for kw in node.keywords}) == len(node.keywords)):\n        args = [_value(arg, path) for arg in node.args]\n        kwargs = {kw.arg: _value(kw.value, path) for kw in node.keywords}\n        try:\n            return _CONSTRUCTORS[node.func.id](*args, **kwargs)\n        except (TypeError, ValueError, OverflowError) as exc:\n            raise _invalid(path, node) from exc\n    raise _invalid(path, node)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L167-L191",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L149-L173",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -186,10 +196,10 @@
     "plume.analysis_settings._unknown": {
       "name": "plume.analysis_settings._unknown",
       "kind": "function",
-      "start": 194,
-      "end": 197,
+      "start": 176,
+      "end": 179,
       "code": "def _unknown(origin, name, choices):\n    match = get_close_matches(str(name), sorted(choices), n=1)\n    hint = f\" もしかして `{match[0]}` ですか？\" if match else \"\"\n    return ValueError(f\"{origin}: `{name}` は使えない設定名です。{hint}\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L194-L197",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L176-L179",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -210,16 +220,16 @@
     "plume.analysis_settings._sections": {
       "name": "plume.analysis_settings._sections",
       "kind": "function",
-      "start": 200,
-      "end": 247,
-      "code": "def _sections(path, *, personal=False):\n    try:\n        source = path.read_text(encoding=\"utf-8-sig\")\n    except (OSError, UnicodeError) as exc:\n        raise ValueError(f\"設定ファイルを読み込めません: {path}。パスと文字コード（UTF-8）を確認してください。\") from exc\n    try:\n        root = ast.parse(source, filename=str(path))\n    except SyntaxError as exc:\n        raise ValueError(f\"{path}:{exc.lineno}行目: この設定ファイルに書けるのは値だけです。構文を確認してください。\") from exc\n    names_by_section = {SECTION_ALIASES.get(nb, nb): allowed for nb, allowed in SETTING_NAMES.items()}\n    names_by_section.update(TOOL_SETTING_NAMES)\n    names_by_section[\"COMMON\"] = set().union(*SETTING_NAMES.values())\n    sections = {}\n    for node in root.body:\n        if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):\n            raise _invalid(path, node)\n        name = node.targets[0].id\n        if name not in names_by_section:\n            raise _unknown(f\"{path}:{node.lineno}行目\", name, names_by_section)\n        if name in sections:\n            raise ValueError(f\"{path}:{node.lineno}行目: `{name}` の節が重複しています。\")\n        section = node.value\n        if (isinstance(section, ast.Call) and isinstance(section.func, ast.Name) and section.func.id == \"dict\"\n                and not section.args and all(kw.arg is not None for kw in section.keywords)):\n            entries = ((kw.arg, kw.value) for kw in section.keywords)\n        elif (isinstance(section, ast.Dict) and\n              all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in section.keys)):\n            entries = ((key.value, value) for key, value in zip(section.keys, section.values))\n        else:\n            raise _invalid(path, section)\n\n        values = {}\n        origin = \"共通\" if name == \"COMMON\" else \"この解析\"\n        if personal:\n            origin += \"（個人設定）\"\n        for key, expression in entries:\n            label = f\"{path}:{expression.lineno}行目（{name}）\"\n            if key not in names_by_section[name]:\n                raise _unknown(label, key, names_by_section[name])\n            if key in values:\n                raise ValueError(f\"{label}: `{key}` が重複しています。\")\n            try:\n                value = _value(expression, path)\n            except TypeError as exc:\n                raise _invalid(path, expression) from exc\n            values[key] = Setting(value, ast.get_source_segment(source, expression), origin, expression.lineno, path)\n        sections[name] = values\n    return sections",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L200-L247",
+      "start": 182,
+      "end": 235,
+      "code": "def _sections(path, *, personal=False):\n    try:\n        source = path.read_text(encoding=\"utf-8-sig\")\n    except (OSError, UnicodeError) as exc:\n        raise ValueError(f\"設定ファイルを読み込めません: {path}。パスと文字コード（UTF-8）を確認してください。\") from exc\n    try:\n        root = ast.parse(source, filename=str(path))\n    except SyntaxError as exc:\n        raise ValueError(f\"{path}:{exc.lineno}行目: この設定ファイルに書けるのは値だけです。構文を確認してください。\") from exc\n    names_by_section = {SECTION_ALIASES.get(nb, nb): allowed for nb, allowed in SETTING_NAMES.items()}\n    names_by_section.update(TOOL_SETTING_NAMES)\n    names_by_section[\"COMMON\"] = set().union(*SETTING_NAMES.values())\n    sections = {}\n    for node in root.body:\n        if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):\n            raise _invalid(path, node)\n        name = node.targets[0].id\n        if name in REMOVED_SECTIONS:\n            print(f\"{path}:{node.lineno}行目: `{name}` の解析は消したので、この節は読み飛ばします（消してかまいません）。\")\n            continue\n        if name not in names_by_section:\n            raise _unknown(f\"{path}:{node.lineno}行目\", name, names_by_section)\n        if name in sections:\n            raise ValueError(f\"{path}:{node.lineno}行目: `{name}` の節が重複しています。\")\n        section = node.value\n        if (isinstance(section, ast.Call) and isinstance(section.func, ast.Name) and section.func.id == \"dict\"\n                and not section.args and all(kw.arg is not None for kw in section.keywords)):\n            entries = ((kw.arg, kw.value) for kw in section.keywords)\n        elif (isinstance(section, ast.Dict) and\n              all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in section.keys)):\n            entries = ((key.value, value) for key, value in zip(section.keys, section.values))\n        else:\n            raise _invalid(path, section)\n\n        values = {}\n        origin = \"共通\" if name == \"COMMON\" else \"この解析\"\n        if personal:\n            origin += \"（個人設定）\"\n        for key, expression in entries:\n            label = f\"{path}:{expression.lineno}行目（{name}）\"\n            if key in REMOVED_KEYS and key not in names_by_section[name]:\n                print(f\"{label}: `{key}` は今は使わない設定なので読み飛ばします（消してかまいません）。\")\n                continue\n            if key not in names_by_section[name]:\n                raise _unknown(label, key, names_by_section[name])\n            if key in values:\n                raise ValueError(f\"{label}: `{key}` が重複しています。\")\n            try:\n                value = _value(expression, path)\n            except TypeError as exc:\n                raise _invalid(path, expression) from exc\n            values[key] = Setting(value, ast.get_source_segment(source, expression), origin, expression.lineno, path)\n        sections[name] = values\n    return sections",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L182-L235",
       "docstring": null,
       "decorators": [],
       "internal": true,
       "signature": "(path, *, personal=False)",
       "returns": null,
-      "hash": "371d2d6ddccf8d2dbb4b7579bc0327fd4fa6aec0e66f54dc183f13fb68ab64f1",
+      "hash": "e049583e7199101d312a19eb20fc1e2337034d6b146a5ef8026825638fb08123",
       "calls": [
         "plume.analysis_settings.Setting",
         "plume.analysis_settings._invalid",
@@ -231,19 +241,18 @@
       ],
       "notes": {
         "summary": [
-          "設定ファイルのパスを受け取り、UTF-8 として読み込んで一つずつ構文木の定義を調べます。",
-          "認められた設定節と値を検証し、節ごとに設定名から Setting への辞書を返します。",
-          "読めないファイル、構文エラー、不明・重複する名前、許可されない式では ValueError を送出します。"
+          "設定ファイルを構文木として読み、認められた解析節と設定値を取り出します。",
+          "廃止された節や設定は読み飛ばし、該当する場所を表示します。"
         ]
       }
     },
     "plume.analysis_settings.settings_files": {
       "name": "plume.analysis_settings.settings_files",
       "kind": "function",
-      "start": 250,
-      "end": 266,
+      "start": 238,
+      "end": 254,
       "code": "def settings_files(path=None):\n    \"\"\"Files read for these settings, in increasing priority.\n\n    An explicit ``path`` or ``PLUME_ANALYSIS_SETTINGS`` names exactly one file.\n    Otherwise the shared file is read, and the git-ignored personal file\n    ``analysis_settings.local.py`` beside it (or ``PLUME_ANALYSIS_LOCAL_SETTINGS``)\n    is layered on top when it exists.\n    \"\"\"\n    if path is None:\n        path = os.environ.get(\"PLUME_ANALYSIS_SETTINGS\")\n        if path is None:\n            files = [DEFAULT_SETTINGS_PATH.resolve()]\n            local = Path(os.environ.get(\"PLUME_ANALYSIS_LOCAL_SETTINGS\", LOCAL_SETTINGS_PATH)).expanduser()\n            if local.is_file():\n                files.append(local.resolve())\n            return files\n    return [Path(path).expanduser().resolve()]",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L250-L266",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L238-L254",
       "docstring": "Files read for these settings, in increasing priority.\n\nAn explicit ``path`` or ``PLUME_ANALYSIS_SETTINGS`` names exactly one file.\nOtherwise the shared file is read, and the git-ignored personal file\n``analysis_settings.local.py`` beside it (or ``PLUME_ANALYSIS_LOCAL_SETTINGS``)\nis layered on top when it exists.",
       "decorators": [],
       "internal": false,
@@ -266,10 +275,10 @@
     "plume.analysis_settings._layered_sections": {
       "name": "plume.analysis_settings._layered_sections",
       "kind": "function",
-      "start": 269,
-      "end": 274,
+      "start": 257,
+      "end": 262,
       "code": "def _layered_sections(files):\n    sections = {}\n    for index, file in enumerate(files):\n        for name, values in _sections(file, personal=index > 0).items():\n            sections[name] = {**sections.get(name, {}), **values}\n    return sections",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L269-L274",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L257-L262",
       "docstring": null,
       "decorators": [],
       "internal": true,
@@ -293,41 +302,69 @@
     "plume.analysis_settings.resolved_settings": {
       "name": "plume.analysis_settings.resolved_settings",
       "kind": "function",
-      "start": 277,
-      "end": 300,
-      "code": "def resolved_settings(notebook, *, path=None, overrides=None):\n    \"\"\"Return the selected path and ordered values, retaining their source expressions and origins.\"\"\"\n    allowed_settings = {**SETTING_NAMES, **TOOL_SETTING_NAMES}\n    if notebook not in allowed_settings:\n        raise _unknown(\"解析名\", notebook, allowed_settings)\n    files = settings_files(path)\n    path = files[0]\n    sections = _layered_sections(files)\n    names = allowed_settings[notebook]\n    values = {**sections.get(\"COMMON\", {}), **sections.get(SECTION_ALIASES.get(notebook, notebook), {})}\n    for name, value in (overrides or {}).items():\n        if name not in names:\n            raise _unknown(\"OVERRIDES\", name, names)\n        values[name] = Setting(value, repr(value), \"OVERRIDES\")\n    if notebook == \"particle_dilution_analysis\":\n        values.setdefault(\"MOUTH_FR_CSV\", Setting(None, \"None\", \"既定値\"))\n    if notebook == \"freshwater_transport_analysis\" and \"FRESHWATER_LINTHRESH\" not in values:\n        threshold = DEFAULT_FRESHWATER_LINTHRESH\n        values[\"FRESHWATER_LINTHRESH\"] = Setting(threshold, repr(threshold), \"既定値\")\n    missing = [name for name in names if name not in values]\n    if missing:\n        raise ValueError(f\"{path}: {notebook} に必要な設定がありません: {', '.join(missing)}。\"\n                         \"共通（COMMON）またはこの解析の節に追加してください。\")\n    return path, {name: values[name] for name in names}",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L277-L300",
+      "start": 265,
+      "end": 292,
+      "code": "def resolved_settings(notebook, *, path=None, overrides=None):\n    \"\"\"Return the selected path and ordered values, retaining their source expressions and origins.\"\"\"\n    allowed_settings = {**SETTING_NAMES, **TOOL_SETTING_NAMES}\n    if notebook not in allowed_settings:\n        raise _unknown(\"解析名\", notebook, allowed_settings)\n    files = settings_files(path)\n    path = files[0]\n    sections = _layered_sections(files)\n    names = allowed_settings[notebook]\n    values = {**sections.get(\"COMMON\", {}), **sections.get(SECTION_ALIASES.get(notebook, notebook), {})}\n    for name, value in (overrides or {}).items():\n        if name not in names:\n            raise _unknown(\"OVERRIDES\", name, names)\n        values[name] = Setting(value, repr(value), \"OVERRIDES\")\n    if notebook == \"particle_release_analysis\":\n        values.setdefault(\"GRAVE_AUTO_CONVERT\", Setting(True, \"True\", \"既定値\"))\n    if notebook == \"particle_dilution_analysis\":\n        values.setdefault(\"MOUTH_FR_CSV\", Setting(None, \"None\", \"既定値\"))\n    if notebook == \"freshwater_transport_analysis\" and \"FRESHWATER_LINTHRESH\" not in values:\n        threshold = DEFAULT_FRESHWATER_LINTHRESH\n        values[\"FRESHWATER_LINTHRESH\"] = Setting(threshold, repr(threshold), \"既定値\")\n    missing = [name for name in names if name not in values]\n    if missing:\n        raise ValueError(f\"{path}: {notebook} に必要な設定がありません: {', '.join(missing)}。\"\n                         \"共通（COMMON）またはこの解析の節に追加してください。\")\n    if notebook == \"salinity_budget_analysis\":\n        _apply_budget_zone(values)\n    return path, {name: values[name] for name in names}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L265-L292",
       "docstring": "Return the selected path and ordered values, retaining their source expressions and origins.",
       "decorators": [],
       "internal": false,
       "signature": "(notebook, *, path=None, overrides=None)",
       "returns": null,
-      "hash": "fabeaaf62f10302c94e08bbf08ec2fff69e83f6aae7a869ef3ed69f19a5065a2",
+      "hash": "5a21e372691ffc0f8ab2ca053e54d87b50f6512919cd4403ebc52beecff45fe9",
       "calls": [
         "plume.analysis_settings.Setting",
+        "plume.analysis_settings._apply_budget_zone",
         "plume.analysis_settings._layered_sections",
         "plume.analysis_settings._unknown",
         "plume.analysis_settings.settings_files"
       ],
       "calledBy": [
-        "plume.analysis_settings.load_analysis_settings"
+        "plume.analysis_settings.load_analysis_settings",
+        "plume.fr2_summary.freshwater_run_label"
       ],
       "notes": {
         "summary": [
-          "Notebook 名、任意の設定パス、上書き辞書を受け取ります。",
-          "共通設定の上に Notebook 個別設定と明示上書きを重ね、必要な既定値を補って、最初の設定ファイルのパスと定義順に並んだ Setting の辞書を返します。",
-          "未知の Notebook 名・上書き項目、設定の不足は ValueError を送出します。"
+          "共通設定、解析固有の設定、上書きを重ね、値・元の式・出所をまとめます。",
+          "粒子解析では消滅記録の自動変換の既定値を補い、塩分収支ではラベルに対応する領域を反映します。"
         ],
         "translation": "選択されたパスと、定義順に並んだ設定値を返します。設定値には元の式と出どころも残します。"
+      }
+    },
+    "plume.analysis_settings._apply_budget_zone": {
+      "name": "plume.analysis_settings._apply_budget_zone",
+      "kind": "function",
+      "start": 295,
+      "end": 305,
+      "code": "def _apply_budget_zone(values):\n    \"\"\"RUN_LABEL naming a BUDGET_ZONES entry sets REGION to that zone's box (2026-12-14).\"\"\"\n    zones = values[\"BUDGET_ZONES\"].value\n    if not isinstance(zones, dict) or not zones or not all(\n            isinstance(name, str) and isinstance(box, Region) for name, box in zones.items()):\n        raise ValueError('BUDGET_ZONES は {\"near\": Region(1, 499, 20, 50), …} のように {名前: Region(...)} の辞書にしてください。'\n                         f\"今の値: {zones!r}\")\n    label = values[\"RUN_LABEL\"].value\n    if label in zones:\n        box = zones[label]\n        values[\"REGION\"] = Setting(box, repr(box), f\"BUDGET_ZONES[{label!r}]（RUN_LABEL={label!r}）\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L295-L305",
+      "docstring": "RUN_LABEL naming a BUDGET_ZONES entry sets REGION to that zone's box (2026-12-14).",
+      "decorators": [],
+      "internal": true,
+      "signature": "(values)",
+      "returns": null,
+      "hash": "cbd6ab258c8704404055ef73d332d6d4758e0f731b3b9fa702b091476d2ca521",
+      "calledBy": [
+        "plume.analysis_settings.resolved_settings"
+      ],
+      "calls": [
+        "plume.analysis_settings.Setting"
+      ],
+      "notes": {
+        "summary": [
+          "BUDGET_ZONES の名前と範囲の書式を点検します。",
+          "RUN_LABEL が登録済みの区画名なら、その Region を領域の設定に反映します。"
+        ],
+        "translation": "BUDGET_ZONES の名前と範囲の書式を点検します。RUN_LABEL が登録済みの区画名なら、その Region を領域の設定に反映します。"
       }
     },
     "plume.analysis_settings.hidden_common_settings": {
       "name": "plume.analysis_settings.hidden_common_settings",
       "kind": "function",
-      "start": 303,
-      "end": 320,
+      "start": 308,
+      "end": 325,
       "code": "def hidden_common_settings(notebook, *, path=None, overrides=None):\n    \"\"\"COMMON values replaced by a different value in this notebook's own section.\n\n    A notebook section takes precedence over COMMON by design; a different\n    value written in both places usually means an edit went to the wrong place.\n    Names given in ``overrides`` are left out because OVERRIDES wins anyway.\n    \"\"\"\n    files = settings_files(path)\n    path = files[0]\n    sections = _layered_sections(files)\n    common = sections.get(\"COMMON\", {})\n    own = sections.get(SECTION_ALIASES.get(notebook, notebook), {})\n    hidden = []\n    for name in SETTING_NAMES[notebook]:\n        if name in common and name in own and name not in (overrides or {}):\n            if repr(common[name].value) != repr(own[name].value):\n                hidden.append((name, common[name], own[name]))\n    return path, hidden",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L303-L320",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L308-L325",
       "docstring": "COMMON values replaced by a different value in this notebook's own section.\n\nA notebook section takes precedence over COMMON by design; a different\nvalue written in both places usually means an edit went to the wrong place.\nNames given in ``overrides`` are left out because OVERRIDES wins anyway.",
       "decorators": [],
       "internal": false,
@@ -353,10 +390,10 @@
     "plume.analysis_settings.load_analysis_settings": {
       "name": "plume.analysis_settings.load_analysis_settings",
       "kind": "function",
-      "start": 323,
-      "end": 339,
+      "start": 328,
+      "end": 344,
       "code": "def load_analysis_settings(notebook, *, path=None, overrides=None, show=True):\n    \"\"\"Read one notebook's values. Explicit path takes precedence over the environment.\"\"\"\n    files = settings_files(path)\n    path, entries = resolved_settings(notebook, path=path, overrides=overrides)\n    if show:\n        print(f\"使った設定（{notebook}）\\n設定ファイル: {path}\")\n        for extra in files[1:]:\n            print(f\"個人設定ファイル（上の値に重ねる）: {extra}\")\n        print(\"名前 | 値 | 出どころ\")\n        for name, entry in entries.items():\n            print(f\"{name} | {entry.value!r} | {entry.origin}\")\n    result = {name: entry.value for name, entry in entries.items()}\n    if \"INTERMEDIATE_REUSE\" in result:\n        from .intermediate import validate_reuse\n\n        validate_reuse(result[\"INTERMEDIATE_REUSE\"])\n    return result",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/analysis_settings.py#L323-L339",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/analysis_settings.py#L328-L344",
       "docstring": "Read one notebook's values. Explicit path takes precedence over the environment.",
       "decorators": [],
       "internal": false,
@@ -366,6 +403,7 @@
       "calledBy": [
         "plume.analysis_plan._with_defaults",
         "plume.analysis_preview.preview_plan",
+        "plume.inflow_preview._period_rows",
         "plume.inflow_preview.preview_inflow_all_cases"
       ],
       "calls": [
@@ -375,89 +413,64 @@
       ],
       "notebooks": [
         {
-          "file": "analysis/Richardson_analysis.ipynb",
-          "cell": 5,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/Richardson_analysis.ipynb"
-        },
-        {
-          "file": "analysis/SSH_analysis.ipynb",
-          "cell": 5,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/SSH_analysis.ipynb"
-        },
-        {
           "file": "analysis/S_analysis.ipynb",
           "cell": 5,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/S_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/S_analysis.ipynb"
         },
         {
           "file": "analysis/fr2_summary_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/fr2_summary_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/fr2_summary_analysis.ipynb"
         },
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
-        },
-        {
-          "file": "analysis/interface_band_analysis.ipynb",
-          "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/interface_band_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         },
         {
           "file": "analysis/isohaline_comparison_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/isohaline_comparison_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/isohaline_comparison_analysis.ipynb"
         },
         {
           "file": "analysis/layer_froude_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/layer_froude_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/layer_froude_analysis.ipynb"
         },
         {
           "file": "analysis/mouth_fr_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/mouth_fr_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/mouth_fr_analysis.ipynb"
+        },
+        {
+          "file": "analysis/particle_animation_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_animation_analysis.ipynb"
         },
         {
           "file": "analysis/particle_dilution_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_dilution_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_dilution_analysis.ipynb"
         },
         {
           "file": "analysis/particle_release_analysis.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/particle_release_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_release_analysis.ipynb"
         },
         {
           "file": "analysis/salinity_budget_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/salinity_budget_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
         },
         {
           "file": "analysis/settings_preview.ipynb",
           "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/settings_preview.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/settings_preview.ipynb"
         },
         {
           "file": "analysis/transient_response_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/transient_response_analysis.ipynb"
-        },
-        {
-          "file": "analysis/turbulence_analysis.ipynb",
-          "cell": 6,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/turbulence_analysis.ipynb"
-        },
-        {
-          "file": "analysis/velocity_analysis.ipynb",
-          "cell": 5,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/velocity_analysis.ipynb"
-        },
-        {
-          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
-          "cell": 2,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/transient_response_analysis.ipynb"
         }
       ],
       "notes": {
@@ -469,18 +482,18 @@
         "translation": "指定された Notebook の設定値を読み込みます。明示したパスが環境変数より優先されます。",
         "sections": [
           [
-            323,
-            326,
+            328,
+            331,
             "優先度に従って設定ファイルを決め、Notebook に適用される値と出どころを解決します。"
           ],
           [
-            327,
-            333,
+            332,
+            338,
             "表示が有効なら、共有と個人の設定ファイルおよび値の一覧を表示します。"
           ],
           [
-            334,
             339,
+            344,
             "記録から値だけを取り出し、中間結果の再利用モードがあれば検証して辞書を返します。"
           ]
         ]

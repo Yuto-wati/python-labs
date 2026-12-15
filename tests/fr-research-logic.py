@@ -176,7 +176,7 @@ def compare_plot(solutions):
 
     record = plot_labels.LABELS["U"]
     assert solutions["plot-dictionary-label"]["labels"]({"U": record}, "U") == (
-        plot_labels.axis_label("U"), plot_labels.legend_label("U")
+        plot_labels.axis_label("U"), plot_labels.legend_label("U", explain=False)
     )
     for explain in (False, True):
         assert solutions["plot-explain-legend"]["legend_label"](record, explain) == plot_labels.legend_label("U", explain=explain)
@@ -215,7 +215,7 @@ def compare_fr2(solutions):
         control.write_text(header + "0,10,7\n10,20,8\n0,30,6\n")
         observed.write_text(header + "0,10,9\n0,20,12\n0,30,5\n")
         with patch.object(fr2_summary, "_paths_by_case", return_value={
-            (28800, 0): control, (28800, 1): observed
+            ("A", 0): control, ("A", 1): observed
         }), redirect_stdout(io.StringIO()):
             expected = fr2_summary.freshwater_time_difference({}, {})
         actual = solutions["fr2"]["changes"](

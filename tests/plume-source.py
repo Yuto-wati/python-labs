@@ -99,8 +99,9 @@ def verify(checkout=None, require_notes=False):
             if entry.get("notebooks") and entry["kind"] in {"function", "method"}:
                 assert sections, name
 
-    layer_transport = entries["plume.column_transport.ColumnRun.layer_transport"]
-    assert any(link["file"].endswith("/salinity_budget_analysis.ipynb") for link in layer_transport["notebooks"])
+    notebook_entry = ("plume.salt_run.compute_salt_run" if "plume.salt_run.compute_salt_run" in entries
+                      else "plume.column_transport.ColumnRun.layer_transport")
+    assert any(link["file"].endswith("/salinity_budget_analysis.ipynb") for link in entries[notebook_entry]["notebooks"])
 
     index = (DIRECTORY / "index.js").read_text()
     rows = json.loads(index.split("const plumeSourceRows = ", 1)[1].rstrip(";\n"))

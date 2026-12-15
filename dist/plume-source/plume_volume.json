@@ -1,0 +1,330 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.plume_volume": {
+      "name": "plume.plume_volume",
+      "kind": "module",
+      "start": 1,
+      "end": 258,
+      "file": "analysis/src/plume/plume_volume.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L1-L258",
+      "code": "\"\"\"Compare the transient upper-layer volume A_p·<h> with the cumulative river inflow.\n\nThe transient summary (summary.npz) stores the layer area A_p and the mean\nthickness <h> over the same columns. With uniform cells, A_p·<h> is the\nupper-layer volume V_p = Σ h ΔxΔy above the reference surface z=0 (SSH is not\ncounted). V_p is the volume of all water above the S=TARGET surface, so its\nchange is compared with the river inflow ∫Q_r dt plus the net exchange\n∫∫E dA dt through the base. What is left is the outflow through the open\nboundaries plus the errors of the diagnosis.\n\"\"\"\n\nimport numpy as np\n\nfrom .fr_forcing import _span_velocity, south_velocity_schedule\n\nCOLUMNS = (\n    \"time_s\", \"time_h\", \"layer_area_m2\", \"mean_thickness_m\", \"layer_volume_m3\",\n    \"volume_change_m3\", \"river_discharge_m3_s\", \"river_volume_m3\",\n    \"exchange_m3_s\", \"exchange_volume_m3\", \"exchange_coverage\", \"residual_m3\",\n    \"river_freshwater_m3\", \"freshwater_low_change_m3\", \"freshwater_all_change_m3\",\n)\n\n\ndef river_discharge_series(config, settings, wet_zx, z_edges):\n    \"\"\"Return (seconds, Q_r m³/s) as a piecewise-linear series from V_SOUTH.\n\n    Q_r = Σ V_SOUTH Δx Δz over the wet river opening (northward positive),\n    with Δz from the reference interfaces (SSH omitted). A CONSTANT input\n    holds its value to the start of the next input, and a LINEAR input is\n    linear between its frames. A repeated time marks a step.\n    \"\"\"\n    wet_zx = np.asarray(wet_zx, dtype=bool)\n    dz = np.diff(np.asarray(z_edges, dtype=float))\n    if wet_zx.ndim != 2 or wet_zx.shape[0] != dz.size or not wet_zx.any():\n        raise ValueError(\"The river opening must be a non-empty (z, x) mask on the reference layers\")\n    face = np.broadcast_to(dz[:, None]*config.delta_x, wet_zx.shape)\n    schedule = south_velocity_schedule(config, settings)\n    times, values = [], []\n    for index, span in enumerate(schedule):\n        start, end, _, mode, _, _ = span\n        next_start = schedule[index+1][0] if index+1 < len(schedule) else None\n        last = None\n        for seconds, profile in _span_velocity(config, span, next_start):\n            velocity = profile[wet_zx]\n            if not np.isfinite(velocity).all():\n                raise ValueError(f\"V_SOUTH at {seconds:g} s is missing on the river opening\")\n            last = float(np.sum(velocity*face[wet_zx]))\n            times.append(float(seconds))\n            values.append(last)\n        stop = end if next_start is None else min(end, next_start)\n        if last is not None and stop > times[-1]:\n            times.append(float(stop))\n            values.append(last)\n    return np.asarray(times), np.asarray(values)\n\n\ndef case_river_discharge(case_dir, *, mouth_y, river_salinity):\n    \"\"\"(seconds, Q_r m³/s) of one case from its RUNINFO V_SOUTH and the wet river opening.\n\n    Reads RUNINFO, the topography mask and the reference layers only (no\n    KINACO output). Returns the series and the number of opening cells.\n    \"\"\"\n    import f90nml\n\n    from .column_transport import configured_boundary_salinity, detect_mouth\n    from .salinity_budget_io import FixedReferenceCase\n\n    ds = FixedReferenceCase.open(case_dir, model_version=\"recorded in RUNINFO\", acknowledge_ssh_omission=True)\n    cfg = ds.config\n    namelist = f90nml.read(cfg.runinfo_path)\n    nz, _, nx = cfg.shape_zyx\n    south = configured_boundary_salinity(cfg, namelist, \"SOUTH\", (nz, nx))\n    mouth = detect_mouth(ds.read_wet_mask(), south, mouth_y=mouth_y, river_salinity=river_salinity)\n    river_t, river_q = river_discharge_series(cfg, namelist, mouth.wet_zx, ds.z_interfaces)\n    return river_t, river_q, int(mouth.wet_zx.sum())\n\n\ndef integrate_piecewise(xp, fp, t, start):\n    \"\"\"∫_start^t f for a piecewise-linear f, held constant outside its samples.\"\"\"\n    xp, fp, t = (np.asarray(a, dtype=float) for a in (xp, fp, t))\n    if xp.ndim != 1 or xp.shape != fp.shape or xp.size == 0 or np.any(np.diff(xp) < 0):\n        raise ValueError(\"Samples must be one non-decreasing series\")\n\n    def primitive(time):\n        time = np.asarray(time, dtype=float)\n        cumulative = np.r_[0., np.cumsum(np.diff(xp)*(fp[:-1]+fp[1:])*.5)]\n        index = np.clip(np.searchsorted(xp, time, side=\"right\")-1, 0, xp.size-1)\n        x0, f0 = xp[index], fp[index]\n        nxt = np.minimum(index+1, xp.size-1)\n        width = xp[nxt]-x0\n        inside = (time >= xp[0]) & (time < xp[-1]) & (width > 0)\n        slope = np.divide(fp[nxt]-f0, width, out=np.zeros_like(width), where=inside)\n        span = time-x0\n        value = cumulative[index] + span*(f0+.5*slope*span)\n        before = time < xp[0]\n        return np.where(before, (time-xp[0])*fp[0], value)\n\n    return primitive(t) - primitive(start)\n\n\ndef cumulative_trapezoid(t, values):\n    \"\"\"Running trapezoid integral from the first time; NaN propagates forward.\"\"\"\n    t, values = np.asarray(t, dtype=float), np.asarray(values, dtype=float)\n    steps = np.diff(t)*(values[:-1]+values[1:])*.5\n    return np.r_[0., np.cumsum(steps)]\n\n\ndef freshwater_by_salinity(data, target):\n    \"\"\"Freshwater volume [m³] in cells with S < target, and in all wet cells.\n\n    Uses the saved band_freshwater_m3 = Σ(1 − S/S_ref)ΔV per salinity band\n    (whole model grid, river channel and all depths included, reference cell\n    volumes). The target must be one of the saved cuts.\n    \"\"\"\n    cuts = np.asarray(data[\"salinity_cuts_psu\"], dtype=float)\n    bands = np.asarray(data[\"band_freshwater_m3\"], dtype=float)\n    if not np.any(np.isclose(cuts, target)):\n        raise ValueError(f\"S={target:g} is not one of the saved SALINITY_CUTS {cuts.tolist()}\")\n    low = int(np.flatnonzero(np.isclose(cuts, target))[0]) + 1\n    return bands[:, :low].sum(axis=1), bands.sum(axis=1)\n\n\ndef volume_check(data, river_seconds, river_discharge, *, target=None, s_ref=None, river_salinity=None):\n    \"\"\"Return the table columns of COLUMNS from one transient summary.\n\n    Freshwater columns need target, s_ref and river_salinity; otherwise NaN.\n    \"\"\"\n    seconds = np.asarray(data[\"seconds\"], dtype=float)\n    area = np.asarray(data[\"scale_area\"], dtype=float)\n    thickness = np.asarray(data[\"scale_thickness\"], dtype=float)\n    # No upper layer: A_p is 0 and <h> undefined, so the volume is 0.\n    volume = np.where(area == 0, 0., area*thickness)\n    exchange = np.asarray(data.get(\"scale_exchange\", np.full(seconds.shape, np.nan)), dtype=float)\n    exchange = np.where(area == 0, 0., exchange)\n    coverage = np.asarray(data.get(\"scale_exchange_coverage\", np.full(seconds.shape, np.nan)), dtype=float)\n    river_volume = integrate_piecewise(river_seconds, river_discharge, seconds, seconds[0])\n    exchange_volume = cumulative_trapezoid(seconds, exchange)\n    change = volume - volume[0]\n    nan = np.full(seconds.shape, np.nan)\n    river_fw = fw_low = fw_all = nan\n    if None not in (target, s_ref, river_salinity) and \"band_freshwater_m3\" in data:\n        low, total = freshwater_by_salinity(data, target)\n        fw_low, fw_all = low - low[0], total - total[0]\n        river_fw = (s_ref - river_salinity)/s_ref*river_volume\n    return {\n        \"time_s\": seconds, \"time_h\": seconds/3600, \"layer_area_m2\": area,\n        \"mean_thickness_m\": thickness, \"layer_volume_m3\": volume, \"volume_change_m3\": change,\n        \"river_discharge_m3_s\": np.interp(seconds, river_seconds, river_discharge),\n        \"river_volume_m3\": river_volume, \"exchange_m3_s\": exchange,\n        \"exchange_volume_m3\": exchange_volume, \"exchange_coverage\": coverage,\n        \"residual_m3\": river_volume + exchange_volume - change,\n        \"river_freshwater_m3\": river_fw, \"freshwater_low_change_m3\": fw_low,\n        \"freshwater_all_change_m3\": fw_all,\n    }\n\n\ndef volume_figure(table, *, title, peak_s=None):\n    \"\"\"Two panels: cumulative volumes (top) and rates (bottom).\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .plot_labels import axis_label, legend_label\n\n    t = table[\"time_h\"]\n    fresh = np.isfinite(table[\"river_freshwater_m3\"]).any()\n    fig, axes = plt.subplots(3 if fresh else 2, 1, figsize=(9, 10 if fresh else 7), sharex=True, layout=\"constrained\")\n    top, bottom = axes[0], axes[-1]\n    top.plot(t, table[\"volume_change_m3\"], color=\"k\", lw=2, label=legend_label(\"volume_change\"))\n    top.plot(t, table[\"river_volume_m3\"], color=\"tab:blue\", label=legend_label(\"river_volume\"))\n    top.plot(t, table[\"river_volume_m3\"]+table[\"exchange_volume_m3\"], color=\"tab:orange\",\n             label=legend_label(\"river_plus_exchange\"))\n    top.plot(t, table[\"residual_m3\"], color=\"tab:gray\", ls=\"--\", label=legend_label(\"volume_residual\"))\n    top.axhline(0, color=\"0.7\", lw=.8)\n    top.set(ylabel=\"Volume [m³]\")\n    top.legend(loc=\"upper left\", fontsize=8)\n    if fresh:\n        middle = axes[1]\n        middle.plot(t, table[\"freshwater_all_change_m3\"], color=\"k\", lw=2, label=legend_label(\"freshwater_all_change\"))\n        middle.plot(t, table[\"freshwater_low_change_m3\"], color=\"tab:purple\", label=legend_label(\"freshwater_low_change\"))\n        middle.plot(t, table[\"river_freshwater_m3\"], color=\"tab:blue\", label=legend_label(\"river_freshwater\"))\n        middle.axhline(0, color=\"0.7\", lw=.8)\n        middle.set(ylabel=\"Freshwater [m³]\")\n        middle.legend(loc=\"upper left\", fontsize=8)\n    rate = np.gradient(table[\"layer_volume_m3\"], table[\"time_s\"]) if len(t) > 1 else np.full(t.shape, np.nan)\n    bottom.plot(t, rate, color=\"k\", lw=2, label=legend_label(\"volume_tendency\"))\n    bottom.plot(t, table[\"river_discharge_m3_s\"], color=\"tab:blue\", label=legend_label(\"river_discharge\"))\n    bottom.plot(t, table[\"exchange_m3_s\"], color=\"tab:green\", label=legend_label(\"exchange_integral\"))\n    bottom.axhline(0, color=\"0.7\", lw=.8)\n    bottom.set(xlabel=axis_label(\"time\"), ylabel=\"Rate [m³/s]\")\n    bottom.legend(loc=\"upper left\", fontsize=8)\n    if peak_s is not None:\n        for axis in axes:\n            axis.axvline(peak_s/3600, color=\"tab:red\", lw=.8, ls=\":\")\n    fig.suptitle(title)\n    return fig\n\n\ndef _hours(value):\n    return f\"{float(value):.2f}\".rstrip(\"0\").rstrip(\".\")\n\n\ndef _case_names(rows):\n    return [\"const\" if str(row[\"case\"]) in (\"0\", \"const\") else str(row[\"case\"]) for row in rows]\n\n\ndef series_volume_figure(rows, *, series=\"\", span=\"end\"):\n    \"\"\"Bars per case: ∫Q_r dt, ∫∫E dA dt, R_V and ΔV_p [10⁷ m³] from summary rows.\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .plot_labels import symbol\n\n    keys = ((\"river_volume_m3\", \"river_volume\", \"tab:blue\"),\n            (\"exchange_volume_m3\", \"integral_exchange\", \"tab:green\"),\n            (\"residual_m3\", \"volume_residual\", \"tab:gray\"),\n            (\"volume_change_m3\", \"volume_change\", \"k\"))\n    x = np.arange(len(rows))\n    width = .2\n    fig, ax = plt.subplots(figsize=(10, 4.8), layout=\"constrained\")\n    for i, (column, label, color) in enumerate(keys):\n        values = np.array([float(row[f\"{span}_{column}\"]) for row in rows])/1e7\n        ax.bar(x+(i-1.5)*width, values, width, color=color, label=symbol(label))\n    ax.axhline(0, color=\"0.5\", lw=.8)\n    ax.set_xticks(x, [name if name == \"const\" else f\"{series}-{name}\".lstrip(\"-\") for name in _case_names(rows)])\n    start, end = _hours(rows[0][f\"{span}_start_h\"]), _hours(rows[0][f\"{span}_end_h\"])\n    ax.set(ylabel=f\"Volume, {start}–{end} h [$10^7$ m³]\",\n           title=\"Upper layer (S<32) volume change vs river inflow and base exchange\")\n    ax.legend(fontsize=8, loc=\"upper left\")\n    return fig\n\n\ndef freshwater_destination_figure(rows, *, series=\"\", span=\"end\"):\n    \"\"\"Stacked shares of river freshwater: stayed in S<S_b, mixed into S≥S_b, left the grid.\n\n    Stayed = ΔV_fw(S<S_b)/river, mixed = (ΔV_fw,all − ΔV_fw(S<S_b))/river,\n    left = 1 − ΔV_fw,all/river (open-boundary outflow plus the SSH omission).\n    \"\"\"\n    import matplotlib.pyplot as plt\n\n    low = np.array([float(row[f\"{span}_freshwater_low_over_river_freshwater\"]) for row in rows])\n    total = np.array([float(row[f\"{span}_freshwater_all_over_river_freshwater\"]) for row in rows])\n    parts = ((low, \"Stayed in S<32 water\", \"tab:blue\"), (total-low, \"Mixed into S≥32 water\", \"tab:purple\"),\n             (1-total, \"Left through open boundaries (+ SSH omission)\", \"tab:gray\"))\n    x = np.arange(len(rows))\n    bottom = np.zeros(len(rows))\n    fig, ax = plt.subplots(figsize=(10, 4.6), layout=\"constrained\")\n    for values, label, color in parts:\n        ax.bar(x, values*100, bottom=bottom*100, color=color, label=label)\n        for i, value in enumerate(values):\n            if np.isfinite(value) and value > .03:\n                ax.text(x[i], (bottom[i]+value/2)*100, f\"{value*100:.0f}\", ha=\"center\", va=\"center\",\n                        color=\"w\", fontsize=8)\n        bottom = bottom + np.nan_to_num(values)\n    ax.set_xticks(x, [name if name == \"const\" else f\"{series}-{name}\".lstrip(\"-\") for name in _case_names(rows)])\n    ax.set_ylim(0, max(100., float(np.nanmax(bottom))*100))\n    start, end = _hours(rows[0][f\"{span}_start_h\"]), _hours(rows[0][f\"{span}_end_h\"])\n    ax.set(ylabel=\"Share of river freshwater [%]\",\n           title=f\"Where the river freshwater went, {start}–{end} h (whole model grid)\")\n    ax.legend(fontsize=8, loc=\"lower left\")\n    return fig\n",
+      "docstring": "Compare the transient upper-layer volume A_p·<h> with the cumulative river inflow.\n\nThe transient summary (summary.npz) stores the layer area A_p and the mean\nthickness <h> over the same columns. With uniform cells, A_p·<h> is the\nupper-layer volume V_p = Σ h ΔxΔy above the reference surface z=0 (SSH is not\ncounted). V_p is the volume of all water above the S=TARGET surface, so its\nchange is compared with the river inflow ∫Q_r dt plus the net exchange\n∫∫E dA dt through the base. What is left is the outflow through the open\nboundaries plus the errors of the diagnosis.",
+      "imports": [
+        [
+          12,
+          "import numpy as np"
+        ],
+        [
+          14,
+          "from .fr_forcing import _span_velocity, south_velocity_schedule"
+        ]
+      ],
+      "constants": [
+        [
+          16,
+          "COLUMNS = (\n    \"time_s\", \"time_h\", \"layer_area_m2\", \"mean_thickness_m\", \"layer_volume_m3\",\n    \"volume_change_m3\", \"river_discharge_m3_s\", \"river_volume_m3\",\n    \"exchange_m3_s\", \"exchange_volume_m3\", \"exchange_coverage\", \"residual_m3\",\n    \"river_freshwater_m3\", \"freshwater_low_change_m3\", \"freshwater_all_change_m3\",\n)"
+        ]
+      ],
+      "members": [
+        "plume.plume_volume.river_discharge_series",
+        "plume.plume_volume.case_river_discharge",
+        "plume.plume_volume.integrate_piecewise",
+        "plume.plume_volume.cumulative_trapezoid",
+        "plume.plume_volume.freshwater_by_salinity",
+        "plume.plume_volume.volume_check",
+        "plume.plume_volume.volume_figure",
+        "plume.plume_volume._hours",
+        "plume.plume_volume._case_names",
+        "plume.plume_volume.series_volume_figure",
+        "plume.plume_volume.freshwater_destination_figure"
+      ],
+      "notes": {
+        "summary": [
+          "上層面積と平均厚さの積から求めた上層体積を、累積河川流入と比較します。",
+          "底面交換を加え、開放境界からの流出や診断誤差を含む残差を求めます。"
+        ],
+        "translation": "過渡応答の要約は同じ列の上層面積 A_p と平均厚さを保存する。一様な格子では積が基準面 z=0 以下の上層体積になる。海面変位は反映されない。上層体積は目標塩分の面より上にある全水量なので、体積変化を河川流入と底面交換の積分の和と比較する。差には開放境界からの流出と診断誤差が含まれる。"
+      }
+    },
+    "plume.plume_volume.river_discharge_series": {
+      "name": "plume.plume_volume.river_discharge_series",
+      "kind": "function",
+      "start": 24,
+      "end": 54,
+      "code": "def river_discharge_series(config, settings, wet_zx, z_edges):\n    \"\"\"Return (seconds, Q_r m³/s) as a piecewise-linear series from V_SOUTH.\n\n    Q_r = Σ V_SOUTH Δx Δz over the wet river opening (northward positive),\n    with Δz from the reference interfaces (SSH omitted). A CONSTANT input\n    holds its value to the start of the next input, and a LINEAR input is\n    linear between its frames. A repeated time marks a step.\n    \"\"\"\n    wet_zx = np.asarray(wet_zx, dtype=bool)\n    dz = np.diff(np.asarray(z_edges, dtype=float))\n    if wet_zx.ndim != 2 or wet_zx.shape[0] != dz.size or not wet_zx.any():\n        raise ValueError(\"The river opening must be a non-empty (z, x) mask on the reference layers\")\n    face = np.broadcast_to(dz[:, None]*config.delta_x, wet_zx.shape)\n    schedule = south_velocity_schedule(config, settings)\n    times, values = [], []\n    for index, span in enumerate(schedule):\n        start, end, _, mode, _, _ = span\n        next_start = schedule[index+1][0] if index+1 < len(schedule) else None\n        last = None\n        for seconds, profile in _span_velocity(config, span, next_start):\n            velocity = profile[wet_zx]\n            if not np.isfinite(velocity).all():\n                raise ValueError(f\"V_SOUTH at {seconds:g} s is missing on the river opening\")\n            last = float(np.sum(velocity*face[wet_zx]))\n            times.append(float(seconds))\n            values.append(last)\n        stop = end if next_start is None else min(end, next_start)\n        if last is not None and stop > times[-1]:\n            times.append(float(stop))\n            values.append(last)\n    return np.asarray(times), np.asarray(values)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L24-L54",
+      "docstring": "Return (seconds, Q_r m³/s) as a piecewise-linear series from V_SOUTH.\n\nQ_r = Σ V_SOUTH Δx Δz over the wet river opening (northward positive),\nwith Δz from the reference interfaces (SSH omitted). A CONSTANT input\nholds its value to the start of the next input, and a LINEAR input is\nlinear between its frames. A repeated time marks a step.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(config, settings, wet_zx, z_edges)",
+      "returns": null,
+      "hash": "fa9827ab1ad2dd8ea8348a8f2a223f8e4b7e00c90a10c5ba93442f83b19a4cdb",
+      "calls": [
+        "plume.fr_forcing._span_velocity",
+        "plume.fr_forcing.south_velocity_schedule"
+      ],
+      "calledBy": [
+        "plume.plume_volume.case_river_discharge"
+      ],
+      "notes": {
+        "summary": [
+          "南面速度 V_SOUTH を河口の湿潤面積で積算し、北向きを正とする河川流量を秒の時系列にします。",
+          "速度指定の定数区間と線形変化を維持し、同じ時刻を重ねて段差を表します。"
+        ],
+        "translation": "南面速度 V_SOUTH を河口の湿潤面積で積算し、北向きを正とする河川流量を秒の時系列にします。速度指定の定数区間と線形変化を維持し、同じ時刻を重ねて段差を表します。"
+      }
+    },
+    "plume.plume_volume.case_river_discharge": {
+      "name": "plume.plume_volume.case_river_discharge",
+      "kind": "function",
+      "start": 57,
+      "end": 75,
+      "code": "def case_river_discharge(case_dir, *, mouth_y, river_salinity):\n    \"\"\"(seconds, Q_r m³/s) of one case from its RUNINFO V_SOUTH and the wet river opening.\n\n    Reads RUNINFO, the topography mask and the reference layers only (no\n    KINACO output). Returns the series and the number of opening cells.\n    \"\"\"\n    import f90nml\n\n    from .column_transport import configured_boundary_salinity, detect_mouth\n    from .salinity_budget_io import FixedReferenceCase\n\n    ds = FixedReferenceCase.open(case_dir, model_version=\"recorded in RUNINFO\", acknowledge_ssh_omission=True)\n    cfg = ds.config\n    namelist = f90nml.read(cfg.runinfo_path)\n    nz, _, nx = cfg.shape_zyx\n    south = configured_boundary_salinity(cfg, namelist, \"SOUTH\", (nz, nx))\n    mouth = detect_mouth(ds.read_wet_mask(), south, mouth_y=mouth_y, river_salinity=river_salinity)\n    river_t, river_q = river_discharge_series(cfg, namelist, mouth.wet_zx, ds.z_interfaces)\n    return river_t, river_q, int(mouth.wet_zx.sum())",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L57-L75",
+      "docstring": "(seconds, Q_r m³/s) of one case from its RUNINFO V_SOUTH and the wet river opening.\n\nReads RUNINFO, the topography mask and the reference layers only (no\nKINACO output). Returns the series and the number of opening cells.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(case_dir, *, mouth_y, river_salinity)",
+      "returns": null,
+      "hash": "dc3ada767aa7db6b03479a6a502b2c72c8b159a5340f01cb8c8df15333dbcb87",
+      "calls": [
+        "plume.column_transport.configured_boundary_salinity",
+        "plume.column_transport.detect_mouth",
+        "plume.plume_volume.river_discharge_series",
+        "plume.salinity_budget_io.FixedReferenceCase.open"
+      ],
+      "notes": {
+        "summary": [
+          "ケースの RUNINFO、地形マスク、基準層から河口の流量を作ります。",
+          "出力場を読み直さずに流量系列と開口セル数を返します。"
+        ],
+        "translation": "ケースの RUNINFO、地形マスク、基準層から河口の流量を作ります。出力場を読み直さずに流量系列と開口セル数を返します。"
+      }
+    },
+    "plume.plume_volume.integrate_piecewise": {
+      "name": "plume.plume_volume.integrate_piecewise",
+      "kind": "function",
+      "start": 78,
+      "end": 98,
+      "code": "def integrate_piecewise(xp, fp, t, start):\n    \"\"\"∫_start^t f for a piecewise-linear f, held constant outside its samples.\"\"\"\n    xp, fp, t = (np.asarray(a, dtype=float) for a in (xp, fp, t))\n    if xp.ndim != 1 or xp.shape != fp.shape or xp.size == 0 or np.any(np.diff(xp) < 0):\n        raise ValueError(\"Samples must be one non-decreasing series\")\n\n    def primitive(time):\n        time = np.asarray(time, dtype=float)\n        cumulative = np.r_[0., np.cumsum(np.diff(xp)*(fp[:-1]+fp[1:])*.5)]\n        index = np.clip(np.searchsorted(xp, time, side=\"right\")-1, 0, xp.size-1)\n        x0, f0 = xp[index], fp[index]\n        nxt = np.minimum(index+1, xp.size-1)\n        width = xp[nxt]-x0\n        inside = (time >= xp[0]) & (time < xp[-1]) & (width > 0)\n        slope = np.divide(fp[nxt]-f0, width, out=np.zeros_like(width), where=inside)\n        span = time-x0\n        value = cumulative[index] + span*(f0+.5*slope*span)\n        before = time < xp[0]\n        return np.where(before, (time-xp[0])*fp[0], value)\n\n    return primitive(t) - primitive(start)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L78-L98",
+      "docstring": "∫_start^t f for a piecewise-linear f, held constant outside its samples.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(xp, fp, t, start)",
+      "returns": null,
+      "hash": "4a101cac0e252668842ab20845cd56e57a21beec831f7fe5baede318b2c3e9ff",
+      "calledBy": [
+        "plume.plume_volume.volume_check",
+        "plume.primary_metrics.period_freshwater"
+      ],
+      "notes": {
+        "summary": [
+          "標本間を線形補間した値を、指定した始点から各時刻まで積分します。",
+          "標本範囲の外側では最寄り端の値を使います。"
+        ],
+        "translation": "標本間を線形補間した値を、指定した始点から各時刻まで積分します。標本範囲の外側では最寄り端の値を使います。"
+      }
+    },
+    "plume.plume_volume.cumulative_trapezoid": {
+      "name": "plume.plume_volume.cumulative_trapezoid",
+      "kind": "function",
+      "start": 101,
+      "end": 105,
+      "code": "def cumulative_trapezoid(t, values):\n    \"\"\"Running trapezoid integral from the first time; NaN propagates forward.\"\"\"\n    t, values = np.asarray(t, dtype=float), np.asarray(values, dtype=float)\n    steps = np.diff(t)*(values[:-1]+values[1:])*.5\n    return np.r_[0., np.cumsum(steps)]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L101-L105",
+      "docstring": "Running trapezoid integral from the first time; NaN propagates forward.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(t, values)",
+      "returns": null,
+      "hash": "d14290ff0294b7b4aa8cfd6e76c35bdfa9a513673c789b1fb539ad33f2ba0ac6",
+      "calledBy": [
+        "plume.plume_volume.volume_check"
+      ],
+      "notes": {
+        "summary": [
+          "最初の時刻から、各時刻までの積分を台形則で求めます。",
+          "NaN がある区間以降は積算結果も NaN になります。"
+        ],
+        "translation": "最初の時刻から、各時刻までの積分を台形則で求めます。NaN がある区間以降は積算結果も NaN になります。"
+      }
+    },
+    "plume.plume_volume.freshwater_by_salinity": {
+      "name": "plume.plume_volume.freshwater_by_salinity",
+      "kind": "function",
+      "start": 108,
+      "end": 120,
+      "code": "def freshwater_by_salinity(data, target):\n    \"\"\"Freshwater volume [m³] in cells with S < target, and in all wet cells.\n\n    Uses the saved band_freshwater_m3 = Σ(1 − S/S_ref)ΔV per salinity band\n    (whole model grid, river channel and all depths included, reference cell\n    volumes). The target must be one of the saved cuts.\n    \"\"\"\n    cuts = np.asarray(data[\"salinity_cuts_psu\"], dtype=float)\n    bands = np.asarray(data[\"band_freshwater_m3\"], dtype=float)\n    if not np.any(np.isclose(cuts, target)):\n        raise ValueError(f\"S={target:g} is not one of the saved SALINITY_CUTS {cuts.tolist()}\")\n    low = int(np.flatnonzero(np.isclose(cuts, target))[0]) + 1\n    return bands[:, :low].sum(axis=1), bands.sum(axis=1)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L108-L120",
+      "docstring": "Freshwater volume [m³] in cells with S < target, and in all wet cells.\n\nUses the saved band_freshwater_m3 = Σ(1 − S/S_ref)ΔV per salinity band\n(whole model grid, river channel and all depths included, reference cell\nvolumes). The target must be one of the saved cuts.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(data, target)",
+      "returns": null,
+      "hash": "f2f57f9852bd9f68aba7f8f014f9be2e11f17c06b57a0ea62c1cb7757ec2161a",
+      "calledBy": [
+        "plume.plume_volume.volume_check",
+        "plume.primary_metrics.period_freshwater"
+      ],
+      "notes": {
+        "summary": [
+          "保存した塩分階級ごとの淡水体積から、指定塩分未満と全湿潤セルの体積を求めます。",
+          "指定塩分は保存済みの区切りに含まれている必要があります。"
+        ],
+        "translation": "保存した塩分階級ごとの淡水体積から、指定塩分未満と全湿潤セルの体積を求めます。指定塩分は保存済みの区切りに含まれている必要があります。"
+      }
+    },
+    "plume.plume_volume.volume_check": {
+      "name": "plume.plume_volume.volume_check",
+      "kind": "function",
+      "start": 123,
+      "end": 154,
+      "code": "def volume_check(data, river_seconds, river_discharge, *, target=None, s_ref=None, river_salinity=None):\n    \"\"\"Return the table columns of COLUMNS from one transient summary.\n\n    Freshwater columns need target, s_ref and river_salinity; otherwise NaN.\n    \"\"\"\n    seconds = np.asarray(data[\"seconds\"], dtype=float)\n    area = np.asarray(data[\"scale_area\"], dtype=float)\n    thickness = np.asarray(data[\"scale_thickness\"], dtype=float)\n    # No upper layer: A_p is 0 and <h> undefined, so the volume is 0.\n    volume = np.where(area == 0, 0., area*thickness)\n    exchange = np.asarray(data.get(\"scale_exchange\", np.full(seconds.shape, np.nan)), dtype=float)\n    exchange = np.where(area == 0, 0., exchange)\n    coverage = np.asarray(data.get(\"scale_exchange_coverage\", np.full(seconds.shape, np.nan)), dtype=float)\n    river_volume = integrate_piecewise(river_seconds, river_discharge, seconds, seconds[0])\n    exchange_volume = cumulative_trapezoid(seconds, exchange)\n    change = volume - volume[0]\n    nan = np.full(seconds.shape, np.nan)\n    river_fw = fw_low = fw_all = nan\n    if None not in (target, s_ref, river_salinity) and \"band_freshwater_m3\" in data:\n        low, total = freshwater_by_salinity(data, target)\n        fw_low, fw_all = low - low[0], total - total[0]\n        river_fw = (s_ref - river_salinity)/s_ref*river_volume\n    return {\n        \"time_s\": seconds, \"time_h\": seconds/3600, \"layer_area_m2\": area,\n        \"mean_thickness_m\": thickness, \"layer_volume_m3\": volume, \"volume_change_m3\": change,\n        \"river_discharge_m3_s\": np.interp(seconds, river_seconds, river_discharge),\n        \"river_volume_m3\": river_volume, \"exchange_m3_s\": exchange,\n        \"exchange_volume_m3\": exchange_volume, \"exchange_coverage\": coverage,\n        \"residual_m3\": river_volume + exchange_volume - change,\n        \"river_freshwater_m3\": river_fw, \"freshwater_low_change_m3\": fw_low,\n        \"freshwater_all_change_m3\": fw_all,\n    }",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L123-L154",
+      "docstring": "Return the table columns of COLUMNS from one transient summary.\n\nFreshwater columns need target, s_ref and river_salinity; otherwise NaN.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(data, river_seconds, river_discharge, *, target=None, s_ref=None, river_salinity=None)",
+      "returns": null,
+      "hash": "0fdd26b7ce07aa2a5cf630760c570150b8a194abaec9031ed374acb0b4120988",
+      "calls": [
+        "plume.plume_volume.cumulative_trapezoid",
+        "plume.plume_volume.freshwater_by_salinity",
+        "plume.plume_volume.integrate_piecewise"
+      ],
+      "notes": {
+        "summary": [
+          "過渡応答から上層体積を求め、累積河川流入、底面交換、体積残差を時系列表にします。",
+          "目標塩分、基準塩分、河川塩分が指定されたときは淡水量も求めます。"
+        ],
+        "translation": "過渡応答から上層体積を求め、累積河川流入、底面交換、体積残差を時系列表にします。目標塩分、基準塩分、河川塩分が指定されたときは淡水量も求めます。"
+      }
+    },
+    "plume.plume_volume.volume_figure": {
+      "name": "plume.plume_volume.volume_figure",
+      "kind": "function",
+      "start": 157,
+      "end": 194,
+      "code": "def volume_figure(table, *, title, peak_s=None):\n    \"\"\"Two panels: cumulative volumes (top) and rates (bottom).\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .plot_labels import axis_label, legend_label\n\n    t = table[\"time_h\"]\n    fresh = np.isfinite(table[\"river_freshwater_m3\"]).any()\n    fig, axes = plt.subplots(3 if fresh else 2, 1, figsize=(9, 10 if fresh else 7), sharex=True, layout=\"constrained\")\n    top, bottom = axes[0], axes[-1]\n    top.plot(t, table[\"volume_change_m3\"], color=\"k\", lw=2, label=legend_label(\"volume_change\"))\n    top.plot(t, table[\"river_volume_m3\"], color=\"tab:blue\", label=legend_label(\"river_volume\"))\n    top.plot(t, table[\"river_volume_m3\"]+table[\"exchange_volume_m3\"], color=\"tab:orange\",\n             label=legend_label(\"river_plus_exchange\"))\n    top.plot(t, table[\"residual_m3\"], color=\"tab:gray\", ls=\"--\", label=legend_label(\"volume_residual\"))\n    top.axhline(0, color=\"0.7\", lw=.8)\n    top.set(ylabel=\"Volume [m³]\")\n    top.legend(loc=\"upper left\", fontsize=8)\n    if fresh:\n        middle = axes[1]\n        middle.plot(t, table[\"freshwater_all_change_m3\"], color=\"k\", lw=2, label=legend_label(\"freshwater_all_change\"))\n        middle.plot(t, table[\"freshwater_low_change_m3\"], color=\"tab:purple\", label=legend_label(\"freshwater_low_change\"))\n        middle.plot(t, table[\"river_freshwater_m3\"], color=\"tab:blue\", label=legend_label(\"river_freshwater\"))\n        middle.axhline(0, color=\"0.7\", lw=.8)\n        middle.set(ylabel=\"Freshwater [m³]\")\n        middle.legend(loc=\"upper left\", fontsize=8)\n    rate = np.gradient(table[\"layer_volume_m3\"], table[\"time_s\"]) if len(t) > 1 else np.full(t.shape, np.nan)\n    bottom.plot(t, rate, color=\"k\", lw=2, label=legend_label(\"volume_tendency\"))\n    bottom.plot(t, table[\"river_discharge_m3_s\"], color=\"tab:blue\", label=legend_label(\"river_discharge\"))\n    bottom.plot(t, table[\"exchange_m3_s\"], color=\"tab:green\", label=legend_label(\"exchange_integral\"))\n    bottom.axhline(0, color=\"0.7\", lw=.8)\n    bottom.set(xlabel=axis_label(\"time\"), ylabel=\"Rate [m³/s]\")\n    bottom.legend(loc=\"upper left\", fontsize=8)\n    if peak_s is not None:\n        for axis in axes:\n            axis.axvline(peak_s/3600, color=\"tab:red\", lw=.8, ls=\":\")\n    fig.suptitle(title)\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L157-L194",
+      "docstring": "Two panels: cumulative volumes (top) and rates (bottom).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(table, *, title, peak_s=None)",
+      "returns": null,
+      "hash": "278673beddc47ff19725f0e41a7bc63f4ab3edee836ecffebd1ec96c864ba14a",
+      "calls": [
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.legend_label"
+      ],
+      "notes": {
+        "summary": [
+          "上層体積の変化と累積流入・交換、体積の変化率を時系列にします。",
+          "淡水量が計算されていれば途中に淡水収支のパネルを加えます。"
+        ],
+        "translation": "上段は累積体積、下段は変化率。"
+      }
+    },
+    "plume.plume_volume._hours": {
+      "name": "plume.plume_volume._hours",
+      "kind": "function",
+      "start": 197,
+      "end": 198,
+      "code": "def _hours(value):\n    return f\"{float(value):.2f}\".rstrip(\"0\").rstrip(\".\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L197-L198",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(value)",
+      "returns": null,
+      "hash": "428f8c9a87f694ce430f9c0b884e85dfe8f206be8c2619876f7c5b3b6a7669d4",
+      "calledBy": [
+        "plume.plume_volume.series_volume_figure",
+        "plume.plume_volume.freshwater_destination_figure"
+      ],
+      "notes": {
+        "summary": [
+          "時間の数値を小数第 2 位まで整形します。",
+          "末尾のゼロと不要な小数点を外し、図の目盛りや期間表記に使います。"
+        ]
+      }
+    },
+    "plume.plume_volume._case_names": {
+      "name": "plume.plume_volume._case_names",
+      "kind": "function",
+      "start": 201,
+      "end": 202,
+      "code": "def _case_names(rows):\n    return [\"const\" if str(row[\"case\"]) in (\"0\", \"const\") else str(row[\"case\"]) for row in rows]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L201-L202",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(rows)",
+      "returns": null,
+      "hash": "e239d063136521d56acddbb9dc9842419e3d425122eb1e28265d1db8ad352478",
+      "calledBy": [
+        "plume.plume_volume.series_volume_figure",
+        "plume.plume_volume.freshwater_destination_figure"
+      ],
+      "notes": {
+        "summary": [
+          "表のケース列を図の表示名に整えます。",
+          "番号 0 と const を同じ対照ラベルに統一します。"
+        ]
+      }
+    },
+    "plume.plume_volume.series_volume_figure": {
+      "name": "plume.plume_volume.series_volume_figure",
+      "kind": "function",
+      "start": 205,
+      "end": 227,
+      "code": "def series_volume_figure(rows, *, series=\"\", span=\"end\"):\n    \"\"\"Bars per case: ∫Q_r dt, ∫∫E dA dt, R_V and ΔV_p [10⁷ m³] from summary rows.\"\"\"\n    import matplotlib.pyplot as plt\n\n    from .plot_labels import symbol\n\n    keys = ((\"river_volume_m3\", \"river_volume\", \"tab:blue\"),\n            (\"exchange_volume_m3\", \"integral_exchange\", \"tab:green\"),\n            (\"residual_m3\", \"volume_residual\", \"tab:gray\"),\n            (\"volume_change_m3\", \"volume_change\", \"k\"))\n    x = np.arange(len(rows))\n    width = .2\n    fig, ax = plt.subplots(figsize=(10, 4.8), layout=\"constrained\")\n    for i, (column, label, color) in enumerate(keys):\n        values = np.array([float(row[f\"{span}_{column}\"]) for row in rows])/1e7\n        ax.bar(x+(i-1.5)*width, values, width, color=color, label=symbol(label))\n    ax.axhline(0, color=\"0.5\", lw=.8)\n    ax.set_xticks(x, [name if name == \"const\" else f\"{series}-{name}\".lstrip(\"-\") for name in _case_names(rows)])\n    start, end = _hours(rows[0][f\"{span}_start_h\"]), _hours(rows[0][f\"{span}_end_h\"])\n    ax.set(ylabel=f\"Volume, {start}–{end} h [$10^7$ m³]\",\n           title=\"Upper layer (S<32) volume change vs river inflow and base exchange\")\n    ax.legend(fontsize=8, loc=\"upper left\")\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L205-L227",
+      "docstring": "Bars per case: ∫Q_r dt, ∫∫E dA dt, R_V and ΔV_p [10⁷ m³] from summary rows.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, *, series='', span='end')",
+      "returns": null,
+      "hash": "5bccc68d099647317f306f174348d81882f329d45f3d10f58132264c9c6e9fe3",
+      "calls": [
+        "plume.plot_labels.symbol",
+        "plume.plume_volume._case_names",
+        "plume.plume_volume._hours"
+      ],
+      "notes": {
+        "summary": [
+          "累積流入、底面交換、体積残差、上層体積変化をケースごとの棒で示します。",
+          "集計表の体積を 10⁷ m³ 単位に換算して比較します。"
+        ],
+        "translation": "累積流入、底面交換、体積残差、上層体積変化をケースごとの棒で示します。集計表の体積を 10⁷ m³ 単位に換算して比較します。"
+      }
+    },
+    "plume.plume_volume.freshwater_destination_figure": {
+      "name": "plume.plume_volume.freshwater_destination_figure",
+      "kind": "function",
+      "start": 230,
+      "end": 258,
+      "code": "def freshwater_destination_figure(rows, *, series=\"\", span=\"end\"):\n    \"\"\"Stacked shares of river freshwater: stayed in S<S_b, mixed into S≥S_b, left the grid.\n\n    Stayed = ΔV_fw(S<S_b)/river, mixed = (ΔV_fw,all − ΔV_fw(S<S_b))/river,\n    left = 1 − ΔV_fw,all/river (open-boundary outflow plus the SSH omission).\n    \"\"\"\n    import matplotlib.pyplot as plt\n\n    low = np.array([float(row[f\"{span}_freshwater_low_over_river_freshwater\"]) for row in rows])\n    total = np.array([float(row[f\"{span}_freshwater_all_over_river_freshwater\"]) for row in rows])\n    parts = ((low, \"Stayed in S<32 water\", \"tab:blue\"), (total-low, \"Mixed into S≥32 water\", \"tab:purple\"),\n             (1-total, \"Left through open boundaries (+ SSH omission)\", \"tab:gray\"))\n    x = np.arange(len(rows))\n    bottom = np.zeros(len(rows))\n    fig, ax = plt.subplots(figsize=(10, 4.6), layout=\"constrained\")\n    for values, label, color in parts:\n        ax.bar(x, values*100, bottom=bottom*100, color=color, label=label)\n        for i, value in enumerate(values):\n            if np.isfinite(value) and value > .03:\n                ax.text(x[i], (bottom[i]+value/2)*100, f\"{value*100:.0f}\", ha=\"center\", va=\"center\",\n                        color=\"w\", fontsize=8)\n        bottom = bottom + np.nan_to_num(values)\n    ax.set_xticks(x, [name if name == \"const\" else f\"{series}-{name}\".lstrip(\"-\") for name in _case_names(rows)])\n    ax.set_ylim(0, max(100., float(np.nanmax(bottom))*100))\n    start, end = _hours(rows[0][f\"{span}_start_h\"]), _hours(rows[0][f\"{span}_end_h\"])\n    ax.set(ylabel=\"Share of river freshwater [%]\",\n           title=f\"Where the river freshwater went, {start}–{end} h (whole model grid)\")\n    ax.legend(fontsize=8, loc=\"lower left\")\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plume_volume.py#L230-L258",
+      "docstring": "Stacked shares of river freshwater: stayed in S<S_b, mixed into S≥S_b, left the grid.\n\nStayed = ΔV_fw(S<S_b)/river, mixed = (ΔV_fw,all − ΔV_fw(S<S_b))/river,\nleft = 1 − ΔV_fw,all/river (open-boundary outflow plus the SSH omission).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(rows, *, series='', span='end')",
+      "returns": null,
+      "hash": "f2b024bd9d96d025f0cf282029e43c6cb1950a580492d4bf750184e786fac092",
+      "calls": [
+        "plume.plume_volume._case_names",
+        "plume.plume_volume._hours"
+      ],
+      "notes": {
+        "summary": [
+          "河川淡水の行き先を、低塩分に残る分、高塩分と混合した分、格子から出た分に分けます。",
+          "全湿潤セルと低塩分域の淡水変化を流入淡水で割り、三つの割合を積み上げます。"
+        ],
+        "translation": "河川淡水に対する三つの割合を積み上げる。低塩分域に残った分は ΔV_fw(S<S_b)/river、混合した分は (ΔV_fw,all − ΔV_fw(S<S_b))/river、格子から出た分は 1 − ΔV_fw,all/river で、開放境界流出と海面変位の省略の影響を含む。"
+      }
+    }
+  }
+}

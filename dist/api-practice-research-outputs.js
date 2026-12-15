@@ -1,3 +1,4 @@
+/* research-history: vertical_diffusive_flux_reformed-Copy1.ipynb */
 const researchOutputPractices = Object.create(null);
 function outputResearch(name, kind, purpose, inputs, rule, exercise) {
   addResearchPractice(researchOutputPractices, name, kind, purpose, inputs, rule, {

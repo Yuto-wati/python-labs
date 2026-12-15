@@ -1,3 +1,4 @@
+/* research-history: plume.vertical_flux */
 const plumeDemoModules = {
   "__init__.py": '"""小さなデータで実行するPython Labの練習用パッケージ。"""',
   "fr_paths.py": `from pathlib import Path

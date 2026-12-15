@@ -1,4 +1,5 @@
-const plumeSource = "https://github.com/Yuto-wati/river-plume-research/blob/" + plumeRevision + "/experiments/Fr/analysis/src/plume/";
+/* research-history: plume.vertical_flux */
+const legacyPlumeSource = "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/";
 const plumeCatalog = Object.fromEntries([
   ["plume", "module", "Fr解析で共有するモジュールをまとめたパッケージです。", "plume-package"],
   ["plume.fr_paths", "module", "系列の場所を選び、ケース番号を入れたファイル名を組み立てます。", "plume-result-path"],
@@ -16,7 +17,7 @@ const plumeCatalog = Object.fromEntries([
   ["plume.salinity_interface", "module", "塩分32をまたぐ高さを探し、表層からつながる層を分類します。", "classify-column"],
   ["plume.section_views", "module", "塩分や流速などの表層・断面を読み、描画と保存を共通化します。", "plume-section-config"],
   ["plume.transient", "module", "パルスのピークと幅を決め、時間変化やケース比較を図にします。", "normalized-time"],
-  ["plume.vertical_flux", "module", "上下のセル中心の間で、鉛直方向の塩分の拡散フラックスを求めます。", "plume-shared-flux"],
+  ["plume.vertical_flux", "module", "研究コードでは2026年12月10日の出力の整理で削除されたモジュールです。以前の鉛直拡散フラックスの計算は教材で練習できます。", "plume-shared-flux"],
   ["plume.vertical_mixing", "module", "塩分勾配と拡散係数から混合を計算し、体積を掛けて集計します。", "chi-volume"],
   ["plume.fr_paths.resolve_fr_dir", "function", "フルパスや系列名から、RUNINFOが入ったケースを持つ系列フォルダーを決めます。", "plume-keyword-only"],
   ["plume.fr_paths.resolve_case_selection", "function", "ケース番号を整数キー、ケースのパスを値にした辞書を番号順に返します。", "plume-case-dict"],
@@ -30,14 +31,14 @@ const plumeCatalog = Object.fromEntries([
   ["plume.salinity_budget_io.OutputTime", "class", "ファイル名に使う時刻ラベルと計算に使う秒の整数を一組にします。", "plume-output-time"],
   ["plume.salinity_budget_io.FixedReferenceCase", "class", "一つのケースの格子・塩分などを、固定の基準格子で読めるようにします。", "region-inventory"],
   ["plume.salinity_budget_io.select_budget_events", "function", "時刻を切り出し、ケース間で共通の時刻から収支を比べる期間を選びます。", "slice-setting"],
-  ["plume.vertical_flux.vertical_diffusive_flux", "function", "上下の塩分勾配と中心間の拡散係数から、界面ごとの鉛直拡散フラックスを返します。", "plume-shared-flux"],
+  ["plume.vertical_flux.vertical_diffusive_flux", "function", "2026年12月10日に研究コードから削除された関数です。以前は上下の塩分勾配と拡散係数から、界面ごとの鉛直拡散フラックスを返しました。", "plume-shared-flux"],
   ["plume.froude.load_mouth_fr_peaks", "function", "ケースごとの河口フルード数のピークを、既存の結果から探して読みます。", "lag-peak"],
   ["plume.column_transport.ColumnRun", "class", "格子の流速やマスクを読み、ケースごとの面の配置と輸送を調べる入口です。", "diagnose-face"],
   ["plume.transient.summarize_case", "function", "ケースの時間ごとの層の指標や混合量を、図にするためにまとめます。", "kinaco-fr-transient-summary"]
 ].map(([name, kind, purpose, lesson]) => {
   const module = name.split(".")[1] || "__init__";
   const id = lesson.startsWith("kinaco-") ? lesson : "kinaco-fr-step-" + lesson;
-  return [name, {kind, purpose, id, url: plumeSource + module + ".py"}];
+  return [name, {kind, purpose, id, url: legacyPlumeSource + module + ".py"}];
 }));
 
 const plumeSignatures = {
@@ -60,6 +61,6 @@ for (const [name, kind, shard, start, end, summary, signature, returns, sourceUr
   const internal = name.split(".").slice(1).some(part => part.startsWith("_"));
   plumeCatalog[name] = {...existing, kind, shard, start, end, internal,
     purpose: existing?.purpose ?? (summary || "研究コードの " + name.split(".").at(-1) + " の定義、行番号と関連する呼び出しを確認できます。"),
-    url: sourceUrl ?? plumeSource + shard + ".py#L" + start + "-L" + end};
+    url: sourceUrl ?? legacyPlumeSource + shard + ".py#L" + start + "-L" + end};
   if (signature) plumeSignatures[name] = signature + (returns ? " -> " + returns : "");
 }

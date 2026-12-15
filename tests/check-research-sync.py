@@ -69,6 +69,45 @@ class ResearchSyncTest(unittest.TestCase):
             self.assertEqual(sum(usage["call", "plume.fr_paths.result_path"].values()), 3)
             self.assertEqual(usage["call", "numpy.trapezoid"][settings.relative_to(root).as_posix()], 1)
 
+    def test_terminal_scripts_config_and_sibling_imports(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            analysis = root / ANALYSIS_DIRS[0]
+            scripts = analysis / "tools" / "transient"
+            scripts.mkdir(parents=True)
+            (scripts / "run.py").write_text("def prepare(): pass\n", encoding="utf-8")
+            source = scripts / "compare.py"
+            source.write_text(
+                "from run import prepare as run_job\n"
+                "import run as sibling\n"
+                "run_job()\nsibling.prepare()\n"
+                "from pathlib import Path\n"
+                "from types import SimpleNamespace\n"
+                "path = Path('old_table.csv')\n"
+                "stem = path.stem\nstem.removeprefix('old_')\n"
+                "path.name.strip()\npath.suffix.lower()\n"
+                "settings = SimpleNamespace(TRANSPORT_PROVENANCE=' model ')\n"
+                "settings.TRANSPORT_PROVENANCE.strip()\n",
+                encoding="utf-8",
+            )
+            for directory, content in [("config", "import math"), ("tests", "import test_only")]:
+                path = analysis / directory / "options.py"
+                path.parent.mkdir()
+                path.write_text(content, encoding="utf-8")
+            other = analysis / "tools" / "other.py"
+            other.write_text("import run\nrun.another_step()\n", encoding="utf-8")
+
+            count, _, _, usage = sync.research_inventory(root)
+            self.assertEqual(count, 4)
+            self.assertEqual(set(usage["import", "run"]), {other.relative_to(root).as_posix()})
+            self.assertEqual(set(usage["call", "run.another_step"]), {other.relative_to(root).as_posix()})
+            self.assertNotIn(("call", "run.prepare"), usage)
+            self.assertNotIn(("import", "test_only"), usage)
+            self.assertIn(("import", "math"), usage)
+            for name in ("removeprefix", "strip", "lower"):
+                self.assertEqual(usage["call", f"builtins.str.{name}"][source.relative_to(root).as_posix()], 1)
+            self.assertNotIn(("call", "types.SimpleNamespace.TRANSPORT_PROVENANCE.strip"), usage)
+
     def test_notebook_definition_signatures_and_removed_functions(self):
         notebook = "analysis.ipynb"
         with TemporaryDirectory() as folder:
@@ -104,6 +143,29 @@ class ResearchSyncTest(unittest.TestCase):
         self.assertFalse(sync.is_private_plume("plume.salinity_budget.vertical_flux"))
         self.assertFalse(sync.is_private_plume("plume._helpers.public"))
         self.assertFalse(sync.is_private_plume("numpy._private"))
+
+    def test_retired_references_are_reported_separately(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "dist").mkdir()
+            (root / "dist" / "old.js").write_text(
+                '/* research-history: retired.ipynb */\n'
+                'const source = "retired.ipynb";\n'
+                'const missing = "new_typo.ipynb";\n',
+                encoding="utf-8",
+            )
+            (root / "dist" / "wrong.js").write_text(
+                'const source = "retired.ipynb";\n', encoding="utf-8"
+            )
+            original = sync.ROOT
+            try:
+                sync.ROOT = root
+                current, historical = sync.stale_references(set(), {})
+            finally:
+                sync.ROOT = original
+        self.assertEqual(dict(current["Notebook", "retired.ipynb"]), {"dist/wrong.js": 1})
+        self.assertEqual(dict(current["Notebook", "new_typo.ipynb"]), {"dist/old.js": 1})
+        self.assertEqual(historical, {("Notebook", "retired.ipynb"): {"dist/old.js": 1}})
 
     def test_stale_notebook_module_and_members(self):
         text = "Fr.ipynb ENTRAINMENT.ipynb plume.fr_paths.result_path plume.removed plume.__file__ plume.fr_paths.__name__ from plume.fr_paths import old_name"

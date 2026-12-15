@@ -1,0 +1,876 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.particle_animation": {
+      "name": "plume.particle_animation",
+      "kind": "module",
+      "start": 1,
+      "end": 433,
+      "file": "analysis/src/plume/particle_animation.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L1-L433",
+      "code": "\"\"\"Animate existing Fr_2 particle tracks in model time on a fixed reference grid.\"\"\"\n\nfrom contextlib import nullcontext\nfrom dataclasses import dataclass\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\nfrom time import perf_counter\nfrom types import SimpleNamespace\n\nimport numpy as np\n\nfrom .analysis_parallel import run_case_jobs, validate_parallel\nfrom .fr_paths import analysis_result_dir, resolve_fr_dir, saved_result_path\nfrom .particle_dilution import prepare_case_tracks\nfrom .particle_saved import tracks_for_case\nfrom .particle_tracks import ParticleTracks\nfrom .particles import CATEGORY_CODES, NoParticleSnapshots, select_particle_cases\nfrom .plot_labels import axis_label\nfrom .salinity_budget_io import _interval_seconds, stamp_to_seconds\n\n\nANIMATION = \"particle_animation_analysis\"\nPHASES = (\"pre\", \"during\", \"post\")\nPHASE_LABELS = {\"pre\": \"Before pulse\", \"during\": \"During pulse\", \"post\": \"After pulse\",\n                \"steady\": \"Steady\", \"unspecified\": \"Pulse unspecified\"}\nFIGSIZE = (14, 5)\n\n\n@dataclass(frozen=True)\nclass AnimationPlan:\n    number: int\n    case: Path\n    frames: tuple\n    missing: tuple\n    releases: tuple\n    counts: tuple\n    phases: tuple\n    included: tuple\n    pulse: tuple | None\n    irregular: bool = False\n\n    def outputs(self, settings):\n        for category in settings[\"CATEGORIES\"]:\n            if not any(self.counts[i].get(CATEGORY_CODES[category], 0) for i in self.included):\n                continue\n            yield category, \"salinity\", f\"particles_salinity_{category}\"\n\n    def summary(self, settings):\n        modes = sum(1 for _ in self.outputs(settings))\n        width, height = FIGSIZE\n        pixels = width * height * settings[\"DPI\"] ** 2\n        indexed_mb = len(self.frames) * pixels / 1e6\n        return (f\"ケース {self.number}: {len(self.frames)} コマ × {modes} 種類、\"\n                f\"GIF {modes if settings['MAKE_GIF'] else 0} 本。\"\n                f\"1本あたり圧縮前の GIF 画素量 約 {indexed_mb:.1f} MB、描画目安 約 {len(self.frames) * .5:.1f} 秒\"\n                \"（標準の図幅・1画素1バイト・0.5秒/コマの概算。保存後に実測を表示）。\")\n\n\ndef _positive(value):\n    return type(value) in (int, float) and np.isfinite(value) and value > 0\n\n\ndef _bounds(name, value, *, integers=False, nonnegative=False):\n    if (not isinstance(value, (tuple, list)) or len(value) != 2\n            or any(type(v) not in ((int,) if integers else (int, float)) or not np.isfinite(v) for v in value)\n            or value[0] >= value[1] or (nonnegative and value[0] < 0)):\n        raise ValueError(f\"{name} は下限より上限が大きい2要素を指定してください。値 {value!r}。\")\n    return tuple(value)\n\n\ndef validate_animation_settings(s):\n    if s[\"SERIES\"] != \"Fr_2\":\n        raise ValueError('粒子アニメーションでは SERIES=\"Fr_2\" を指定してください。')\n    for name, choices in ((\"CATEGORIES\", tuple(CATEGORY_CODES)), (\"RELEASE_PHASES\", PHASES)):\n        values = s[name]\n        if (not isinstance(values, (tuple, list)) or not values\n                or any(value not in choices for value in values) or len(set(values)) != len(values)):\n            raise ValueError(f\"{name} は {choices} から重複なく1つ以上選んでください。\")\n    selection = s[\"TIME_SELECTION\"]\n    if (not isinstance(selection, slice)\n            or any(v is not None and type(v) is not int for v in (selection.start, selection.stop, selection.step))\n            or (selection.step is not None and selection.step <= 0)):\n        raise ValueError(\"TIME_SELECTION は前から選ぶ slice を指定してください。全時刻は slice(None) です。\")\n    for name in (\"DPI\", \"FRAME_STEP\", \"PARALLEL_CASES\"):\n        if type(s[name]) is not int or s[name] < 1:\n            raise ValueError(f\"{name} は1以上の整数を指定してください。\")\n    for name in (\"FPS\", \"MARKER_SIZE\", \"PULSE_PHASE_HALF_WIDTH\", \"PULSE_PEAK_HOURS\", \"MOUTH_Y\"):\n        if not _positive(s[name]):\n            raise ValueError(f\"{name} は正の有限値を指定してください。\")\n    if not isinstance(s[\"PULSE_WIDTH_HOURS\"], dict) or any(\n        type(n) is not int or n not in range(1, 9) or not _positive(width)\n        for n, width in s[\"PULSE_WIDTH_HOURS\"].items()\n    ):\n        raise ValueError(\"PULSE_WIDTH_HOURS は {ケース番号: 正の幅[h]} を指定してください。未指定は空辞書です。\")\n    _bounds(\"SALINITY_LIMITS\", s[\"SALINITY_LIMITS\"])\n    if any(type(s[name]) is not bool for name in (\"MAKE_PNG\", \"MAKE_GIF\")) or not (s[\"MAKE_PNG\"] or s[\"MAKE_GIF\"]):\n        raise ValueError(\"MAKE_PNG と MAKE_GIF は True/False で、少なくとも片方を True にしてください。\")\n\n\ndef pulse_phases(releases, number, settings):\n    \"\"\"Classify release times in hours, including both limits in the pulse.\"\"\"\n    width = settings[\"PULSE_WIDTH_HOURS\"].get(number)\n    if number == 0 or width is None:\n        return ((\"steady\" if number == 0 else \"unspecified\"),) * len(releases), None\n    peak = settings[\"PULSE_PEAK_HOURS\"]\n    half = settings[\"PULSE_PHASE_HALF_WIDTH\"] * width\n    ends = (peak - half, peak + half)\n    return tuple(\"pre\" if t / 3600 < ends[0] else \"post\" if t / 3600 > ends[1] else \"during\"\n                 for t in releases), ends\n\n\ndef geometry_windows(shape, settings):\n    _, ny, nx = shape\n    xy = settings[\"XY_WINDOW_GRID\"]\n    if xy == \"particles\":\n        xy = None\n    yz = settings[\"YZ_X_RANGE_GRID\"]\n    if xy is not None and (not isinstance(xy, (tuple, list)) or len(xy) != 2):\n        raise ValueError('XY_WINDOW_GRID は ((x始, x終), (y始, y終))、\"particles\" または None を指定してください。')\n    x, y = ((0, nx), (0, ny)) if xy is None else (\n        _bounds(\"XY_WINDOW_GRID の x\", xy[0], integers=True, nonnegative=True),\n        _bounds(\"XY_WINDOW_GRID の y\", xy[1], integers=True, nonnegative=True))\n    section = (0, nx) if yz is None else _bounds(\"YZ_X_RANGE_GRID\", yz, integers=True, nonnegative=True)\n    if x[1] > nx or y[1] > ny or section[1] > nx:\n        raise ValueError(f\"表示範囲が格子の外です。XY_WINDOW_GRID・YZ_X_RANGE_GRID を x=0〜{nx}、y=0〜{ny} に収めてください。\")\n    if not 0 < settings[\"MOUTH_Y\"] < ny:\n        raise ValueError(f\"MOUTH_Y は 0 と {ny} の間の河口面を指定してください。\")\n    return x, y, section\n\n\ndef frame_schedule(config, paths, output):\n    \"\"\"Infer missing scheduled files only when all actual files follow RUNINFO.\"\"\"\n    actual = tuple(sorted(paths))\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=config.start_stamp)\n    step = _interval_seconds(output[\"output_interval\"])\n    end = stamp_to_seconds(output.get(\"output_end\", config.end_stamp), start_stamp=config.start_stamp)\n    end = min(end, stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp))\n    if step <= 0:\n        raise ValueError(\"RUNINFO の粒子 OUTPUT_INTERVAL は正の秒数を指定してください。\")\n    if any(t < start or t > end or (t - start) % step for t in actual):\n        return actual, True\n    return tuple(range(start, end + 1, step)), False\n\n\ndef select_frames(times, available, settings):\n    requested = times[settings[\"TIME_SELECTION\"]][::settings[\"FRAME_STEP\"]]\n    return (tuple(t for t in requested if t in available),\n            tuple(t for t in requested if t not in available))\n\n\ndef _make_plan(case, number, releases, counts, times, available, settings, *, irregular=False):\n    phases, pulse = pulse_phases(releases, number, settings)\n    selected_codes = [CATEGORY_CODES[name] for name in settings[\"CATEGORIES\"]]\n    included = tuple(i for i, (phase, group) in enumerate(zip(phases, counts))\n                     if (pulse is None or phase in settings[\"RELEASE_PHASES\"])\n                     and any(group.get(code, 0) for code in selected_codes))\n    if not included:\n        raise ValueError(f\"ケース {number}: 選んだ投入回がありません。RELEASE_PHASES と CATEGORIES を確認してください。\")\n    frames, missing = select_frames(times, available, settings)\n    if not frames:\n        raise ValueError(f\"ケース {number}: 描画できる時刻がありません。TIME_SELECTION と FRAME_STEP を確認してください。\"\n                         f\" 欠けた出力 [s] {missing}。\")\n    return AnimationPlan(number, Path(case), frames, missing, tuple(releases), tuple(counts), phases, included, pulse, irregular)\n\n\ndef animation_cases(settings):\n    validate_animation_settings(settings)\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"])\n    return select_particle_cases(root, settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"], settings[\"CONTROL_CASE\"])\n\n\ndef prepare_animation_case(number, case, settings):\n    \"\"\"Plan output names and frames from RUNINFO and file names, without reading particles.\"\"\"\n    import f90nml\n\n    prepared = prepare_case_tracks(case, time_selection=slice(None), model_version=settings[\"MODEL_VERSION\"],\n                                   mouth_y=settings[\"MOUTH_Y\"])\n    dataset, paths, _, releases, counts, _ = prepared\n    config = dataset.config\n    output = f90nml.read(config.runinfo_path)[\"particles\"]\n    geometry_windows(config.shape_zyx, settings)\n    times, irregular = frame_schedule(config, paths, output)\n    plan = _make_plan(case, number, releases, counts, times, paths, settings, irregular=irregular)\n    return plan, prepared\n\n\ndef frame_points(tracks, index, plan, category, grid):\n    \"\"\"Return occupied x/y/z [m] and aligned PROBE_S and cohort index for one frame.\"\"\"\n    if index is None:\n        return np.empty((0, 3)), np.empty(0), np.empty(0, dtype=int)\n    release = tracks.release - 1\n    pos = tracks.positions[:, index]\n    code = CATEGORY_CODES[category]\n    use = ((tracks.category == code) & np.isin(release, plan.included)\n           & np.isfinite(pos).all(axis=1))\n    p = pos[use]\n    z = np.interp(p[:, 2], np.arange(len(grid.z_interfaces)), grid.z_interfaces)\n    return np.column_stack((p[:, 0] * grid.dx, p[:, 1] * grid.dy, z)), tracks.salinity[use, index], release[use]\n\n\ndef max_particle_depth(tracks, grid):\n    vertical = tracks.positions[..., 2]\n    min_z = np.min(vertical, where=np.isfinite(vertical), initial=np.inf)\n    return float(-np.interp(min_z, np.arange(len(grid.z_interfaces)), grid.z_interfaces))\n\n\ndef color_limits(tracks, grid, settings):\n    \"\"\"Salinity color range, fixed for the whole case.\"\"\"\n    return {\"salinity\": tuple(settings[\"SALINITY_LIMITS\"])}\n\n\ndef animation_bounds(tracks, grid, settings):\n    \"\"\"Fix XY and depth bounds for a complete case before drawing the first frame.\"\"\"\n    x, y, _ = geometry_windows(grid.shape, settings)\n    if settings[\"XY_WINDOW_GRID\"] == \"particles\":\n        cropped = []\n        for i, edges in enumerate((x, y)):\n            values = tracks.positions[..., i]\n            finite = np.isfinite(values)\n            low = np.min(values, where=finite, initial=np.inf)\n            high = np.max(values, where=finite, initial=-np.inf)\n            if np.isfinite(low) and np.isfinite(high):\n                pad = max(1., .07 * (high - low))\n                edges = max(edges[0], low - pad), min(edges[1], high + pad)\n            cropped.append(edges)\n        x, y = cropped\n    depth = max_particle_depth(tracks, grid)\n    bottom = abs(grid.z_interfaces[0])\n    return x, y, min(bottom, depth + max(.25, .1 * depth)) if depth > 0 else bottom\n\n\ndef animation_figure(plan, grid, category, mode, limits, settings, *, bounds=None):\n    \"\"\"Create fixed axes and color normalization, then return a frame updater.\"\"\"\n    from matplotlib import colormaps\n    from matplotlib.backends.backend_agg import FigureCanvasAgg\n    from matplotlib.figure import Figure\n    from matplotlib.colors import Normalize\n    from matplotlib.ticker import MultipleLocator\n\n    x, y, section = geometry_windows(grid.shape, settings)\n    _, ny, nx = grid.shape\n    x, y, depth = bounds if bounds is not None else (x, y, -grid.z_interfaces[0])\n    fig = Figure(figsize=FIGSIZE, dpi=settings[\"DPI\"], layout=\"constrained\")\n    FigureCanvasAgg(fig)\n    layout = fig.add_gridspec(2, 2, height_ratios=(8, 1), width_ratios=(3.3, 1))\n    xy, yz, clock = fig.add_subplot(layout[0, 0]), fig.add_subplot(layout[0, 1]), fig.add_subplot(layout[1, :])\n    xy.pcolormesh(np.arange(nx + 1) * grid.dx, np.arange(ny + 1) * grid.dy,\n                  np.ma.masked_where(grid.wet, np.ones_like(grid.wet)), cmap=\"Greys\",\n                  vmin=0., vmax=1.6, shading=\"flat\")\n    mouth = settings[\"MOUTH_Y\"] * grid.dy\n    xy.axhline(mouth, color=\".45\", linestyle=\":\")\n    yz.axvline(mouth, color=\".45\", linestyle=\":\")\n    xy.set(xlim=np.asarray(x) * grid.dx, ylim=np.asarray(y) * grid.dy,\n           xlabel=axis_label(\"x\"), ylabel=axis_label(\"y\"), aspect=\"equal\")\n    section_text = \"all x\" if settings[\"YZ_X_RANGE_GRID\"] is None else f\"x = {section[0]*grid.dx:g}–{section[1]*grid.dx:g} m\"\n    yz.set(xlim=(0, ny * grid.dy), ylim=(0, depth),\n           title=f\"yz projection · {section_text}\", xlabel=axis_label(\"y\"), ylabel=axis_label(\"particle_depth\"))\n    yz.invert_yaxis()\n    if plan.pulse is not None:\n        clock.axvspan(*plan.pulse, facecolor=\".93\", hatch=\"//\", edgecolor=\".7\")\n        clock.set_title(\"Release ticks · shaded pulse window\", loc=\"left\", fontsize=8)\n    else:\n        clock.text(.02, .74, PHASE_LABELS[plan.phases[0]], transform=clock.transAxes)\n        clock.set_title(\"Release ticks\", loc=\"left\", fontsize=8)\n    for i, t in enumerate(plan.releases):\n        clock.vlines(t / 3600, .05, .48, colors=\".25\" if i in plan.included else \".75\")\n    now = clock.axvline(plan.frames[0] / 3600, color=\"#ca4b24\", linewidth=2)\n    high = max(.5, plan.frames[-1] / 3600)\n    clock.set(xlim=(0, high), ylim=(0, 1), yticks=[], xlabel=axis_label(\"time\"))\n    clock.xaxis.set_major_locator(MultipleLocator(5))\n    title = fig.suptitle(\"\", x=.035, ha=\"left\", fontfamily=\"monospace\", fontsize=11)\n    options = dict(s=settings[\"MARKER_SIZE\"], linewidths=0)\n    if mode != \"salinity\":\n        raise ValueError(\"粒子アニメーションの色分けは塩分（salinity）だけです。\")\n    cmap = colormaps[\"plasma\"].with_extremes(bad=\".55\")\n    scale = Normalize(*limits[mode], clip=False)\n    pixels_xy, pixels_yz = (axis.scatter([], [], c=np.empty(0), cmap=cmap, norm=scale,\n                                         plotnonfinite=True, **options) for axis in (xy, yz))\n    fig.colorbar(pixels_xy, ax=(xy, yz), location=\"right\", label=axis_label(\"particle_salinity\"))\n    code = CATEGORY_CODES[category]\n    label = \"const\" if plan.number == 0 else f\"Exp.{plan.number}\"\n    release_times = np.asarray(plan.releases)[list(plan.included)]\n    release_counts = np.asarray([plan.counts[r].get(code, 0) for r in plan.included])\n    digits = len(f\"{release_counts.sum():,}\")\n    time_digits = max(5, len(f\"{high:.2f}\"))\n    laid_out = False\n\n    def update(seconds, points, salinity, cohorts):\n        nonlocal laid_out\n        take = (points[:, 0] >= section[0] * grid.dx) & (points[:, 0] <= section[1] * grid.dx)\n        pixels_xy.set_offsets(points[:, :2])\n        pixels_yz.set_offsets(points[take, 1:] * (1, -1))\n        values = np.ma.masked_invalid(salinity)\n        pixels_xy.set_array(values)\n        pixels_yz.set_array(values[take])\n        total = release_counts[release_times <= seconds].sum()\n        missing = f\" · missing salinity {np.count_nonzero(~np.isfinite(salinity)):{digits},}\"\n        title.set_text(f\"Fr_2 {label} · {category} · t = {seconds/3600:{time_digits}.2f} h · \"\n                       f\"{len(points):{digits},}/{total:{digits},} particles{missing}\")\n        now.set_xdata([seconds / 3600] * 2)\n        if not laid_out:\n            fig.canvas.draw()\n            fig.set_layout_engine(\"none\")\n            laid_out = True\n\n    return fig, update\n\n\ndef render_animation(plan, tracks, grid, settings):\n    \"\"\"Stream unthinned frames to GIF and save optional PNG frames.\"\"\"\n    import imageio.v2 as imageio\n    from PIL import Image\n\n    folder = analysis_result_dir(plan.case, \"particles\", \"animation\")\n    indices = {t: i for i, t in enumerate(tracks.seconds)}\n    limits = color_limits(tracks, grid, settings)\n    bounds = animation_bounds(tracks, grid, settings)\n    outputs = []\n    for category, mode, stem in plan.outputs(settings):\n        begin = perf_counter()\n        fig, update = animation_figure(plan, grid, category, mode, limits, settings, bounds=bounds)\n        gif = saved_result_path(folder / f\"{stem}.gif\", plan.number) if settings[\"MAKE_GIF\"] else None\n        first_png = None\n        with TemporaryDirectory(dir=gif.parent if gif else None) as stage:\n            temp = Path(stage) / \"animation.gif\"\n            writer = (imageio.get_writer(temp, format=\"GIF-PIL\", mode=\"I\",\n                                         duration=1 / settings[\"FPS\"], loop=0)\n                      if gif else nullcontext(None))\n            with writer as movie:\n                for t in plan.frames:\n                    update(t, *frame_points(tracks, indices.get(t), plan, category, grid))\n                    fig.canvas.draw()\n                    rgb = np.asarray(fig.canvas.buffer_rgba())[:, :, :3]\n                    if settings[\"MAKE_PNG\"]:\n                        png = saved_result_path(folder / \"frames\" / stem / f\"{stem}_t{t:09d}s.png\", plan.number)\n                        Image.fromarray(rgb).save(png)\n                        first_png = first_png or png\n                    if movie is not None:\n                        movie.append_data(rgb.copy())\n            if gif:\n                temp.replace(gif)\n        elapsed = perf_counter() - begin\n        print(f\"ケース {plan.number} {category}/{mode}: 描画・保存 {elapsed:.1f} 秒。\"\n              + (f\"GIF {gif.stat().st_size / 1e6:.2f} MB · {gif}\" if gif else f\"PNG · {first_png.parent}\"))\n        outputs.append((gif, first_png, elapsed))\n        fig.clear()\n    return outputs\n\n\ndef _run_animation(plan, prepared, settings):\n    dataset, *_ = prepared\n    cfg = dataset.config\n    grid = SimpleNamespace(shape=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y,\n                           wet=dataset.read_wet_mask()[-1], z_interfaces=dataset.z_interfaces)\n    tracks, _, _ = tracks_for_case(\n        plan.case, plan.number, time_selection=slice(None), model_version=settings[\"MODEL_VERSION\"],\n        mouth_y=settings[\"MOUTH_Y\"], mode=settings[\"INTERMEDIATE_REUSE\"],\n        save=settings[\"SAVE_RESULTS\"], prepared=prepared)\n    return render_animation(plan, tracks, grid, settings)\n\n\ndef plan_messages(plan, settings):\n    yield plan.summary(settings)\n    if plan.irregular:\n        yield f\"ケース {plan.number}: 不等間隔の実出力時刻を使用します。予定とのずれがあるため、欠落の時刻は推定しません。\"\n    if plan.missing:\n        yield f\"ケース {plan.number}: PARTICLES が欠けた経過秒 {list(plan.missing)} のコマは描きません。\"\n    for i, (time, phase) in enumerate(zip(plan.releases, plan.phases)):\n        if i not in plan.included:\n            yield f\"ケース {plan.number}: {time/3600:g} h ({PHASE_LABELS[phase]}) の投入回は位相指定または対象粒子数0のため描きません。\"\n    for category in settings[\"CATEGORIES\"]:\n        if not any(plan.counts[i].get(CATEGORY_CODES[category], 0) for i in plan.included):\n            yield f\"ケース {plan.number}: {category} は選んだ投入回の粒子数が0のため描きません。\"\n    if plan.pulse is None:\n        reason = \"定常対照\" if plan.number == 0 else \"PULSE_WIDTH_HOURS が未指定\"\n        yield f\"ケース {plan.number}: {reason}のため網掛けを省き、位相による除外は行いません。\"\n\n\ndef prepare_animation(settings):\n    jobs = []\n    for number, case in animation_cases(settings).items():\n        try:\n            plan, inputs = prepare_animation_case(number, case, settings)\n        except NoParticleSnapshots as error:\n            print(f\"ケース {number}: 粒子出力が不足しているため飛ばします。{error}\")\n            continue\n        for message in plan_messages(plan, settings):\n            print(message)\n        jobs.append((number, (plan, inputs, settings)))\n    if not jobs:\n        raise ValueError(\"描画できるケースがありません。CASE_NUMBERS と粒子出力を確認してください。\")\n    peak = max(sum(sum(count.values()) for count in args[0].counts) * len(args[1][2]) * 40\n               for _, args in jobs)\n    validate_parallel(settings[\"PARALLEL_CASES\"], case_bytes=peak + 100_000_000)\n    return jobs\n\n\ndef run_animation(jobs, settings):\n    return run_case_jobs(_run_animation, jobs, settings[\"PARALLEL_CASES\"])\n\n\ndef demo_animation(number, root, settings):\n    \"\"\"Manufactured cohorts crossing the mouth, spreading and sinking.\"\"\"\n    rng = np.random.default_rng(208)\n    hours = np.array([0., 4., 8., 10.5, 12., 13.5, 16., 20.])\n    starts = (8., 12., 16.) if number == 0 else (4., 10.5, 12., 13.5, 16.)\n    releases = tuple(int(h * 3600) for h in starts)\n    times = tuple(int(h * 3600) for h in hours)\n    grid = SimpleNamespace(shape=(20, 90, 180), dx=100., dy=100., z_interfaces=np.linspace(-8., 0., 21),\n                           wet=np.ones((90, 180), dtype=bool))\n    grid.wet[:20, :72] = False\n    grid.wet[:20, 78:] = False\n    cohort = np.repeat(np.arange(len(starts)), 128)\n    category = np.tile(np.repeat([1, 2], 64), len(starts))\n    age_h = hours[None, :] - np.asarray(starts)[cohort, None]\n    age = np.maximum(age_h, 0.)\n    drift = rng.uniform(-2., 2., (len(cohort), 1)) + .65\n    travel = rng.uniform(3., 5., (len(cohort), 1))\n    depths = (category[:, None] - .5) * rng.uniform(.2, 1., (len(cohort), 1))\n    x = 75 + drift * age\n    y = 19 + travel * age\n    z = np.maximum(1., 19 - depths * age)\n    salinity = 35. - 15. * np.exp(-age * rng.uniform(.08, .35, (len(cohort), 1)))\n    pos = np.stack((x, y, z), axis=-1)\n    unavailable = (age_h < 0) | (y > grid.shape[1])\n    pos[unavailable] = np.nan\n    salinity[unavailable | ((cohort[:, None] == 1) & (np.arange(hours.size) == 4))] = np.nan\n    tracks = ParticleTracks(np.asarray(times), np.arange(len(category)), category, cohort + 1,\n                            pos, salinity, age_h * 3600)\n    counts = ({1: 64, 2: 64},) * len(releases)\n    plan = _make_plan(Path(root) / (\"const\" if number == 0 else str(number)), number, releases, counts,\n                      times, set(times), settings)\n    return plan, tracks, grid\n",
+      "docstring": "Animate existing Fr_2 particle tracks in model time on a fixed reference grid.",
+      "imports": [
+        [
+          3,
+          "from contextlib import nullcontext"
+        ],
+        [
+          4,
+          "from dataclasses import dataclass"
+        ],
+        [
+          5,
+          "from pathlib import Path"
+        ],
+        [
+          6,
+          "from tempfile import TemporaryDirectory"
+        ],
+        [
+          7,
+          "from time import perf_counter"
+        ],
+        [
+          8,
+          "from types import SimpleNamespace"
+        ],
+        [
+          10,
+          "import numpy as np"
+        ],
+        [
+          12,
+          "from .analysis_parallel import run_case_jobs, validate_parallel"
+        ],
+        [
+          13,
+          "from .fr_paths import analysis_result_dir, resolve_fr_dir, saved_result_path"
+        ],
+        [
+          14,
+          "from .particle_dilution import prepare_case_tracks"
+        ],
+        [
+          15,
+          "from .particle_saved import tracks_for_case"
+        ],
+        [
+          16,
+          "from .particle_tracks import ParticleTracks"
+        ],
+        [
+          17,
+          "from .particles import CATEGORY_CODES, NoParticleSnapshots, select_particle_cases"
+        ],
+        [
+          18,
+          "from .plot_labels import axis_label"
+        ],
+        [
+          19,
+          "from .salinity_budget_io import _interval_seconds, stamp_to_seconds"
+        ]
+      ],
+      "constants": [
+        [
+          22,
+          "ANIMATION = \"particle_animation_analysis\""
+        ],
+        [
+          23,
+          "PHASES = (\"pre\", \"during\", \"post\")"
+        ],
+        [
+          24,
+          "PHASE_LABELS = {\"pre\": \"Before pulse\", \"during\": \"During pulse\", \"post\": \"After pulse\",\n                \"steady\": \"Steady\", \"unspecified\": \"Pulse unspecified\"}"
+        ],
+        [
+          26,
+          "FIGSIZE = (14, 5)"
+        ]
+      ],
+      "members": [
+        "plume.particle_animation.AnimationPlan",
+        "plume.particle_animation._positive",
+        "plume.particle_animation._bounds",
+        "plume.particle_animation.validate_animation_settings",
+        "plume.particle_animation.pulse_phases",
+        "plume.particle_animation.geometry_windows",
+        "plume.particle_animation.frame_schedule",
+        "plume.particle_animation.select_frames",
+        "plume.particle_animation._make_plan",
+        "plume.particle_animation.animation_cases",
+        "plume.particle_animation.prepare_animation_case",
+        "plume.particle_animation.frame_points",
+        "plume.particle_animation.max_particle_depth",
+        "plume.particle_animation.color_limits",
+        "plume.particle_animation.animation_bounds",
+        "plume.particle_animation.animation_figure",
+        "plume.particle_animation.render_animation",
+        "plume.particle_animation._run_animation",
+        "plume.particle_animation.plan_messages",
+        "plume.particle_animation.prepare_animation",
+        "plume.particle_animation.run_animation",
+        "plume.particle_animation.demo_animation"
+      ],
+      "notes": {
+        "summary": [
+          "Fr_2 の既存粒子軌跡を固定基準格子上に描きます。",
+          "投入位相や粒子種を選び、同じ座標範囲と塩分スケールでモデル時刻順の画像を出力します。"
+        ],
+        "translation": "Fr_2 の既存粒子軌跡を、固定基準格子上でモデル時刻に沿ってアニメーション化します。"
+      }
+    },
+    "plume.particle_animation.AnimationPlan": {
+      "name": "plume.particle_animation.AnimationPlan",
+      "kind": "class",
+      "start": 29,
+      "end": 56,
+      "code": "@dataclass(frozen=True)\nclass AnimationPlan:\n    number: int\n    case: Path\n    frames: tuple\n    missing: tuple\n    releases: tuple\n    counts: tuple\n    phases: tuple\n    included: tuple\n    pulse: tuple | None\n    irregular: bool = False\n\n    def outputs(self, settings):\n        for category in settings[\"CATEGORIES\"]:\n            if not any(self.counts[i].get(CATEGORY_CODES[category], 0) for i in self.included):\n                continue\n            yield category, \"salinity\", f\"particles_salinity_{category}\"\n\n    def summary(self, settings):\n        modes = sum(1 for _ in self.outputs(settings))\n        width, height = FIGSIZE\n        pixels = width * height * settings[\"DPI\"] ** 2\n        indexed_mb = len(self.frames) * pixels / 1e6\n        return (f\"ケース {self.number}: {len(self.frames)} コマ × {modes} 種類、\"\n                f\"GIF {modes if settings['MAKE_GIF'] else 0} 本。\"\n                f\"1本あたり圧縮前の GIF 画素量 約 {indexed_mb:.1f} MB、描画目安 約 {len(self.frames) * .5:.1f} 秒\"\n                \"（標準の図幅・1画素1バイト・0.5秒/コマの概算。保存後に実測を表示）。\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L29-L56",
+      "docstring": null,
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "number: int",
+        "case: Path",
+        "frames: tuple",
+        "missing: tuple",
+        "releases: tuple",
+        "counts: tuple",
+        "phases: tuple",
+        "included: tuple",
+        "pulse: tuple | None",
+        "irregular: bool = False"
+      ],
+      "members": [
+        "plume.particle_animation.AnimationPlan.outputs",
+        "plume.particle_animation.AnimationPlan.summary"
+      ],
+      "calledBy": [
+        "plume.particle_animation._make_plan"
+      ],
+      "notes": {
+        "summary": [
+          "ケース、フレーム、投入回、粒子数、パルス区間を保持します。",
+          "有効な出力種別と描画規模の概算を取り出せます。"
+        ]
+      }
+    },
+    "plume.particle_animation.AnimationPlan.outputs": {
+      "name": "plume.particle_animation.AnimationPlan.outputs",
+      "kind": "method",
+      "start": 42,
+      "end": 46,
+      "code": "    def outputs(self, settings):\n        for category in settings[\"CATEGORIES\"]:\n            if not any(self.counts[i].get(CATEGORY_CODES[category], 0) for i in self.included):\n                continue\n            yield category, \"salinity\", f\"particles_salinity_{category}\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L42-L46",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, settings)",
+      "returns": null,
+      "hash": "494c86c920a39eabccec5be677c36a99c9a5887218e410c6f64bf6be5d52f946",
+      "calledBy": [
+        "plume.particle_animation.AnimationPlan.summary"
+      ],
+      "notes": {
+        "summary": [
+          "設定で指定した粒子種別ごとに選択済み投入回の粒子数を調べます。",
+          "粒子がいる種別に対し、塩分描画のモードとファイル名の基部を返します。"
+        ]
+      }
+    },
+    "plume.particle_animation.AnimationPlan.summary": {
+      "name": "plume.particle_animation.AnimationPlan.summary",
+      "kind": "method",
+      "start": 48,
+      "end": 56,
+      "code": "    def summary(self, settings):\n        modes = sum(1 for _ in self.outputs(settings))\n        width, height = FIGSIZE\n        pixels = width * height * settings[\"DPI\"] ** 2\n        indexed_mb = len(self.frames) * pixels / 1e6\n        return (f\"ケース {self.number}: {len(self.frames)} コマ × {modes} 種類、\"\n                f\"GIF {modes if settings['MAKE_GIF'] else 0} 本。\"\n                f\"1本あたり圧縮前の GIF 画素量 約 {indexed_mb:.1f} MB、描画目安 約 {len(self.frames) * .5:.1f} 秒\"\n                \"（標準の図幅・1画素1バイト・0.5秒/コマの概算。保存後に実測を表示）。\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L48-L56",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, settings)",
+      "returns": null,
+      "hash": "a61c176520b44d0ba7367a49e10fafdbca1e3914af95314ab5c6eaea5a7c7464",
+      "calls": [
+        "plume.particle_animation.AnimationPlan.outputs"
+      ],
+      "notes": {
+        "summary": [
+          "フレーム数、描画種別数、GIF 本数を数えます。",
+          "図の寸法と DPI から圧縮前の画素量と描画時間の目安を表示します。"
+        ]
+      }
+    },
+    "plume.particle_animation._positive": {
+      "name": "plume.particle_animation._positive",
+      "kind": "function",
+      "start": 59,
+      "end": 60,
+      "code": "def _positive(value):\n    return type(value) in (int, float) and np.isfinite(value) and value > 0",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L59-L60",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(value)",
+      "returns": null,
+      "hash": "63f68b87633764c58507827c9a8c90b547e418d6b21d7d243b48ee7f78ad9145",
+      "calledBy": [
+        "plume.particle_animation.validate_animation_settings"
+      ],
+      "notes": {
+        "summary": [
+          "組み込みの整数または浮動小数点数を検査します。",
+          "有限で 0 より大きいときに真を返します。"
+        ]
+      }
+    },
+    "plume.particle_animation._bounds": {
+      "name": "plume.particle_animation._bounds",
+      "kind": "function",
+      "start": 63,
+      "end": 68,
+      "code": "def _bounds(name, value, *, integers=False, nonnegative=False):\n    if (not isinstance(value, (tuple, list)) or len(value) != 2\n            or any(type(v) not in ((int,) if integers else (int, float)) or not np.isfinite(v) for v in value)\n            or value[0] >= value[1] or (nonnegative and value[0] < 0)):\n        raise ValueError(f\"{name} は下限より上限が大きい2要素を指定してください。値 {value!r}。\")\n    return tuple(value)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L63-L68",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(name, value, *, integers=False, nonnegative=False)",
+      "returns": null,
+      "hash": "8144bf06e98f1b413c3e3d3018cf85faef83472bc47799ec7a407cbf5c45589f",
+      "calledBy": [
+        "plume.particle_animation.validate_animation_settings",
+        "plume.particle_animation.geometry_windows"
+      ],
+      "notes": {
+        "summary": [
+          "上下限に指定された二つの値の型、有限性、順序を検証します。",
+          "整数限定や下限の非負条件も適用でき、条件を満たす範囲をタプルにします。"
+        ]
+      }
+    },
+    "plume.particle_animation.validate_animation_settings": {
+      "name": "plume.particle_animation.validate_animation_settings",
+      "kind": "function",
+      "start": 71,
+      "end": 97,
+      "code": "def validate_animation_settings(s):\n    if s[\"SERIES\"] != \"Fr_2\":\n        raise ValueError('粒子アニメーションでは SERIES=\"Fr_2\" を指定してください。')\n    for name, choices in ((\"CATEGORIES\", tuple(CATEGORY_CODES)), (\"RELEASE_PHASES\", PHASES)):\n        values = s[name]\n        if (not isinstance(values, (tuple, list)) or not values\n                or any(value not in choices for value in values) or len(set(values)) != len(values)):\n            raise ValueError(f\"{name} は {choices} から重複なく1つ以上選んでください。\")\n    selection = s[\"TIME_SELECTION\"]\n    if (not isinstance(selection, slice)\n            or any(v is not None and type(v) is not int for v in (selection.start, selection.stop, selection.step))\n            or (selection.step is not None and selection.step <= 0)):\n        raise ValueError(\"TIME_SELECTION は前から選ぶ slice を指定してください。全時刻は slice(None) です。\")\n    for name in (\"DPI\", \"FRAME_STEP\", \"PARALLEL_CASES\"):\n        if type(s[name]) is not int or s[name] < 1:\n            raise ValueError(f\"{name} は1以上の整数を指定してください。\")\n    for name in (\"FPS\", \"MARKER_SIZE\", \"PULSE_PHASE_HALF_WIDTH\", \"PULSE_PEAK_HOURS\", \"MOUTH_Y\"):\n        if not _positive(s[name]):\n            raise ValueError(f\"{name} は正の有限値を指定してください。\")\n    if not isinstance(s[\"PULSE_WIDTH_HOURS\"], dict) or any(\n        type(n) is not int or n not in range(1, 9) or not _positive(width)\n        for n, width in s[\"PULSE_WIDTH_HOURS\"].items()\n    ):\n        raise ValueError(\"PULSE_WIDTH_HOURS は {ケース番号: 正の幅[h]} を指定してください。未指定は空辞書です。\")\n    _bounds(\"SALINITY_LIMITS\", s[\"SALINITY_LIMITS\"])\n    if any(type(s[name]) is not bool for name in (\"MAKE_PNG\", \"MAKE_GIF\")) or not (s[\"MAKE_PNG\"] or s[\"MAKE_GIF\"]):\n        raise ValueError(\"MAKE_PNG と MAKE_GIF は True/False で、少なくとも片方を True にしてください。\")",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L71-L97",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(s)",
+      "returns": null,
+      "hash": "68dc1fe7d76a25f5e2b708c66e6e0e0628786c4280bb0579a272d05e0ce0e8c4",
+      "calledBy": [
+        "plume.analysis_preview._particle_animation",
+        "plume.particle_animation.animation_cases"
+      ],
+      "calls": [
+        "plume.particle_animation._bounds",
+        "plume.particle_animation._positive"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_animation_analysis.ipynb",
+          "cell": 2,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_animation_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "粒子アニメーションの系列、粒子種別、位相、時刻の選択方法を検証します。",
+          "描画の数値設定、パルス幅、塩分範囲、出力形式が不正なら ValueError を出します。"
+        ],
+        "sections": [
+          [
+            71,
+            83,
+            "系列と、粒子種別・投入位相・フレーム時刻の指定を確認します。"
+          ],
+          [
+            84,
+            97,
+            "正の描画パラメータ、パルス幅、塩分範囲と画像出力の選択を検査します。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_animation.pulse_phases": {
+      "name": "plume.particle_animation.pulse_phases",
+      "kind": "function",
+      "start": 100,
+      "end": 109,
+      "code": "def pulse_phases(releases, number, settings):\n    \"\"\"Classify release times in hours, including both limits in the pulse.\"\"\"\n    width = settings[\"PULSE_WIDTH_HOURS\"].get(number)\n    if number == 0 or width is None:\n        return ((\"steady\" if number == 0 else \"unspecified\"),) * len(releases), None\n    peak = settings[\"PULSE_PEAK_HOURS\"]\n    half = settings[\"PULSE_PHASE_HALF_WIDTH\"] * width\n    ends = (peak - half, peak + half)\n    return tuple(\"pre\" if t / 3600 < ends[0] else \"post\" if t / 3600 > ends[1] else \"during\"\n                 for t in releases), ends",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L100-L109",
+      "docstring": "Classify release times in hours, including both limits in the pulse.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(releases, number, settings)",
+      "returns": null,
+      "hash": "8e29ce6916516d687f9193347bd11155b7056d20e6f94b13e6a78e29220e03b7",
+      "calledBy": [
+        "plume.particle_animation._make_plan"
+      ],
+      "notes": {
+        "summary": [
+          "投入時刻をパルス前・最中・後に分類します。",
+          "定常対照やパルス幅未指定のケースには専用の分類を付け、パルス両端は最中に含めます。"
+        ],
+        "translation": "投入時刻を時間単位で分類し、区間の両端をパルスに含めます。"
+      }
+    },
+    "plume.particle_animation.geometry_windows": {
+      "name": "plume.particle_animation.geometry_windows",
+      "kind": "function",
+      "start": 112,
+      "end": 128,
+      "code": "def geometry_windows(shape, settings):\n    _, ny, nx = shape\n    xy = settings[\"XY_WINDOW_GRID\"]\n    if xy == \"particles\":\n        xy = None\n    yz = settings[\"YZ_X_RANGE_GRID\"]\n    if xy is not None and (not isinstance(xy, (tuple, list)) or len(xy) != 2):\n        raise ValueError('XY_WINDOW_GRID は ((x始, x終), (y始, y終))、\"particles\" または None を指定してください。')\n    x, y = ((0, nx), (0, ny)) if xy is None else (\n        _bounds(\"XY_WINDOW_GRID の x\", xy[0], integers=True, nonnegative=True),\n        _bounds(\"XY_WINDOW_GRID の y\", xy[1], integers=True, nonnegative=True))\n    section = (0, nx) if yz is None else _bounds(\"YZ_X_RANGE_GRID\", yz, integers=True, nonnegative=True)\n    if x[1] > nx or y[1] > ny or section[1] > nx:\n        raise ValueError(f\"表示範囲が格子の外です。XY_WINDOW_GRID・YZ_X_RANGE_GRID を x=0〜{nx}、y=0〜{ny} に収めてください。\")\n    if not 0 < settings[\"MOUTH_Y\"] < ny:\n        raise ValueError(f\"MOUTH_Y は 0 と {ny} の間の河口面を指定してください。\")\n    return x, y, section",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L112-L128",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(shape, settings)",
+      "returns": null,
+      "hash": "d6cf550bb100175b9fd9e0624699d03104807b65a41a7795d1e635206e7c34d1",
+      "calls": [
+        "plume.particle_animation._bounds"
+      ],
+      "calledBy": [
+        "plume.particle_animation.prepare_animation_case",
+        "plume.particle_animation.animation_bounds",
+        "plume.particle_animation.animation_figure"
+      ],
+      "notes": {
+        "summary": [
+          "水平図と断面に使う格子添字範囲を確定します。",
+          "範囲や河口面がモデル格子内に収まることを確認します。"
+        ]
+      }
+    },
+    "plume.particle_animation.frame_schedule": {
+      "name": "plume.particle_animation.frame_schedule",
+      "kind": "function",
+      "start": 131,
+      "end": 142,
+      "code": "def frame_schedule(config, paths, output):\n    \"\"\"Infer missing scheduled files only when all actual files follow RUNINFO.\"\"\"\n    actual = tuple(sorted(paths))\n    start = stamp_to_seconds(output[\"output_start\"], start_stamp=config.start_stamp)\n    step = _interval_seconds(output[\"output_interval\"])\n    end = stamp_to_seconds(output.get(\"output_end\", config.end_stamp), start_stamp=config.start_stamp)\n    end = min(end, stamp_to_seconds(config.end_stamp, start_stamp=config.start_stamp))\n    if step <= 0:\n        raise ValueError(\"RUNINFO の粒子 OUTPUT_INTERVAL は正の秒数を指定してください。\")\n    if any(t < start or t > end or (t - start) % step for t in actual):\n        return actual, True\n    return tuple(range(start, end + 1, step)), False",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L131-L142",
+      "docstring": "Infer missing scheduled files only when all actual files follow RUNINFO.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(config, paths, output)",
+      "returns": null,
+      "hash": "4ae00bd194764517e6fa0fc8dfb356905caae81243b4be696d89140092d628ba",
+      "calls": [
+        "plume.salinity_budget_io._interval_seconds",
+        "plume.salinity_budget_io.stamp_to_seconds"
+      ],
+      "calledBy": [
+        "plume.particle_animation.prepare_animation_case"
+      ],
+      "notes": {
+        "summary": [
+          "RUNINFO から粒子出力の予定時刻の範囲と刻みを求めます。",
+          "実ファイルがすべて予定と整合するときは欠落を調べられる予定列を返し、ずれがあれば実時刻を返します。"
+        ],
+        "translation": "すべての実ファイルが RUNINFO に沿っている場合に限り、欠落した予定ファイルを推定します。"
+      }
+    },
+    "plume.particle_animation.select_frames": {
+      "name": "plume.particle_animation.select_frames",
+      "kind": "function",
+      "start": 145,
+      "end": 148,
+      "code": "def select_frames(times, available, settings):\n    requested = times[settings[\"TIME_SELECTION\"]][::settings[\"FRAME_STEP\"]]\n    return (tuple(t for t in requested if t in available),\n            tuple(t for t in requested if t not in available))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L145-L148",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(times, available, settings)",
+      "returns": null,
+      "hash": "5a2e548bd150fa7f149100ed96df6033890f74297a17aa1007d43d7dffdfe917",
+      "calledBy": [
+        "plume.particle_animation._make_plan"
+      ],
+      "notes": {
+        "summary": [
+          "時刻列に TIME_SELECTION と FRAME_STEP を適用します。",
+          "選択された時刻をファイルの有無で分けて返します。"
+        ]
+      }
+    },
+    "plume.particle_animation._make_plan": {
+      "name": "plume.particle_animation._make_plan",
+      "kind": "function",
+      "start": 151,
+      "end": 163,
+      "code": "def _make_plan(case, number, releases, counts, times, available, settings, *, irregular=False):\n    phases, pulse = pulse_phases(releases, number, settings)\n    selected_codes = [CATEGORY_CODES[name] for name in settings[\"CATEGORIES\"]]\n    included = tuple(i for i, (phase, group) in enumerate(zip(phases, counts))\n                     if (pulse is None or phase in settings[\"RELEASE_PHASES\"])\n                     and any(group.get(code, 0) for code in selected_codes))\n    if not included:\n        raise ValueError(f\"ケース {number}: 選んだ投入回がありません。RELEASE_PHASES と CATEGORIES を確認してください。\")\n    frames, missing = select_frames(times, available, settings)\n    if not frames:\n        raise ValueError(f\"ケース {number}: 描画できる時刻がありません。TIME_SELECTION と FRAME_STEP を確認してください。\"\n                         f\" 欠けた出力 [s] {missing}。\")\n    return AnimationPlan(number, Path(case), frames, missing, tuple(releases), tuple(counts), phases, included, pulse, irregular)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L151-L163",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(case, number, releases, counts, times, available, settings, *, irregular=False)",
+      "returns": null,
+      "hash": "de5864d89c7a28374d6cb4f8d0968c4ac14ba2ba05a6afd7057a4ecb04971b7e",
+      "calls": [
+        "plume.particle_animation.AnimationPlan",
+        "plume.particle_animation.pulse_phases",
+        "plume.particle_animation.select_frames"
+      ],
+      "calledBy": [
+        "plume.particle_animation.prepare_animation_case",
+        "plume.particle_animation.demo_animation"
+      ],
+      "notes": {
+        "summary": [
+          "投入位相と粒子種別を使って対象の投入回を選びます。",
+          "選択フレームと欠落時刻をまとめ、投入回やフレームが空なら ValueError を出します。"
+        ]
+      }
+    },
+    "plume.particle_animation.animation_cases": {
+      "name": "plume.particle_animation.animation_cases",
+      "kind": "function",
+      "start": 166,
+      "end": 169,
+      "code": "def animation_cases(settings):\n    validate_animation_settings(settings)\n    root = resolve_fr_dir(settings[\"FR_DIR\"], series=settings[\"SERIES\"])\n    return select_particle_cases(root, settings[\"CASE_NUMBER\"], settings[\"CASE_NUMBERS\"], settings[\"CONTROL_CASE\"])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L166-L169",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings)",
+      "returns": null,
+      "hash": "a571f1300de8cbcfb922365bc09b7e871de7192353e241bc57c5e5d28c214eb9",
+      "calledBy": [
+        "plume.analysis_preview._particle_animation",
+        "plume.particle_animation.prepare_animation"
+      ],
+      "calls": [
+        "plume.fr_paths.resolve_fr_dir",
+        "plume.particle_animation.validate_animation_settings",
+        "plume.particles.select_particle_cases"
+      ],
+      "notes": {
+        "summary": [
+          "アニメーション設定を検証し、入力系列ディレクトリを解決します。",
+          "対象ケースと対照ケースの設定に従って描画候補を選択します。"
+        ]
+      }
+    },
+    "plume.particle_animation.prepare_animation_case": {
+      "name": "plume.particle_animation.prepare_animation_case",
+      "kind": "function",
+      "start": 172,
+      "end": 184,
+      "code": "def prepare_animation_case(number, case, settings):\n    \"\"\"Plan output names and frames from RUNINFO and file names, without reading particles.\"\"\"\n    import f90nml\n\n    prepared = prepare_case_tracks(case, time_selection=slice(None), model_version=settings[\"MODEL_VERSION\"],\n                                   mouth_y=settings[\"MOUTH_Y\"])\n    dataset, paths, _, releases, counts, _ = prepared\n    config = dataset.config\n    output = f90nml.read(config.runinfo_path)[\"particles\"]\n    geometry_windows(config.shape_zyx, settings)\n    times, irregular = frame_schedule(config, paths, output)\n    plan = _make_plan(case, number, releases, counts, times, paths, settings, irregular=irregular)\n    return plan, prepared",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L172-L184",
+      "docstring": "Plan output names and frames from RUNINFO and file names, without reading particles.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(number, case, settings)",
+      "returns": null,
+      "hash": "fa3d0e05c015572fd16cae39f1e5efff6dc5f30d38203fb6e62e9b4d77f0ef95",
+      "calledBy": [
+        "plume.analysis_preview._particle_animation",
+        "plume.particle_animation.prepare_animation"
+      ],
+      "calls": [
+        "plume.particle_animation._make_plan",
+        "plume.particle_animation.frame_schedule",
+        "plume.particle_animation.geometry_windows",
+        "plume.particle_dilution.prepare_case_tracks"
+      ],
+      "notes": {
+        "summary": [
+          "設定とファイル一覧から予定時刻、欠落、格子範囲、投入設定を調べます。",
+          "粒子データの読み込みに先立ち、出力計画と準備済みの入力情報を返します。"
+        ],
+        "translation": "粒子を読み込む前に、RUNINFO とファイル名から出力名とフレームを計画します。"
+      }
+    },
+    "plume.particle_animation.frame_points": {
+      "name": "plume.particle_animation.frame_points",
+      "kind": "function",
+      "start": 187,
+      "end": 198,
+      "code": "def frame_points(tracks, index, plan, category, grid):\n    \"\"\"Return occupied x/y/z [m] and aligned PROBE_S and cohort index for one frame.\"\"\"\n    if index is None:\n        return np.empty((0, 3)), np.empty(0), np.empty(0, dtype=int)\n    release = tracks.release - 1\n    pos = tracks.positions[:, index]\n    code = CATEGORY_CODES[category]\n    use = ((tracks.category == code) & np.isin(release, plan.included)\n           & np.isfinite(pos).all(axis=1))\n    p = pos[use]\n    z = np.interp(p[:, 2], np.arange(len(grid.z_interfaces)), grid.z_interfaces)\n    return np.column_stack((p[:, 0] * grid.dx, p[:, 1] * grid.dy, z)), tracks.salinity[use, index], release[use]",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L187-L198",
+      "docstring": "Return occupied x/y/z [m] and aligned PROBE_S and cohort index for one frame.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(tracks, index, plan, category, grid)",
+      "returns": null,
+      "hash": "4a9f0c2ff943e980e30e449a0c5ae0f440fd9fde55ab367a383d3299bf27c3a7",
+      "calledBy": [
+        "plume.particle_animation.render_animation"
+      ],
+      "notes": {
+        "summary": [
+          "指定フレームから対象種別・投入回に属し、有効な位置を持つ粒子を選びます。",
+          "格子座標をメートルへ変換し、同じ粒子順で塩分と投入回の添字を返します。"
+        ],
+        "translation": "一つのフレームについて、粒子の x・y・z 座標 [m] と、対応する PROBE_S および投入回の添字を返します。"
+      }
+    },
+    "plume.particle_animation.max_particle_depth": {
+      "name": "plume.particle_animation.max_particle_depth",
+      "kind": "function",
+      "start": 201,
+      "end": 204,
+      "code": "def max_particle_depth(tracks, grid):\n    vertical = tracks.positions[..., 2]\n    min_z = np.min(vertical, where=np.isfinite(vertical), initial=np.inf)\n    return float(-np.interp(min_z, np.arange(len(grid.z_interfaces)), grid.z_interfaces))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L201-L204",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(tracks, grid)",
+      "returns": null,
+      "hash": "8219c11df913092921b1d52cdeb06788942782563fac5fa365a56851e39dcbac",
+      "calledBy": [
+        "plume.particle_animation.animation_bounds"
+      ],
+      "notes": {
+        "summary": [
+          "軌跡全体で最小の有限な鉛直格子座標を探します。",
+          "格子の鉛直境界を使って補間し、深さをメートルで返します。"
+        ]
+      }
+    },
+    "plume.particle_animation.color_limits": {
+      "name": "plume.particle_animation.color_limits",
+      "kind": "function",
+      "start": 207,
+      "end": 209,
+      "code": "def color_limits(tracks, grid, settings):\n    \"\"\"Salinity color range, fixed for the whole case.\"\"\"\n    return {\"salinity\": tuple(settings[\"SALINITY_LIMITS\"])}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L207-L209",
+      "docstring": "Salinity color range, fixed for the whole case.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(tracks, grid, settings)",
+      "returns": null,
+      "hash": "84b53d9a0aee2eac41f374728c22814077b44c3803100cb2eca1811ba8dd05f2",
+      "calledBy": [
+        "plume.particle_animation.render_animation"
+      ],
+      "notes": {
+        "summary": [
+          "設定にある塩分の上下限を取得します。",
+          "ケース内の全フレームで使う色範囲を辞書に入れて返します。"
+        ],
+        "translation": "ケース全体で固定する塩分の色範囲です。"
+      }
+    },
+    "plume.particle_animation.animation_bounds": {
+      "name": "plume.particle_animation.animation_bounds",
+      "kind": "function",
+      "start": 212,
+      "end": 229,
+      "code": "def animation_bounds(tracks, grid, settings):\n    \"\"\"Fix XY and depth bounds for a complete case before drawing the first frame.\"\"\"\n    x, y, _ = geometry_windows(grid.shape, settings)\n    if settings[\"XY_WINDOW_GRID\"] == \"particles\":\n        cropped = []\n        for i, edges in enumerate((x, y)):\n            values = tracks.positions[..., i]\n            finite = np.isfinite(values)\n            low = np.min(values, where=finite, initial=np.inf)\n            high = np.max(values, where=finite, initial=-np.inf)\n            if np.isfinite(low) and np.isfinite(high):\n                pad = max(1., .07 * (high - low))\n                edges = max(edges[0], low - pad), min(edges[1], high + pad)\n            cropped.append(edges)\n        x, y = cropped\n    depth = max_particle_depth(tracks, grid)\n    bottom = abs(grid.z_interfaces[0])\n    return x, y, min(bottom, depth + max(.25, .1 * depth)) if depth > 0 else bottom",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L212-L229",
+      "docstring": "Fix XY and depth bounds for a complete case before drawing the first frame.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(tracks, grid, settings)",
+      "returns": null,
+      "hash": "037fbaba5f74431644be1ee603eb7f70efed262d87c2f32d59add143b697a5ea",
+      "calls": [
+        "plume.particle_animation.geometry_windows",
+        "plume.particle_animation.max_particle_depth"
+      ],
+      "calledBy": [
+        "plume.particle_animation.render_animation"
+      ],
+      "notes": {
+        "summary": [
+          "水平図の添字範囲を選び、粒子範囲の指定時は軌跡の広がりに余白を加えます。",
+          "最深粒子と海底を使い、ケースを通じて共通の最大表示深度を決めます。"
+        ],
+        "translation": "最初のフレームを描く前に、ケース全体の水平範囲と深度範囲を固定します。"
+      }
+    },
+    "plume.particle_animation.animation_figure": {
+      "name": "plume.particle_animation.animation_figure",
+      "kind": "function",
+      "start": 232,
+      "end": 306,
+      "code": "def animation_figure(plan, grid, category, mode, limits, settings, *, bounds=None):\n    \"\"\"Create fixed axes and color normalization, then return a frame updater.\"\"\"\n    from matplotlib import colormaps\n    from matplotlib.backends.backend_agg import FigureCanvasAgg\n    from matplotlib.figure import Figure\n    from matplotlib.colors import Normalize\n    from matplotlib.ticker import MultipleLocator\n\n    x, y, section = geometry_windows(grid.shape, settings)\n    _, ny, nx = grid.shape\n    x, y, depth = bounds if bounds is not None else (x, y, -grid.z_interfaces[0])\n    fig = Figure(figsize=FIGSIZE, dpi=settings[\"DPI\"], layout=\"constrained\")\n    FigureCanvasAgg(fig)\n    layout = fig.add_gridspec(2, 2, height_ratios=(8, 1), width_ratios=(3.3, 1))\n    xy, yz, clock = fig.add_subplot(layout[0, 0]), fig.add_subplot(layout[0, 1]), fig.add_subplot(layout[1, :])\n    xy.pcolormesh(np.arange(nx + 1) * grid.dx, np.arange(ny + 1) * grid.dy,\n                  np.ma.masked_where(grid.wet, np.ones_like(grid.wet)), cmap=\"Greys\",\n                  vmin=0., vmax=1.6, shading=\"flat\")\n    mouth = settings[\"MOUTH_Y\"] * grid.dy\n    xy.axhline(mouth, color=\".45\", linestyle=\":\")\n    yz.axvline(mouth, color=\".45\", linestyle=\":\")\n    xy.set(xlim=np.asarray(x) * grid.dx, ylim=np.asarray(y) * grid.dy,\n           xlabel=axis_label(\"x\"), ylabel=axis_label(\"y\"), aspect=\"equal\")\n    section_text = \"all x\" if settings[\"YZ_X_RANGE_GRID\"] is None else f\"x = {section[0]*grid.dx:g}–{section[1]*grid.dx:g} m\"\n    yz.set(xlim=(0, ny * grid.dy), ylim=(0, depth),\n           title=f\"yz projection · {section_text}\", xlabel=axis_label(\"y\"), ylabel=axis_label(\"particle_depth\"))\n    yz.invert_yaxis()\n    if plan.pulse is not None:\n        clock.axvspan(*plan.pulse, facecolor=\".93\", hatch=\"//\", edgecolor=\".7\")\n        clock.set_title(\"Release ticks · shaded pulse window\", loc=\"left\", fontsize=8)\n    else:\n        clock.text(.02, .74, PHASE_LABELS[plan.phases[0]], transform=clock.transAxes)\n        clock.set_title(\"Release ticks\", loc=\"left\", fontsize=8)\n    for i, t in enumerate(plan.releases):\n        clock.vlines(t / 3600, .05, .48, colors=\".25\" if i in plan.included else \".75\")\n    now = clock.axvline(plan.frames[0] / 3600, color=\"#ca4b24\", linewidth=2)\n    high = max(.5, plan.frames[-1] / 3600)\n    clock.set(xlim=(0, high), ylim=(0, 1), yticks=[], xlabel=axis_label(\"time\"))\n    clock.xaxis.set_major_locator(MultipleLocator(5))\n    title = fig.suptitle(\"\", x=.035, ha=\"left\", fontfamily=\"monospace\", fontsize=11)\n    options = dict(s=settings[\"MARKER_SIZE\"], linewidths=0)\n    if mode != \"salinity\":\n        raise ValueError(\"粒子アニメーションの色分けは塩分（salinity）だけです。\")\n    cmap = colormaps[\"plasma\"].with_extremes(bad=\".55\")\n    scale = Normalize(*limits[mode], clip=False)\n    pixels_xy, pixels_yz = (axis.scatter([], [], c=np.empty(0), cmap=cmap, norm=scale,\n                                         plotnonfinite=True, **options) for axis in (xy, yz))\n    fig.colorbar(pixels_xy, ax=(xy, yz), location=\"right\", label=axis_label(\"particle_salinity\"))\n    code = CATEGORY_CODES[category]\n    label = \"const\" if plan.number == 0 else f\"Exp.{plan.number}\"\n    release_times = np.asarray(plan.releases)[list(plan.included)]\n    release_counts = np.asarray([plan.counts[r].get(code, 0) for r in plan.included])\n    digits = len(f\"{release_counts.sum():,}\")\n    time_digits = max(5, len(f\"{high:.2f}\"))\n    laid_out = False\n\n    def update(seconds, points, salinity, cohorts):\n        nonlocal laid_out\n        take = (points[:, 0] >= section[0] * grid.dx) & (points[:, 0] <= section[1] * grid.dx)\n        pixels_xy.set_offsets(points[:, :2])\n        pixels_yz.set_offsets(points[take, 1:] * (1, -1))\n        values = np.ma.masked_invalid(salinity)\n        pixels_xy.set_array(values)\n        pixels_yz.set_array(values[take])\n        total = release_counts[release_times <= seconds].sum()\n        missing = f\" · missing salinity {np.count_nonzero(~np.isfinite(salinity)):{digits},}\"\n        title.set_text(f\"Fr_2 {label} · {category} · t = {seconds/3600:{time_digits}.2f} h · \"\n                       f\"{len(points):{digits},}/{total:{digits},} particles{missing}\")\n        now.set_xdata([seconds / 3600] * 2)\n        if not laid_out:\n            fig.canvas.draw()\n            fig.set_layout_engine(\"none\")\n            laid_out = True\n\n    return fig, update",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L232-L306",
+      "docstring": "Create fixed axes and color normalization, then return a frame updater.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan, grid, category, mode, limits, settings, *, bounds=None)",
+      "returns": null,
+      "hash": "1d10b9a01d5c9c3da0a78b1ba8c03a193bc7cbf325c9a1685422fffcf3859ee6",
+      "calls": [
+        "plume.particle_animation.geometry_windows",
+        "plume.plot_labels.axis_label"
+      ],
+      "calledBy": [
+        "plume.particle_animation.render_animation"
+      ],
+      "notes": {
+        "summary": [
+          "水平分布、鉛直分布、投入時刻を表示するアニメーション用の図を準備します。",
+          "固定した座標軸と色スケールを使って粒子の位置・色と現在時刻を更新する関数も返します。"
+        ],
+        "translation": "固定座標軸と色の正規化を設定し、フレームを更新する関数を返します。"
+      }
+    },
+    "plume.particle_animation.render_animation": {
+      "name": "plume.particle_animation.render_animation",
+      "kind": "function",
+      "start": 309,
+      "end": 347,
+      "code": "def render_animation(plan, tracks, grid, settings):\n    \"\"\"Stream unthinned frames to GIF and save optional PNG frames.\"\"\"\n    import imageio.v2 as imageio\n    from PIL import Image\n\n    folder = analysis_result_dir(plan.case, \"particles\", \"animation\")\n    indices = {t: i for i, t in enumerate(tracks.seconds)}\n    limits = color_limits(tracks, grid, settings)\n    bounds = animation_bounds(tracks, grid, settings)\n    outputs = []\n    for category, mode, stem in plan.outputs(settings):\n        begin = perf_counter()\n        fig, update = animation_figure(plan, grid, category, mode, limits, settings, bounds=bounds)\n        gif = saved_result_path(folder / f\"{stem}.gif\", plan.number) if settings[\"MAKE_GIF\"] else None\n        first_png = None\n        with TemporaryDirectory(dir=gif.parent if gif else None) as stage:\n            temp = Path(stage) / \"animation.gif\"\n            writer = (imageio.get_writer(temp, format=\"GIF-PIL\", mode=\"I\",\n                                         duration=1 / settings[\"FPS\"], loop=0)\n                      if gif else nullcontext(None))\n            with writer as movie:\n                for t in plan.frames:\n                    update(t, *frame_points(tracks, indices.get(t), plan, category, grid))\n                    fig.canvas.draw()\n                    rgb = np.asarray(fig.canvas.buffer_rgba())[:, :, :3]\n                    if settings[\"MAKE_PNG\"]:\n                        png = saved_result_path(folder / \"frames\" / stem / f\"{stem}_t{t:09d}s.png\", plan.number)\n                        Image.fromarray(rgb).save(png)\n                        first_png = first_png or png\n                    if movie is not None:\n                        movie.append_data(rgb.copy())\n            if gif:\n                temp.replace(gif)\n        elapsed = perf_counter() - begin\n        print(f\"ケース {plan.number} {category}/{mode}: 描画・保存 {elapsed:.1f} 秒。\"\n              + (f\"GIF {gif.stat().st_size / 1e6:.2f} MB · {gif}\" if gif else f\"PNG · {first_png.parent}\"))\n        outputs.append((gif, first_png, elapsed))\n        fig.clear()\n    return outputs",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L309-L347",
+      "docstring": "Stream unthinned frames to GIF and save optional PNG frames.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan, tracks, grid, settings)",
+      "returns": null,
+      "hash": "6010501d730af70f343c82cd3006e5ed37b099238f043aecb461b2568e744e93",
+      "calls": [
+        "plume.fr_paths.analysis_result_dir",
+        "plume.fr_paths.saved_result_path",
+        "plume.particle_animation.animation_bounds",
+        "plume.particle_animation.animation_figure",
+        "plume.particle_animation.color_limits",
+        "plume.particle_animation.frame_points"
+      ],
+      "calledBy": [
+        "plume.particle_animation._run_animation"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_animation_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_animation_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "粒子種別ごとに固定範囲の図を作り、計画した時刻順に描画します。",
+          "選択した形式で GIF と PNG を保存し、出力先と描画時間を返します。"
+        ],
+        "translation": "選んだフレームを間引かずに GIF へ順次書き込み、必要に応じて PNG も保存します。",
+        "sections": [
+          [
+            309,
+            328,
+            "保存先と全時刻で共通の表示範囲を決め、種類ごとに GIF ライターを準備します。"
+          ],
+          [
+            329,
+            341,
+            "粒子位置と塩分の表示を更新し、PNG または GIF のフレームとして保存します。"
+          ],
+          [
+            342,
+            347,
+            "出力先と描画時間を記録し、図を片付けます。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_animation._run_animation": {
+      "name": "plume.particle_animation._run_animation",
+      "kind": "function",
+      "start": 350,
+      "end": 359,
+      "code": "def _run_animation(plan, prepared, settings):\n    dataset, *_ = prepared\n    cfg = dataset.config\n    grid = SimpleNamespace(shape=cfg.shape_zyx, dx=cfg.delta_x, dy=cfg.delta_y,\n                           wet=dataset.read_wet_mask()[-1], z_interfaces=dataset.z_interfaces)\n    tracks, _, _ = tracks_for_case(\n        plan.case, plan.number, time_selection=slice(None), model_version=settings[\"MODEL_VERSION\"],\n        mouth_y=settings[\"MOUTH_Y\"], mode=settings[\"INTERMEDIATE_REUSE\"],\n        save=settings[\"SAVE_RESULTS\"], prepared=prepared)\n    return render_animation(plan, tracks, grid, settings)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L350-L359",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(plan, prepared, settings)",
+      "returns": null,
+      "hash": "345fcaf86e1d639872e7cb1cb74aa1d01ecb84976e88b64bbf97504b4f94b09e",
+      "calls": [
+        "plume.particle_animation.render_animation",
+        "plume.particle_saved.tracks_for_case"
+      ],
+      "notes": {
+        "summary": [
+          "準備済みデータセットから固定格子と表層水域を取得します。",
+          "設定に従って保存済み軌跡を再利用するか計算し、描画に渡します。"
+        ]
+      }
+    },
+    "plume.particle_animation.plan_messages": {
+      "name": "plume.particle_animation.plan_messages",
+      "kind": "function",
+      "start": 362,
+      "end": 376,
+      "code": "def plan_messages(plan, settings):\n    yield plan.summary(settings)\n    if plan.irregular:\n        yield f\"ケース {plan.number}: 不等間隔の実出力時刻を使用します。予定とのずれがあるため、欠落の時刻は推定しません。\"\n    if plan.missing:\n        yield f\"ケース {plan.number}: PARTICLES が欠けた経過秒 {list(plan.missing)} のコマは描きません。\"\n    for i, (time, phase) in enumerate(zip(plan.releases, plan.phases)):\n        if i not in plan.included:\n            yield f\"ケース {plan.number}: {time/3600:g} h ({PHASE_LABELS[phase]}) の投入回は位相指定または対象粒子数0のため描きません。\"\n    for category in settings[\"CATEGORIES\"]:\n        if not any(plan.counts[i].get(CATEGORY_CODES[category], 0) for i in plan.included):\n            yield f\"ケース {plan.number}: {category} は選んだ投入回の粒子数が0のため描きません。\"\n    if plan.pulse is None:\n        reason = \"定常対照\" if plan.number == 0 else \"PULSE_WIDTH_HOURS が未指定\"\n        yield f\"ケース {plan.number}: {reason}のため網掛けを省き、位相による除外は行いません。\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L362-L376",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(plan, settings)",
+      "returns": null,
+      "hash": "e03a10089b16071388a223c56ec5adb9872147dd82c8d6d0138c72ad70a7866d",
+      "calledBy": [
+        "plume.analysis_preview._particle_animation",
+        "plume.particle_animation.prepare_animation"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_animation_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_animation_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "フレーム数、種類別の描画規模、不等間隔の実出力時刻を報告します。",
+          "欠落出力や除外された投入回・種類、パルス範囲を表示できない理由も列挙します。"
+        ],
+        "sections": [
+          [
+            362,
+            367,
+            "出力規模と、予定時刻からのずれや欠落ファイルを報告します。"
+          ],
+          [
+            368,
+            376,
+            "表示対象外の投入回・粒子種別と、パルス情報の有無を知らせます。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_animation.prepare_animation": {
+      "name": "plume.particle_animation.prepare_animation",
+      "kind": "function",
+      "start": 379,
+      "end": 395,
+      "code": "def prepare_animation(settings):\n    jobs = []\n    for number, case in animation_cases(settings).items():\n        try:\n            plan, inputs = prepare_animation_case(number, case, settings)\n        except NoParticleSnapshots as error:\n            print(f\"ケース {number}: 粒子出力が不足しているため飛ばします。{error}\")\n            continue\n        for message in plan_messages(plan, settings):\n            print(message)\n        jobs.append((number, (plan, inputs, settings)))\n    if not jobs:\n        raise ValueError(\"描画できるケースがありません。CASE_NUMBERS と粒子出力を確認してください。\")\n    peak = max(sum(sum(count.values()) for count in args[0].counts) * len(args[1][2]) * 40\n               for _, args in jobs)\n    validate_parallel(settings[\"PARALLEL_CASES\"], case_bytes=peak + 100_000_000)\n    return jobs",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L379-L395",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(settings)",
+      "returns": null,
+      "hash": "ccce620332dc9e3a4666099d83a4806ce4ffbe3ef0d4f468a6087b8d7a68ea17",
+      "calls": [
+        "plume.analysis_parallel.validate_parallel",
+        "plume.particle_animation.animation_cases",
+        "plume.particle_animation.plan_messages",
+        "plume.particle_animation.prepare_animation_case"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_animation_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_animation_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "ケースごとのアニメーション計画を作り、出力不足のケースを報告します。",
+          "実行可能なケースの粒子数と時刻数から必要な容量を推定し、並列設定を検証してジョブを返します。"
+        ],
+        "sections": [
+          [
+            379,
+            389,
+            "候補ケースの計画を作り、準備結果の情報を表示します。"
+          ],
+          [
+            390,
+            395,
+            "ジョブ数を確認し、粒子配列の概算容量から並列数を検証します。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_animation.run_animation": {
+      "name": "plume.particle_animation.run_animation",
+      "kind": "function",
+      "start": 398,
+      "end": 399,
+      "code": "def run_animation(jobs, settings):\n    return run_case_jobs(_run_animation, jobs, settings[\"PARALLEL_CASES\"])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L398-L399",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(jobs, settings)",
+      "returns": null,
+      "hash": "c2c468f79ec5e9242155d1a30c013296f27fe791b0d37d46fd877d51c5108662",
+      "calls": [
+        "plume.analysis_parallel.run_case_jobs"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_animation_analysis.ipynb",
+          "cell": 6,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_animation_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "準備済みのケース別ジョブと設定を受け取ります。",
+          "指定された並列数でケースの粒子軌跡を描画します。"
+        ],
+        "sections": [
+          [
+            398,
+            399,
+            "ケース別描画を共通の並列実行関数に渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.particle_animation.demo_animation": {
+      "name": "plume.particle_animation.demo_animation",
+      "kind": "function",
+      "start": 402,
+      "end": 433,
+      "code": "def demo_animation(number, root, settings):\n    \"\"\"Manufactured cohorts crossing the mouth, spreading and sinking.\"\"\"\n    rng = np.random.default_rng(208)\n    hours = np.array([0., 4., 8., 10.5, 12., 13.5, 16., 20.])\n    starts = (8., 12., 16.) if number == 0 else (4., 10.5, 12., 13.5, 16.)\n    releases = tuple(int(h * 3600) for h in starts)\n    times = tuple(int(h * 3600) for h in hours)\n    grid = SimpleNamespace(shape=(20, 90, 180), dx=100., dy=100., z_interfaces=np.linspace(-8., 0., 21),\n                           wet=np.ones((90, 180), dtype=bool))\n    grid.wet[:20, :72] = False\n    grid.wet[:20, 78:] = False\n    cohort = np.repeat(np.arange(len(starts)), 128)\n    category = np.tile(np.repeat([1, 2], 64), len(starts))\n    age_h = hours[None, :] - np.asarray(starts)[cohort, None]\n    age = np.maximum(age_h, 0.)\n    drift = rng.uniform(-2., 2., (len(cohort), 1)) + .65\n    travel = rng.uniform(3., 5., (len(cohort), 1))\n    depths = (category[:, None] - .5) * rng.uniform(.2, 1., (len(cohort), 1))\n    x = 75 + drift * age\n    y = 19 + travel * age\n    z = np.maximum(1., 19 - depths * age)\n    salinity = 35. - 15. * np.exp(-age * rng.uniform(.08, .35, (len(cohort), 1)))\n    pos = np.stack((x, y, z), axis=-1)\n    unavailable = (age_h < 0) | (y > grid.shape[1])\n    pos[unavailable] = np.nan\n    salinity[unavailable | ((cohort[:, None] == 1) & (np.arange(hours.size) == 4))] = np.nan\n    tracks = ParticleTracks(np.asarray(times), np.arange(len(category)), category, cohort + 1,\n                            pos, salinity, age_h * 3600)\n    counts = ({1: 64, 2: 64},) * len(releases)\n    plan = _make_plan(Path(root) / (\"const\" if number == 0 else str(number)), number, releases, counts,\n                      times, set(times), settings)\n    return plan, tracks, grid",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/particle_animation.py#L402-L433",
+      "docstring": "Manufactured cohorts crossing the mouth, spreading and sinking.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(number, root, settings)",
+      "returns": null,
+      "hash": "2e756aa7bd25cb46cebb9967bcab6d2143e8fcb60d74ea02c422175ff2ca78f5",
+      "calledBy": [
+        "plume.analysis_preview._particle_animation"
+      ],
+      "calls": [
+        "plume.particle_animation._make_plan",
+        "plume.particle_tracks.ParticleTracks"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/particle_animation_analysis.ipynb",
+          "cell": 4,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/particle_animation_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "河口を通過して拡散・沈降する粒子を、複数の種別と投入回について合成します。",
+          "塩分と有効時刻を持つ粒子軌跡、固定格子、フレーム計画を返します。"
+        ],
+        "translation": "河口を通過し、拡散しながら沈降する投入回を合成します。",
+        "sections": [
+          [
+            402,
+            419,
+            "固定の乱数種と時刻・投入設定、河口を含むデモ格子を準備します。"
+          ],
+          [
+            420,
+            433,
+            "軌跡と塩分を合成し、描画計画・粒子軌跡・格子を返します。"
+          ]
+        ]
+      }
+    }
+  }
+}

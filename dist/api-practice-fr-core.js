@@ -1,3 +1,4 @@
+/* research-history: vertical_diffusive_flux_reformed-Copy1.ipynb */
 const frAnalysisCorePractices = {
   "PIL.Image": {
     kind: "module",
@@ -30,7 +31,7 @@ const frAnalysisCorePractices = {
   "imageio.v2.mimsave": {
     kind: "function",
     purpose: "画像を並べたリストから、複数のコマを持つファイルを作ります。mimsave は mimwrite の別名です。",
-    intro: "現行の vertical_diffusive_flux_reformed-Copy1.ipynb は、描画した画像を get_writer と append_data で1コマずつGIFへ渡します。画像が少なく、すでに frames というリストにそろっているときは、この練習の mimsave で一括保存できます。",
+    intro: "研究では2026年12月10日に削除された旧版の鉛直拡散フラックス用ノートは、描画した画像を get_writer と append_data で1コマずつGIFへ渡します。画像が少なく、すでに frames というリストにそろっているときは、この練習の mimsave で一括保存できます。",
     inputs: [
       ["uri", "保存先のパスです。ここでは名前が 'profile.gif' なのでGIFを作ります。"],
       ["ims", "コマにする画像の並びです。たとえば frames が画像3枚のリストなら、左から順に3コマになります。"],

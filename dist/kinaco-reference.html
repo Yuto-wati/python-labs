@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- research-history: turbulence_analysis.ipynb -->
 <html lang="ja">
 <head>
 <meta charset="utf-8">
@@ -275,7 +276,7 @@ with imageio.get_writer(
 </section>
 <section id="reference-11">
 <h2>11. KINACOのPythonモジュール</h2>
-<p><code>turbulence_analysis.ipynb</code> で確認できた呼び出しは <code>kinaco.Run(str(CASE_DIR / &quot;RUNINFO&quot;))</code> と、インスタンスの <code>delta_x</code>, <code>delta_y</code>, <code>delta_z</code> へのアクセスです。使用ノートでは各軸の値を1次元配列に整え、スカラーなら格子数まで展開し、格子ごとの値なら長さを検査します。<code>RUN_DELTA_INCLUDES_METRIC</code> によって、ノート側で <code>METRIC_X/Y/Z</code> をさらに掛けるか分岐します。実行中の版がメトリックをすでに適用しているかをソースか既知の小さな地形設定で確認すると、二重適用を避けられます。</p>
+<p>2026年12月10日に削除された旧乱流解析ノートで確認した呼び出しは <code>kinaco.Run(str(CASE_DIR / &quot;RUNINFO&quot;))</code> と、インスタンスの <code>delta_x</code>, <code>delta_y</code>, <code>delta_z</code> へのアクセスです。使用ノートでは各軸の値を1次元配列に整え、スカラーなら格子数まで展開し、格子ごとの値なら長さを検査します。<code>RUN_DELTA_INCLUDES_METRIC</code> によって、ノート側で <code>METRIC_X/Y/Z</code> をさらに掛けるか分岐します。実行中の版がメトリックをすでに適用しているかをソースか既知の小さな地形設定で確認すると、二重適用を避けられます。</p>
 <pre><code>import inspect
 import sys
 

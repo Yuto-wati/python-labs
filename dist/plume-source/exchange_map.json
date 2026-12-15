@@ -1,0 +1,857 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.exchange_map": {
+      "name": "plume.exchange_map",
+      "kind": "module",
+      "start": 1,
+      "end": 489,
+      "file": "analysis/src/plume/exchange_map.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L1-L489",
+      "code": "\"\"\"Period maps of the plume-base exchange E(x, y) from the salt budget.\n\nE = w_b - ∂b/∂t - u_b ∂b/∂x - v_b ∂b/∂y [m/s] is evaluated column by column in\n``salinity_interface.interface_exchange`` at every output time of the salt\nbudget (upward-positive, into the upper layer). Only its region sums were kept\nbefore. This module integrates each column over named periods while the budget\nstreams, so no per-time map is stored.\n\nTime integration is the signed trapezoid on the piecewise-linear series between\noutputs, clipped at the period ends (period ends need not be output times). An\ninterval longer than ``max_gap_seconds`` or with a missing value at either end\nmakes that column's period integral NaN, as in ``salinity_budget.time_integral``.\nColumns with no upper layer (EMPTY) or a layer down to the bed (BED) carry E = 0;\nUNDEFINED columns and land carry NaN.\n\nMap axes are (period, y, x) on the budget REGION's tracer cells, south to north\nand west to east. ``x_m`` and ``y_m`` are cell centers measured from the model's\nwest and south faces.\n\nThe vertically averaged entrainment E_h = ∂h/∂t + ∇_h·∫_b^0 u_h dz (layer\nvolume budget, h = −b) is accumulated the same way on the whole grid\n(``layer_map_accumulator``; saved with a ``full_`` prefix and axes\n``full_x_m``/``full_y_m``). Its period mean is (h_end − h_start)/T plus the\nperiod-mean divergence. The vertical-mixing maps are kept on the whole grid\ntoo (``LayerMapAccumulator``): F_z(b) (``full_mean_diffusive_flux``) and the\nhorizontal and entrainment parts of h ∂S̄/∂t (``full_mean_horizontal_salinity``,\n``full_mean_entrainment_salinity``, the latter with E_h).\n\nThe footprint of the upper layer (columns with a base S = S_b above the bed,\n``salinity_budget.full_layer_maps``'s ``footprint``) is kept as the period\nfraction of time ``full_mean_footprint`` and, per output time, as cell counts\n(``full_footprint_*``, see ``LayerMapAccumulator``).\n\"\"\"\n\nfrom dataclasses import dataclass\n\nimport numpy as np\n\nfrom .salinity_budget import EXCHANGE_FIELDS\n\n\nMAP_FIELDS = (\"exchange\", *EXCHANGE_FIELDS)\n# Rates [m/s or psu m/s] integrated in time; states [psu m] differenced at the period ends.\n# horizontal_salinity = −∇·∫u_h S dz + S̄ ∇·∫u_h dz: the horizontal part of h ∂S̄/∂t, beside\n# entrainment_salinity (S_b − S̄)E and diffusive_flux F_z(b) (the vertical part).\nRATE_FIELDS = (*MAP_FIELDS, \"diffusive_flux\", \"horizontal_out\", \"entrainment_salinity\", \"horizontal_salinity\")\nSTATE_FIELDS = (\"layer_salt\",)\n# Vertically averaged entrainment on the whole grid: E = ∂h/∂t + ∇_h·∫_b^0 u_h dz, with the\n# vertical-mixing maps of the whole grid: F_z(b) and the two parts of h ∂S̄/∂t (LayerMapAccumulator).\nLAYER_RATE_FIELDS = (\"layer_volume_out\", \"layer_salt_out\", \"diffusive_flux\", \"horizontal_salinity\",\n                     \"entrainment_salinity\", \"footprint\")\n# Shares of the positive sum (F_z(b) or E_h over the footprint) whose cell counts are kept per time\n# (``share_cells``); the footprint tool picks one of them (initial 0.5).\nSHARE_LEVELS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)\nLAYER_STATE_FIELDS = (\"layer_thickness\", \"layer_salt\")\nLAYER_FIELDS = (\"layer_entrainment\", \"layer_thickness_change\", \"layer_volume_out\")\nBUDGET_TERMS = (\"storage\", \"horizontal_in\", \"base_advection\", \"base_diffusion\", \"residual\")\nMAP_FILE = \"exchange_maps.npz\"\n\n\n@dataclass(frozen=True)\nclass MapPeriod:\n    \"\"\"One integration window in seconds from the RUNINFO start.\"\"\"\n\n    name: str\n    kind: str  # \"clock\": the same seconds for every case (the budget's EVENTS). Older files may hold \"phase\".\n    start: float\n    end: float\n    requested: tuple\n\n\ndef _check_names(windows, setting):\n    if windows is None:\n        return {}\n    if not isinstance(windows, dict):\n        raise ValueError(f\"{setting} は {{名前: (開始, 終了)}} の辞書にしてください。\")\n    for name in windows:\n        if not isinstance(name, str) or not name or not all(c.isalnum() or c in \"_-\" for c in name):\n            raise ValueError(f\"{setting} の名前 {name!r} は英数字・_・- にしてください。\")\n    return windows\n\n\ndef validate_compare_terms(terms):\n    \"\"\"SALT_MAP_COMPARE: budget terms that also get the 2 × 4 comparison.\"\"\"\n    if not isinstance(terms, (tuple, list)) or any(term not in BUDGET_TERMS for term in terms):\n        raise ValueError(f\"SALT_MAP_COMPARE は {BUDGET_TERMS} から選んだ名前のタプルにしてください。項の並べ図を作らないなら () です。\")\n    return tuple(terms)\n\n\ndef event_map_periods(events):\n    \"\"\"The map periods are the salt budget's own periods.\n\n    ``events`` is the ``{name: (start_s, end_s)}`` returned by\n    ``select_budget_events`` (EVENTS, or ``all`` over the shared outputs when\n    EVENTS is None), so every case gets the same seconds and the maps add up\n    to the same periods as the events CSV. No window is clipped or added.\n    \"\"\"\n    _check_names(events, \"EVENTS\")\n    periods = []\n    for name, (start, end) in (events or {}).items():\n        start, end = float(start), float(end)\n        if not (np.isfinite(start) and np.isfinite(end) and start < end):\n            raise ValueError(f\"EVENTS の {name!r} は 開始 < 終了 の有限の秒にしてください。\")\n        periods.append(MapPeriod(name, \"clock\", start, end, (start, end)))\n    return tuple(periods)\n\n\nclass ExchangeMapAccumulator:\n    \"\"\"Stream per-time column maps into per-period time integrals.\n\n    ``maps`` at each time holds (y, x) arrays: the rates in ``RATE_FIELDS`` and\n    the state ``layer_salt`` = ∫_b^0 S dz [psu m]. A missing key counts as NaN.\n    A missing time is passed as ``None``; every interval touching it voids the\n    rate integrals of the periods it overlaps. The map shape is taken from the\n    first map unless given. With ``target`` (S_b), ``result`` also returns the\n    upper-layer salt budget per column (``budget_*``, psu m/s, period means).\n    \"\"\"\n\n    def __init__(self, periods, max_gap_seconds, shape=None, *, target=None,\n                 rate_fields=RATE_FIELDS, state_fields=STATE_FIELDS, valid_field=\"exchange\"):\n        if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n            raise ValueError(\"max_gap_seconds must be finite and positive\")\n        self.periods = tuple(periods)\n        self.max_gap = float(max_gap_seconds)\n        self.target = target\n        self.rate_fields, self.state_fields = tuple(rate_fields), tuple(state_fields)\n        if valid_field not in self.rate_fields:\n            raise ValueError(\"valid_field must be one of the rate fields\")\n        self.valid_field = valid_field\n        self.span = np.zeros(len(self.periods))\n        self.missing_periods = set()  # Periods with an interval that could not be integrated.\n        self.shape = None\n        self._previous = None\n        if shape is not None:\n            self._allocate(tuple(shape))\n\n    def _allocate(self, shape):\n        count = len(self.periods)\n        self.shape = shape\n        self.integral = {field: np.zeros((count, *shape)) for field in self.rate_fields}\n        self.valid_seconds = np.zeros((count, *shape))\n        self.start_state = {field: np.full((count, *shape), np.nan) for field in self.state_fields}\n        self.end_state = {field: np.full((count, *shape), np.nan) for field in self.state_fields}\n\n    def nan_maps(self):\n        \"\"\"Marker for a time whose maps could not be evaluated.\"\"\"\n        return None\n\n    def _overlaps(self, before, after):\n        for p, period in enumerate(self.periods):\n            start, end = max(before, period.start), min(after, period.end)\n            if end > start:\n                yield p, start, end\n\n    def _complete(self, maps):\n        nan = np.full(self.shape, np.nan)\n        current = {}\n        for field in (*self.rate_fields, *self.state_fields):\n            values = np.asarray(maps.get(field, nan), dtype=float)\n            if values.shape != self.shape:\n                raise ValueError(f\"{field} の地図の形 {values.shape} が範囲 {self.shape} と違います。\")\n            current[field] = values\n        return current\n\n    def add(self, seconds, maps):\n        \"\"\"Add one output time (seconds from the RUNINFO start).\"\"\"\n        seconds = float(seconds)\n        if self._previous is not None and seconds <= self._previous[0]:\n            raise ValueError(\"E の地図の時刻は増加順にしてください。\")\n        current = None\n        if maps is not None:\n            if self.shape is None:\n                self._allocate(np.shape(next(iter(maps.values()))))\n            current = self._complete(maps)\n        if self._previous is not None:\n            before, old = self._previous\n            step = seconds - before\n            for p, start, end in self._overlaps(before, seconds):\n                width = end - start\n                self.span[p] += width\n                fa, fb = (start - before) / step, (end - before) / step\n                for field in self.state_fields if self.shape is not None else ():\n                    a = None if old is None else old[field]\n                    b = None if current is None else current[field]\n                    for at, fraction, store in ((start, fa, self.start_state), (end, fb, self.end_state)):\n                        is_end = at == (self.periods[p].start if store is self.start_state else self.periods[p].end)\n                        if not is_end or self.shape is None:\n                            continue\n                        if fraction == 0 and a is not None:\n                            store[field][p] = a\n                        elif fraction == 1 and b is not None:\n                            store[field][p] = b\n                        elif a is not None and b is not None:\n                            store[field][p] = a + (b - a) * fraction\n                        else:\n                            store[field][p] = np.nan\n                if old is None or current is None or step > self.max_gap:\n                    self.missing_periods.add(p)\n                    continue\n                for field in self.rate_fields:\n                    a, b = old[field], current[field]\n                    self.integral[field][p] += 0.5 * ((a + (b - a) * fa) + (a + (b - a) * fb)) * width\n                finite = np.isfinite(old[self.valid_field]) & np.isfinite(current[self.valid_field])\n                self.valid_seconds[p] += np.where(finite, width, 0.)\n        self._previous = seconds, current\n\n    def result(self):\n        \"\"\"Period means of every rate, the budget terms and the valid-time fraction of E.\"\"\"\n        if self.shape is None:\n            raise ValueError(\"E の地図: 計算できた時刻がありません。\")\n        empty = [period.name for period, value in zip(self.periods, self.span) if value <= 0]\n        if empty:\n            raise ValueError(f\"E の地図の期間 {empty} に出力の区間がありません。\")\n        integral = {field: values.copy() for field, values in self.integral.items()}\n        for p in self.missing_periods:\n            # Strict, as salinity_budget.time_integral: a missing interval voids the period.\n            for values in integral.values():\n                values[p] = np.nan\n        span = self.span[:, None, None]\n        output = {f\"mean_{field}\": integral[field] / span for field in self.rate_fields}\n        if \"exchange\" in integral:\n            output[\"integral_exchange_m\"] = integral[\"exchange\"]\n        output[\"valid_fraction\"] = self.valid_seconds / span\n        for field in self.state_fields:\n            output[f\"{field}_start\"] = self.start_state[field]\n            output[f\"{field}_end\"] = self.end_state[field]\n        if \"layer_thickness\" in self.state_fields and \"layer_volume_out\" in self.rate_fields:\n            # E = ∂h/∂t + ∇_h·∫_b^0 u_h dz, period mean: (h_end − h_start)/T + mean divergence.\n            change = (self.end_state[\"layer_thickness\"] - self.start_state[\"layer_thickness\"]) / span\n            output[\"mean_layer_thickness_change\"] = change\n            output[\"mean_layer_entrainment\"] = change + output[\"mean_layer_volume_out\"]\n        if self.target is not None and \"layer_salt\" in self.state_fields:\n            storage = (self.end_state[\"layer_salt\"] - self.start_state[\"layer_salt\"]) / span\n            horizontal_in = -output[\"mean_horizontal_out\"]\n            advection = self.target * output[\"mean_exchange\"]\n            diffusion = output[\"mean_diffusive_flux\"]\n            output.update(\n                budget_storage=storage, budget_horizontal_in=horizontal_in,\n                budget_base_advection=advection, budget_base_diffusion=diffusion,\n                budget_residual=storage - horizontal_in - advection - diffusion,\n            )\n        output[\"period_names\"] = np.array([period.name for period in self.periods])\n        output[\"period_kinds\"] = np.array([period.kind for period in self.periods])\n        output[\"start_seconds\"] = np.array([period.start for period in self.periods])\n        output[\"end_seconds\"] = np.array([period.end for period in self.periods])\n        return output\n\n\ndef share_cells(values, mask, shares=SHARE_LEVELS):\n    \"\"\"Fewest cells of ``mask`` whose positive ``values`` carry each share of the positive sum.\n\n    Only cells in ``mask`` with values > 0 are ranked (largest first) and\n    summed; zero and negative values are not part of the total. Returns one\n    count per share (0 when no cell is positive), or NaN for every share when a\n    cell of ``mask`` is not finite (the sum is then unknown).\n    \"\"\"\n    values = np.asarray(values, dtype=float)\n    mask = np.asarray(mask, dtype=bool)\n    shares = np.asarray(shares, dtype=float)\n    if np.any(~np.isfinite(values[mask])):\n        return np.full(shares.shape, np.nan)\n    positive = np.sort(values[mask & (values > 0)])[::-1]\n    if positive.size == 0:\n        return np.zeros(shares.shape)\n    cumulative = np.cumsum(positive)\n    # Smallest n with cumulative[n-1] >= share × total (a tiny tolerance for rounding in the sum).\n    need = shares * cumulative[-1] * (1 - 1e-12)\n    return np.minimum(np.searchsorted(cumulative, need, side=\"left\") + 1, positive.size).astype(float)\n\n\ndef _finite_share_cells(values, mask):\n    \"\"\"``share_cells`` over the finite cells of ``mask``, and how many cells of ``mask`` were not finite.\n\n    All shares are NaN when ``mask`` has cells but none of them is finite.\n    \"\"\"\n    values = np.asarray(values, dtype=float)\n    finite = mask & np.isfinite(values)\n    missing = float(np.count_nonzero(mask & ~finite))\n    if mask.any() and not finite.any():\n        return np.full(len(SHARE_LEVELS), np.nan), missing\n    return share_cells(values, finite), missing\n\n\ndef share_mask(values, mask, share):\n    \"\"\"Boolean map of the cells counted by ``share_cells`` for one share (ties by position).\"\"\"\n    values = np.asarray(values, dtype=float)\n    mask = np.asarray(mask, dtype=bool) & np.isfinite(values) & (values > 0)\n    selected = np.zeros(values.shape, dtype=bool)\n    if not mask.any():\n        return selected\n    count = int(share_cells(np.where(mask, values, 0.), mask, (share,))[0])\n    flat = np.flatnonzero(mask)\n    order = flat[np.argsort(-values.ravel()[flat], kind=\"stable\")]\n    selected.ravel()[order[:count]] = True\n    return selected\n\n\ndef region_axes(region, dx, dy):\n    \"\"\"Tracer-cell centers [m] of a budget Region, from the model's west/south faces.\"\"\"\n    x_m = (np.arange(region.x0, region.x1) + .5) * dx\n    y_m = (np.arange(region.y0, region.y1) + .5) * dy\n    return x_m, y_m\n\n\nclass LayerMapAccumulator:\n    \"\"\"Whole-grid period maps: E_h, F_z(b) and the parts of the layer mean-salinity budget.\n\n    Each output time gives the ``salinity_budget.full_layer_maps`` maps on the\n    whole grid (y, x): ``layer_thickness`` h, ``layer_volume_out`` ∇_h·∫_b^0 u_h dz,\n    ``layer_salt`` ∫_b^0 S dz, ``layer_salt_out`` ∇_h·∫_b^0 u_h S dz and\n    ``diffusive_flux`` F_z(b). The per-time rates passed on to an\n    ``ExchangeMapAccumulator`` are\n\n        E_h = ∂h/∂t + ∇_h·∫_b^0 u_h dz                       (not stored per time)\n        horizontal_salinity  H = −∇_h·∫_b^0 u_h S dz + S̄ ∇_h·∫_b^0 u_h dz\n        entrainment_salinity     (S_b − S̄) E_h\n        diffusive_flux           F_z(b)\n\n    with S̄ = ∫S dz / h, so that h ∂S̄/∂t = H + (S_b − S̄)E_h + F_z(b) column by\n    column, as the REGION maps (``mean_horizontal_salinity`` etc.) but with the\n    volume-budget E_h in place of the base kinematic E. ∂h/∂t uses the same\n    stencil as the base motion of the budget: three outputs (one-sided at the\n    first and last) on unequal intervals, a secant for two; a stencil with a\n    missing map or an interval over ``max_gap_seconds`` makes it NaN. A column\n    with no layer (h = 0) has no S̄; both salinity parts are 0 there (water that\n    forms a new layer enters at S_b, so S̄ = S_b). The period mean of E_h itself\n    stays (h_end − h_start)/T + the mean divergence (``mean_layer_entrainment``).\n    With ``target`` the result also holds the upper-layer salt budget per column\n    on the whole grid (``budget_*``, psu m/s), the REGION terms with E_h:\n\n        storage (m_end − m_start)/T = horizontal_in −∇_h·∫u_h S dz\n                                      + base_advection S_b E_h + base_diffusion F_z(b) + residual.\n    Outputs are passed on one time late, when the next one is known; ``result``\n    flushes the last.\n\n    When the maps carry ``footprint`` (1 = base S = S_b above the bed), each\n    output time also records the footprint cell count and, for every share in\n    ``SHARE_LEVELS``, the fewest footprint cells carrying that share of the\n    positive sum of F_z(b) and of E_h at that time (``share_cells``). They are\n    returned as ``footprint_seconds`` (t), ``footprint_cells`` (t),\n    ``footprint_fz_cells`` and ``footprint_eh_cells`` (t, share) and\n    ``footprint_share_levels``. Footprint cells whose value is not finite\n    (F_z(b) when the base lies below the lowest F_z point of a shallow column,\n    near the bed) are left out of the ranking and the sum, as in the period\n    maps (``share_mask``); their number is kept as ``footprint_fz_missing_cells``\n    and ``footprint_eh_missing_cells`` (t). NaN only when no footprint cell has\n    a value (E_h without a time derivative). Multiply by the cell area for m².\n    \"\"\"\n\n    def __init__(self, periods, max_gap_seconds, *, target=None):\n        self.inner = ExchangeMapAccumulator(periods, max_gap_seconds, rate_fields=LAYER_RATE_FIELDS,\n                                            state_fields=LAYER_STATE_FIELDS, valid_field=\"layer_volume_out\")\n        self.max_gap = float(max_gap_seconds)\n        self.target = target\n        self._window = []  # The last three (index, seconds, maps or None).\n        self._count = 0\n        self._finished = False\n        self._series = []  # (seconds, footprint cells, F_z(b) share cells, E_h share cells, missing F_z(b), missing E_h)\n\n    @property\n    def shape(self):\n        if self.inner.shape is None and not self._finished:\n            known = next((maps for _, _, maps in self._window if maps is not None), None)\n            if known is not None:\n                return np.shape(known[\"layer_thickness\"])\n        return self.inner.shape\n\n    @property\n    def periods(self):\n        return self.inner.periods\n\n    def add(self, seconds, maps):\n        if self._finished:\n            raise ValueError(\"result の後には時刻を足せません。\")\n        self._window = [*self._window, (self._count, float(seconds), maps)][-3:]\n        self._count += 1\n        if self._count == 3:\n            self._emit(0)\n            self._emit(1)\n        elif self._count > 3:\n            self._emit(self._count - 2)\n\n    def _emit(self, index):\n        positions = [entry[0] for entry in self._window]\n        offset = positions.index(index)\n        _, seconds, maps = self._window[offset]\n        if maps is None:\n            self._series.append((seconds, None, None, None, None, None))  # A missing output: NaN in the series.\n            self.inner.add(seconds, None)\n            return\n        times = np.array([entry[1] for entry in self._window])\n        thickness = np.asarray(maps[\"layer_thickness\"], dtype=float)\n        nan = np.full(thickness.shape, np.nan)\n        rate = nan\n        if all(entry[2] is not None for entry in self._window) and np.all(np.diff(times) <= self.max_gap):\n            series = np.stack([np.asarray(entry[2][\"layer_thickness\"], dtype=float) for entry in self._window])\n            rate = np.gradient(series - thickness, times, axis=0, edge_order=len(times) - 1)[offset]\n        volume_out = np.asarray(maps[\"layer_volume_out\"], dtype=float)\n        salt = np.asarray(maps.get(\"layer_salt\", nan), dtype=float)\n        salt_out = np.asarray(maps.get(\"layer_salt_out\", nan), dtype=float)\n        target = np.nan if self.target is None else self.target\n        with np.errstate(invalid=\"ignore\", divide=\"ignore\"):\n            mean = salt / thickness\n            horizontal = np.where(thickness > 0, -salt_out + mean * volume_out, np.where(thickness == 0, 0., np.nan))\n            entrainment = np.where(thickness > 0, (target - mean) * (rate + volume_out),\n                                   np.where(thickness == 0, 0., np.nan))\n        diffusive = np.asarray(maps.get(\"diffusive_flux\", nan), dtype=float)\n        footprint = np.asarray(maps.get(\"footprint\", nan), dtype=float)\n        if \"footprint\" in maps:\n            inside = footprint == 1\n            fz_cells, fz_missing = _finite_share_cells(diffusive, inside)\n            eh_cells, eh_missing = _finite_share_cells(rate + volume_out, inside)\n            self._series.append((seconds, float(inside.sum()), fz_cells, eh_cells, fz_missing, eh_missing))\n        self.inner.add(seconds, {\"layer_thickness\": thickness, \"layer_volume_out\": volume_out,\n                                 \"layer_salt\": salt, \"layer_salt_out\": salt_out,\n                                 \"diffusive_flux\": diffusive, \"footprint\": footprint,\n                                 \"horizontal_salinity\": horizontal, \"entrainment_salinity\": entrainment})\n\n    def _finish(self):\n        if self._finished:\n            return\n        self._finished = True\n        if self._count == 0:\n            return\n        if self._count < 3:\n            for index, _, _ in self._window:\n                self._emit(index)\n        else:\n            self._emit(self._count - 1)\n\n    def result(self):\n        self._finish()\n        output = self.inner.result()\n        if any(entry[1] is not None for entry in self._series):\n            blank = np.full(len(SHARE_LEVELS), np.nan)\n            rows = [(row[0], np.nan, blank, blank, np.nan, np.nan) if row[1] is None else row for row in self._series]\n            seconds, cells, fz, eh, fz_missing, eh_missing = zip(*rows)\n            output.update(footprint_seconds=np.array(seconds), footprint_cells=np.array(cells),\n                          footprint_fz_cells=np.stack(fz), footprint_eh_cells=np.stack(eh),\n                          footprint_fz_missing_cells=np.array(fz_missing, dtype=float),\n                          footprint_eh_missing_cells=np.array(eh_missing, dtype=float),\n                          footprint_share_levels=np.array(SHARE_LEVELS))\n        if self.target is not None:\n            span = self.inner.span[:, None, None]\n            storage = (output[\"layer_salt_end\"] - output[\"layer_salt_start\"]) / span\n            horizontal_in = -output[\"mean_layer_salt_out\"]\n            advection = self.target * output[\"mean_layer_entrainment\"]\n            diffusion = output[\"mean_diffusive_flux\"]\n            output.update(budget_storage=storage, budget_horizontal_in=horizontal_in,\n                          budget_base_advection=advection, budget_base_diffusion=diffusion,\n                          budget_residual=storage - horizontal_in - advection - diffusion)\n        return output\n\n\ndef layer_map_accumulator(periods, max_gap_seconds, *, target=None):\n    \"\"\"Accumulator for the whole-grid maps (``LAYER_FIELDS``, F_z(b), H, (S_b − S̄)E_h); see ``LayerMapAccumulator``.\"\"\"\n    return LayerMapAccumulator(periods, max_gap_seconds, target=target)\n\n\ndef full_grid_maps(result, dx, dy):\n    \"\"\"Prefix a layer accumulator's result with ``full_`` and add the whole-grid cell centers [m].\"\"\"\n    output = {f\"full_{key}\": value for key, value in result.items()\n              if key not in (\"period_names\", \"period_kinds\", \"start_seconds\", \"end_seconds\")}\n    ny, nx = result[\"mean_layer_entrainment\"].shape[1:]\n    output[\"full_x_m\"] = (np.arange(nx) + .5) * dx\n    output[\"full_y_m\"] = (np.arange(ny) + .5) * dy\n    return output\n\n\ndef full_grid_view(maps):\n    \"\"\"The whole-grid maps as a plain map dict (x_m, y_m, mean_layer_*), or None if not saved.\"\"\"\n    if \"full_mean_layer_entrainment\" not in maps:\n        return None\n    view = {key[len(\"full_\"):]: value for key, value in maps.items() if key.startswith(\"full_\")}\n    for key in (\"period_names\", \"period_kinds\", \"start_seconds\", \"end_seconds\", \"case_number\"):\n        if key in maps:\n            view[key] = maps[key]\n    return view\n\n\ndef save_exchange_maps(path, maps, *, x_m, y_m, case_number, target, area_m2):\n    \"\"\"Write one case's period maps. Arrays are (period, y, x).\"\"\"\n    np.savez_compressed(path, x_m=np.asarray(x_m), y_m=np.asarray(y_m), case_number=np.array(case_number),\n                        target_psu=np.array(target), cell_area_m2=np.array(area_m2), **maps)\n\n\ndef load_exchange_maps(path):\n    with np.load(path, allow_pickle=False) as saved:\n        return {key: saved[key] for key in saved.files}\n",
+      "docstring": "Period maps of the plume-base exchange E(x, y) from the salt budget.\n\nE = w_b - ∂b/∂t - u_b ∂b/∂x - v_b ∂b/∂y [m/s] is evaluated column by column in\n``salinity_interface.interface_exchange`` at every output time of the salt\nbudget (upward-positive, into the upper layer). Only its region sums were kept\nbefore. This module integrates each column over named periods while the budget\nstreams, so no per-time map is stored.\n\nTime integration is the signed trapezoid on the piecewise-linear series between\noutputs, clipped at the period ends (period ends need not be output times). An\ninterval longer than ``max_gap_seconds`` or with a missing value at either end\nmakes that column's period integral NaN, as in ``salinity_budget.time_integral``.\nColumns with no upper layer (EMPTY) or a layer down to the bed (BED) carry E = 0;\nUNDEFINED columns and land carry NaN.\n\nMap axes are (period, y, x) on the budget REGION's tracer cells, south to north\nand west to east. ``x_m`` and ``y_m`` are cell centers measured from the model's\nwest and south faces.\n\nThe vertically averaged entrainment E_h = ∂h/∂t + ∇_h·∫_b^0 u_h dz (layer\nvolume budget, h = −b) is accumulated the same way on the whole grid\n(``layer_map_accumulator``; saved with a ``full_`` prefix and axes\n``full_x_m``/``full_y_m``). Its period mean is (h_end − h_start)/T plus the\nperiod-mean divergence. The vertical-mixing maps are kept on the whole grid\ntoo (``LayerMapAccumulator``): F_z(b) (``full_mean_diffusive_flux``) and the\nhorizontal and entrainment parts of h ∂S̄/∂t (``full_mean_horizontal_salinity``,\n``full_mean_entrainment_salinity``, the latter with E_h).\n\nThe footprint of the upper layer (columns with a base S = S_b above the bed,\n``salinity_budget.full_layer_maps``'s ``footprint``) is kept as the period\nfraction of time ``full_mean_footprint`` and, per output time, as cell counts\n(``full_footprint_*``, see ``LayerMapAccumulator``).",
+      "imports": [
+        [
+          35,
+          "from dataclasses import dataclass"
+        ],
+        [
+          37,
+          "import numpy as np"
+        ],
+        [
+          39,
+          "from .salinity_budget import EXCHANGE_FIELDS"
+        ]
+      ],
+      "constants": [
+        [
+          42,
+          "MAP_FIELDS = (\"exchange\", *EXCHANGE_FIELDS)"
+        ],
+        [
+          46,
+          "RATE_FIELDS = (*MAP_FIELDS, \"diffusive_flux\", \"horizontal_out\", \"entrainment_salinity\", \"horizontal_salinity\")"
+        ],
+        [
+          47,
+          "STATE_FIELDS = (\"layer_salt\",)"
+        ],
+        [
+          50,
+          "LAYER_RATE_FIELDS = (\"layer_volume_out\", \"layer_salt_out\", \"diffusive_flux\", \"horizontal_salinity\",\n                     \"entrainment_salinity\", \"footprint\")"
+        ],
+        [
+          54,
+          "SHARE_LEVELS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)"
+        ],
+        [
+          55,
+          "LAYER_STATE_FIELDS = (\"layer_thickness\", \"layer_salt\")"
+        ],
+        [
+          56,
+          "LAYER_FIELDS = (\"layer_entrainment\", \"layer_thickness_change\", \"layer_volume_out\")"
+        ],
+        [
+          57,
+          "BUDGET_TERMS = (\"storage\", \"horizontal_in\", \"base_advection\", \"base_diffusion\", \"residual\")"
+        ],
+        [
+          58,
+          "MAP_FILE = \"exchange_maps.npz\""
+        ]
+      ],
+      "members": [
+        "plume.exchange_map.MapPeriod",
+        "plume.exchange_map._check_names",
+        "plume.exchange_map.validate_compare_terms",
+        "plume.exchange_map.event_map_periods",
+        "plume.exchange_map.ExchangeMapAccumulator",
+        "plume.exchange_map.share_cells",
+        "plume.exchange_map._finite_share_cells",
+        "plume.exchange_map.share_mask",
+        "plume.exchange_map.region_axes",
+        "plume.exchange_map.LayerMapAccumulator",
+        "plume.exchange_map.layer_map_accumulator",
+        "plume.exchange_map.full_grid_maps",
+        "plume.exchange_map.full_grid_view",
+        "plume.exchange_map.save_exchange_maps",
+        "plume.exchange_map.load_exchange_maps"
+      ],
+      "notes": {
+        "summary": [
+          "上層底面の交換速度や塩分収支を、出力を読みながら各列で期間積分します。",
+          "全格子の E_h、鉛直混合、上層の分布と面積の時系列も保存します。"
+        ],
+        "translation": "上向きを正とする上層底面の交換速度 E を塩分収支と同時に積分する。各区間を期間端で区切り、線形補間と符号付き台形則を用いる。欠測や長すぎる区間は NaN とし、上層がない列や上層が海底に届く列では E=0 とする。地図は期間、南北、東西の順で、座標は西面と南面から測ったセル中心とする。全格子では E_h、鉛直混合の各項、上層分布の時間割合とセル数も保存する。"
+      }
+    },
+    "plume.exchange_map.MapPeriod": {
+      "name": "plume.exchange_map.MapPeriod",
+      "kind": "class",
+      "start": 61,
+      "end": 69,
+      "code": "@dataclass(frozen=True)\nclass MapPeriod:\n    \"\"\"One integration window in seconds from the RUNINFO start.\"\"\"\n\n    name: str\n    kind: str  # \"clock\": the same seconds for every case (the budget's EVENTS). Older files may hold \"phase\".\n    start: float\n    end: float\n    requested: tuple",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L61-L69",
+      "docstring": "One integration window in seconds from the RUNINFO start.",
+      "decorators": [
+        "dataclass(frozen=True)"
+      ],
+      "internal": false,
+      "bases": [],
+      "fields": [
+        "name: str",
+        "kind: str",
+        "start: float",
+        "end: float",
+        "requested: tuple"
+      ],
+      "members": [],
+      "calledBy": [
+        "plume.exchange_map.event_map_periods"
+      ],
+      "notes": {
+        "summary": [
+          "一つの積分期間を名前と種類で識別します。",
+          "開始・終了は RUNINFO のシミュレーション開始時刻からの秒で保持します。"
+        ],
+        "translation": "一つの積分期間を名前と種類で識別します。開始・終了は RUNINFO のシミュレーション開始時刻からの秒で保持します。"
+      }
+    },
+    "plume.exchange_map._check_names": {
+      "name": "plume.exchange_map._check_names",
+      "kind": "function",
+      "start": 72,
+      "end": 80,
+      "code": "def _check_names(windows, setting):\n    if windows is None:\n        return {}\n    if not isinstance(windows, dict):\n        raise ValueError(f\"{setting} は {{名前: (開始, 終了)}} の辞書にしてください。\")\n    for name in windows:\n        if not isinstance(name, str) or not name or not all(c.isalnum() or c in \"_-\" for c in name):\n            raise ValueError(f\"{setting} の名前 {name!r} は英数字・_・- にしてください。\")\n    return windows",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L72-L80",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(windows, setting)",
+      "returns": null,
+      "hash": "2cc9f70b81d3e5c348976d508b78d53de930435db0ecc5a38e79d02cf9a12b2e",
+      "calledBy": [
+        "plume.exchange_map.event_map_periods"
+      ],
+      "notes": {
+        "summary": [
+          "期間の設定が辞書であることを確認します。",
+          "空の名前や英数字、下線、ハイフン以外の記号を含む名前を拒否します。"
+        ]
+      }
+    },
+    "plume.exchange_map.validate_compare_terms": {
+      "name": "plume.exchange_map.validate_compare_terms",
+      "kind": "function",
+      "start": 83,
+      "end": 87,
+      "code": "def validate_compare_terms(terms):\n    \"\"\"SALT_MAP_COMPARE: budget terms that also get the 2 × 4 comparison.\"\"\"\n    if not isinstance(terms, (tuple, list)) or any(term not in BUDGET_TERMS for term in terms):\n        raise ValueError(f\"SALT_MAP_COMPARE は {BUDGET_TERMS} から選んだ名前のタプルにしてください。項の並べ図を作らないなら () です。\")\n    return tuple(terms)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L83-L87",
+      "docstring": "SALT_MAP_COMPARE: budget terms that also get the 2 × 4 comparison.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(terms)",
+      "returns": null,
+      "hash": "c71bea518c77fe6d7ca717469c61063bd13eebb65d45b71710bb40dea33142b0",
+      "calledBy": [
+        "plume.salt_run.prepare_salt_run"
+      ],
+      "notes": {
+        "summary": [
+          "SALT_MAP_COMPARE で選んだ項が塩分収支の項名か調べます。",
+          "有効な項名を比較パネル用のタプルに整えます。"
+        ],
+        "translation": "SALT_MAP_COMPARE で選んだ項が塩分収支の項名か調べます。有効な項名を比較パネル用のタプルに整えます。"
+      }
+    },
+    "plume.exchange_map.event_map_periods": {
+      "name": "plume.exchange_map.event_map_periods",
+      "kind": "function",
+      "start": 90,
+      "end": 105,
+      "code": "def event_map_periods(events):\n    \"\"\"The map periods are the salt budget's own periods.\n\n    ``events`` is the ``{name: (start_s, end_s)}`` returned by\n    ``select_budget_events`` (EVENTS, or ``all`` over the shared outputs when\n    EVENTS is None), so every case gets the same seconds and the maps add up\n    to the same periods as the events CSV. No window is clipped or added.\n    \"\"\"\n    _check_names(events, \"EVENTS\")\n    periods = []\n    for name, (start, end) in (events or {}).items():\n        start, end = float(start), float(end)\n        if not (np.isfinite(start) and np.isfinite(end) and start < end):\n            raise ValueError(f\"EVENTS の {name!r} は 開始 < 終了 の有限の秒にしてください。\")\n        periods.append(MapPeriod(name, \"clock\", start, end, (start, end)))\n    return tuple(periods)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L90-L105",
+      "docstring": "The map periods are the salt budget's own periods.\n\n``events`` is the ``{name: (start_s, end_s)}`` returned by\n``select_budget_events`` (EVENTS, or ``all`` over the shared outputs when\nEVENTS is None), so every case gets the same seconds and the maps add up\nto the same periods as the events CSV. No window is clipped or added.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(events)",
+      "returns": null,
+      "hash": "8e2df842243ca9a829eb8ad453e2bfa756a192da7dc75ea427eacf8a58a07853",
+      "calls": [
+        "plume.exchange_map.MapPeriod",
+        "plume.exchange_map._check_names"
+      ],
+      "calledBy": [
+        "plume.inflow_preview._period_rows",
+        "plume.plume_footprint.demo_maps",
+        "plume.primary_metrics.demo_inputs",
+        "plume.salt_run.prepare_salt_run",
+        "plume.zone_budget.demo_maps"
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支で確定した開始・終了秒を地図の期間として使います。",
+          "名前と有限な時間範囲を確認し、各ケースで集計期間をそろえます。"
+        ],
+        "translation": "塩分収支で確定した開始・終了秒を地図の期間として使います。名前と有限な時間範囲を確認し、各ケースで集計期間をそろえます。"
+      }
+    },
+    "plume.exchange_map.ExchangeMapAccumulator": {
+      "name": "plume.exchange_map.ExchangeMapAccumulator",
+      "kind": "class",
+      "start": 108,
+      "end": 246,
+      "code": "class ExchangeMapAccumulator:\n    \"\"\"Stream per-time column maps into per-period time integrals.\n\n    ``maps`` at each time holds (y, x) arrays: the rates in ``RATE_FIELDS`` and\n    the state ``layer_salt`` = ∫_b^0 S dz [psu m]. A missing key counts as NaN.\n    A missing time is passed as ``None``; every interval touching it voids the\n    rate integrals of the periods it overlaps. The map shape is taken from the\n    first map unless given. With ``target`` (S_b), ``result`` also returns the\n    upper-layer salt budget per column (``budget_*``, psu m/s, period means).\n    \"\"\"\n\n    def __init__(self, periods, max_gap_seconds, shape=None, *, target=None,\n                 rate_fields=RATE_FIELDS, state_fields=STATE_FIELDS, valid_field=\"exchange\"):\n        if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n            raise ValueError(\"max_gap_seconds must be finite and positive\")\n        self.periods = tuple(periods)\n        self.max_gap = float(max_gap_seconds)\n        self.target = target\n        self.rate_fields, self.state_fields = tuple(rate_fields), tuple(state_fields)\n        if valid_field not in self.rate_fields:\n            raise ValueError(\"valid_field must be one of the rate fields\")\n        self.valid_field = valid_field\n        self.span = np.zeros(len(self.periods))\n        self.missing_periods = set()  # Periods with an interval that could not be integrated.\n        self.shape = None\n        self._previous = None\n        if shape is not None:\n            self._allocate(tuple(shape))\n\n    def _allocate(self, shape):\n        count = len(self.periods)\n        self.shape = shape\n        self.integral = {field: np.zeros((count, *shape)) for field in self.rate_fields}\n        self.valid_seconds = np.zeros((count, *shape))\n        self.start_state = {field: np.full((count, *shape), np.nan) for field in self.state_fields}\n        self.end_state = {field: np.full((count, *shape), np.nan) for field in self.state_fields}\n\n    def nan_maps(self):\n        \"\"\"Marker for a time whose maps could not be evaluated.\"\"\"\n        return None\n\n    def _overlaps(self, before, after):\n        for p, period in enumerate(self.periods):\n            start, end = max(before, period.start), min(after, period.end)\n            if end > start:\n                yield p, start, end\n\n    def _complete(self, maps):\n        nan = np.full(self.shape, np.nan)\n        current = {}\n        for field in (*self.rate_fields, *self.state_fields):\n            values = np.asarray(maps.get(field, nan), dtype=float)\n            if values.shape != self.shape:\n                raise ValueError(f\"{field} の地図の形 {values.shape} が範囲 {self.shape} と違います。\")\n            current[field] = values\n        return current\n\n    def add(self, seconds, maps):\n        \"\"\"Add one output time (seconds from the RUNINFO start).\"\"\"\n        seconds = float(seconds)\n        if self._previous is not None and seconds <= self._previous[0]:\n            raise ValueError(\"E の地図の時刻は増加順にしてください。\")\n        current = None\n        if maps is not None:\n            if self.shape is None:\n                self._allocate(np.shape(next(iter(maps.values()))))\n            current = self._complete(maps)\n        if self._previous is not None:\n            before, old = self._previous\n            step = seconds - before\n            for p, start, end in self._overlaps(before, seconds):\n                width = end - start\n                self.span[p] += width\n                fa, fb = (start - before) / step, (end - before) / step\n                for field in self.state_fields if self.shape is not None else ():\n                    a = None if old is None else old[field]\n                    b = None if current is None else current[field]\n                    for at, fraction, store in ((start, fa, self.start_state), (end, fb, self.end_state)):\n                        is_end = at == (self.periods[p].start if store is self.start_state else self.periods[p].end)\n                        if not is_end or self.shape is None:\n                            continue\n                        if fraction == 0 and a is not None:\n                            store[field][p] = a\n                        elif fraction == 1 and b is not None:\n                            store[field][p] = b\n                        elif a is not None and b is not None:\n                            store[field][p] = a + (b - a) * fraction\n                        else:\n                            store[field][p] = np.nan\n                if old is None or current is None or step > self.max_gap:\n                    self.missing_periods.add(p)\n                    continue\n                for field in self.rate_fields:\n                    a, b = old[field], current[field]\n                    self.integral[field][p] += 0.5 * ((a + (b - a) * fa) + (a + (b - a) * fb)) * width\n                finite = np.isfinite(old[self.valid_field]) & np.isfinite(current[self.valid_field])\n                self.valid_seconds[p] += np.where(finite, width, 0.)\n        self._previous = seconds, current\n\n    def result(self):\n        \"\"\"Period means of every rate, the budget terms and the valid-time fraction of E.\"\"\"\n        if self.shape is None:\n            raise ValueError(\"E の地図: 計算できた時刻がありません。\")\n        empty = [period.name for period, value in zip(self.periods, self.span) if value <= 0]\n        if empty:\n            raise ValueError(f\"E の地図の期間 {empty} に出力の区間がありません。\")\n        integral = {field: values.copy() for field, values in self.integral.items()}\n        for p in self.missing_periods:\n            # Strict, as salinity_budget.time_integral: a missing interval voids the period.\n            for values in integral.values():\n                values[p] = np.nan\n        span = self.span[:, None, None]\n        output = {f\"mean_{field}\": integral[field] / span for field in self.rate_fields}\n        if \"exchange\" in integral:\n            output[\"integral_exchange_m\"] = integral[\"exchange\"]\n        output[\"valid_fraction\"] = self.valid_seconds / span\n        for field in self.state_fields:\n            output[f\"{field}_start\"] = self.start_state[field]\n            output[f\"{field}_end\"] = self.end_state[field]\n        if \"layer_thickness\" in self.state_fields and \"layer_volume_out\" in self.rate_fields:\n            # E = ∂h/∂t + ∇_h·∫_b^0 u_h dz, period mean: (h_end − h_start)/T + mean divergence.\n            change = (self.end_state[\"layer_thickness\"] - self.start_state[\"layer_thickness\"]) / span\n            output[\"mean_layer_thickness_change\"] = change\n            output[\"mean_layer_entrainment\"] = change + output[\"mean_layer_volume_out\"]\n        if self.target is not None and \"layer_salt\" in self.state_fields:\n            storage = (self.end_state[\"layer_salt\"] - self.start_state[\"layer_salt\"]) / span\n            horizontal_in = -output[\"mean_horizontal_out\"]\n            advection = self.target * output[\"mean_exchange\"]\n            diffusion = output[\"mean_diffusive_flux\"]\n            output.update(\n                budget_storage=storage, budget_horizontal_in=horizontal_in,\n                budget_base_advection=advection, budget_base_diffusion=diffusion,\n                budget_residual=storage - horizontal_in - advection - diffusion,\n            )\n        output[\"period_names\"] = np.array([period.name for period in self.periods])\n        output[\"period_kinds\"] = np.array([period.kind for period in self.periods])\n        output[\"start_seconds\"] = np.array([period.start for period in self.periods])\n        output[\"end_seconds\"] = np.array([period.end for period in self.periods])\n        return output",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L108-L246",
+      "docstring": "Stream per-time column maps into per-period time integrals.\n\n``maps`` at each time holds (y, x) arrays: the rates in ``RATE_FIELDS`` and\nthe state ``layer_salt`` = ∫_b^0 S dz [psu m]. A missing key counts as NaN.\nA missing time is passed as ``None``; every interval touching it voids the\nrate integrals of the periods it overlaps. The map shape is taken from the\nfirst map unless given. With ``target`` (S_b), ``result`` also returns the\nupper-layer salt budget per column (``budget_*``, psu m/s, period means).",
+      "decorators": [],
+      "internal": false,
+      "bases": [],
+      "fields": [],
+      "members": [
+        "plume.exchange_map.ExchangeMapAccumulator.__init__",
+        "plume.exchange_map.ExchangeMapAccumulator._allocate",
+        "plume.exchange_map.ExchangeMapAccumulator.nan_maps",
+        "plume.exchange_map.ExchangeMapAccumulator._overlaps",
+        "plume.exchange_map.ExchangeMapAccumulator._complete",
+        "plume.exchange_map.ExchangeMapAccumulator.add",
+        "plume.exchange_map.ExchangeMapAccumulator.result"
+      ],
+      "calledBy": [
+        "plume.exchange_map.LayerMapAccumulator.__init__",
+        "plume.primary_metrics.demo_inputs",
+        "plume.salt_case.compute_salt_case"
+      ],
+      "notes": {
+        "summary": [
+          "時刻ごとの列別地図を受け取り、必要な期間だけ積算します。",
+          "欠測する時間帯を記録し、基準塩分の指定があれば上層の塩分収支もまとめます。"
+        ],
+        "translation": "各時刻の (y, x) の流量・フラックス率と層内塩分量を期間積分する。欠損項目は NaN、欠損時刻は None とし、その時刻に接する区間を含む期間の率の積分を欠測とする。格子の形は指定されていなければ最初の地図から推定し、基準塩分があれば各列の塩分収支も期間平均で返す。"
+      }
+    },
+    "plume.exchange_map.ExchangeMapAccumulator.__init__": {
+      "name": "plume.exchange_map.ExchangeMapAccumulator.__init__",
+      "kind": "method",
+      "start": 119,
+      "end": 135,
+      "code": "    def __init__(self, periods, max_gap_seconds, shape=None, *, target=None,\n                 rate_fields=RATE_FIELDS, state_fields=STATE_FIELDS, valid_field=\"exchange\"):\n        if not np.isfinite(max_gap_seconds) or max_gap_seconds <= 0:\n            raise ValueError(\"max_gap_seconds must be finite and positive\")\n        self.periods = tuple(periods)\n        self.max_gap = float(max_gap_seconds)\n        self.target = target\n        self.rate_fields, self.state_fields = tuple(rate_fields), tuple(state_fields)\n        if valid_field not in self.rate_fields:\n            raise ValueError(\"valid_field must be one of the rate fields\")\n        self.valid_field = valid_field\n        self.span = np.zeros(len(self.periods))\n        self.missing_periods = set()  # Periods with an interval that could not be integrated.\n        self.shape = None\n        self._previous = None\n        if shape is not None:\n            self._allocate(tuple(shape))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L119-L135",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, periods, max_gap_seconds, shape=None, *, target=None, rate_fields=RATE_FIELDS, state_fields=STATE_FIELDS, valid_field='exchange')",
+      "returns": null,
+      "hash": "5b32a0f3448fc386e31b4abe1960f4ee92533c4ff7877f403ee459e72424337d",
+      "calls": [
+        "plume.exchange_map.ExchangeMapAccumulator._allocate"
+      ],
+      "notes": {
+        "summary": [
+          "積算対象の期間、地図項目、欠測扱いにする間隔を設定します。",
+          "格子の形が決まっていれば積算配列も用意します。"
+        ]
+      }
+    },
+    "plume.exchange_map.ExchangeMapAccumulator._allocate": {
+      "name": "plume.exchange_map.ExchangeMapAccumulator._allocate",
+      "kind": "method",
+      "start": 137,
+      "end": 143,
+      "code": "    def _allocate(self, shape):\n        count = len(self.periods)\n        self.shape = shape\n        self.integral = {field: np.zeros((count, *shape)) for field in self.rate_fields}\n        self.valid_seconds = np.zeros((count, *shape))\n        self.start_state = {field: np.full((count, *shape), np.nan) for field in self.state_fields}\n        self.end_state = {field: np.full((count, *shape), np.nan) for field in self.state_fields}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L137-L143",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, shape)",
+      "returns": null,
+      "hash": "8f9d9f51f2a085db02637329310b074c266436cfffff8e1bd408a2b33c17aeb2",
+      "calledBy": [
+        "plume.exchange_map.ExchangeMapAccumulator.__init__",
+        "plume.exchange_map.ExchangeMapAccumulator.add"
+      ],
+      "notes": {
+        "summary": [
+          "期間と格子の形に合わせて積分値や有効秒数の配列を確保します。",
+          "状態量には期間の始端と終端それぞれの配列を NaN で用意します。"
+        ]
+      }
+    },
+    "plume.exchange_map.ExchangeMapAccumulator.nan_maps": {
+      "name": "plume.exchange_map.ExchangeMapAccumulator.nan_maps",
+      "kind": "method",
+      "start": 145,
+      "end": 147,
+      "code": "    def nan_maps(self):\n        \"\"\"Marker for a time whose maps could not be evaluated.\"\"\"\n        return None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L145-L147",
+      "docstring": "Marker for a time whose maps could not be evaluated.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "4f70802713845effe52322f078b10b0b4920c87767eed0e9ba4b9bf8bb2cda3c",
+      "notes": {
+        "summary": [
+          "地図を評価できなかった出力時刻の目印を返します。",
+          "積算器は None を受け取り、その時刻の値を欠測として扱います。"
+        ],
+        "translation": "地図を評価できなかった出力時刻の目印を返します。積算器は None を受け取り、その時刻の値を欠測として扱います。"
+      }
+    },
+    "plume.exchange_map.ExchangeMapAccumulator._overlaps": {
+      "name": "plume.exchange_map.ExchangeMapAccumulator._overlaps",
+      "kind": "method",
+      "start": 149,
+      "end": 153,
+      "code": "    def _overlaps(self, before, after):\n        for p, period in enumerate(self.periods):\n            start, end = max(before, period.start), min(after, period.end)\n            if end > start:\n                yield p, start, end",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L149-L153",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, before, after)",
+      "returns": null,
+      "hash": "7ccfe0914046816c21afb464ebad8793a8e486fcb60bc7d4f2fd87aafa5c8608",
+      "calledBy": [
+        "plume.exchange_map.ExchangeMapAccumulator.add"
+      ],
+      "notes": {
+        "summary": [
+          "隣接する出力時刻の区間と各集計期間を照合します。",
+          "正の長さで重なる部分を期間番号と開始・終了秒で返します。"
+        ]
+      }
+    },
+    "plume.exchange_map.ExchangeMapAccumulator._complete": {
+      "name": "plume.exchange_map.ExchangeMapAccumulator._complete",
+      "kind": "method",
+      "start": 155,
+      "end": 163,
+      "code": "    def _complete(self, maps):\n        nan = np.full(self.shape, np.nan)\n        current = {}\n        for field in (*self.rate_fields, *self.state_fields):\n            values = np.asarray(maps.get(field, nan), dtype=float)\n            if values.shape != self.shape:\n                raise ValueError(f\"{field} の地図の形 {values.shape} が範囲 {self.shape} と違います。\")\n            current[field] = values\n        return current",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L155-L163",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, maps)",
+      "returns": null,
+      "hash": "39ca4d51155269c991a8bdb12969c212b1539135104d4dbd0c287e4acd514a59",
+      "calledBy": [
+        "plume.exchange_map.ExchangeMapAccumulator.add"
+      ],
+      "notes": {
+        "summary": [
+          "受け取った地図を積算対象の項目にそろえます。",
+          "項目がなければ NaN を補い、格子の形が違えば例外を返します。"
+        ]
+      }
+    },
+    "plume.exchange_map.ExchangeMapAccumulator.add": {
+      "name": "plume.exchange_map.ExchangeMapAccumulator.add",
+      "kind": "method",
+      "start": 165,
+      "end": 205,
+      "code": "    def add(self, seconds, maps):\n        \"\"\"Add one output time (seconds from the RUNINFO start).\"\"\"\n        seconds = float(seconds)\n        if self._previous is not None and seconds <= self._previous[0]:\n            raise ValueError(\"E の地図の時刻は増加順にしてください。\")\n        current = None\n        if maps is not None:\n            if self.shape is None:\n                self._allocate(np.shape(next(iter(maps.values()))))\n            current = self._complete(maps)\n        if self._previous is not None:\n            before, old = self._previous\n            step = seconds - before\n            for p, start, end in self._overlaps(before, seconds):\n                width = end - start\n                self.span[p] += width\n                fa, fb = (start - before) / step, (end - before) / step\n                for field in self.state_fields if self.shape is not None else ():\n                    a = None if old is None else old[field]\n                    b = None if current is None else current[field]\n                    for at, fraction, store in ((start, fa, self.start_state), (end, fb, self.end_state)):\n                        is_end = at == (self.periods[p].start if store is self.start_state else self.periods[p].end)\n                        if not is_end or self.shape is None:\n                            continue\n                        if fraction == 0 and a is not None:\n                            store[field][p] = a\n                        elif fraction == 1 and b is not None:\n                            store[field][p] = b\n                        elif a is not None and b is not None:\n                            store[field][p] = a + (b - a) * fraction\n                        else:\n                            store[field][p] = np.nan\n                if old is None or current is None or step > self.max_gap:\n                    self.missing_periods.add(p)\n                    continue\n                for field in self.rate_fields:\n                    a, b = old[field], current[field]\n                    self.integral[field][p] += 0.5 * ((a + (b - a) * fa) + (a + (b - a) * fb)) * width\n                finite = np.isfinite(old[self.valid_field]) & np.isfinite(current[self.valid_field])\n                self.valid_seconds[p] += np.where(finite, width, 0.)\n        self._previous = seconds, current",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L165-L205",
+      "docstring": "Add one output time (seconds from the RUNINFO start).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, seconds, maps)",
+      "returns": null,
+      "hash": "85aa2e6b0848dd1b956e9544900301fa3bfd455fea576fbb524ca3a78ccc9630",
+      "calls": [
+        "plume.exchange_map.ExchangeMapAccumulator._allocate",
+        "plume.exchange_map.ExchangeMapAccumulator._complete",
+        "plume.exchange_map.ExchangeMapAccumulator._overlaps"
+      ],
+      "calledBy": [
+        "plume.primary_metrics.demo_inputs"
+      ],
+      "notes": {
+        "summary": [
+          "各出力時刻と地図を時間順に受け取ります。",
+          "期間と重なる区間を補間して台形積分し、長い間隔や欠測を記録します。"
+        ],
+        "translation": "各出力時刻と地図を時間順に受け取ります。期間と重なる区間を補間して台形積分し、長い間隔や欠測を記録します。"
+      }
+    },
+    "plume.exchange_map.ExchangeMapAccumulator.result": {
+      "name": "plume.exchange_map.ExchangeMapAccumulator.result",
+      "kind": "method",
+      "start": 207,
+      "end": 246,
+      "code": "    def result(self):\n        \"\"\"Period means of every rate, the budget terms and the valid-time fraction of E.\"\"\"\n        if self.shape is None:\n            raise ValueError(\"E の地図: 計算できた時刻がありません。\")\n        empty = [period.name for period, value in zip(self.periods, self.span) if value <= 0]\n        if empty:\n            raise ValueError(f\"E の地図の期間 {empty} に出力の区間がありません。\")\n        integral = {field: values.copy() for field, values in self.integral.items()}\n        for p in self.missing_periods:\n            # Strict, as salinity_budget.time_integral: a missing interval voids the period.\n            for values in integral.values():\n                values[p] = np.nan\n        span = self.span[:, None, None]\n        output = {f\"mean_{field}\": integral[field] / span for field in self.rate_fields}\n        if \"exchange\" in integral:\n            output[\"integral_exchange_m\"] = integral[\"exchange\"]\n        output[\"valid_fraction\"] = self.valid_seconds / span\n        for field in self.state_fields:\n            output[f\"{field}_start\"] = self.start_state[field]\n            output[f\"{field}_end\"] = self.end_state[field]\n        if \"layer_thickness\" in self.state_fields and \"layer_volume_out\" in self.rate_fields:\n            # E = ∂h/∂t + ∇_h·∫_b^0 u_h dz, period mean: (h_end − h_start)/T + mean divergence.\n            change = (self.end_state[\"layer_thickness\"] - self.start_state[\"layer_thickness\"]) / span\n            output[\"mean_layer_thickness_change\"] = change\n            output[\"mean_layer_entrainment\"] = change + output[\"mean_layer_volume_out\"]\n        if self.target is not None and \"layer_salt\" in self.state_fields:\n            storage = (self.end_state[\"layer_salt\"] - self.start_state[\"layer_salt\"]) / span\n            horizontal_in = -output[\"mean_horizontal_out\"]\n            advection = self.target * output[\"mean_exchange\"]\n            diffusion = output[\"mean_diffusive_flux\"]\n            output.update(\n                budget_storage=storage, budget_horizontal_in=horizontal_in,\n                budget_base_advection=advection, budget_base_diffusion=diffusion,\n                budget_residual=storage - horizontal_in - advection - diffusion,\n            )\n        output[\"period_names\"] = np.array([period.name for period in self.periods])\n        output[\"period_kinds\"] = np.array([period.kind for period in self.periods])\n        output[\"start_seconds\"] = np.array([period.start for period in self.periods])\n        output[\"end_seconds\"] = np.array([period.end for period in self.periods])\n        return output",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L207-L246",
+      "docstring": "Period means of every rate, the budget terms and the valid-time fraction of E.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "c6d0ea2e841a479869fc15f3960bd0454aa6ce58f5a171c6112d85c093ab9767",
+      "calledBy": [
+        "plume.primary_metrics.demo_inputs",
+        "plume.salt_case.compute_salt_case"
+      ],
+      "notes": {
+        "summary": [
+          "各列の期間平均、収支項、交換速度の有効時間比をまとめます。",
+          "欠測区間のある期間は積分値を NaN にします。"
+        ],
+        "translation": "各列の期間平均、収支項、交換速度の有効時間比をまとめます。欠測区間のある期間は積分値を NaN にします。"
+      }
+    },
+    "plume.exchange_map.share_cells": {
+      "name": "plume.exchange_map.share_cells",
+      "kind": "function",
+      "start": 249,
+      "end": 268,
+      "code": "def share_cells(values, mask, shares=SHARE_LEVELS):\n    \"\"\"Fewest cells of ``mask`` whose positive ``values`` carry each share of the positive sum.\n\n    Only cells in ``mask`` with values > 0 are ranked (largest first) and\n    summed; zero and negative values are not part of the total. Returns one\n    count per share (0 when no cell is positive), or NaN for every share when a\n    cell of ``mask`` is not finite (the sum is then unknown).\n    \"\"\"\n    values = np.asarray(values, dtype=float)\n    mask = np.asarray(mask, dtype=bool)\n    shares = np.asarray(shares, dtype=float)\n    if np.any(~np.isfinite(values[mask])):\n        return np.full(shares.shape, np.nan)\n    positive = np.sort(values[mask & (values > 0)])[::-1]\n    if positive.size == 0:\n        return np.zeros(shares.shape)\n    cumulative = np.cumsum(positive)\n    # Smallest n with cumulative[n-1] >= share × total (a tiny tolerance for rounding in the sum).\n    need = shares * cumulative[-1] * (1 - 1e-12)\n    return np.minimum(np.searchsorted(cumulative, need, side=\"left\") + 1, positive.size).astype(float)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L249-L268",
+      "docstring": "Fewest cells of ``mask`` whose positive ``values`` carry each share of the positive sum.\n\nOnly cells in ``mask`` with values > 0 are ranked (largest first) and\nsummed; zero and negative values are not part of the total. Returns one\ncount per share (0 when no cell is positive), or NaN for every share when a\ncell of ``mask`` is not finite (the sum is then unknown).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(values, mask, shares=SHARE_LEVELS)",
+      "returns": null,
+      "hash": "e21eda9da54f686b32505493590dd67c4a19d3ef6b42fa213b7e6d391070fd45",
+      "calledBy": [
+        "plume.exchange_map._finite_share_cells",
+        "plume.exchange_map.share_mask"
+      ],
+      "notes": {
+        "summary": [
+          "指定範囲の正値を大きい順に足し、合計の各割合に必要な最小セル数を求めます。",
+          "範囲内に非有限値があれば全割合を NaN、正値が皆無なら 0 とします。"
+        ],
+        "translation": "指定範囲の正値を大きい順に足し、合計の各割合に必要な最小セル数を求めます。範囲内に非有限値があれば全割合を NaN、正値が皆無なら 0 とします。"
+      }
+    },
+    "plume.exchange_map._finite_share_cells": {
+      "name": "plume.exchange_map._finite_share_cells",
+      "kind": "function",
+      "start": 271,
+      "end": 281,
+      "code": "def _finite_share_cells(values, mask):\n    \"\"\"``share_cells`` over the finite cells of ``mask``, and how many cells of ``mask`` were not finite.\n\n    All shares are NaN when ``mask`` has cells but none of them is finite.\n    \"\"\"\n    values = np.asarray(values, dtype=float)\n    finite = mask & np.isfinite(values)\n    missing = float(np.count_nonzero(mask & ~finite))\n    if mask.any() and not finite.any():\n        return np.full(len(SHARE_LEVELS), np.nan), missing\n    return share_cells(values, finite), missing",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L271-L281",
+      "docstring": "``share_cells`` over the finite cells of ``mask``, and how many cells of ``mask`` were not finite.\n\nAll shares are NaN when ``mask`` has cells but none of them is finite.",
+      "decorators": [],
+      "internal": true,
+      "signature": "(values, mask)",
+      "returns": null,
+      "hash": "19468979f1a36c4079c83e6a0c642337b9a1a158fe88eea48aa24e2a11ddbc83",
+      "calls": [
+        "plume.exchange_map.share_cells"
+      ],
+      "calledBy": [
+        "plume.exchange_map.LayerMapAccumulator._emit"
+      ],
+      "notes": {
+        "summary": [
+          "対象のうち有限値を持つセルだけで、合計の各割合に達するセル数を計算します。",
+          "除外した欠測セル数を併記し、対象がすべて欠測なら割合ごとのセル数を NaN とします。"
+        ],
+        "translation": "対象のうち有限値を持つセルだけで、合計の各割合に達するセル数を計算します。除外した欠測セル数を併記し、対象がすべて欠測なら割合ごとのセル数を NaN とします。"
+      }
+    },
+    "plume.exchange_map.share_mask": {
+      "name": "plume.exchange_map.share_mask",
+      "kind": "function",
+      "start": 284,
+      "end": 295,
+      "code": "def share_mask(values, mask, share):\n    \"\"\"Boolean map of the cells counted by ``share_cells`` for one share (ties by position).\"\"\"\n    values = np.asarray(values, dtype=float)\n    mask = np.asarray(mask, dtype=bool) & np.isfinite(values) & (values > 0)\n    selected = np.zeros(values.shape, dtype=bool)\n    if not mask.any():\n        return selected\n    count = int(share_cells(np.where(mask, values, 0.), mask, (share,))[0])\n    flat = np.flatnonzero(mask)\n    order = flat[np.argsort(-values.ravel()[flat], kind=\"stable\")]\n    selected.ravel()[order[:count]] = True\n    return selected",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L284-L295",
+      "docstring": "Boolean map of the cells counted by ``share_cells`` for one share (ties by position).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(values, mask, share)",
+      "returns": null,
+      "hash": "ed12a099668cb248f8e20140b869dcec0f2bd99a62f30b59ce3ec1b4ab18ec2b",
+      "calls": [
+        "plume.exchange_map.share_cells"
+      ],
+      "calledBy": [
+        "plume.plume_footprint.period_mixing"
+      ],
+      "notes": {
+        "summary": [
+          "正の値が大きい順に、目標割合に達するまでセルを選びます。",
+          "同じ値は格子内の順番で処理し、選んだ場所を真偽値地図で返します。"
+        ],
+        "translation": "正の値が大きい順に、目標割合に達するまでセルを選びます。同じ値は格子内の順番で処理し、選んだ場所を真偽値地図で返します。"
+      }
+    },
+    "plume.exchange_map.region_axes": {
+      "name": "plume.exchange_map.region_axes",
+      "kind": "function",
+      "start": 298,
+      "end": 302,
+      "code": "def region_axes(region, dx, dy):\n    \"\"\"Tracer-cell centers [m] of a budget Region, from the model's west/south faces.\"\"\"\n    x_m = (np.arange(region.x0, region.x1) + .5) * dx\n    y_m = (np.arange(region.y0, region.y1) + .5) * dy\n    return x_m, y_m",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L298-L302",
+      "docstring": "Tracer-cell centers [m] of a budget Region, from the model's west/south faces.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(region, dx, dy)",
+      "returns": null,
+      "hash": "c3ce05415915fe1d3102b2658058f7ac8d5368dad4f448a444ff08d8eeb5e0c6",
+      "calledBy": [
+        "plume.salt_run.prepare_salt_run"
+      ],
+      "notes": {
+        "summary": [
+          "収支領域のトレーサーセルの中心座標を作ります。",
+          "モデルの西面と南面を原点にしてメートルで返します。"
+        ],
+        "translation": "収支領域のトレーサーセルの中心座標を作ります。モデルの西面と南面を原点にしてメートルで返します。"
+      }
+    },
+    "plume.exchange_map.LayerMapAccumulator": {
+      "name": "plume.exchange_map.LayerMapAccumulator",
+      "kind": "class",
+      "start": 305,
+      "end": 452,
+      "code": "class LayerMapAccumulator:\n    \"\"\"Whole-grid period maps: E_h, F_z(b) and the parts of the layer mean-salinity budget.\n\n    Each output time gives the ``salinity_budget.full_layer_maps`` maps on the\n    whole grid (y, x): ``layer_thickness`` h, ``layer_volume_out`` ∇_h·∫_b^0 u_h dz,\n    ``layer_salt`` ∫_b^0 S dz, ``layer_salt_out`` ∇_h·∫_b^0 u_h S dz and\n    ``diffusive_flux`` F_z(b). The per-time rates passed on to an\n    ``ExchangeMapAccumulator`` are\n\n        E_h = ∂h/∂t + ∇_h·∫_b^0 u_h dz                       (not stored per time)\n        horizontal_salinity  H = −∇_h·∫_b^0 u_h S dz + S̄ ∇_h·∫_b^0 u_h dz\n        entrainment_salinity     (S_b − S̄) E_h\n        diffusive_flux           F_z(b)\n\n    with S̄ = ∫S dz / h, so that h ∂S̄/∂t = H + (S_b − S̄)E_h + F_z(b) column by\n    column, as the REGION maps (``mean_horizontal_salinity`` etc.) but with the\n    volume-budget E_h in place of the base kinematic E. ∂h/∂t uses the same\n    stencil as the base motion of the budget: three outputs (one-sided at the\n    first and last) on unequal intervals, a secant for two; a stencil with a\n    missing map or an interval over ``max_gap_seconds`` makes it NaN. A column\n    with no layer (h = 0) has no S̄; both salinity parts are 0 there (water that\n    forms a new layer enters at S_b, so S̄ = S_b). The period mean of E_h itself\n    stays (h_end − h_start)/T + the mean divergence (``mean_layer_entrainment``).\n    With ``target`` the result also holds the upper-layer salt budget per column\n    on the whole grid (``budget_*``, psu m/s), the REGION terms with E_h:\n\n        storage (m_end − m_start)/T = horizontal_in −∇_h·∫u_h S dz\n                                      + base_advection S_b E_h + base_diffusion F_z(b) + residual.\n    Outputs are passed on one time late, when the next one is known; ``result``\n    flushes the last.\n\n    When the maps carry ``footprint`` (1 = base S = S_b above the bed), each\n    output time also records the footprint cell count and, for every share in\n    ``SHARE_LEVELS``, the fewest footprint cells carrying that share of the\n    positive sum of F_z(b) and of E_h at that time (``share_cells``). They are\n    returned as ``footprint_seconds`` (t), ``footprint_cells`` (t),\n    ``footprint_fz_cells`` and ``footprint_eh_cells`` (t, share) and\n    ``footprint_share_levels``. Footprint cells whose value is not finite\n    (F_z(b) when the base lies below the lowest F_z point of a shallow column,\n    near the bed) are left out of the ranking and the sum, as in the period\n    maps (``share_mask``); their number is kept as ``footprint_fz_missing_cells``\n    and ``footprint_eh_missing_cells`` (t). NaN only when no footprint cell has\n    a value (E_h without a time derivative). Multiply by the cell area for m².\n    \"\"\"\n\n    def __init__(self, periods, max_gap_seconds, *, target=None):\n        self.inner = ExchangeMapAccumulator(periods, max_gap_seconds, rate_fields=LAYER_RATE_FIELDS,\n                                            state_fields=LAYER_STATE_FIELDS, valid_field=\"layer_volume_out\")\n        self.max_gap = float(max_gap_seconds)\n        self.target = target\n        self._window = []  # The last three (index, seconds, maps or None).\n        self._count = 0\n        self._finished = False\n        self._series = []  # (seconds, footprint cells, F_z(b) share cells, E_h share cells, missing F_z(b), missing E_h)\n\n    @property\n    def shape(self):\n        if self.inner.shape is None and not self._finished:\n            known = next((maps for _, _, maps in self._window if maps is not None), None)\n            if known is not None:\n                return np.shape(known[\"layer_thickness\"])\n        return self.inner.shape\n\n    @property\n    def periods(self):\n        return self.inner.periods\n\n    def add(self, seconds, maps):\n        if self._finished:\n            raise ValueError(\"result の後には時刻を足せません。\")\n        self._window = [*self._window, (self._count, float(seconds), maps)][-3:]\n        self._count += 1\n        if self._count == 3:\n            self._emit(0)\n            self._emit(1)\n        elif self._count > 3:\n            self._emit(self._count - 2)\n\n    def _emit(self, index):\n        positions = [entry[0] for entry in self._window]\n        offset = positions.index(index)\n        _, seconds, maps = self._window[offset]\n        if maps is None:\n            self._series.append((seconds, None, None, None, None, None))  # A missing output: NaN in the series.\n            self.inner.add(seconds, None)\n            return\n        times = np.array([entry[1] for entry in self._window])\n        thickness = np.asarray(maps[\"layer_thickness\"], dtype=float)\n        nan = np.full(thickness.shape, np.nan)\n        rate = nan\n        if all(entry[2] is not None for entry in self._window) and np.all(np.diff(times) <= self.max_gap):\n            series = np.stack([np.asarray(entry[2][\"layer_thickness\"], dtype=float) for entry in self._window])\n            rate = np.gradient(series - thickness, times, axis=0, edge_order=len(times) - 1)[offset]\n        volume_out = np.asarray(maps[\"layer_volume_out\"], dtype=float)\n        salt = np.asarray(maps.get(\"layer_salt\", nan), dtype=float)\n        salt_out = np.asarray(maps.get(\"layer_salt_out\", nan), dtype=float)\n        target = np.nan if self.target is None else self.target\n        with np.errstate(invalid=\"ignore\", divide=\"ignore\"):\n            mean = salt / thickness\n            horizontal = np.where(thickness > 0, -salt_out + mean * volume_out, np.where(thickness == 0, 0., np.nan))\n            entrainment = np.where(thickness > 0, (target - mean) * (rate + volume_out),\n                                   np.where(thickness == 0, 0., np.nan))\n        diffusive = np.asarray(maps.get(\"diffusive_flux\", nan), dtype=float)\n        footprint = np.asarray(maps.get(\"footprint\", nan), dtype=float)\n        if \"footprint\" in maps:\n            inside = footprint == 1\n            fz_cells, fz_missing = _finite_share_cells(diffusive, inside)\n            eh_cells, eh_missing = _finite_share_cells(rate + volume_out, inside)\n            self._series.append((seconds, float(inside.sum()), fz_cells, eh_cells, fz_missing, eh_missing))\n        self.inner.add(seconds, {\"layer_thickness\": thickness, \"layer_volume_out\": volume_out,\n                                 \"layer_salt\": salt, \"layer_salt_out\": salt_out,\n                                 \"diffusive_flux\": diffusive, \"footprint\": footprint,\n                                 \"horizontal_salinity\": horizontal, \"entrainment_salinity\": entrainment})\n\n    def _finish(self):\n        if self._finished:\n            return\n        self._finished = True\n        if self._count == 0:\n            return\n        if self._count < 3:\n            for index, _, _ in self._window:\n                self._emit(index)\n        else:\n            self._emit(self._count - 1)\n\n    def result(self):\n        self._finish()\n        output = self.inner.result()\n        if any(entry[1] is not None for entry in self._series):\n            blank = np.full(len(SHARE_LEVELS), np.nan)\n            rows = [(row[0], np.nan, blank, blank, np.nan, np.nan) if row[1] is None else row for row in self._series]\n            seconds, cells, fz, eh, fz_missing, eh_missing = zip(*rows)\n            output.update(footprint_seconds=np.array(seconds), footprint_cells=np.array(cells),\n                          footprint_fz_cells=np.stack(fz), footprint_eh_cells=np.stack(eh),\n                          footprint_fz_missing_cells=np.array(fz_missing, dtype=float),\n                          footprint_eh_missing_cells=np.array(eh_missing, dtype=float),\n                          footprint_share_levels=np.array(SHARE_LEVELS))\n        if self.target is not None:\n            span = self.inner.span[:, None, None]\n            storage = (output[\"layer_salt_end\"] - output[\"layer_salt_start\"]) / span\n            horizontal_in = -output[\"mean_layer_salt_out\"]\n            advection = self.target * output[\"mean_layer_entrainment\"]\n            diffusion = output[\"mean_diffusive_flux\"]\n            output.update(budget_storage=storage, budget_horizontal_in=horizontal_in,\n                          budget_base_advection=advection, budget_base_diffusion=diffusion,\n                          budget_residual=storage - horizontal_in - advection - diffusion)\n        return output",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L305-L452",
+      "docstring": "Whole-grid period maps: E_h, F_z(b) and the parts of the layer mean-salinity budget.\n\nEach output time gives the ``salinity_budget.full_layer_maps`` maps on the\nwhole grid (y, x): ``layer_thickness`` h, ``layer_volume_out`` ∇_h·∫_b^0 u_h dz,\n``layer_salt`` ∫_b^0 S dz, ``layer_salt_out`` ∇_h·∫_b^0 u_h S dz and\n``diffusive_flux`` F_z(b). The per-time rates passed on to an\n``ExchangeMapAccumulator`` are\n\n    E_h = ∂h/∂t + ∇_h·∫_b^0 u_h dz                       (not stored per time)\n    horizontal_salinity  H = −∇_h·∫_b^0 u_h S dz + S̄ ∇_h·∫_b^0 u_h dz\n    entrainment_salinity     (S_b − S̄) E_h\n    diffusive_flux           F_z(b)\n\nwith S̄ = ∫S dz / h, so that h ∂S̄/∂t = H + (S_b − S̄)E_h + F_z(b) column by\ncolumn, as the REGION maps (``mean_horizontal_salinity`` etc.) but with the\nvolume-budget E_h in place of the base kinematic E. ∂h/∂t uses the same\nstencil as the base motion of the budget: three outputs (one-sided at the\nfirst and last) on unequal intervals, a secant for two; a stencil with a\nmissing map or an interval over ``max_gap_seconds`` makes it NaN. A column\nwith no layer (h = 0) has no S̄; both salinity parts are 0 there (water that\nforms a new layer enters at S_b, so S̄ = S_b). The period mean of E_h itself\nstays (h_end − h_start)/T + the mean divergence (``mean_layer_entrainment``).\nWith ``target`` the result also holds the upper-layer salt budget per column\non the whole grid (``budget_*``, psu m/s), the REGION terms with E_h:\n\n    storage (m_end − m_start)/T = horizontal_in −∇_h·∫u_h S dz\n                                  + base_advection S_b E_h + base_diffusion F_z(b) + residual.\nOutputs are passed on one time late, when the next one is known; ``result``\nflushes the last.\n\nWhen the maps carry ``footprint`` (1 = base S = S_b above the bed), each\noutput time also records the footprint cell count and, for every share in\n``SHARE_LEVELS``, the fewest footprint cells carrying that share of the\npositive sum of F_z(b) and of E_h at that time (``share_cells``). They are\nreturned as ``footprint_seconds`` (t), ``footprint_cells`` (t),\n``footprint_fz_cells`` and ``footprint_eh_cells`` (t, share) and\n``footprint_share_levels``. Footprint cells whose value is not finite\n(F_z(b) when the base lies below the lowest F_z point of a shallow column,\nnear the bed) are left out of the ranking and the sum, as in the period\nmaps (``share_mask``); their number is kept as ``footprint_fz_missing_cells``\nand ``footprint_eh_missing_cells`` (t). NaN only when no footprint cell has\na value (E_h without a time derivative). Multiply by the cell area for m².",
+      "decorators": [],
+      "internal": false,
+      "bases": [],
+      "fields": [],
+      "members": [
+        "plume.exchange_map.LayerMapAccumulator.__init__",
+        "plume.exchange_map.LayerMapAccumulator.shape",
+        "plume.exchange_map.LayerMapAccumulator.periods",
+        "plume.exchange_map.LayerMapAccumulator.add",
+        "plume.exchange_map.LayerMapAccumulator._emit",
+        "plume.exchange_map.LayerMapAccumulator._finish",
+        "plume.exchange_map.LayerMapAccumulator.result"
+      ],
+      "calledBy": [
+        "plume.exchange_map.layer_map_accumulator"
+      ],
+      "notes": {
+        "summary": [
+          "全格子で層厚の変化と輸送の発散から E_h を求め、鉛直拡散や水平塩分輸送も積算します。",
+          "上層分布と、決められた割合の混合を担うセル数を時刻ごとに記録します。"
+        ],
+        "translation": "上層体積収支から求めた E_h、鉛直拡散 F_z(b)、層平均塩分の水平輸送項と連行項を全格子の期間地図にする。層厚の時間微分は非等間隔の出力に対応し、端では片側差分、二時刻では割線を使う。欠測地図や長すぎる間隔を含む差分は NaN とする。期間平均 E_h は層厚変化率と輸送発散の平均の和とし、基準塩分を指定すると列ごとの塩分収支も返す。上層の分布があれば、各時刻に上層のセル数と、F_z(b) や E_h の正の合計の所定割合に達するセル数、混合項が欠測したセル数も保存する。"
+      }
+    },
+    "plume.exchange_map.LayerMapAccumulator.__init__": {
+      "name": "plume.exchange_map.LayerMapAccumulator.__init__",
+      "kind": "method",
+      "start": 350,
+      "end": 358,
+      "code": "    def __init__(self, periods, max_gap_seconds, *, target=None):\n        self.inner = ExchangeMapAccumulator(periods, max_gap_seconds, rate_fields=LAYER_RATE_FIELDS,\n                                            state_fields=LAYER_STATE_FIELDS, valid_field=\"layer_volume_out\")\n        self.max_gap = float(max_gap_seconds)\n        self.target = target\n        self._window = []  # The last three (index, seconds, maps or None).\n        self._count = 0\n        self._finished = False\n        self._series = []",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L350-L358",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, periods, max_gap_seconds, *, target=None)",
+      "returns": null,
+      "hash": "7193856fafaa8f652d85c1becf012cb613109007001b736d77b5b93d0c917f69",
+      "calls": [
+        "plume.exchange_map.ExchangeMapAccumulator"
+      ],
+      "notes": {
+        "summary": [
+          "全格子の層厚や輸送を期間積分する積算器を準備します。",
+          "直近 3 時刻の地図と面積時系列を保持する枠を作ります。"
+        ]
+      }
+    },
+    "plume.exchange_map.LayerMapAccumulator.shape": {
+      "name": "plume.exchange_map.LayerMapAccumulator.shape",
+      "kind": "method",
+      "start": 360,
+      "end": 366,
+      "code": "    @property\n    def shape(self):\n        if self.inner.shape is None and not self._finished:\n            known = next((maps for _, _, maps in self._window if maps is not None), None)\n            if known is not None:\n                return np.shape(known[\"layer_thickness\"])\n        return self.inner.shape",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L360-L366",
+      "docstring": null,
+      "decorators": [
+        "property"
+      ],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "01581662e6f8eb86bf9f03830b3a6f350b4deaef8ecc5c5b6e48480005035abe",
+      "notes": {
+        "summary": [
+          "全格子の形を返します。",
+          "内部の積算器にまだ地図が渡っていなければ、時刻窓の既知の層厚から形を読み取ります。"
+        ]
+      }
+    },
+    "plume.exchange_map.LayerMapAccumulator.periods": {
+      "name": "plume.exchange_map.LayerMapAccumulator.periods",
+      "kind": "method",
+      "start": 368,
+      "end": 370,
+      "code": "    @property\n    def periods(self):\n        return self.inner.periods",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L368-L370",
+      "docstring": null,
+      "decorators": [
+        "property"
+      ],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "fd2f9c0a33309e3841c1ee2a43c796fdd9e93d6828ff6f2ce5732871b6f7b4a9",
+      "notes": {
+        "summary": [
+          "内部積算器で使っている期間設定を返します。",
+          "全格子の上層診断と地図で期間を共用します。"
+        ]
+      }
+    },
+    "plume.exchange_map.LayerMapAccumulator.add": {
+      "name": "plume.exchange_map.LayerMapAccumulator.add",
+      "kind": "method",
+      "start": 372,
+      "end": 381,
+      "code": "    def add(self, seconds, maps):\n        if self._finished:\n            raise ValueError(\"result の後には時刻を足せません。\")\n        self._window = [*self._window, (self._count, float(seconds), maps)][-3:]\n        self._count += 1\n        if self._count == 3:\n            self._emit(0)\n            self._emit(1)\n        elif self._count > 3:\n            self._emit(self._count - 2)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L372-L381",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self, seconds, maps)",
+      "returns": null,
+      "hash": "48cdb5832dc107b86b3e308aaed48b9faacb1815caeb604bda21b4b23000390a",
+      "calls": [
+        "plume.exchange_map.LayerMapAccumulator._emit"
+      ],
+      "notes": {
+        "summary": [
+          "最新の地図を直近 3 時刻の窓に入れます。",
+          "差分に必要な時刻がそろうと、計算できる時刻を積算器に渡します。"
+        ]
+      }
+    },
+    "plume.exchange_map.LayerMapAccumulator._emit": {
+      "name": "plume.exchange_map.LayerMapAccumulator._emit",
+      "kind": "method",
+      "start": 383,
+      "end": 417,
+      "code": "    def _emit(self, index):\n        positions = [entry[0] for entry in self._window]\n        offset = positions.index(index)\n        _, seconds, maps = self._window[offset]\n        if maps is None:\n            self._series.append((seconds, None, None, None, None, None))  # A missing output: NaN in the series.\n            self.inner.add(seconds, None)\n            return\n        times = np.array([entry[1] for entry in self._window])\n        thickness = np.asarray(maps[\"layer_thickness\"], dtype=float)\n        nan = np.full(thickness.shape, np.nan)\n        rate = nan\n        if all(entry[2] is not None for entry in self._window) and np.all(np.diff(times) <= self.max_gap):\n            series = np.stack([np.asarray(entry[2][\"layer_thickness\"], dtype=float) for entry in self._window])\n            rate = np.gradient(series - thickness, times, axis=0, edge_order=len(times) - 1)[offset]\n        volume_out = np.asarray(maps[\"layer_volume_out\"], dtype=float)\n        salt = np.asarray(maps.get(\"layer_salt\", nan), dtype=float)\n        salt_out = np.asarray(maps.get(\"layer_salt_out\", nan), dtype=float)\n        target = np.nan if self.target is None else self.target\n        with np.errstate(invalid=\"ignore\", divide=\"ignore\"):\n            mean = salt / thickness\n            horizontal = np.where(thickness > 0, -salt_out + mean * volume_out, np.where(thickness == 0, 0., np.nan))\n            entrainment = np.where(thickness > 0, (target - mean) * (rate + volume_out),\n                                   np.where(thickness == 0, 0., np.nan))\n        diffusive = np.asarray(maps.get(\"diffusive_flux\", nan), dtype=float)\n        footprint = np.asarray(maps.get(\"footprint\", nan), dtype=float)\n        if \"footprint\" in maps:\n            inside = footprint == 1\n            fz_cells, fz_missing = _finite_share_cells(diffusive, inside)\n            eh_cells, eh_missing = _finite_share_cells(rate + volume_out, inside)\n            self._series.append((seconds, float(inside.sum()), fz_cells, eh_cells, fz_missing, eh_missing))\n        self.inner.add(seconds, {\"layer_thickness\": thickness, \"layer_volume_out\": volume_out,\n                                 \"layer_salt\": salt, \"layer_salt_out\": salt_out,\n                                 \"diffusive_flux\": diffusive, \"footprint\": footprint,\n                                 \"horizontal_salinity\": horizontal, \"entrainment_salinity\": entrainment})",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L383-L417",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self, index)",
+      "returns": null,
+      "hash": "46f1b37f8afdffa159b05d2f0db1b1b18a3c444722013a15126f91ee3ec0d12d",
+      "calledBy": [
+        "plume.exchange_map.LayerMapAccumulator.add",
+        "plume.exchange_map.LayerMapAccumulator._finish"
+      ],
+      "calls": [
+        "plume.exchange_map._finite_share_cells"
+      ],
+      "notes": {
+        "summary": [
+          "時刻窓から層厚の時間微分を求め、輸送の発散と合わせて E_h を作ります。",
+          "期間積算へ地図を送り、上層や混合が集中するセル数も記録します。"
+        ]
+      }
+    },
+    "plume.exchange_map.LayerMapAccumulator._finish": {
+      "name": "plume.exchange_map.LayerMapAccumulator._finish",
+      "kind": "method",
+      "start": 419,
+      "end": 429,
+      "code": "    def _finish(self):\n        if self._finished:\n            return\n        self._finished = True\n        if self._count == 0:\n            return\n        if self._count < 3:\n            for index, _, _ in self._window:\n                self._emit(index)\n        else:\n            self._emit(self._count - 1)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L419-L429",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "3bed000f3883f2c0e015c4ad4020959d60572f213aeea9d9a81982119547c829",
+      "calls": [
+        "plume.exchange_map.LayerMapAccumulator._emit"
+      ],
+      "calledBy": [
+        "plume.exchange_map.LayerMapAccumulator.result"
+      ],
+      "notes": {
+        "summary": [
+          "時刻窓に残った未処理の出力を積算器へ渡します。",
+          "終了状態を保持し、結果を再取得するときの二重処理を防ぎます。"
+        ]
+      }
+    },
+    "plume.exchange_map.LayerMapAccumulator.result": {
+      "name": "plume.exchange_map.LayerMapAccumulator.result",
+      "kind": "method",
+      "start": 431,
+      "end": 452,
+      "code": "    def result(self):\n        self._finish()\n        output = self.inner.result()\n        if any(entry[1] is not None for entry in self._series):\n            blank = np.full(len(SHARE_LEVELS), np.nan)\n            rows = [(row[0], np.nan, blank, blank, np.nan, np.nan) if row[1] is None else row for row in self._series]\n            seconds, cells, fz, eh, fz_missing, eh_missing = zip(*rows)\n            output.update(footprint_seconds=np.array(seconds), footprint_cells=np.array(cells),\n                          footprint_fz_cells=np.stack(fz), footprint_eh_cells=np.stack(eh),\n                          footprint_fz_missing_cells=np.array(fz_missing, dtype=float),\n                          footprint_eh_missing_cells=np.array(eh_missing, dtype=float),\n                          footprint_share_levels=np.array(SHARE_LEVELS))\n        if self.target is not None:\n            span = self.inner.span[:, None, None]\n            storage = (output[\"layer_salt_end\"] - output[\"layer_salt_start\"]) / span\n            horizontal_in = -output[\"mean_layer_salt_out\"]\n            advection = self.target * output[\"mean_layer_entrainment\"]\n            diffusion = output[\"mean_diffusive_flux\"]\n            output.update(budget_storage=storage, budget_horizontal_in=horizontal_in,\n                          budget_base_advection=advection, budget_base_diffusion=diffusion,\n                          budget_residual=storage - horizontal_in - advection - diffusion)\n        return output",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L431-L452",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(self)",
+      "returns": null,
+      "hash": "2da9f460d3ca9c7f2b9a0504b3f58f837f3ada05ee94824757c7f8bfb8316287",
+      "calls": [
+        "plume.exchange_map.LayerMapAccumulator._finish"
+      ],
+      "notes": {
+        "summary": [
+          "上層の全格子地図を期間平均にまとめます。",
+          "上層分布と混合のセル数の時系列、塩分診断を対応する配列に収めます。"
+        ]
+      }
+    },
+    "plume.exchange_map.layer_map_accumulator": {
+      "name": "plume.exchange_map.layer_map_accumulator",
+      "kind": "function",
+      "start": 455,
+      "end": 457,
+      "code": "def layer_map_accumulator(periods, max_gap_seconds, *, target=None):\n    \"\"\"Accumulator for the whole-grid maps (``LAYER_FIELDS``, F_z(b), H, (S_b − S̄)E_h); see ``LayerMapAccumulator``.\"\"\"\n    return LayerMapAccumulator(periods, max_gap_seconds, target=target)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L455-L457",
+      "docstring": "Accumulator for the whole-grid maps (``LAYER_FIELDS``, F_z(b), H, (S_b − S̄)E_h); see ``LayerMapAccumulator``.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(periods, max_gap_seconds, *, target=None)",
+      "returns": null,
+      "hash": "bca795a3e69b8b95fae9ab56910c6278aa7124de5795164d65c0acfe5dc2de43",
+      "calls": [
+        "plume.exchange_map.LayerMapAccumulator"
+      ],
+      "calledBy": [
+        "plume.plume_footprint.demo_maps",
+        "plume.primary_metrics.demo_inputs",
+        "plume.salt_case.compute_salt_case",
+        "plume.zone_budget.demo_maps"
+      ],
+      "notes": {
+        "summary": [
+          "鉛直塩分フラックスや E_h などを全格子で集計する積算器を作ります。",
+          "積分期間、欠測判定の間隔、必要なら基準塩分を渡します。"
+        ],
+        "translation": "鉛直塩分フラックスや E_h などを全格子で集計する積算器を作ります。積分期間、欠測判定の間隔、必要なら基準塩分を渡します。"
+      }
+    },
+    "plume.exchange_map.full_grid_maps": {
+      "name": "plume.exchange_map.full_grid_maps",
+      "kind": "function",
+      "start": 460,
+      "end": 467,
+      "code": "def full_grid_maps(result, dx, dy):\n    \"\"\"Prefix a layer accumulator's result with ``full_`` and add the whole-grid cell centers [m].\"\"\"\n    output = {f\"full_{key}\": value for key, value in result.items()\n              if key not in (\"period_names\", \"period_kinds\", \"start_seconds\", \"end_seconds\")}\n    ny, nx = result[\"mean_layer_entrainment\"].shape[1:]\n    output[\"full_x_m\"] = (np.arange(nx) + .5) * dx\n    output[\"full_y_m\"] = (np.arange(ny) + .5) * dy\n    return output",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L460-L467",
+      "docstring": "Prefix a layer accumulator's result with ``full_`` and add the whole-grid cell centers [m].",
+      "decorators": [],
+      "internal": false,
+      "signature": "(result, dx, dy)",
+      "returns": null,
+      "hash": "bef999ecd84b5558669a4967fd4588bdafebaf20dfe65c3d49580f1d6cde5b24",
+      "calledBy": [
+        "plume.plume_footprint.demo_maps",
+        "plume.salt_case.compute_salt_case",
+        "plume.zone_budget.demo_maps"
+      ],
+      "notes": {
+        "summary": [
+          "全格子の積算結果の項目名に full_ を付けます。",
+          "全格子のセル中心座標も加え、領域の集計結果と一緒に保存できるようにします。"
+        ],
+        "translation": "全格子の積算結果の項目名に full_ を付けます。全格子のセル中心座標も加え、領域の集計結果と一緒に保存できるようにします。"
+      }
+    },
+    "plume.exchange_map.full_grid_view": {
+      "name": "plume.exchange_map.full_grid_view",
+      "kind": "function",
+      "start": 470,
+      "end": 478,
+      "code": "def full_grid_view(maps):\n    \"\"\"The whole-grid maps as a plain map dict (x_m, y_m, mean_layer_*), or None if not saved.\"\"\"\n    if \"full_mean_layer_entrainment\" not in maps:\n        return None\n    view = {key[len(\"full_\"):]: value for key, value in maps.items() if key.startswith(\"full_\")}\n    for key in (\"period_names\", \"period_kinds\", \"start_seconds\", \"end_seconds\", \"case_number\"):\n        if key in maps:\n            view[key] = maps[key]\n    return view",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L470-L478",
+      "docstring": "The whole-grid maps as a plain map dict (x_m, y_m, mean_layer_*), or None if not saved.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps)",
+      "returns": null,
+      "hash": "1e7578a23e95a877cae99e671228e360339666a1a7e859abb23627c83a9ab3e8",
+      "calledBy": [
+        "plume.plume_footprint.demo_maps"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存結果から全格子の地図を取り出し、項目名から full_ を外します。",
+          "期間やケース番号を引き継ぎ、全格子の集計が保存されていなければ None を返します。"
+        ],
+        "translation": "保存結果から全格子の地図を取り出し、項目名から full_ を外します。期間やケース番号を引き継ぎ、全格子の集計が保存されていなければ None を返します。",
+        "sections": [
+          [
+            472,
+            478,
+            "全格子結果を full_ の付き方で選び、接頭辞を外して期間名と開始・終了秒を添えます。"
+          ]
+        ]
+      }
+    },
+    "plume.exchange_map.save_exchange_maps": {
+      "name": "plume.exchange_map.save_exchange_maps",
+      "kind": "function",
+      "start": 481,
+      "end": 484,
+      "code": "def save_exchange_maps(path, maps, *, x_m, y_m, case_number, target, area_m2):\n    \"\"\"Write one case's period maps. Arrays are (period, y, x).\"\"\"\n    np.savez_compressed(path, x_m=np.asarray(x_m), y_m=np.asarray(y_m), case_number=np.array(case_number),\n                        target_psu=np.array(target), cell_area_m2=np.array(area_m2), **maps)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L481-L484",
+      "docstring": "Write one case's period maps. Arrays are (period, y, x).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(path, maps, *, x_m, y_m, case_number, target, area_m2)",
+      "returns": null,
+      "hash": "f8a2e200c5da54015080badf361ed919f5865ae3c12cd96d1e3780f6b87688e4",
+      "calledBy": [
+        "plume.salt_run.compute_salt_run"
+      ],
+      "notes": {
+        "summary": [
+          "あるケースの期間別地図を圧縮 NPZ に書き出します。",
+          "配列にセル中心、セル面積、ケース番号、基準塩分を添えます。"
+        ],
+        "translation": "あるケースの期間別地図を圧縮 NPZ に書き出します。配列にセル中心、セル面積、ケース番号、基準塩分を添えます。"
+      }
+    },
+    "plume.exchange_map.load_exchange_maps": {
+      "name": "plume.exchange_map.load_exchange_maps",
+      "kind": "function",
+      "start": 487,
+      "end": 489,
+      "code": "def load_exchange_maps(path):\n    with np.load(path, allow_pickle=False) as saved:\n        return {key: saved[key] for key in saved.files}",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map.py#L487-L489",
+      "docstring": null,
+      "decorators": [],
+      "internal": false,
+      "signature": "(path)",
+      "returns": null,
+      "hash": "eac16f73b2e1fa63f0995ef4cc5995ffdd446231ba681e7217c2eaa630fa01be",
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "期間別地図を保存した NPZ を開きます。",
+          "pickle の復元を無効にして、配列を名前付きの辞書で返します。"
+        ],
+        "sections": [
+          [
+            488,
+            489,
+            "保存した配列を名前で取り出し、ファイルを閉じる前に辞書を作ります。"
+          ]
+        ]
+      }
+    }
+  }
+}

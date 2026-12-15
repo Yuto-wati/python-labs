@@ -1,0 +1,445 @@
+{
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
+  "entries": {
+    "plume.exchange_map_plots": {
+      "name": "plume.exchange_map_plots",
+      "kind": "module",
+      "start": 1,
+      "end": 231,
+      "file": "analysis/src/plume/exchange_map_plots.py",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L1-L231",
+      "code": "\"\"\"Figures of the period maps of E(x, y) saved by the salt budget.\n\nEvery panel shares one symmetric berlin + SymLogNorm scale per figure (positive\n= into the upper layer). Land and missing columns are gray. Fr_2 comparisons\nuse the 2 × 4 layout (top series A, bottom series B, const on the right); other\nseries use a plain grid in case order.\n\"\"\"\n\nimport math\n\nimport numpy as np\n\nfrom .exchange_map import BUDGET_TERMS, LAYER_FIELDS, MAP_FIELDS\nfrom .plot_colors import SIGNED_CMAP, checked_cmap, signed_colorbar_ticks\nfrom .plot_labels import LABELS, axis_label, symbol\n\nSIGNED_LOG_DECADES = 2\nMAP_LABELS = {field: f\"mean_{field}\" for field in MAP_FIELDS}\nMAP_LABELS[\"exchange\"] = \"exchange_mean\"\n# Saved key → label key, for E and its components, then the salt-budget terms.\nFIELD_KEYS = {f\"mean_{field}\": MAP_LABELS[field] for field in MAP_FIELDS}\nFIELD_KEYS.update({f\"budget_{term}\": f\"budget_{term}\" for term in BUDGET_TERMS})\nFIELD_KEYS.update({f\"mean_{field}\": f\"mean_{field}\" for field in LAYER_FIELDS})\nFIELD_KEYS[\"mean_layer_entrainment\"] = \"layer_entrainment_mean\"\n# Whole-grid F_z(b) (full_mean_diffusive_flux) is labeled as the REGION base diffusion term.\nFIELD_KEYS[\"mean_diffusive_flux\"] = \"budget_base_diffusion\"\n\n\ndef signed_norm(arrays):\n    \"\"\"Shared symmetric log scale from the 98th percentile of |value|.\"\"\"\n    from matplotlib.colors import SymLogNorm\n\n    values = [np.abs(np.asarray(a, dtype=float)) for a in arrays if a is not None]\n    finite = np.concatenate([v[np.isfinite(v)].ravel() for v in values]) if values else np.array([])\n    finite = finite[finite > 0]\n    upper = float(np.percentile(finite, 98)) if finite.size else 0.\n    if not upper > 0:\n        upper = float(finite.max()) if finite.size else 1e-6\n    norm = SymLogNorm(linthresh=upper / 10**SIGNED_LOG_DECADES, vmin=-upper, vmax=upper, base=10)\n    extend = \"both\" if finite.size and finite.max() > upper else \"neither\"\n    return norm, extend\n\n\ndef period_text(names, kinds, starts, ends, index, *, short=False):\n    \"\"\"Period name and its clipped span in elapsed hours.\"\"\"\n    name = str(names[index])\n    span = f\"{starts[index]/3600:.3g}–{ends[index]/3600:.3g} h\"\n    return f\"{name}\\n{span}\" if short else f\"{name} ({span})\"\n\n\ndef _period_index(maps, name):\n    names = [str(item) for item in maps[\"period_names\"]]\n    return names.index(name) if name in names else None\n\n\ndef _draw(axis, maps, values, norm):\n    x_km, y_km = maps[\"x_m\"] / 1000, maps[\"y_m\"] / 1000\n    axis.set_facecolor(\"lightgray\")\n    mesh = axis.pcolormesh(x_km, y_km, np.ma.masked_invalid(values), norm=norm,\n                           cmap=checked_cmap(SIGNED_CMAP), shading=\"nearest\")\n    axis.set_aspect(\"equal\")\n    axis.set(xlim=(x_km.min(), x_km.max()), ylim=(y_km.min(), y_km.max()))\n    return mesh\n\n\ndef _layout(numbers, series):\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import CASES\n\n    if series == \"Fr_2\" and set(numbers) <= set(CASES):\n        fig, axes = plt.subplots(2, 5, figsize=(22, 4.6), layout=\"constrained\")\n        positions = {number: axes[(number - 1) % 2, (number - 1) // 2] for number in range(1, 9)}\n        positions[0] = axes[0, 4]\n        spare = [axes[1, 4]]\n        return fig, positions, spare\n    count = len(numbers)\n    columns = min(4, count)\n    rows = math.ceil(count / columns)\n    fig, axes = plt.subplots(rows, columns, figsize=(5.5 * columns, 2.2 * rows + 1.2),\n                             layout=\"constrained\", squeeze=False)\n    positions = dict(zip(sorted(numbers), axes.flat))\n    return fig, positions, list(axes.flat[count:])\n\n\ndef _case_title(number, series, peaks=None):\n    from .fr2_design import CASES, fr2_label\n\n    if series == \"Fr_2\" and number in CASES:\n        return fr2_label(number, peaks)\n    return \"const\" if number == 0 else f\"{series}-{number}\" if series else str(number)\n\n\ndef comparison_figure(maps_by_number, period, *, series=None, difference=False, key=\"mean_exchange\", peaks=None):\n    \"\"\"One period's map of ``key`` for every case, or each case minus const (clock periods only).\n\n    ``peaks`` is ``fr2_design.figure_peaks(series_dir)`` for the Fr_2 panel titles.\n\n    Returns None when no case has the period (or, for a difference, const lacks it\n    or the saved maps lack ``key``).\n    \"\"\"\n    import matplotlib.pyplot as plt\n\n    if any(key not in maps for maps in maps_by_number.values()):\n        return None\n    control = maps_by_number.get(0)\n    control_index = None if control is None else _period_index(control, period)\n    if difference and control_index is None:\n        return None\n    panels, reference = {}, None\n    for number, maps in maps_by_number.items():\n        index = _period_index(maps, period)\n        if index is None:\n            panels[number] = None, \"No such period\"\n            continue\n        if difference and str(maps[\"period_kinds\"][index]) != \"clock\":\n            return None\n        values = maps[key][index]\n        if difference:\n            if number == 0:\n                panels[number] = None, \"Reference (const)\"\n                continue\n            if not (np.array_equal(maps[\"x_m\"], control[\"x_m\"]) and np.array_equal(maps[\"y_m\"], control[\"y_m\"])):\n                panels[number] = None, \"Grid differs from const\"\n                continue\n            if not (maps[\"start_seconds\"][index] == control[\"start_seconds\"][control_index]\n                    and maps[\"end_seconds\"][index] == control[\"end_seconds\"][control_index]):\n                panels[number] = None, \"Period differs from const\"\n                continue\n            values = values - control[key][control_index]\n        panels[number] = values, \"\"\n        reference = reference or (maps, index)\n    if reference is None:\n        return None\n    norm, extend = signed_norm(values for values, _ in panels.values())\n    fig, positions, spare = _layout(tuple(maps_by_number), series)\n    for axis in spare:\n        axis.set_axis_off()\n    if difference and spare:\n        spare[0].text(.5, .5, \"Each case minus const\\nover the same period\",\n                      ha=\"center\", va=\"center\", transform=spare[0].transAxes)\n    mesh = None\n    for number, axis in positions.items():\n        axis.set_title(_case_title(number, series, peaks), fontsize=10)\n        values, reason = panels.get(number, (None, \"Not selected\"))\n        axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"))\n        if values is None:\n            x_km, y_km = reference[0][\"x_m\"] / 1000, reference[0][\"y_m\"] / 1000\n            axis.set(xlim=(x_km.min(), x_km.max()), ylim=(y_km.min(), y_km.max()), aspect=\"equal\")\n            axis.text(.5, .5, reason, ha=\"center\", va=\"center\", fontsize=9, transform=axis.transAxes)\n            continue\n        maps = maps_by_number[number]\n        mesh = _draw(axis, maps, values, norm)\n    label_key = FIELD_KEYS[key]\n    if difference and f\"{label_key}_minus_const\" in LABELS:\n        label_key = f\"{label_key}_minus_const\"\n    fig.colorbar(mesh, ax=list(positions.values()), label=axis_label(label_key, wrap=True),\n                 extend=extend, shrink=.8, **signed_colorbar_ticks(norm))\n    maps, index = reference\n    head = \"Case − const\" if difference else (series or \"Cases\")\n    what = f\"{LABELS[label_key][1]} {symbol(label_key)}\"\n    if difference and not label_key.endswith(\"_minus_const\"):\n        what += \" minus const\"\n    fig.suptitle(f\"{head} | {what} | \"\n                 f\"{period_text(maps['period_names'], maps['period_kinds'], maps['start_seconds'], maps['end_seconds'], index)}\")\n    return fig\n\n\ndef components_figure(maps, title, keys=None, *, heading=None):\n    \"\"\"One case: rows are periods, columns are ``keys`` (default E and its four components).\"\"\"\n    import matplotlib.pyplot as plt\n\n    keys = tuple(f\"mean_{field}\" for field in MAP_FIELDS) if keys is None else tuple(keys)\n    count = len(maps[\"period_names\"])\n    fig, axes = plt.subplots(count, len(keys), figsize=(4.6 * len(keys), 1.3 * count + 1.2),\n                             layout=\"constrained\", squeeze=False)\n    norm, extend = signed_norm(maps[key] for key in keys)\n    mesh = None\n    for row in range(count):\n        for column, key in enumerate(keys):\n            axis = axes[row, column]\n            mesh = _draw(axis, maps, maps[key][row], norm)\n            label = FIELD_KEYS[key]\n            if row == 0:\n                axis.set_title(f\"{LABELS[label][1]}\\n{symbol(label)}\", fontsize=10)\n            if column == 0:\n                text = period_text(maps[\"period_names\"], maps[\"period_kinds\"],\n                                   maps[\"start_seconds\"], maps[\"end_seconds\"], row, short=True)\n                axis.set_ylabel(f\"{text}\\n{axis_label('y_km', compact=True)}\", fontsize=8)\n            if row == count - 1:\n                axis.set_xlabel(axis_label(\"x_km\"))\n    fig.colorbar(mesh, ax=axes, label=f\"[{LABELS[FIELD_KEYS[keys[0]]][2]}]\", extend=extend, shrink=.5,\n                 **signed_colorbar_ticks(norm))\n    fig.suptitle(f\"{title} | {heading or 'Period means of E and its components (positive into the upper layer)'}\")\n    return fig\n\n\ndef budget_figure(maps, title):\n    \"\"\"One case: the upper-layer salt budget per column, storage = the other four + residual.\"\"\"\n    keys = tuple(f\"budget_{term}\" for term in BUDGET_TERMS)\n    if any(key not in maps for key in keys):\n        return None\n    return components_figure(maps, title, keys, heading=(\n        \"Upper-layer salt budget per column, period means \"\n        \"(storage = horizontal + base advection + base diffusion + residual)\"))\n\n\ndef layer_entrainment_figure(maps, title):\n    \"\"\"One case, whole grid: E_h = Δh/Δt + ∇_h·∫_b^0 u_h dz per period (rows) and term (columns).\n\n    ``maps`` is ``exchange_map.full_grid_view`` of the saved maps; None if absent.\n    \"\"\"\n    if maps is None:\n        return None\n    keys = tuple(f\"mean_{field}\" for field in LAYER_FIELDS)\n    return components_figure(maps, title, keys, heading=(\n        \"Vertically averaged entrainment on the whole grid, period means \"\n        \"(E_h = layer thickening + layer volume outflow, positive into the upper layer)\"))\n\n\ndef all_period_names(maps_by_number):\n    \"\"\"Clock periods in saved order, then phase periods.\"\"\"\n    seen, ordered = set(), []\n    for kind in (\"clock\", \"phase\"):\n        for maps in maps_by_number.values():\n            for name, item in zip(maps[\"period_names\"], maps[\"period_kinds\"]):\n                name = str(name)\n                if str(item) == kind and name not in seen:\n                    seen.add(name)\n                    ordered.append(name)\n    return ordered\n",
+      "docstring": "Figures of the period maps of E(x, y) saved by the salt budget.\n\nEvery panel shares one symmetric berlin + SymLogNorm scale per figure (positive\n= into the upper layer). Land and missing columns are gray. Fr_2 comparisons\nuse the 2 × 4 layout (top series A, bottom series B, const on the right); other\nseries use a plain grid in case order.",
+      "imports": [
+        [
+          9,
+          "import math"
+        ],
+        [
+          11,
+          "import numpy as np"
+        ],
+        [
+          13,
+          "from .exchange_map import BUDGET_TERMS, LAYER_FIELDS, MAP_FIELDS"
+        ],
+        [
+          14,
+          "from .plot_colors import SIGNED_CMAP, checked_cmap, signed_colorbar_ticks"
+        ],
+        [
+          15,
+          "from .plot_labels import LABELS, axis_label, symbol"
+        ]
+      ],
+      "constants": [
+        [
+          17,
+          "SIGNED_LOG_DECADES = 2"
+        ],
+        [
+          18,
+          "MAP_LABELS = {field: f\"mean_{field}\" for field in MAP_FIELDS}"
+        ],
+        [
+          21,
+          "FIELD_KEYS = {f\"mean_{field}\": MAP_LABELS[field] for field in MAP_FIELDS}"
+        ]
+      ],
+      "members": [
+        "plume.exchange_map_plots.signed_norm",
+        "plume.exchange_map_plots.period_text",
+        "plume.exchange_map_plots._period_index",
+        "plume.exchange_map_plots._draw",
+        "plume.exchange_map_plots._layout",
+        "plume.exchange_map_plots._case_title",
+        "plume.exchange_map_plots.comparison_figure",
+        "plume.exchange_map_plots.components_figure",
+        "plume.exchange_map_plots.budget_figure",
+        "plume.exchange_map_plots.layer_entrainment_figure",
+        "plume.exchange_map_plots.all_period_names"
+      ],
+      "notes": {
+        "summary": [
+          "塩分収支と鉛直連行の期間平均を地図パネルで表示します。",
+          "各図のパネルで符号対称の色尺度を共有し、Fr_2 は系列別にケースを並べます。"
+        ],
+        "translation": "塩分収支が保存した E の期間地図を描く。上下向きで対称の berlin カラーマップと SymLogNorm を共有し、正は上層向き、欠測や陸は灰色とする。Fr_2 は上段に系列 A、下段に系列 B、右に対照を置き、ほかの系列はケース番号順に並べる。"
+      }
+    },
+    "plume.exchange_map_plots.signed_norm": {
+      "name": "plume.exchange_map_plots.signed_norm",
+      "kind": "function",
+      "start": 29,
+      "end": 41,
+      "code": "def signed_norm(arrays):\n    \"\"\"Shared symmetric log scale from the 98th percentile of |value|.\"\"\"\n    from matplotlib.colors import SymLogNorm\n\n    values = [np.abs(np.asarray(a, dtype=float)) for a in arrays if a is not None]\n    finite = np.concatenate([v[np.isfinite(v)].ravel() for v in values]) if values else np.array([])\n    finite = finite[finite > 0]\n    upper = float(np.percentile(finite, 98)) if finite.size else 0.\n    if not upper > 0:\n        upper = float(finite.max()) if finite.size else 1e-6\n    norm = SymLogNorm(linthresh=upper / 10**SIGNED_LOG_DECADES, vmin=-upper, vmax=upper, base=10)\n    extend = \"both\" if finite.size and finite.max() > upper else \"neither\"\n    return norm, extend",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L29-L41",
+      "docstring": "Shared symmetric log scale from the 98th percentile of |value|.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(arrays)",
+      "returns": null,
+      "hash": "b035578b9915f411ba9abc1238d3444521e9df901ac5cedc23cc457f0bedd3d1",
+      "calledBy": [
+        "plume.exchange_map_plots.comparison_figure",
+        "plume.exchange_map_plots.components_figure",
+        "plume.vertical_mixing_maps.comparison_figure"
+      ],
+      "notes": {
+        "summary": [
+          "各パネルから有限な非ゼロの絶対値を集め、98 パーセンタイルを色尺度の上限にします。",
+          "ゼロ付近を線形にした対称対数尺度と、カラーバーの延長の設定を返します。"
+        ],
+        "translation": "各パネルから有限な非ゼロの絶対値を集め、98 パーセンタイルを色尺度の上限にします。ゼロ付近を線形にした対称対数尺度と、カラーバーの延長の設定を返します。"
+      }
+    },
+    "plume.exchange_map_plots.period_text": {
+      "name": "plume.exchange_map_plots.period_text",
+      "kind": "function",
+      "start": 44,
+      "end": 48,
+      "code": "def period_text(names, kinds, starts, ends, index, *, short=False):\n    \"\"\"Period name and its clipped span in elapsed hours.\"\"\"\n    name = str(names[index])\n    span = f\"{starts[index]/3600:.3g}–{ends[index]/3600:.3g} h\"\n    return f\"{name}\\n{span}\" if short else f\"{name} ({span})\"",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L44-L48",
+      "docstring": "Period name and its clipped span in elapsed hours.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(names, kinds, starts, ends, index, *, short=False)",
+      "returns": null,
+      "hash": "b956f6916f89fea019d7d065f53ace7062dea61c4f8a4d0aa0b6101a320cac27",
+      "calledBy": [
+        "plume.exchange_map_plots.comparison_figure",
+        "plume.exchange_map_plots.components_figure",
+        "plume.plume_footprint.map_figure",
+        "plume.vertical_mixing_maps.comparison_figure"
+      ],
+      "notes": {
+        "summary": [
+          "期間の開始・終了秒を経過時間に直して名前に添えます。",
+          "図の表示幅に応じて括弧付きと改行付きの表記を選べます。"
+        ],
+        "translation": "期間の開始・終了秒を経過時間に直して名前に添えます。図の表示幅に応じて括弧付きと改行付きの表記を選べます。"
+      }
+    },
+    "plume.exchange_map_plots._period_index": {
+      "name": "plume.exchange_map_plots._period_index",
+      "kind": "function",
+      "start": 51,
+      "end": 53,
+      "code": "def _period_index(maps, name):\n    names = [str(item) for item in maps[\"period_names\"]]\n    return names.index(name) if name in names else None",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L51-L53",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(maps, name)",
+      "returns": null,
+      "hash": "b607057d2d38d711705726f0099331c3e39f5ecec569a9f0c8d3d74db14543da",
+      "calledBy": [
+        "plume.exchange_map_plots.comparison_figure",
+        "plume.plume_footprint.map_figure",
+        "plume.vertical_mixing_maps.comparison_figure"
+      ],
+      "notes": {
+        "summary": [
+          "保存した期間名の一覧を調べます。",
+          "見つかった期間の配列添字を返し、見つからなければ None を返します。"
+        ]
+      }
+    },
+    "plume.exchange_map_plots._draw": {
+      "name": "plume.exchange_map_plots._draw",
+      "kind": "function",
+      "start": 56,
+      "end": 63,
+      "code": "def _draw(axis, maps, values, norm):\n    x_km, y_km = maps[\"x_m\"] / 1000, maps[\"y_m\"] / 1000\n    axis.set_facecolor(\"lightgray\")\n    mesh = axis.pcolormesh(x_km, y_km, np.ma.masked_invalid(values), norm=norm,\n                           cmap=checked_cmap(SIGNED_CMAP), shading=\"nearest\")\n    axis.set_aspect(\"equal\")\n    axis.set(xlim=(x_km.min(), x_km.max()), ylim=(y_km.min(), y_km.max()))\n    return mesh",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L56-L63",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(axis, maps, values, norm)",
+      "returns": null,
+      "hash": "382f7f0768701d74b29d620368cd243e8a3c9a7cb41b2ac80095dbf48d7fb3f8",
+      "calls": [
+        "plume.plot_colors.checked_cmap"
+      ],
+      "calledBy": [
+        "plume.exchange_map_plots.comparison_figure",
+        "plume.exchange_map_plots.components_figure",
+        "plume.vertical_mixing_maps.comparison_figure"
+      ],
+      "notes": {
+        "summary": [
+          "セル中心をキロメートルに直して地図を描きます。",
+          "欠測をマスクして灰色の背景を見せ、縦横の距離尺度をそろえます。"
+        ]
+      }
+    },
+    "plume.exchange_map_plots._layout": {
+      "name": "plume.exchange_map_plots._layout",
+      "kind": "function",
+      "start": 66,
+      "end": 83,
+      "code": "def _layout(numbers, series):\n    import matplotlib.pyplot as plt\n\n    from .fr2_design import CASES\n\n    if series == \"Fr_2\" and set(numbers) <= set(CASES):\n        fig, axes = plt.subplots(2, 5, figsize=(22, 4.6), layout=\"constrained\")\n        positions = {number: axes[(number - 1) % 2, (number - 1) // 2] for number in range(1, 9)}\n        positions[0] = axes[0, 4]\n        spare = [axes[1, 4]]\n        return fig, positions, spare\n    count = len(numbers)\n    columns = min(4, count)\n    rows = math.ceil(count / columns)\n    fig, axes = plt.subplots(rows, columns, figsize=(5.5 * columns, 2.2 * rows + 1.2),\n                             layout=\"constrained\", squeeze=False)\n    positions = dict(zip(sorted(numbers), axes.flat))\n    return fig, positions, list(axes.flat[count:])",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L66-L83",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(numbers, series)",
+      "returns": null,
+      "hash": "990ef6970e787bfeae6d7a8f6264966d79d050d33d45602af5a976fe2b8378f6",
+      "calledBy": [
+        "plume.exchange_map_plots.comparison_figure",
+        "plume.plume_footprint.map_figure",
+        "plume.vertical_mixing_maps.comparison_figure"
+      ],
+      "notes": {
+        "summary": [
+          "ケースに対応するパネルと空きパネルを割り当てます。",
+          "Fr_2 では系列 A と B を上下に、対照を右に配置します。"
+        ]
+      }
+    },
+    "plume.exchange_map_plots._case_title": {
+      "name": "plume.exchange_map_plots._case_title",
+      "kind": "function",
+      "start": 86,
+      "end": 91,
+      "code": "def _case_title(number, series, peaks=None):\n    from .fr2_design import CASES, fr2_label\n\n    if series == \"Fr_2\" and number in CASES:\n        return fr2_label(number, peaks)\n    return \"const\" if number == 0 else f\"{series}-{number}\" if series else str(number)",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L86-L91",
+      "docstring": null,
+      "decorators": [],
+      "internal": true,
+      "signature": "(number, series, peaks=None)",
+      "returns": null,
+      "hash": "eaeb53650972fd58a9d7beb8bd9c69884b16fadb630b46d6993230ea1ffa4391",
+      "calls": [
+        "plume.fr2_design.fr2_label"
+      ],
+      "calledBy": [
+        "plume.exchange_map_plots.comparison_figure",
+        "plume.plume_footprint.map_figure",
+        "plume.plume_footprint.area_figure",
+        "plume.vertical_mixing_maps.comparison_figure"
+      ],
+      "notes": {
+        "summary": [
+          "系列とケース番号からパネルの見出しを作ります。",
+          "Fr_2 ではピーク Fr を含むラベルを使い、ほかの系列の対照には const を付けます。"
+        ]
+      }
+    },
+    "plume.exchange_map_plots.comparison_figure": {
+      "name": "plume.exchange_map_plots.comparison_figure",
+      "kind": "function",
+      "start": 94,
+      "end": 166,
+      "code": "def comparison_figure(maps_by_number, period, *, series=None, difference=False, key=\"mean_exchange\", peaks=None):\n    \"\"\"One period's map of ``key`` for every case, or each case minus const (clock periods only).\n\n    ``peaks`` is ``fr2_design.figure_peaks(series_dir)`` for the Fr_2 panel titles.\n\n    Returns None when no case has the period (or, for a difference, const lacks it\n    or the saved maps lack ``key``).\n    \"\"\"\n    import matplotlib.pyplot as plt\n\n    if any(key not in maps for maps in maps_by_number.values()):\n        return None\n    control = maps_by_number.get(0)\n    control_index = None if control is None else _period_index(control, period)\n    if difference and control_index is None:\n        return None\n    panels, reference = {}, None\n    for number, maps in maps_by_number.items():\n        index = _period_index(maps, period)\n        if index is None:\n            panels[number] = None, \"No such period\"\n            continue\n        if difference and str(maps[\"period_kinds\"][index]) != \"clock\":\n            return None\n        values = maps[key][index]\n        if difference:\n            if number == 0:\n                panels[number] = None, \"Reference (const)\"\n                continue\n            if not (np.array_equal(maps[\"x_m\"], control[\"x_m\"]) and np.array_equal(maps[\"y_m\"], control[\"y_m\"])):\n                panels[number] = None, \"Grid differs from const\"\n                continue\n            if not (maps[\"start_seconds\"][index] == control[\"start_seconds\"][control_index]\n                    and maps[\"end_seconds\"][index] == control[\"end_seconds\"][control_index]):\n                panels[number] = None, \"Period differs from const\"\n                continue\n            values = values - control[key][control_index]\n        panels[number] = values, \"\"\n        reference = reference or (maps, index)\n    if reference is None:\n        return None\n    norm, extend = signed_norm(values for values, _ in panels.values())\n    fig, positions, spare = _layout(tuple(maps_by_number), series)\n    for axis in spare:\n        axis.set_axis_off()\n    if difference and spare:\n        spare[0].text(.5, .5, \"Each case minus const\\nover the same period\",\n                      ha=\"center\", va=\"center\", transform=spare[0].transAxes)\n    mesh = None\n    for number, axis in positions.items():\n        axis.set_title(_case_title(number, series, peaks), fontsize=10)\n        values, reason = panels.get(number, (None, \"Not selected\"))\n        axis.set(xlabel=axis_label(\"x_km\"), ylabel=axis_label(\"y_km\"))\n        if values is None:\n            x_km, y_km = reference[0][\"x_m\"] / 1000, reference[0][\"y_m\"] / 1000\n            axis.set(xlim=(x_km.min(), x_km.max()), ylim=(y_km.min(), y_km.max()), aspect=\"equal\")\n            axis.text(.5, .5, reason, ha=\"center\", va=\"center\", fontsize=9, transform=axis.transAxes)\n            continue\n        maps = maps_by_number[number]\n        mesh = _draw(axis, maps, values, norm)\n    label_key = FIELD_KEYS[key]\n    if difference and f\"{label_key}_minus_const\" in LABELS:\n        label_key = f\"{label_key}_minus_const\"\n    fig.colorbar(mesh, ax=list(positions.values()), label=axis_label(label_key, wrap=True),\n                 extend=extend, shrink=.8, **signed_colorbar_ticks(norm))\n    maps, index = reference\n    head = \"Case − const\" if difference else (series or \"Cases\")\n    what = f\"{LABELS[label_key][1]} {symbol(label_key)}\"\n    if difference and not label_key.endswith(\"_minus_const\"):\n        what += \" minus const\"\n    fig.suptitle(f\"{head} | {what} | \"\n                 f\"{period_text(maps['period_names'], maps['period_kinds'], maps['start_seconds'], maps['end_seconds'], index)}\")\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L94-L166",
+      "docstring": "One period's map of ``key`` for every case, or each case minus const (clock periods only).\n\n``peaks`` is ``fr2_design.figure_peaks(series_dir)`` for the Fr_2 panel titles.\n\nReturns None when no case has the period (or, for a difference, const lacks it\nor the saved maps lack ``key``).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps_by_number, period, *, series=None, difference=False, key='mean_exchange', peaks=None)",
+      "returns": null,
+      "hash": "0551b484dea7a8f9009ff74a83042c3e1a0cd2ccf1e2ed5abcb310e0f562b1f0",
+      "calls": [
+        "plume.exchange_map_plots._case_title",
+        "plume.exchange_map_plots._draw",
+        "plume.exchange_map_plots._layout",
+        "plume.exchange_map_plots._period_index",
+        "plume.exchange_map_plots.period_text",
+        "plume.exchange_map_plots.signed_norm",
+        "plume.plot_colors.signed_colorbar_ticks",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.symbol"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "一つの期間の地図をケース別に共通の色尺度で比較します。",
+          "差分を選ぶと、共通の時計時間の期間で各ケースから対照を引きます。"
+        ],
+        "translation": "対象の期間と項目の各ケース地図、または時計時間の期間について対照との差を表示する。Fr_2 の見出しにはケース別ピーク Fr を使う。期間や差分に必要な対照・項目がそろわなければ None を返す。",
+        "sections": [
+          [
+            104,
+            134,
+            "各ケースの地図から対象期間を探し、差分を描く場合は時計時間の一致する対照を引きます。"
+          ],
+          [
+            135,
+            166,
+            "共通の色尺度とケース配置で地図を描き、期間と項目をタイトルへ反映します。"
+          ]
+        ]
+      }
+    },
+    "plume.exchange_map_plots.components_figure": {
+      "name": "plume.exchange_map_plots.components_figure",
+      "kind": "function",
+      "start": 169,
+      "end": 195,
+      "code": "def components_figure(maps, title, keys=None, *, heading=None):\n    \"\"\"One case: rows are periods, columns are ``keys`` (default E and its four components).\"\"\"\n    import matplotlib.pyplot as plt\n\n    keys = tuple(f\"mean_{field}\" for field in MAP_FIELDS) if keys is None else tuple(keys)\n    count = len(maps[\"period_names\"])\n    fig, axes = plt.subplots(count, len(keys), figsize=(4.6 * len(keys), 1.3 * count + 1.2),\n                             layout=\"constrained\", squeeze=False)\n    norm, extend = signed_norm(maps[key] for key in keys)\n    mesh = None\n    for row in range(count):\n        for column, key in enumerate(keys):\n            axis = axes[row, column]\n            mesh = _draw(axis, maps, maps[key][row], norm)\n            label = FIELD_KEYS[key]\n            if row == 0:\n                axis.set_title(f\"{LABELS[label][1]}\\n{symbol(label)}\", fontsize=10)\n            if column == 0:\n                text = period_text(maps[\"period_names\"], maps[\"period_kinds\"],\n                                   maps[\"start_seconds\"], maps[\"end_seconds\"], row, short=True)\n                axis.set_ylabel(f\"{text}\\n{axis_label('y_km', compact=True)}\", fontsize=8)\n            if row == count - 1:\n                axis.set_xlabel(axis_label(\"x_km\"))\n    fig.colorbar(mesh, ax=axes, label=f\"[{LABELS[FIELD_KEYS[keys[0]]][2]}]\", extend=extend, shrink=.5,\n                 **signed_colorbar_ticks(norm))\n    fig.suptitle(f\"{title} | {heading or 'Period means of E and its components (positive into the upper layer)'}\")\n    return fig",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L169-L195",
+      "docstring": "One case: rows are periods, columns are ``keys`` (default E and its four components).",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, title, keys=None, *, heading=None)",
+      "returns": null,
+      "hash": "36f6ce7ea8cd44bcc55600ff2a4064c10b72e2eed4baea2fc12f75a8922fce68",
+      "calls": [
+        "plume.exchange_map_plots._draw",
+        "plume.exchange_map_plots.period_text",
+        "plume.exchange_map_plots.signed_norm",
+        "plume.plot_colors.signed_colorbar_ticks",
+        "plume.plot_labels.axis_label",
+        "plume.plot_labels.symbol"
+      ],
+      "calledBy": [
+        "plume.exchange_map_plots.budget_figure",
+        "plume.exchange_map_plots.layer_entrainment_figure"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "一つのケースについて期間と診断項を行と列に並べます。",
+          "項目を指定しなければ交換速度 E とその四つの成分を表示します。"
+        ],
+        "translation": "一つのケースについて期間と診断項を行と列に並べます。項目を指定しなければ交換速度 E とその四つの成分を表示します。",
+        "sections": [
+          [
+            173,
+            178,
+            "各項目の全期間を同じ尺度で表示できるよう、行列と色範囲を決めます。"
+          ],
+          [
+            179,
+            195,
+            "期間と項目を交差させて表示し、色・単位のカラーバーを付けます。"
+          ]
+        ]
+      }
+    },
+    "plume.exchange_map_plots.budget_figure": {
+      "name": "plume.exchange_map_plots.budget_figure",
+      "kind": "function",
+      "start": 198,
+      "end": 205,
+      "code": "def budget_figure(maps, title):\n    \"\"\"One case: the upper-layer salt budget per column, storage = the other four + residual.\"\"\"\n    keys = tuple(f\"budget_{term}\" for term in BUDGET_TERMS)\n    if any(key not in maps for key in keys):\n        return None\n    return components_figure(maps, title, keys, heading=(\n        \"Upper-layer salt budget per column, period means \"\n        \"(storage = horizontal + base advection + base diffusion + residual)\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L198-L205",
+      "docstring": "One case: the upper-layer salt budget per column, storage = the other four + residual.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, title)",
+      "returns": null,
+      "hash": "e378fb06d293409280485454e7a05e8b8a74f6dbc19c3cd3b29d0c800458d33f",
+      "calls": [
+        "plume.exchange_map_plots.components_figure"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "上層塩分の貯留変化、水平輸送、底面の移流・拡散、残差を列ごとの地図で表示します。",
+          "保存結果に必要な収支項がそろう場合に期間別の図を描きます。"
+        ],
+        "translation": "上層塩分の貯留変化、水平輸送、底面の移流・拡散、残差を列ごとの地図で表示します。保存結果に必要な収支項がそろう場合に期間別の図を描きます。",
+        "sections": [
+          [
+            200,
+            205,
+            "必要な収支項がそろった場合に、各項を成分図の列に割り当てます。"
+          ]
+        ]
+      }
+    },
+    "plume.exchange_map_plots.layer_entrainment_figure": {
+      "name": "plume.exchange_map_plots.layer_entrainment_figure",
+      "kind": "function",
+      "start": 208,
+      "end": 218,
+      "code": "def layer_entrainment_figure(maps, title):\n    \"\"\"One case, whole grid: E_h = Δh/Δt + ∇_h·∫_b^0 u_h dz per period (rows) and term (columns).\n\n    ``maps`` is ``exchange_map.full_grid_view`` of the saved maps; None if absent.\n    \"\"\"\n    if maps is None:\n        return None\n    keys = tuple(f\"mean_{field}\" for field in LAYER_FIELDS)\n    return components_figure(maps, title, keys, heading=(\n        \"Vertically averaged entrainment on the whole grid, period means \"\n        \"(E_h = layer thickening + layer volume outflow, positive into the upper layer)\"))",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L208-L218",
+      "docstring": "One case, whole grid: E_h = Δh/Δt + ∇_h·∫_b^0 u_h dz per period (rows) and term (columns).\n\n``maps`` is ``exchange_map.full_grid_view`` of the saved maps; None if absent.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps, title)",
+      "returns": null,
+      "hash": "d477c87eba038184b796c1f1acb3098a798628ba9f15d3b9dcf1252c617e4ef3",
+      "calls": [
+        "plume.exchange_map_plots.components_figure"
+      ],
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "全格子の E_h を層厚変化と水平体積輸送の発散に分けて表示します。",
+          "期間と項を行と列に並べ、全格子地図がなければ None を返します。"
+        ],
+        "translation": "全格子の E_h を層厚変化と水平体積輸送の発散に分けて表示します。期間と項を行と列に並べ、全格子地図がなければ None を返します。",
+        "sections": [
+          [
+            213,
+            218,
+            "全格子結果があれば、鉛直平均連行と層厚・水平体積輸送の項を成分図に渡します。"
+          ]
+        ]
+      }
+    },
+    "plume.exchange_map_plots.all_period_names": {
+      "name": "plume.exchange_map_plots.all_period_names",
+      "kind": "function",
+      "start": 221,
+      "end": 231,
+      "code": "def all_period_names(maps_by_number):\n    \"\"\"Clock periods in saved order, then phase periods.\"\"\"\n    seen, ordered = set(), []\n    for kind in (\"clock\", \"phase\"):\n        for maps in maps_by_number.values():\n            for name, item in zip(maps[\"period_names\"], maps[\"period_kinds\"]):\n                name = str(name)\n                if str(item) == kind and name not in seen:\n                    seen.add(name)\n                    ordered.append(name)\n    return ordered",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/exchange_map_plots.py#L221-L231",
+      "docstring": "Clock periods in saved order, then phase periods.",
+      "decorators": [],
+      "internal": false,
+      "signature": "(maps_by_number)",
+      "returns": null,
+      "hash": "0248f886d842a68769f7d5b740e987086814c297c24ecf75dd0d5d8f80541131",
+      "notebooks": [
+        {
+          "file": "analysis/salinity_budget_analysis.ipynb",
+          "cell": 14,
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/salinity_budget_analysis.ipynb"
+        }
+      ],
+      "notes": {
+        "summary": [
+          "保存結果をケース横断で調べ、期間名を重複なく集めます。",
+          "時計時間の期間を先に、位相に基づく期間を後に並べます。"
+        ],
+        "translation": "保存結果をケース横断で調べ、期間名を重複なく集めます。時計時間の期間を先に、位相に基づく期間を後に並べます。",
+        "sections": [
+          [
+            223,
+            231,
+            "時計時間と位相の順に期間を走査し、初出の名前だけを保存順に加えます。"
+          ]
+        ]
+      }
+    }
+  }
+}

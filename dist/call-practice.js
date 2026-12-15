@@ -1,3 +1,4 @@
+/* research-history: Richardson_analysis.ipynb, velocity_analysis.ipynb */
 const callPracticeChapters = [
   {
     "name": "Python組み込みと文字列",

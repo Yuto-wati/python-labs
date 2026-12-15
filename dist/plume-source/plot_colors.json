@@ -1,5 +1,5 @@
 {
-  "revision": "d647d8d1f43789291e7461ebd81c23f183446a47",
+  "revision": "ab35249e1b10b495cbb899f4660b52cb3ebd254a",
   "entries": {
     "plume.plot_colors": {
       "name": "plume.plot_colors",
@@ -7,7 +7,7 @@
       "start": 1,
       "end": 61,
       "file": "analysis/src/plume/plot_colors.py",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L1-L61",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_colors.py#L1-L61",
       "code": "\"\"\"Shared display choices for signed fields.\"\"\"\n\nimport math\n\nSIGNED_CMAP = \"berlin\"\nDEFAULT_FRESHWATER_LINTHRESH = 0.001\nSIGNED_FIELDS = frozenset({\"U\", \"V\", \"W\", \"BFREQ2\", \"Ri\", \"F_z\", \"h_fw\"})\nRI_CONTOUR_COLOR = \"#ffe45c\"\n\n\ndef checked_cmap(name):\n    from matplotlib import colormaps\n\n    if not isinstance(name, str) or name not in colormaps:\n        if name == SIGNED_CMAP:\n            raise ValueError(f\"カラーマップ {name!r} を使うには、Jupyter カーネルの Matplotlib を 3.10 以上に更新してください。\")\n        raise ValueError(f\"カラーマップ {name!r} が見つかりません。cmap に Matplotlib の色地図名を指定してください。\")\n    return name\n\n\ndef positive_finite(value):\n    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0\n\n\ndef validate_symlog(limits, threshold, *, name=\"linthresh\"):\n    if not positive_finite(threshold):\n        raise ValueError(f\"{name} は正の有限値を指定してください。\")\n    if limits is None:\n        return\n    try:\n        low, high = limits\n    except (TypeError, ValueError) as error:\n        raise ValueError(\"limits は下限と上限の2つを指定してください。\") from error\n    if not positive_finite(high) or low != -high or threshold >= high:\n        raise ValueError(f\"符号付き対数では limits を [-上限, 上限] にし、0 < {name} < 上限 にしてください。\")\n\n\ndef automatic_linthresh(threshold, upper, *, name=\"linthresh\"):\n    \"\"\"Keep the requested linear core unless the data-derived range is narrower.\"\"\"\n    validate_symlog(None, threshold, name=name)\n    return threshold if threshold < upper else upper / 10\n\n\ndef signed_colorbar_ticks(norm):\n    \"\"\"Label zero and in-range base-10 decades on a symmetric colorbar.\"\"\"\n    from matplotlib.ticker import LogFormatterMathtext\n\n    last = math.floor(math.log10(norm.vmax))\n    first = min(last, math.ceil(math.log10(norm.linthresh)))\n    positive = [10.0 ** exponent for exponent in range(first, last + 1)]\n    positive = [value for value in positive if 0 < value <= norm.vmax]\n    return {\n        \"ticks\": [-value for value in reversed(positive)] + [0] + positive,\n        \"format\": LogFormatterMathtext(base=10, labelOnlyBase=True, linthresh=norm.linthresh),\n    }\n\n\ndef validate_flux_colors(limit, threshold):\n    if not positive_finite(limit) or not positive_finite(threshold) or threshold >= limit:\n        raise ValueError(\"0 < LINEAR_THRESHOLD < FLUX_LIMIT にしてください。\")\n    checked_cmap(SIGNED_CMAP)\n",
       "docstring": "Shared display choices for signed fields.",
       "imports": [
@@ -56,7 +56,7 @@
       "start": 11,
       "end": 18,
       "code": "def checked_cmap(name):\n    from matplotlib import colormaps\n\n    if not isinstance(name, str) or name not in colormaps:\n        if name == SIGNED_CMAP:\n            raise ValueError(f\"カラーマップ {name!r} を使うには、Jupyter カーネルの Matplotlib を 3.10 以上に更新してください。\")\n        raise ValueError(f\"カラーマップ {name!r} が見つかりません。cmap に Matplotlib の色地図名を指定してください。\")\n    return name",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L11-L18",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_colors.py#L11-L18",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -66,16 +66,17 @@
       "calledBy": [
         "plume.analysis_preview._scale_problem",
         "plume.analysis_preview._freshwater",
-        "plume.fr2_panels.draw_panels",
+        "plume.exchange_map_plots._draw",
         "plume.freshwater_thickness.map_plot",
         "plume.plot_colors.validate_flux_colors",
-        "plume.section_views.SectionViews.__post_init__"
+        "plume.section_views.SectionViews.__post_init__",
+        "plume.transient.signed_coordinate_colors"
       ],
       "notebooks": [
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         }
       ],
       "notes": {
@@ -98,7 +99,7 @@
       "start": 21,
       "end": 22,
       "code": "def positive_finite(value):\n    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L21-L22",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_colors.py#L21-L22",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -122,7 +123,7 @@
       "start": 25,
       "end": 35,
       "code": "def validate_symlog(limits, threshold, *, name=\"linthresh\"):\n    if not positive_finite(threshold):\n        raise ValueError(f\"{name} は正の有限値を指定してください。\")\n    if limits is None:\n        return\n    try:\n        low, high = limits\n    except (TypeError, ValueError) as error:\n        raise ValueError(\"limits は下限と上限の2つを指定してください。\") from error\n    if not positive_finite(high) or low != -high or threshold >= high:\n        raise ValueError(f\"符号付き対数では limits を [-上限, 上限] にし、0 < {name} < 上限 にしてください。\")",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L25-L35",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_colors.py#L25-L35",
       "docstring": null,
       "decorators": [],
       "internal": false,
@@ -143,7 +144,7 @@
         {
           "file": "analysis/freshwater_transport_analysis.ipynb",
           "cell": 3,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/freshwater_transport_analysis.ipynb"
+          "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/freshwater_transport_analysis.ipynb"
         }
       ],
       "notes": {
@@ -171,7 +172,7 @@
       "start": 38,
       "end": 41,
       "code": "def automatic_linthresh(threshold, upper, *, name=\"linthresh\"):\n    \"\"\"Keep the requested linear core unless the data-derived range is narrower.\"\"\"\n    validate_symlog(None, threshold, name=name)\n    return threshold if threshold < upper else upper / 10",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L38-L41",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_colors.py#L38-L41",
       "docstring": "Keep the requested linear core unless the data-derived range is narrower.",
       "decorators": [],
       "internal": false,
@@ -179,7 +180,6 @@
       "returns": null,
       "hash": "4b8af5ea1a414670320baee4cab816ec43f79297004e5213c600c0b9edf810e6",
       "calledBy": [
-        "plume.fr2_panels._scale",
         "plume.freshwater_thickness.map_plot",
         "plume.section_views.SectionViews._velocity_plot"
       ],
@@ -200,7 +200,7 @@
       "start": 44,
       "end": 55,
       "code": "def signed_colorbar_ticks(norm):\n    \"\"\"Label zero and in-range base-10 decades on a symmetric colorbar.\"\"\"\n    from matplotlib.ticker import LogFormatterMathtext\n\n    last = math.floor(math.log10(norm.vmax))\n    first = min(last, math.ceil(math.log10(norm.linthresh)))\n    positive = [10.0 ** exponent for exponent in range(first, last + 1)]\n    positive = [value for value in positive if 0 < value <= norm.vmax]\n    return {\n        \"ticks\": [-value for value in reversed(positive)] + [0] + positive,\n        \"format\": LogFormatterMathtext(base=10, labelOnlyBase=True, linthresh=norm.linthresh),\n    }",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L44-L55",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_colors.py#L44-L55",
       "docstring": "Label zero and in-range base-10 decades on a symmetric colorbar.",
       "decorators": [],
       "internal": false,
@@ -209,10 +209,13 @@
       "hash": "641c8af524ebef10411397df97618e0b381f0c75d414ade5f02680942ade195a",
       "calledBy": [
         "plume.analysis_preview.plot_color_scales",
-        "plume.fr2_panels._render_panels",
+        "plume.exchange_map_plots.comparison_figure",
+        "plume.exchange_map_plots.components_figure",
         "plume.freshwater_plots.plot_case",
         "plume.freshwater_thickness.save_map_gif",
-        "plume.section_views.SectionViews.draw_frame"
+        "plume.section_views.SectionViews.draw_frame",
+        "plume.transient._heatmap",
+        "plume.vertical_mixing_maps.comparison_figure"
       ],
       "notes": {
         "summary": [
@@ -228,27 +231,16 @@
       "start": 58,
       "end": 61,
       "code": "def validate_flux_colors(limit, threshold):\n    if not positive_finite(limit) or not positive_finite(threshold) or threshold >= limit:\n        raise ValueError(\"0 < LINEAR_THRESHOLD < FLUX_LIMIT にしてください。\")\n    checked_cmap(SIGNED_CMAP)",
-      "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/src/plume/plot_colors.py#L58-L61",
+      "url": "https://github.com/Yuto-wati/river-plume-research/blob/ab35249e1b10b495cbb899f4660b52cb3ebd254a/analysis/src/plume/plot_colors.py#L58-L61",
       "docstring": null,
       "decorators": [],
       "internal": false,
       "signature": "(limit, threshold)",
       "returns": null,
       "hash": "a62c716a44198e9c0ac3b0a0080723d7845b955a5163834130b46c785a30be22",
-      "calledBy": [
-        "plume.analysis_preview._vertical_flux",
-        "plume.flux_case.plot_case_flux"
-      ],
       "calls": [
         "plume.plot_colors.checked_cmap",
         "plume.plot_colors.positive_finite"
-      ],
-      "notebooks": [
-        {
-          "file": "analysis/vertical_diffusive_flux_reformed-Copy1.ipynb",
-          "cell": 8,
-          "url": "https://github.com/Yuto-wati/river-plume-research/blob/d647d8d1f43789291e7461ebd81c23f183446a47/analysis/vertical_diffusive_flux_reformed-Copy1.ipynb"
-        }
       ],
       "notes": {
         "summary": [
